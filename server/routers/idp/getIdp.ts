@@ -9,12 +9,8 @@ import createHttpError from "http-errors";
 import logger from "@server/logger";
 import { fromError } from "zod-validation-error";
 import { OpenAPITags, registry } from "@server/openApi";
-import { IdpWithConfigSchema } from "@server/lib/openapi/schemas/idp";
-import {
-    createApiSuccessResponses,
-    Assert,
-    Equals
-} from "@server/lib/openapi/createApiResponseSchema";
+import { IdpWithConfigSchema } from "@server/routers/idp/types";
+import { createApiSuccessResponses } from "@server/lib/openapi/createApiResponseSchema";
 import config from "@server/lib/config";
 import { decrypt } from "@server/lib/crypto";
 import {
@@ -39,6 +35,7 @@ async function query(idpId: number) {
     return res;
 }
 
+<<<<<<< HEAD
 type QueryResult = NonNullable<Awaited<ReturnType<typeof query>>>;
 
 export type GetIdpResponse = Omit<QueryResult, "idp"> & {
@@ -50,6 +47,9 @@ export type GetIdpResponse = Omit<QueryResult, "idp"> & {
 type _IdpWithConfigSchemaGetIdpResponseCheck = Assert<
     Equals<z.infer<typeof IdpWithConfigSchema>, GetIdpResponse>
 >;
+=======
+export type GetIdpResponse = z.infer<typeof IdpWithConfigSchema>;
+>>>>>>> c39c68b71 (Adjust to pull from db)
 
 registry.registerPath({
     method: "get",

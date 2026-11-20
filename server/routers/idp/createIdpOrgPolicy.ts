@@ -27,7 +27,9 @@ const bodySchema = z.strictObject({
     mappingsLinked: z.boolean().optional()
 });
 
-export type CreateIdpOrgPolicyResponse = {};
+export type CreateIdpOrgPolicyResponse = z.infer<
+    typeof CreateIdpOrgPolicyResponseDataSchema
+>;
 const CreateIdpOrgPolicyResponseDataSchema = z.object({});
 
 registry.registerPath({
