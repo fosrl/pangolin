@@ -185,6 +185,14 @@ const updateHttpResourceBodySchema = z
             .describe(
                 "For inference-mode resources: let the AI gateway serve client API formats an attached provider doesn't speak natively, by translating requests and responses."
             ),
+        // RDP settings
+        rdpEntraDeviceId: z
+            .guid()
+            .nullable()
+            .optional()
+            .describe(
+                "For rdp-mode resources: Microsoft Entra device ID of the host, used for sign-in with Microsoft Entra ID. Set to null to clear it."
+            ),
         resourcePolicyId: z
             .number()
             .nullable()
