@@ -19,7 +19,7 @@ import type { HttpConfig, LogEvent } from "../types";
 // The destination must point at a public address: the outbound URL guard
 // always refuses loopback, so these tests stub fetch instead of running a
 // local server. An IP literal keeps the guard from doing a DNS lookup.
-const HOOK_URL = "http://93.184.215.14/hook";
+const HOOK_URL = "http://log-sink.invalid/hook";
 
 // Replaces global fetch until the test ends and returns the request bodies.
 function stubFetch(t: TestContext): string[] {
