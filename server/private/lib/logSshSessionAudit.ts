@@ -14,7 +14,7 @@
 import { logsDb, sshCommandLog, sshSessionLog } from "@server/db";
 import logger from "@server/logger";
 import { and, eq, lt, sql } from "drizzle-orm";
-import { calculateCutoffTimestamp } from "@server/lib/cleanupLogs";
+import { calculateCutoffTimestamp } from "@server/lib/logRetention";
 
 /** Maximum number of command rows to insert in a single statement. */
 const INSERT_BATCH_SIZE = 100;

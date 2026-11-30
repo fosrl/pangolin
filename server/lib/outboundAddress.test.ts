@@ -1,4 +1,5 @@
-import { assertEquals } from "@test/assert";
+import { test } from "node:test";
+import assert from "node:assert/strict";
 import {
     outboundAddressBlockReason,
     outboundHostBlockReason
@@ -7,8 +8,7 @@ import {
 const selfHosted = { allowPrivate: true, reservedHostnames: ["pangolin"] };
 const saas = { allowPrivate: false, reservedHostnames: ["pangolin"] };
 
-function testAddresses() {
-    console.log("Running outbound address tests...");
+test("outbound address", () => {
     const alwaysBlocked = [
         "127.0.0.1",
         "::1",
@@ -22,12 +22,12 @@ function testAddresses() {
         "255.255.255.255"
     ];
     for (const a of alwaysBlocked) {
-        assertEquals(
+        assert.equal(
             outboundAddressBlockReason(a, selfHosted) !== null,
             true,
             `${a} blocked self-hosted`
         );
-        assertEquals(
+        assert.equal(
             outboundAddressBlockReason(a, saas) !== null,
             true,
             `${a} blocked saas`
@@ -41,24 +41,23 @@ function testAddresses() {
         "100.89.0.1"
     ];
     for (const a of privateAddrs) {
-        assertEquals(
+        assert.equal(
             outboundAddressBlockReason(a, selfHosted),
             null,
             `${a} allowed self-hosted`
         );
-        assertEquals(
+        assert.equal(
             outboundAddressBlockReason(a, saas) !== null,
             true,
             `${a} blocked saas`
         );
     }
     for (const a of ["8.8.8.8", "1.1.1.1", "2606:4700:4700::1111"]) {
-        assertEquals(outboundAddressBlockReason(a, saas), null, `${a} allowed`);
+        assert.equal(outboundAddressBlockReason(a, saas), null, `${a} allowed`);
     }
-}
+});
 
-function testHosts() {
-    console.log("Running outbound host tests...");
+test("outbound host", () => {
     for (const h of [
         "localhost",
         "a.localhost",
@@ -69,7 +68,7 @@ function testHosts() {
         "[::1]",
         "2130706433"
     ]) {
-        assertEquals(
+        assert.equal(
             outboundHostBlockReason(h, selfHosted) !== null,
             true,
             `${h} blocked`
@@ -81,19 +80,10 @@ function testHosts() {
         "pangolin.net",
         "my-pangolin"
     ]) {
-        assertEquals(
+        assert.equal(
             outboundHostBlockReason(h, selfHosted),
             null,
             `${h} allowed before DNS`
         );
     }
-}
-
-try {
-    testAddresses();
-    testHosts();
-    console.log("All outbound address tests passed!");
-} catch (error) {
-    console.error("Test failed:", error);
-    process.exit(1);
-}
+});
