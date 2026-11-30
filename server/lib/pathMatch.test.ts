@@ -1,279 +1,241 @@
-import { assertEquals } from "@test/assert";
-import { REGIONS } from "@server/db/regions";
+import { test } from "node:test";
+import assert from "node:assert/strict";
 import { isPathAllowed } from "@server/lib/pathMatch";
 
-function isIpInRegion(
-    ipCountryCode: string | undefined,
-    checkRegionCode: string
-): boolean {
-    if (!ipCountryCode) {
-        return false;
-    }
-
-    const upperCode = ipCountryCode.toUpperCase();
-
-    for (const region of REGIONS) {
-        // Check if it's a top-level region (continent)
-        if (region.id === checkRegionCode) {
-            for (const subregion of region.includes) {
-                if (subregion.countries.includes(upperCode)) {
-                    return true;
-                }
-            }
-            return false;
-        }
-
-        // Check subregions
-        for (const subregion of region.includes) {
-            if (subregion.id === checkRegionCode) {
-                return subregion.countries.includes(upperCode);
-            }
-        }
-    }
-
-    return false;
-}
-
-function runTests() {
-    console.log("Running path matching tests...");
-
+test("path matching", () => {
     // Test exact matching
-    assertEquals(
+    assert.equal(
         isPathAllowed("foo", "foo"),
         true,
         "Exact match should be allowed"
     );
-    assertEquals(
+    assert.equal(
         isPathAllowed("foo", "bar"),
         false,
         "Different segments should not match"
     );
-    assertEquals(
+    assert.equal(
         isPathAllowed("foo/bar", "foo/bar"),
         true,
         "Exact multi-segment match should be allowed"
     );
-    assertEquals(
+    assert.equal(
         isPathAllowed("foo/bar", "foo/baz"),
         false,
         "Partial multi-segment match should not be allowed"
     );
 
     // Test with leading and trailing slashes
-    assertEquals(
+    assert.equal(
         isPathAllowed("/foo", "foo"),
         true,
         "Pattern with leading slash should match"
     );
-    assertEquals(
+    assert.equal(
         isPathAllowed("foo/", "foo"),
         true,
         "Pattern with trailing slash should match"
     );
-    assertEquals(
+    assert.equal(
         isPathAllowed("/foo/", "foo"),
         true,
         "Pattern with both leading and trailing slashes should match"
     );
-    assertEquals(
+    assert.equal(
         isPathAllowed("foo", "/foo/"),
         true,
         "Path with leading and trailing slashes should match"
     );
 
     // Test simple wildcard matching
-    assertEquals(
+    assert.equal(
         isPathAllowed("*", "foo"),
         true,
         "Single wildcard should match any single segment"
     );
-    assertEquals(
+    assert.equal(
         isPathAllowed("*", "foo/bar"),
         true,
         "Single wildcard should match multiple segments"
     );
-    assertEquals(
+    assert.equal(
         isPathAllowed("*/bar", "foo/bar"),
         true,
         "Wildcard prefix should match"
     );
-    assertEquals(
+    assert.equal(
         isPathAllowed("foo/*", "foo/bar"),
         true,
         "Wildcard suffix should match"
     );
-    assertEquals(
+    assert.equal(
         isPathAllowed("foo/*/baz", "foo/bar/baz"),
         true,
         "Wildcard in middle should match"
     );
 
     // Test multiple wildcards
-    assertEquals(
+    assert.equal(
         isPathAllowed("*/*", "foo/bar"),
         true,
         "Multiple wildcards should match corresponding segments"
     );
-    assertEquals(
+    assert.equal(
         isPathAllowed("*/*/*", "foo/bar/baz"),
         true,
         "Three wildcards should match three segments"
     );
-    assertEquals(
+    assert.equal(
         isPathAllowed("foo/*/*", "foo/bar/baz"),
         true,
         "Specific prefix with wildcards should match"
     );
-    assertEquals(
+    assert.equal(
         isPathAllowed("*/*/baz", "foo/bar/baz"),
         true,
         "Wildcards with specific suffix should match"
     );
 
     // Test wildcard consumption behavior
-    assertEquals(
+    assert.equal(
         isPathAllowed("*", ""),
         true,
         "Wildcard should optionally consume segments"
     );
-    assertEquals(
+    assert.equal(
         isPathAllowed("foo/*", "foo"),
         true,
         "Trailing wildcard should be optional"
     );
-    assertEquals(
+    assert.equal(
         isPathAllowed("*/*", "foo"),
         true,
         "Multiple wildcards can match fewer segments"
     );
-    assertEquals(
+    assert.equal(
         isPathAllowed("*/*/*", "foo/bar"),
         true,
         "Extra wildcards can be skipped"
     );
 
     // Test complex nested paths
-    assertEquals(
+    assert.equal(
         isPathAllowed("api/*/users", "api/v1/users"),
         true,
         "API versioning pattern should match"
     );
-    assertEquals(
+    assert.equal(
         isPathAllowed("api/*/users/*", "api/v1/users/123"),
         true,
         "API resource pattern should match"
     );
-    assertEquals(
+    assert.equal(
         isPathAllowed("api/*/users/*/profile", "api/v1/users/123/profile"),
         true,
         "Nested API pattern should match"
     );
 
     // Test for the requested padbootstrap* pattern
-    assertEquals(
+    assert.equal(
         isPathAllowed("padbootstrap*", "padbootstrap"),
         true,
         "padbootstrap* should match padbootstrap"
     );
-    assertEquals(
+    assert.equal(
         isPathAllowed("padbootstrap*", "padbootstrapv1"),
         true,
         "padbootstrap* should match padbootstrapv1"
     );
-    assertEquals(
+    assert.equal(
         isPathAllowed("padbootstrap*", "padbootstrap/files"),
         false,
         "padbootstrap* should not match padbootstrap/files"
     );
-    assertEquals(
+    assert.equal(
         isPathAllowed("padbootstrap*/*", "padbootstrap/files"),
         true,
         "padbootstrap*/* should match padbootstrap/files"
     );
-    assertEquals(
+    assert.equal(
         isPathAllowed("padbootstrap*/files", "padbootstrapv1/files"),
         true,
         "padbootstrap*/files should not match padbootstrapv1/files (wildcard is segment-based, not partial)"
     );
 
     // Test wildcard edge cases
-    assertEquals(
+    assert.equal(
         isPathAllowed("*/*/*/*/*/*", "a/b"),
         true,
         "Many wildcards can match few segments"
     );
-    assertEquals(
+    assert.equal(
         isPathAllowed("a/*/b/*/c", "a/anything/b/something/c"),
         true,
         "Multiple wildcards in pattern should match corresponding segments"
     );
 
     // Test patterns with partial segment matches
-    assertEquals(
+    assert.equal(
         isPathAllowed("padbootstrap*", "padbootstrap-123"),
         true,
         "Wildcards in isPathAllowed should be segment-based, not character-based"
     );
-    assertEquals(
+    assert.equal(
         isPathAllowed("test*", "testuser"),
         true,
         "Asterisk as part of segment name is treated as a literal, not a wildcard"
     );
-    assertEquals(
+    assert.equal(
         isPathAllowed("my*app", "myapp"),
         true,
         "Asterisk in middle of segment name is treated as a literal, not a wildcard"
     );
 
-    assertEquals(
+    assert.equal(
         isPathAllowed("/", "/"),
         true,
         "Root path should match root path"
     );
-    assertEquals(
+    assert.equal(
         isPathAllowed("/", "/test"),
         false,
         "Root path should not match non-root path"
     );
 
     // Path traversal / encoded-slash bypass regression tests
-    assertEquals(
+    assert.equal(
         isPathAllowed("public/*", "public/../admin"),
         false,
         "Literal .. traversal out of an allowed prefix must not match"
     );
-    assertEquals(
+    assert.equal(
         isPathAllowed("public/*", "public%2F..%2Fadmin"),
         false,
         "Encoded-slash traversal out of an allowed prefix must not match"
     );
-    assertEquals(
+    assert.equal(
         isPathAllowed("public/*", "public%2f..%2fadmin%2ffile"),
         false,
         "Encoded-slash traversal is case-insensitively decoded before matching"
     );
-    assertEquals(
+    assert.equal(
         isPathAllowed("admin/*", "public/../admin/secret"),
         true,
         ".. traversal INTO a restricted path should still be caught by its own rule"
     );
-    assertEquals(
+    assert.equal(
         isPathAllowed("public/*", "public%2Ffoo"),
         true,
         "Encoded slash without traversal should still resolve and match normally"
     );
-    assertEquals(
+    assert.equal(
         isPathAllowed("public/*", "public/./foo"),
         true,
         "Single-dot segments are a no-op and should not affect matching"
     );
+});
 
-    console.log("All path matching tests passed!");
-}
-
-function runSpecialCharacterTests() {
-    console.log("\nRunning special character tests...");
-
+test("path matching with special characters", () => {
     let threw = false;
     try {
         isPathAllowed("(api*", "anything");
@@ -289,106 +251,106 @@ function runSpecialCharacterTests() {
             e instanceof Error ? e.message : e
         );
     }
-    assertEquals(
+    assert.equal(
         threw,
         false,
         "Patterns with regex metacharacters must not throw"
     );
 
-    assertEquals(
+    assert.equal(
         isPathAllowed("(api*", "(api-v1"),
         true,
         "Parenthesis should be treated as a literal character"
     );
-    assertEquals(
+    assert.equal(
         isPathAllowed("(api*", "xapi-v1"),
         false,
         "Parenthesis should not match other characters"
     );
-    assertEquals(
+    assert.equal(
         isPathAllowed("a(b)*", "a(b)c"),
         true,
         "Parentheses pair should be treated as literal characters"
     );
 
-    assertEquals(
+    assert.equal(
         isPathAllowed("*.png", "image.png"),
         true,
         "Dot should match a literal dot"
     );
-    assertEquals(
+    assert.equal(
         isPathAllowed("*.png", "imageXpng"),
         false,
         "Dot should not act as a regex wildcard"
     );
-    assertEquals(
+    assert.equal(
         isPathAllowed("v1.0*", "v1.0.1"),
         true,
         "Version-like literal should match itself"
     );
-    assertEquals(
+    assert.equal(
         isPathAllowed("v1.0*", "v1x0-beta"),
         false,
         "Version-like literal should not match arbitrary characters"
     );
 
-    assertEquals(
+    assert.equal(
         isPathAllowed("a+b*", "a+bc"),
         true,
         "Plus should be treated as a literal character"
     );
-    assertEquals(
+    assert.equal(
         isPathAllowed("a+b*", "aaabc"),
         false,
         "Plus should not act as a regex quantifier"
     );
 
-    assertEquals(
+    assert.equal(
         isPathAllowed("$ref*", "$refs"),
         true,
         "Dollar sign should be treated as a literal character"
     );
-    assertEquals(
+    assert.equal(
         isPathAllowed("price$*", "price$100"),
         true,
         "Dollar sign mid-pattern should be treated as a literal character"
     );
 
-    assertEquals(
+    assert.equal(
         isPathAllowed("^start*", "^started"),
         true,
         "Caret should be treated as a literal character"
     );
 
-    assertEquals(
+    assert.equal(
         isPathAllowed("a|b*", "a|bc"),
         true,
         "Pipe should be treated as a literal character"
     );
-    assertEquals(
+    assert.equal(
         isPathAllowed("a|b*", "a"),
         false,
         "Pipe should not act as regex alternation"
     );
 
-    assertEquals(
+    assert.equal(
         isPathAllowed("file?*", "fileX"),
         true,
         "Question mark should still act as a single-character wildcard"
     );
 
-    assertEquals(
+    assert.equal(
         isPathAllowed("api/*", "api/" + "x/".repeat(50)),
         true,
         "Deeply nested paths should still match"
     );
 
-    assertEquals(
+    assert.equal(
         isPathAllowed("*a*b", "xaxyb"),
         true,
         "Multiple wildcards within a segment should match"
     );
-    assertEquals(
+    assert.equal(
         isPathAllowed("*a*b", "xaxyba"),
         false,
         "In-segment wildcard pattern must still be anchored at the end"
@@ -401,111 +363,37 @@ function runSpecialCharacterTests() {
         "/" + Array(10).fill("*a*a*a*").join("/") + "/nevermatch",
         "/" + Array(25).fill("a".repeat(200)).join("/")
     );
-    assertEquals(
+    assert.equal(
         Date.now() - start < 1000,
         true,
         "In-segment wildcards should not backtrack exponentially"
     );
+});
 
-    console.log("All special character tests passed!");
-}
-
-function runEncodedPatternTests() {
-    console.log("\nRunning percent-encoded pattern tests...");
-
+test("path matching with percent-encoded patterns", () => {
     // isValidUrlGlobPattern accepts percent-encoded sequences and rejects
     // raw spaces / non-ASCII, so `%20` and `%C3%A9` are the only way to write
     // a PATH rule for such a path. Badger sends the request path already
     // decoded (Go's req.URL.Path), and isPathAllowed decodes it again, so the
     // rule pattern must be decoded the same way or it can never match.
-    assertEquals(
+    assert.equal(
         isPathAllowed("/my%20docs/*", "/my docs/report.pdf"),
         true,
         "Percent-encoded space in pattern should match decoded request path"
     );
-    assertEquals(
+    assert.equal(
         isPathAllowed("/my%20docs/*", "/my%20docs/report.pdf"),
         true,
         "Percent-encoded space in pattern should match raw-encoded request path"
     );
-    assertEquals(
+    assert.equal(
         isPathAllowed("/caf%C3%A9", "/café"),
         true,
         "Percent-encoded UTF-8 in pattern should match decoded request path"
     );
-    assertEquals(
+    assert.equal(
         isPathAllowed("/my%20docs/*", "/my-docs/report.pdf"),
         false,
         "Decoded pattern must still reject a different path"
     );
-
-    console.log("All percent-encoded pattern tests passed!");
-}
-
-function runRegionTests() {
-    console.log("\nRunning isIpInRegion tests...");
-
-    // Test undefined country code
-    assertEquals(
-        isIpInRegion(undefined, "150"),
-        false,
-        "Undefined country code should return false"
-    );
-
-    // Test subregion matching (Western Europe)
-    assertEquals(
-        isIpInRegion("DE", "155"),
-        true,
-        "Country should match its subregion"
-    );
-    assertEquals(
-        isIpInRegion("GB", "155"),
-        false,
-        "Country should NOT match wrong subregion"
-    );
-
-    // Test continent matching (Europe)
-    assertEquals(
-        isIpInRegion("DE", "150"),
-        true,
-        "Country should match its continent"
-    );
-    assertEquals(
-        isIpInRegion("GB", "150"),
-        true,
-        "Different European country should match Europe"
-    );
-    assertEquals(
-        isIpInRegion("US", "150"),
-        false,
-        "Non-European country should NOT match Europe"
-    );
-
-    // Test case insensitivity
-    assertEquals(
-        isIpInRegion("de", "155"),
-        true,
-        "Lowercase country code should work"
-    );
-
-    // Test invalid region code
-    assertEquals(
-        isIpInRegion("DE", "999"),
-        false,
-        "Invalid region code should return false"
-    );
-
-    console.log("All region tests passed!");
-}
-
-// Run all tests
-try {
-    runTests();
-    runSpecialCharacterTests();
-    runEncodedPatternTests();
-    runRegionTests();
-    console.log("\n✅ All tests passed!");
-} catch (error) {
-    console.error("❌ Test failed:", error);
-    process.exit(1);
-}
+});

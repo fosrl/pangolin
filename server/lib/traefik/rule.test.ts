@@ -1,4 +1,5 @@
-import { assertEquals } from "../../../test/assert";
+import { test } from "node:test";
+import assert from "node:assert/strict";
 import {
     appendPathMatch,
     buildHostRule,
@@ -10,172 +11,166 @@ import {
     ruleValue
 } from "./rule";
 
-function runTests() {
-    console.log("Running matchesPath tests...");
-
+test("matchesPath", () => {
     // No path config matches everything
-    assertEquals(matchesPath("/anything", null, null), true, "null path");
-    assertEquals(matchesPath("/anything", "/a", null), true, "null type");
-    assertEquals(
+    assert.equal(matchesPath("/anything", null, null), true, "null path");
+    assert.equal(matchesPath("/anything", "/a", null), true, "null type");
+    assert.equal(
         matchesPath("/anything", null, "prefix"),
         true,
         "null path w/ type"
     );
 
     // exact
-    assertEquals(matchesPath("/api", "/api", "exact"), true, "exact match");
-    assertEquals(
+    assert.equal(matchesPath("/api", "/api", "exact"), true, "exact match");
+    assert.equal(
         matchesPath("/api/", "/api", "exact"),
         false,
         "exact trailing slash"
     );
-    assertEquals(matchesPath("/api/x", "/api", "exact"), false, "exact child");
-    assertEquals(
+    assert.equal(matchesPath("/api/x", "/api", "exact"), false, "exact child");
+    assert.equal(
         matchesPath("/api", "api", "exact"),
         true,
         "exact leading slash added"
     );
 
     // prefix (segment-aware, like Traefik v3 PathPrefix)
-    assertEquals(
+    assert.equal(
         matchesPath("/products", "/products", "prefix"),
         true,
         "prefix itself"
     );
-    assertEquals(
+    assert.equal(
         matchesPath("/products/", "/products", "prefix"),
         true,
         "prefix slash"
     );
-    assertEquals(
+    assert.equal(
         matchesPath("/products/shoes", "/products", "prefix"),
         true,
         "prefix child"
     );
-    assertEquals(
+    assert.equal(
         matchesPath("/productsforsale", "/products", "prefix"),
         false,
         "prefix partial segment"
     );
-    assertEquals(
+    assert.equal(
         matchesPath("/products/shoes", "/products/", "prefix"),
         true,
         "prefix with trailing slash"
     );
-    assertEquals(
+    assert.equal(
         matchesPath("/products", "/products/", "prefix"),
         false,
         "trailing-slash prefix vs bare"
     );
-    assertEquals(
+    assert.equal(
         matchesPath("/other", "/products", "prefix"),
         false,
         "prefix miss"
     );
 
     // regex (unanchored, like PathRegexp)
-    assertEquals(
+    assert.equal(
         matchesPath("/api/v1/x", "^/api/.*", "regex"),
         true,
         "regex anchored"
     );
-    assertEquals(
+    assert.equal(
         matchesPath("/x/api/v1", "/api/", "regex"),
         true,
         "regex unanchored"
     );
-    assertEquals(matchesPath("/foo", "^/api", "regex"), false, "regex miss");
-    assertEquals(
+    assert.equal(matchesPath("/foo", "^/api", "regex"), false, "regex miss");
+    assert.equal(
         matchesPath("/foo", "(", "regex"),
         false,
         "invalid regex never matches"
     );
+});
 
-    console.log("All matchesPath tests passed!");
-
-    console.log("Running priority tests...");
-
+test("priority", () => {
     // Resource routers: explicit override, else derived from path specificity
-    assertEquals(computeRoutePriority(null, null, null), 100, "default");
-    assertEquals(computeRoutePriority(100, null, null), 100, "100 is auto");
-    assertEquals(computeRoutePriority(500, "/a", "exact"), 500, "explicit");
-    assertEquals(computeRoutePriority(null, "/a", "exact"), 115, "exact");
-    assertEquals(computeRoutePriority(null, "/a", "prefix"), 113, "prefix");
-    assertEquals(computeRoutePriority(null, "/a", "regex"), 112, "regex");
-    assertEquals(computeRoutePriority(null, "/", "prefix"), 1, "catch-all");
+    assert.equal(computeRoutePriority(null, null, null), 100, "default");
+    assert.equal(computeRoutePriority(100, null, null), 100, "100 is auto");
+    assert.equal(computeRoutePriority(500, "/a", "exact"), 500, "explicit");
+    assert.equal(computeRoutePriority(null, "/a", "exact"), 115, "exact");
+    assert.equal(computeRoutePriority(null, "/a", "prefix"), 113, "prefix");
+    assert.equal(computeRoutePriority(null, "/a", "regex"), 112, "regex");
+    assert.equal(computeRoutePriority(null, "/", "prefix"), 1, "catch-all");
 
     // Redirect routers always land above any resource router (max 1000)
-    assertEquals(
+    assert.equal(
         computeRedirectPriority(null, null, null),
         1100,
         "redirect default"
     );
-    assertEquals(
+    assert.equal(
         computeRedirectPriority(null, "/", "prefix"),
         1001,
         "redirect catch-all"
     );
-    assertEquals(
+    assert.equal(
         computeRedirectPriority(1, null, null),
         1001,
         "redirect lowest explicit"
     );
-    assertEquals(
+    assert.equal(
         computeRedirectPriority(1000, null, null),
         2000,
         "redirect highest explicit"
     );
-    assertEquals(
+    assert.equal(
         computeRedirectPriority(1, "/", "prefix") >
             computeRoutePriority(1000, "/a", "exact"),
         true,
         "weakest redirect beats strongest resource"
     );
+});
 
-    console.log("All priority tests passed!");
-
-    console.log("Running rule quoting tests...");
-
+test("rule quoting", () => {
     // Ordinary values keep the backtick form
-    assertEquals(ruleValue("/api"), "`/api`", "plain value");
-    assertEquals(
+    assert.equal(ruleValue("/api"), "`/api`", "plain value");
+    assert.equal(
         buildHostRule("app.example.com"),
         "Host(`app.example.com`)",
         "plain host"
     );
-    assertEquals(
+    assert.equal(
         buildHostRule("*.example.com", true),
         "HostRegexp(`^[^.]+\\.example\\.com$`)",
         "wildcard host"
     );
-    assertEquals(
+    assert.equal(
         buildHostRule("*.example.com", true, false),
         "HostRegexp(`^[^.]+\\.example\\.com$`)",
         "wildcard host without its base"
     );
-    assertEquals(
+    assert.equal(
         buildHostRule("*.apps.example.com", true, true),
         "HostRegexp(`^([^.]+\\.)?apps\\.example\\.com$`)",
         "wildcard host with its base"
     );
-    assertEquals(
+    assert.equal(
         buildHostRule("app.example.com", false, true),
         "Host(`app.example.com`)",
         "matchBaseDomain is ignored without a wildcard"
     );
 
     const withBase = new RegExp("^([^.]+\\.)?apps\\.example\\.com$");
-    assertEquals(withBase.test("apps.example.com"), true, "matches the base");
-    assertEquals(withBase.test("a.apps.example.com"), true, "matches a label");
-    assertEquals(
+    assert.equal(withBase.test("apps.example.com"), true, "matches the base");
+    assert.equal(withBase.test("a.apps.example.com"), true, "matches a label");
+    assert.equal(
         withBase.test("a.b.apps.example.com"),
         false,
         "one label only"
     );
-    assertEquals(withBase.test("xapps.example.com"), false, "no suffix match");
+    assert.equal(withBase.test("xapps.example.com"), false, "no suffix match");
 
     // The path clause has to bind to both hosts, which an || would not
-    assertEquals(
+    assert.equal(
         appendPathMatch(
             buildHostRule("*.example.com", true, true),
             "/x",
@@ -198,22 +193,22 @@ function runTests() {
                 "prefix"
             )
         ).join(",");
-    assertEquals(
+    assert.equal(
         certDomains("app.example.com"),
         "app.example.com",
         "cert domain for a plain host"
     );
-    assertEquals(
+    assert.equal(
         certDomains("*.example.com", true),
         "*.example.com",
         "cert domain for a wildcard"
     );
-    assertEquals(
+    assert.equal(
         certDomains("*.test.example.com", true, true),
         "*.test.example.com",
         "cert domain for a wildcard with its base"
     );
-    assertEquals(
+    assert.equal(
         domainsFromHostRule("HostRegexp(`^api-.+\\.example\\.com$`)").join(","),
         "",
         "foreign HostRegexp yields nothing"
@@ -221,29 +216,29 @@ function runTests() {
 
     const pick = (host: string, rows: string[]) =>
         pickResourceForHost(rows, host, (r) => r);
-    assertEquals(
+    assert.equal(
         pick("a.example.com", ["*.example.com", "a.example.com"]),
         "a.example.com",
         "exact beats wildcard"
     );
-    assertEquals(
+    assert.equal(
         pick("apps.example.com", ["*.example.com", "*.apps.example.com"]),
         "*.apps.example.com",
         "base of the narrower wildcard beats the broader wildcard"
     );
-    assertEquals(
+    assert.equal(
         pick("a.b.example.com", ["*.example.com", "*.b.example.com"]),
         "*.b.example.com",
         "most specific wildcard wins"
     );
-    assertEquals(pick("a.example.com", []), undefined, "no match");
+    assert.equal(pick("a.example.com", []), undefined, "no match");
 
-    assertEquals(
+    assert.equal(
         appendPathMatch("Host(`a.com`)", "/x", "exact"),
         "Host(`a.com`) && Path(`/x`)",
         "plain exact path"
     );
-    assertEquals(
+    assert.equal(
         appendPathMatch("Host(`a.com`)", "^/v[0-9]+/", "regex"),
         "Host(`a.com`) && PathRegexp(`^/v[0-9]+/`)",
         "plain regex path"
@@ -251,35 +246,26 @@ function runTests() {
 
     // A backtick must not be able to close the literal and inject matchers
     const injectedPath = "/a`) || Host(`victim.example.com`) && PathPrefix(`/";
-    assertEquals(
+    assert.equal(
         appendPathMatch("Host(`attacker.example.com`)", injectedPath, "exact"),
         'Host(`attacker.example.com`) && Path("/a`) || Host(`victim.example.com`) && PathPrefix(`/")',
         "injected exact path stays one literal"
     );
-    assertEquals(
+    assert.equal(
         appendPathMatch("Host(`a.com`)", "`) || HostRegexp(`.+", "regex"),
         'Host(`a.com`) && PathRegexp("`) || HostRegexp(`.+")',
         "injected regex path stays one literal"
     );
-    assertEquals(
+    assert.equal(
         buildHostRule("x`) || Host(`victim.example.com"),
         'Host("x`) || Host(`victim.example.com")',
         "injected host stays one literal"
     );
 
     // Double-quoted form escapes quotes, backslashes and control characters
-    assertEquals(
+    assert.equal(
         ruleValue('`"\\\n'),
         '"`\\"\\\\\\n"',
         "escapes in quoted form"
     );
-
-    console.log("All rule quoting tests passed!");
-}
-
-try {
-    runTests();
-} catch (error) {
-    console.error("Test failed:", error);
-    process.exit(1);
-}
+});

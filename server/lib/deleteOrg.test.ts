@@ -1,189 +1,165 @@
-import { execFileSync } from "child_process";
-import fs from "fs";
-import os from "os";
-import path from "path";
-import { fileURLToPath } from "url";
-import { assertEquals } from "@test/assert";
+// deleteOrgById against the dev database, with a local HTTP stand-in for the
+// exit node so the wireguard peer removals can be observed.
+import { after, before, test } from "node:test";
+import assert from "node:assert/strict";
+import http from "node:http";
+import type { AddressInfo } from "node:net";
+import { deleteOrgById } from "@server/lib/deleteOrg";
+import {
+    clientSitesAssociationsCache,
+    db,
+    exitNodes,
+    newtSessions,
+    newts,
+    sites
+} from "@server/db";
+import { count, eq, inArray } from "drizzle-orm";
+import { createTestOrg, deleteTestOrg, testId } from "@test/db";
 
-const here = path.dirname(fileURLToPath(import.meta.url));
-const repoRoot = path.resolve(here, "..", "..");
-
-const CHILD_SCRIPT_PATH = path.join(
-    repoRoot,
-    "server",
-    "lib",
-    "deleteOrg.childTest.ts"
-);
-
-function runChild(workdir: string): {
-    exitCode: number;
-    observations: any;
-    output: string;
-} {
-    const tsconfig = ["tsconfig.json", "tsconfig.oss.json"]
-        .map((file) => path.join(repoRoot, file))
-        .find((file) => fs.existsSync(file));
-    if (!tsconfig) {
-        throw new Error("No tsconfig found for @server path aliases");
-    }
-    const tsxCli = path.join(
-        repoRoot,
-        "node_modules",
-        "tsx",
-        "dist",
-        "cli.mjs"
-    );
-    if (!fs.existsSync(tsxCli)) {
-        throw new Error("tsx is not installed; run npm ci first");
-    }
-    try {
-        const output = execFileSync(
-            process.execPath,
-            [tsxCli, "--tsconfig", tsconfig, CHILD_SCRIPT_PATH],
-            {
-                cwd: workdir,
-                timeout: 120000,
-                encoding: "utf8",
-                env: { ...process.env, NODE_ENV: "test" }
-            }
+const peerRemovals: string[] = [];
+const exitNode = http.createServer((req, res) => {
+    if (req.method === "DELETE" && req.url) {
+        const pubKey = new URL(req.url, "http://localhost").searchParams.get(
+            "public_key"
         );
-        const m = output.match(/OBSERVATIONS (.*)/);
-        if (!m) {
-            throw new Error("child did not print observations: " + output);
-        }
-        return { exitCode: 0, observations: JSON.parse(m[1]), output };
-    } catch (error: any) {
-        const output = String(error?.stdout ?? "");
-        return { exitCode: 1, observations: null, output };
-    }
-}
-
-function createTestEnvironment(): string {
-    for (const generated of ["server/build.ts", "server/db/index.ts"]) {
-        if (!fs.existsSync(path.join(repoRoot, generated))) {
-            throw new Error(
-                `Missing ${generated}; run npm run set:oss && npm run set:sqlite first`
-            );
+        if (pubKey !== null) {
+            peerRemovals.push(pubKey);
         }
     }
-    const workdir = fs.mkdtempSync(
-        path.join(os.tmpdir(), "pangolin-org-cleanup-")
-    );
-    fs.mkdirSync(path.join(workdir, "config", "db"), { recursive: true });
-    fs.copyFileSync(
-        path.join(repoRoot, "config", "config.example.yml"),
-        path.join(workdir, "config", "config.yml")
-    );
-    fs.symlinkSync(
-        path.join(repoRoot, "server"),
-        path.join(workdir, "server"),
-        process.platform === "win32" ? "junction" : "dir"
-    );
-    fs.symlinkSync(
-        path.join(repoRoot, "test"),
-        path.join(workdir, "test"),
-        process.platform === "win32" ? "junction" : "dir"
-    );
-    fs.symlinkSync(
-        path.join(repoRoot, "node_modules"),
-        path.join(workdir, "node_modules"),
-        process.platform === "win32" ? "junction" : "dir"
-    );
-    return workdir;
-}
+    req.resume();
+    req.on("end", () => {
+        res.writeHead(200, { "Content-Type": "application/json" });
+        res.end(JSON.stringify({ status: "ok" }));
+    });
+});
 
-function applyMigrations(workdir: string) {
-    const tsconfig = ["tsconfig.json", "tsconfig.oss.json"]
-        .map((file) => path.join(repoRoot, file))
-        .find((file) => fs.existsSync(file));
-    if (!tsconfig) {
-        throw new Error("No tsconfig found for @server path aliases");
+let orgId: string;
+let exitNodeId: number;
+const wgKeys = [testId("wg"), testId("wg")];
+const newtIds = [testId("newt"), testId("newt")];
+const newtSiteIds: number[] = [];
+// No FK on clientId; a random one keeps clear of real association rows.
+const clientId = 1_000_000_000 + Math.floor(Math.random() * 1_000_000);
+
+before(async () => {
+    await new Promise<void>((resolve) =>
+        exitNode.listen(0, "127.0.0.1", resolve)
+    );
+    const port = (exitNode.address() as AddressInfo).port;
+
+    [{ exitNodeId }] = await db
+        .insert(exitNodes)
+        .values({
+            name: testId("exit-node"),
+            address: "10.0.0.1",
+            endpoint: "10.0.0.1:51820",
+            publicKey: testId("exit-node-key"),
+            listenPort: 51820,
+            reachableAt: `http://127.0.0.1:${port}`,
+            type: "wireguard"
+        })
+        .returning({ exitNodeId: exitNodes.exitNodeId });
+
+    orgId = await createTestOrg();
+
+    for (const [i, pubKey] of wgKeys.entries()) {
+        await db.insert(sites).values({
+            orgId,
+            niceId: `wg${i}`,
+            name: `wg${i}`,
+            pubKey,
+            exitNodeId,
+            type: "wireguard"
+        });
     }
-    const tsxCli = path.join(
-        repoRoot,
-        "node_modules",
-        "tsx",
-        "dist",
-        "cli.mjs"
+    for (const [i, newtId] of newtIds.entries()) {
+        const [{ siteId }] = await db
+            .insert(sites)
+            .values({
+                orgId,
+                niceId: `newt${i}`,
+                name: `newt${i}`,
+                pubKey: testId("newt-pub"),
+                publicKey: testId("newt-session"),
+                type: "newt"
+            })
+            .returning({ siteId: sites.siteId });
+        newtSiteIds.push(siteId);
+        await db.insert(newts).values({
+            newtId,
+            secretHash: "h",
+            dateCreated: "2026-01-01",
+            siteId
+        });
+        await db.insert(newtSessions).values({
+            sessionId: testId("newt-session"),
+            newtId,
+            expiresAt: 4102444800
+        });
+    }
+    // A stale association-cache row pinned to one of the newt sites, the kind
+    // cleanupSiteAssociations exists to clear.
+    await db.insert(clientSitesAssociationsCache).values({
+        clientId,
+        siteId: newtSiteIds[0],
+        isRelayed: false
+    });
+});
+
+after(async () => {
+    await new Promise<void>((resolve) => exitNode.close(() => resolve()));
+    // Only does anything if the test failed part way.
+    await db
+        .delete(clientSitesAssociationsCache)
+        .where(eq(clientSitesAssociationsCache.clientId, clientId));
+    await db.delete(newts).where(inArray(newts.newtId, newtIds));
+    if (orgId) await deleteTestOrg(orgId);
+    if (exitNodeId) {
+        await db.delete(exitNodes).where(eq(exitNodes.exitNodeId, exitNodeId));
+    }
+});
+
+test("deleteOrgById cleans up every site, not just the first", async () => {
+    const result = await deleteOrgById(orgId);
+
+    assert.deepEqual(
+        peerRemovals.slice().sort(),
+        wgKeys.slice().sort(),
+        "every wireguard site's peer must be removed from its exit node"
     );
-    // CI applies migrations with `npm run db:push` before booting the app;
-    // server/db/migrate.ts is the drizzle migrator that script invokes.
-    const migrationsScript = path.join(repoRoot, "server", "db", "migrate.ts");
-    execFileSync(
-        process.execPath,
-        [tsxCli, "--tsconfig", tsconfig, migrationsScript],
-        {
-            cwd: workdir,
-            timeout: 120000,
-            encoding: "utf8",
-            env: { ...process.env, NODE_ENV: "test" }
-        }
+    assert.deepEqual(
+        result.deletedNewtIds.slice().sort(),
+        newtIds.slice().sort(),
+        "every newt id must be collected so all connectors get the terminate message"
     );
-}
 
-function testOrgCleanupCoversEverySite() {
-    console.log("Running deleteOrgById per-site cleanup test...");
-    const workdir = createTestEnvironment();
-    try {
-        applyMigrations(workdir);
+    const [sitesLeft] = await db
+        .select({ count: count() })
+        .from(sites)
+        .where(eq(sites.orgId, orgId));
+    assert.equal(sitesLeft.count, 0, "all site rows must be gone");
 
-        const { exitCode, observations, output } = runChild(workdir);
-        if (exitCode !== 0) {
-            throw new Error("deleteOrgById child run failed: " + output);
-        }
+    const [newtsLeft] = await db
+        .select({ count: count() })
+        .from(newts)
+        .where(inArray(newts.newtId, newtIds));
+    assert.equal(newtsLeft.count, 0, "all newt rows must be gone");
 
-        // The exact bug from the issue: with a single-row sites fetch, only one
-        // of the four sites gets its side effects. All wireguard peers must be
-        // removed from the exit node...
-        assertEquals(
-            JSON.stringify(observations.peerRemovals),
-            JSON.stringify(["wgKey1", "wgKey2"]),
-            "deleteOrgById must remove every wireguard site's peer from its exit node"
-        );
-        // ...and every newt connector must be collected for the terminate message.
-        assertEquals(
-            JSON.stringify(observations.terminatedNewtIds),
-            JSON.stringify(["newtId3", "newtId4"]),
-            "deleteOrgById must collect every newt id so all connectors get the terminate message"
-        );
-        // DB rows must still cascade to nothing left.
-        assertEquals(observations.sitesLeft, 0, "all site rows must be gone");
-        assertEquals(observations.newtsLeft, 0, "all newt rows must be gone");
-        assertEquals(
-            observations.sessionsLeft,
-            0,
-            "all newt session rows must be gone"
-        );
+    const [sessionsLeft] = await db
+        .select({ count: count() })
+        .from(newtSessions)
+        .where(inArray(newtSessions.newtId, newtIds));
+    assert.equal(sessionsLeft.count, 0, "all newt session rows must be gone");
 
-        // The gap the issue calls out separately: cleanupSiteAssociations must
-        // run for newt sites (deleteSite.ts already does this), so the stale
-        // association cache rows for these sites must be cleared.
-        assertEquals(
-            observations.associationRowsLeft,
-            0,
-            "newt site cleanup must clear clientSitesAssociationsCache rows"
-        );
-
-        console.log("deleteOrgById per-site cleanup test passed");
-    } finally {
-        fs.rmSync(workdir, { recursive: true, force: true });
-    }
-}
-
-function main() {
-    let failed = 0;
-    for (const test of [testOrgCleanupCoversEverySite]) {
-        try {
-            test();
-        } catch (error) {
-            failed++;
-            console.error(`FAIL: ${(error as Error).message}`);
-        }
-    }
-    if (failed > 0) {
-        process.exit(1);
-    }
-    console.log("deleteOrg tests complete");
-}
-
-main();
+    // cleanupSiteAssociations must run for newt sites (deleteSite.ts already
+    // does this), so the stale association cache rows must be cleared.
+    const [assocLeft] = await db
+        .select({ count: count() })
+        .from(clientSitesAssociationsCache)
+        .where(eq(clientSitesAssociationsCache.siteId, newtSiteIds[0]));
+    assert.equal(
+        assocLeft.count,
+        0,
+        "newt site cleanup must clear clientSitesAssociationsCache rows"
+    );
+});

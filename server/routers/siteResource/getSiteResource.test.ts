@@ -1,58 +1,53 @@
-import { assertEquals } from "@test/assert";
+import { test } from "node:test";
+import assert from "node:assert/strict";
 import { getSiteResourceParamsSchema } from "./getSiteResource";
 
-function testSiteResourceIdOnlyParams() {
+test("site resource id only params", () => {
     const result = getSiteResourceParamsSchema.safeParse({
         siteResourceId: "42"
     });
 
-    assertEquals(
+    assert.equal(
         result.success,
         true,
         "siteResourceId-only integration routes should pass validation"
     );
 
     if (result.success) {
-        assertEquals(
+        assert.equal(
             result.data.siteResourceId,
             42,
             "siteResourceId should be parsed as a number"
         );
-        assertEquals(
+        assert.equal(
             result.data.orgId,
             undefined,
             "orgId should remain optional"
         );
     }
-}
+});
 
-function testOrgScopedParamsRemainSupported() {
+test("org scoped params remain supported", () => {
     const result = getSiteResourceParamsSchema.safeParse({
         siteResourceId: "42",
         orgId: "org-id"
     });
 
-    assertEquals(
+    assert.equal(
         result.success,
         true,
         "org-scoped routes should continue to pass validation"
     );
-}
+});
 
-function testInvalidSiteResourceId() {
+test("invalid site resource id", () => {
     const result = getSiteResourceParamsSchema.safeParse({
         siteResourceId: "not-a-number"
     });
 
-    assertEquals(
+    assert.equal(
         result.success,
         false,
         "non-numeric siteResourceIds should fail validation"
     );
-}
-
-testSiteResourceIdOnlyParams();
-testOrgScopedParamsRemainSupported();
-testInvalidSiteResourceId();
-
-console.log("All getSiteResource parameter validation tests passed.");
+});

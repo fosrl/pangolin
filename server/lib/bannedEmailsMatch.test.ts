@@ -1,8 +1,8 @@
-import { assertEquals } from "@test/assert";
+import { test } from "node:test";
+import assert from "node:assert/strict";
 import { bannedEmailCandidates } from "./bannedEmailsMatch";
 
-function testCandidates() {
-    console.log("Running bannedEmailCandidates tests...");
+test("bannedEmailCandidates", () => {
     const c = bannedEmailCandidates("Bad+Tag@Mail.Evil.example");
     for (const expected of [
         "bad+tag@mail.evil.example",
@@ -10,25 +10,17 @@ function testCandidates() {
         "@mail.evil.example",
         "@evil.example"
     ]) {
-        assertEquals(c.includes(expected), true, `includes ${expected}`);
+        assert.equal(c.includes(expected), true, `includes ${expected}`);
     }
-    assertEquals(c.includes("@example"), false, "never bans a whole TLD");
-    assertEquals(
+    assert.equal(c.includes("@example"), false, "never bans a whole TLD");
+    assert.equal(
         bannedEmailCandidates("plain@euploading.com").sort().join(","),
         ["@euploading.com", "plain@euploading.com"].sort().join(","),
         "plain address"
     );
-    assertEquals(
+    assert.equal(
         bannedEmailCandidates("not-an-email").join(","),
         "not-an-email",
         "no domain"
     );
-}
-
-try {
-    testCandidates();
-    console.log("All bannedEmailCandidates tests passed!");
-} catch (error) {
-    console.error("Test failed:", error);
-    process.exit(1);
-}
+});

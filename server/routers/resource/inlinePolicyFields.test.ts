@@ -1,7 +1,8 @@
-import { assertEquals } from "../../../test/assert";
+import { test } from "node:test";
+import assert from "node:assert/strict";
 import { applyInlinePolicyFields } from "./inlinePolicyFields";
 
-function runTests() {
+test("applyInlinePolicyFields", () => {
     const resource = {
         resourceId: 1,
         name: "dashboard",
@@ -19,18 +20,18 @@ function runTests() {
     };
 
     const enabledResult = applyInlinePolicyFields(resource, enabledPolicy);
-    assertEquals(enabledResult.sso, true, "sso should mirror policy true");
-    assertEquals(
+    assert.equal(enabledResult.sso, true, "sso should mirror policy true");
+    assert.equal(
         enabledResult.emailWhitelistEnabled,
         true,
         "email whitelist should mirror policy true"
     );
-    assertEquals(
+    assert.equal(
         enabledResult.applyRules,
         true,
         "applyRules should mirror policy true"
     );
-    assertEquals(
+    assert.equal(
         enabledResult.skipToIdpId,
         42,
         "skipToIdpId should use policy idpId"
@@ -44,31 +45,27 @@ function runTests() {
     };
 
     const disabledResult = applyInlinePolicyFields(resource, disabledPolicy);
-    assertEquals(disabledResult.sso, false, "sso false must not become null");
-    assertEquals(
+    assert.equal(disabledResult.sso, false, "sso false must not become null");
+    assert.equal(
         disabledResult.emailWhitelistEnabled,
         false,
         "email whitelist false must not become null"
     );
-    assertEquals(
+    assert.equal(
         disabledResult.applyRules,
         false,
         "applyRules false must not become null"
     );
-    assertEquals(
+    assert.equal(
         disabledResult.skipToIdpId,
         null,
         "missing idp should stay null"
     );
 
     const missingPolicyResult = applyInlinePolicyFields(resource, null);
-    assertEquals(
+    assert.equal(
         missingPolicyResult.sso,
         null,
         "missing policy should return nullable resource fields"
     );
-
-    console.log("PASS: inline policy fields mirror policy values");
-}
-
-runTests();
+});
