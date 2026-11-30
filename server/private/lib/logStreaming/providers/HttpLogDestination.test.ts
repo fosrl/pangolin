@@ -12,6 +12,7 @@
  */
 
 import { test, type TestContext } from "node:test";
+import dns from "node:dns";
 import assert from "node:assert/strict";
 import { HttpLogDestination, parseRetryAfterMs } from "./HttpLogDestination";
 import { PartialDeliveryError } from "./LogDestinationProvider";
@@ -19,20 +20,25 @@ import type { HttpConfig, LogEvent } from "../types";
 
 type Reply = { status: number; headers?: Record<string, string> };
 
-// The outbound URL guard always refuses loopback, so instead of a local
-// server these tests replace global fetch. The destination is a public IP
-// literal, which the guard accepts without a DNS lookup.
-const HOOK_URL = "http://93.184.215.14/hook";
+// `.invalid` can never resolve (RFC 6761), so nothing here can reach a real
+// host. The outbound URL guard refuses loopback, so instead of a local server
+// the tests stub fetch, and stub the guard's DNS lookup with an address from
+// the discard-only prefix (RFC 6666), which the guard allows.
+const HOOK_URL = "http://log-sink.invalid/hook";
 
 // Answers each request with the next queued reply (200 once the queue is
-// empty) and returns the request bodies. The real fetch comes back when the
-// test ends.
+// empty) and returns the request bodies. The real fetch and DNS lookup come
+// back when the test ends.
 function stubFetch(t: TestContext, replies: Reply[]): string[] {
+    t.mock.method(dns.promises, "lookup", async () => [
+        { address: "100::1", family: 6 }
+    ]);
     const bodies: string[] = [];
     t.mock.method(
         globalThis,
         "fetch",
-        async (_input: unknown, init?: RequestInit) => {
+        async (input: unknown, init?: RequestInit) => {
+            assert.equal(String(input), HOOK_URL);
             bodies.push(String(init?.body ?? ""));
             const reply = replies.shift() ?? { status: 200 };
             return new Response(null, {
