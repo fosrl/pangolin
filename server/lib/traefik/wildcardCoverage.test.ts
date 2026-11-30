@@ -1,42 +1,42 @@
-import { assertEquals } from "@test/assert";
-import { isDomainCoveredByWildcard } from "./TraefikConfigManager";
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { isDomainCoveredByWildcard } from "./wildcardCoverage";
 
-function runTests() {
-    console.log("Running wildcard domain coverage tests...");
-
+test("wildcard domain coverage", () => {
     // Test case 1: Basic wildcard certificate at example.com
     const basicWildcardCerts = new Map([
         ["example.com", { exists: true, wildcard: true }]
     ]);
 
     // Should match first-level subdomains
-    assertEquals(
+    assert.equal(
         isDomainCoveredByWildcard("level1.example.com", basicWildcardCerts),
         true,
         "Wildcard cert at example.com should match level1.example.com"
     );
 
-    assertEquals(
+    assert.equal(
         isDomainCoveredByWildcard("api.example.com", basicWildcardCerts),
         true,
         "Wildcard cert at example.com should match api.example.com"
     );
 
-    assertEquals(
+    assert.equal(
         isDomainCoveredByWildcard("www.example.com", basicWildcardCerts),
         true,
         "Wildcard cert at example.com should match www.example.com"
     );
 
-    // Should match the root domain (exact match)
-    assertEquals(
+    // A *.example.com cert does not cover the apex. Callers look the apex up
+    // in the certificate state directly.
+    assert.equal(
         isDomainCoveredByWildcard("example.com", basicWildcardCerts),
-        true,
-        "Wildcard cert at example.com should match example.com itself"
+        false,
+        "Wildcard cert at example.com should NOT match example.com itself"
     );
 
     // Should NOT match second-level subdomains
-    assertEquals(
+    assert.equal(
         isDomainCoveredByWildcard(
             "level2.level1.example.com",
             basicWildcardCerts
@@ -45,7 +45,7 @@ function runTests() {
         "Wildcard cert at example.com should NOT match level2.level1.example.com"
     );
 
-    assertEquals(
+    assert.equal(
         isDomainCoveredByWildcard(
             "deep.nested.subdomain.example.com",
             basicWildcardCerts
@@ -55,13 +55,13 @@ function runTests() {
     );
 
     // Should NOT match different domains
-    assertEquals(
+    assert.equal(
         isDomainCoveredByWildcard("test.otherdomain.com", basicWildcardCerts),
         false,
         "Wildcard cert at example.com should NOT match test.otherdomain.com"
     );
 
-    assertEquals(
+    assert.equal(
         isDomainCoveredByWildcard("notexample.com", basicWildcardCerts),
         false,
         "Wildcard cert at example.com should NOT match notexample.com"
@@ -74,25 +74,25 @@ function runTests() {
         ["api.service.net", { exists: true, wildcard: true }]
     ]);
 
-    assertEquals(
+    assert.equal(
         isDomainCoveredByWildcard("app.example.com", multipleWildcardCerts),
         true,
         "Should match subdomain of first wildcard cert"
     );
 
-    assertEquals(
+    assert.equal(
         isDomainCoveredByWildcard("staging.test.org", multipleWildcardCerts),
         true,
         "Should match subdomain of second wildcard cert"
     );
 
-    assertEquals(
+    assert.equal(
         isDomainCoveredByWildcard("v1.api.service.net", multipleWildcardCerts),
         true,
         "Should match subdomain of third wildcard cert"
     );
 
-    assertEquals(
+    assert.equal(
         isDomainCoveredByWildcard(
             "deep.nested.api.service.net",
             multipleWildcardCerts
@@ -101,24 +101,14 @@ function runTests() {
         "Should NOT match multi-level subdomain of third wildcard cert"
     );
 
-    // Test exact domain matches for multiple certs
-    assertEquals(
-        isDomainCoveredByWildcard("example.com", multipleWildcardCerts),
-        true,
-        "Should match exact domain of first wildcard cert"
-    );
-
-    assertEquals(
-        isDomainCoveredByWildcard("test.org", multipleWildcardCerts),
-        true,
-        "Should match exact domain of second wildcard cert"
-    );
-
-    assertEquals(
-        isDomainCoveredByWildcard("api.service.net", multipleWildcardCerts),
-        true,
-        "Should match exact domain of third wildcard cert"
-    );
+    // None of them cover their own apex
+    for (const apex of ["example.com", "test.org", "api.service.net"]) {
+        assert.equal(
+            isDomainCoveredByWildcard(apex, multipleWildcardCerts),
+            false,
+            `Should NOT match the apex ${apex}`
+        );
+    }
 
     // Test case 3: Non-wildcard certificates (should not match anything)
     const nonWildcardCerts = new Map([
@@ -126,13 +116,13 @@ function runTests() {
         ["specific.domain.com", { exists: true, wildcard: false }]
     ]);
 
-    assertEquals(
+    assert.equal(
         isDomainCoveredByWildcard("sub.example.com", nonWildcardCerts),
         false,
         "Non-wildcard cert should not match subdomains"
     );
 
-    assertEquals(
+    assert.equal(
         isDomainCoveredByWildcard("example.com", nonWildcardCerts),
         false,
         "Non-wildcard cert should not match even exact domain via this function"
@@ -144,7 +134,7 @@ function runTests() {
         ["missing.com", { exists: false, wildcard: true }]
     ]);
 
-    assertEquals(
+    assert.equal(
         isDomainCoveredByWildcard("sub.example.com", nonExistentCerts),
         false,
         "Non-existent wildcard cert should not match"
@@ -157,19 +147,19 @@ function runTests() {
         ["xn--e1afmkfd.xn--p1ai", { exists: true, wildcard: true }] // IDN domain
     ]);
 
-    assertEquals(
+    assert.equal(
         isDomainCoveredByWildcard("app.localhost", specialDomainCerts),
         true,
         "Should match subdomain of localhost wildcard"
     );
 
-    assertEquals(
+    assert.equal(
         isDomainCoveredByWildcard("test.127-0-0-1.nip.io", specialDomainCerts),
         true,
         "Should match subdomain of nip.io wildcard"
     );
 
-    assertEquals(
+    assert.equal(
         isDomainCoveredByWildcard(
             "sub.xn--e1afmkfd.xn--p1ai",
             specialDomainCerts
@@ -181,7 +171,7 @@ function runTests() {
     // Test case 6: Empty input and edge cases
     const emptyCerts = new Map();
 
-    assertEquals(
+    assert.equal(
         isDomainCoveredByWildcard("any.domain.com", emptyCerts),
         false,
         "Empty certificate map should not match any domain"
@@ -193,19 +183,19 @@ function runTests() {
         ["x.y.z", { exists: true, wildcard: true }]
     ]);
 
-    assertEquals(
+    assert.equal(
         isDomainCoveredByWildcard("b.a.com", singleCharCerts),
         true,
         "Should match single character subdomain"
     );
 
-    assertEquals(
+    assert.equal(
         isDomainCoveredByWildcard("w.x.y.z", singleCharCerts),
         true,
         "Should match single character subdomain of multi-part domain"
     );
 
-    assertEquals(
+    assert.equal(
         isDomainCoveredByWildcard("v.w.x.y.z", singleCharCerts),
         false,
         "Should NOT match multi-level subdomain of single char domain"
@@ -217,19 +207,19 @@ function runTests() {
         ["123.456.net", { exists: true, wildcard: true }]
     ]);
 
-    assertEquals(
+    assert.equal(
         isDomainCoveredByWildcard("staging.api-v2.service-1.com", numericCerts),
         true,
         "Should match subdomain with hyphens and numbers"
     );
 
-    assertEquals(
+    assert.equal(
         isDomainCoveredByWildcard("test.123.456.net", numericCerts),
         true,
         "Should match subdomain with numeric components"
     );
 
-    assertEquals(
+    assert.equal(
         isDomainCoveredByWildcard(
             "deep.staging.api-v2.service-1.com",
             numericCerts
@@ -237,14 +227,4 @@ function runTests() {
         false,
         "Should NOT match multi-level subdomain with hyphens and numbers"
     );
-
-    console.log("All wildcard domain coverage tests passed!");
-}
-
-// Run all tests
-try {
-    runTests();
-} catch (error) {
-    console.error("Test failed:", error);
-    process.exit(1);
-}
+});

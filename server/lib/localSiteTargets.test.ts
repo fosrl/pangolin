@@ -1,8 +1,8 @@
-import { assertEquals } from "@test/assert";
+import { test } from "node:test";
+import assert from "node:assert/strict";
 import { localSiteTargetError } from "./localSiteTargets";
 
-function testLocalSiteTargets() {
-    console.log("Running localSiteTargetError tests...");
+test("localSiteTargetError", () => {
     const blocked = [
         "127.0.0.1",
         "127.1.2.3",
@@ -24,7 +24,7 @@ function testLocalSiteTargets() {
         "0x7f000001"
     ];
     for (const t of blocked) {
-        assertEquals(localSiteTargetError(t) !== null, true, `${t} is blocked`);
+        assert.equal(localSiteTargetError(t) !== null, true, `${t} is blocked`);
     }
     const allowed = [
         "10.0.0.5",
@@ -38,14 +38,6 @@ function testLocalSiteTargets() {
         "fd00::5"
     ];
     for (const t of allowed) {
-        assertEquals(localSiteTargetError(t), null, `${t} is allowed`);
+        assert.equal(localSiteTargetError(t), null, `${t} is allowed`);
     }
-}
-
-try {
-    testLocalSiteTargets();
-    console.log("All localSiteTargetError tests passed!");
-} catch (error) {
-    console.error("Test failed:", error);
-    process.exit(1);
-}
+});

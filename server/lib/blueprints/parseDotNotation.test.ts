@@ -1,9 +1,9 @@
-import { assertEquals } from "@test/assert";
+import { test } from "node:test";
+import assert from "node:assert/strict";
 import { setNestedProperty } from "./parseDotNotation";
 import { processContainerLabels } from "./parseDockerContainers";
 
-function testPrototypePollutionBlocked() {
-    console.log("Running Docker label prototype pollution test...");
+test("Docker label prototype pollution", () => {
     const paths = [
         "resources.__proto__.polluted.orgId",
         "resources.app.__proto__.polluted",
@@ -13,7 +13,7 @@ function testPrototypePollutionBlocked() {
     ];
     for (const path of paths) {
         setNestedProperty({}, path, "x");
-        assertEquals(
+        assert.equal(
             ({} as any).polluted,
             undefined,
             `${path} does not reach Object.prototype`
@@ -37,7 +37,7 @@ function testPrototypePollutionBlocked() {
             }
         }
     ]);
-    assertEquals(
+    assert.equal(
         ({} as any).apiKeyOrg,
         undefined,
         "container labels cannot set Object.prototype.apiKeyOrg"
@@ -45,17 +45,9 @@ function testPrototypePollutionBlocked() {
 
     const ok: any = {};
     setNestedProperty(ok, "resources.app.targets[0].port", "80");
-    assertEquals(
+    assert.equal(
         ok.resources.app.targets[0].port,
         80,
         "normal paths still work"
     );
-}
-
-try {
-    testPrototypePollutionBlocked();
-    console.log("All parseDotNotation tests passed!");
-} catch (error) {
-    console.error("Test failed:", error);
-    process.exit(1);
-}
+});
