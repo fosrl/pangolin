@@ -3603,6 +3603,7 @@
     "httpDestEnableBodyTemplate": "Povolit vlastní šablonu těla",
     "httpDestBodyTemplateLabel": "Šablona těla (JSON)",
     "httpDestBodyTemplateHint": "Použijte šablonové proměnné pro referenční pole události ve vašem užitečném zatížení.",
+    "httpDestBodyTemplateFieldsHint": "{event} and {timestamp} are text, so put them inside quotes. {data} inserts the whole event as a JSON object, so do not quote it. To use one field of the event inside text, such as a Discord embed, put the field name in double braces inside quotes, for example {example}.",
     "httpDestPayloadFormatTitle": "Formát datového zatížení",
     "httpDestPayloadFormatDescription": "Jak jsou události serializovány v každém žádajícím subjektu.",
     "httpDestFormatJsonArrayTitle": "JSON pole",
