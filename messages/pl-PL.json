@@ -3603,6 +3603,7 @@
     "httpDestEnableBodyTemplate": "Włącz niestandardowy szablon ciała",
     "httpDestBodyTemplateLabel": "Szablon ciała (JSON)",
     "httpDestBodyTemplateHint": "Użyj zmiennych szablonu do odniesienia pól zdarzeń w twoim payloadzie.",
+    "httpDestBodyTemplateFieldsHint": "{event} and {timestamp} are text, so put them inside quotes. {data} inserts the whole event as a JSON object, so do not quote it. To use one field of the event inside text, such as a Discord embed, put the field name in double braces inside quotes, for example {example}.",
     "httpDestPayloadFormatTitle": "Format obciążenia",
     "httpDestPayloadFormatDescription": "Jak zdarzenia są serializowane w każdym organie żądania.",
     "httpDestFormatJsonArrayTitle": "Tablica JSON",
