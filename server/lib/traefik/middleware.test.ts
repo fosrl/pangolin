@@ -1,55 +1,54 @@
-import { assertEquals } from "../../../test/assert";
+import { test } from "node:test";
+import assert from "node:assert/strict";
 import { rewriteRequestPath } from "./middleware";
 
-function runTests() {
-    console.log("Running rewriteRequestPath tests...");
-
+test("rewriteRequestPath", () => {
     // no rewrite configured
-    assertEquals(
+    assert.equal(
         rewriteRequestPath("/a/b", "/a", "prefix", null, null),
         "/a/b",
         "no rewrite type"
     );
 
     // exact rewrite
-    assertEquals(
+    assert.equal(
         rewriteRequestPath("/old", "/old", "exact", "/new", "exact"),
         "/new",
         "exact -> exact"
     );
-    assertEquals(
+    assert.equal(
         rewriteRequestPath("/old/x", "/old", "exact", "/new", "exact"),
         "/old/x",
         "exact rewrite only on exact match"
     );
-    assertEquals(
+    assert.equal(
         rewriteRequestPath("/old", "/old", "exact", "new", "exact"),
         "/new",
         "leading slash added to rewrite"
     );
-    assertEquals(
+    assert.equal(
         rewriteRequestPath("/anything", null, null, "/new", "exact"),
         "/new",
         "no match path + exact rewrite replaces path"
     );
 
     // prefix rewrite
-    assertEquals(
+    assert.equal(
         rewriteRequestPath("/old/a/b", "/old", "prefix", "/new", "prefix"),
         "/new/a/b",
         "prefix -> prefix keeps rest"
     );
-    assertEquals(
+    assert.equal(
         rewriteRequestPath("/old", "/old", "prefix", "/new", "prefix"),
         "/new",
         "prefix -> prefix bare"
     );
-    assertEquals(
+    assert.equal(
         rewriteRequestPath("/old", "/old", "exact", "/new", "prefix"),
         "/new",
         "exact -> prefix"
     );
-    assertEquals(
+    assert.equal(
         rewriteRequestPath(
             "/api/v1/users",
             "^/api/v1/(.*)",
@@ -62,7 +61,7 @@ function runTests() {
     );
 
     // regex rewrite
-    assertEquals(
+    assert.equal(
         rewriteRequestPath(
             "/blog/2020/post",
             "^/blog/(\\d+)/(.*)$",
@@ -73,62 +72,53 @@ function runTests() {
         "/archive/post-2020",
         "regex -> regex"
     );
-    assertEquals(
+    assert.equal(
         rewriteRequestPath("/old/x", "/old", "prefix", "/new$1", "regex"),
         "/new/x",
         "prefix -> regex has (.*) capture"
     );
-    assertEquals(
+    assert.equal(
         rewriteRequestPath("/old", "/old", "exact", "/new", "regex"),
         "/new",
         "exact -> regex"
     );
 
     // stripPrefix
-    assertEquals(
+    assert.equal(
         rewriteRequestPath("/old/a", "/old", "prefix", null, "stripPrefix"),
         "/a",
         "stripPrefix"
     );
-    assertEquals(
+    assert.equal(
         rewriteRequestPath("/old", "/old", "prefix", null, "stripPrefix"),
         "/",
         "stripPrefix to root"
     );
-    assertEquals(
+    assert.equal(
         rewriteRequestPath("/old/a", "/old", "prefix", "/new", "stripPrefix"),
         "/new/a",
         "stripPrefix + addPrefix"
     );
-    assertEquals(
+    assert.equal(
         rewriteRequestPath("/old", "/old", "exact", null, "stripPrefix"),
         "/",
         "stripPrefix exact"
     );
     // Same result the replacePathRegex middleware produces for this config
     // (regex `^/old` -> `/`), quirky double slash included.
-    assertEquals(
+    assert.equal(
         rewriteRequestPath("/old/a", "^/old", "regex", null, "stripPrefix"),
         "//a",
         "stripPrefix regex mirrors Traefik"
     );
-    assertEquals(
+    assert.equal(
         rewriteRequestPath("/old/a", "^/old/", "regex", null, "stripPrefix"),
         "/a",
         "stripPrefix regex with trailing slash"
     );
-    assertEquals(
+    assert.equal(
         rewriteRequestPath("/a/b", null, null, null, "stripPrefix"),
         "/a/b",
         "stripPrefix without match path is a no-op"
     );
-
-    console.log("All rewriteRequestPath tests passed!");
-}
-
-try {
-    runTests();
-} catch (error) {
-    console.error("Test failed:", error);
-    process.exit(1);
-}
+});

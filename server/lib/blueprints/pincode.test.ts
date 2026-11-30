@@ -1,32 +1,30 @@
-import "@server/extendZod";
-import { assertEquals } from "@test/assert";
+import { test } from "node:test";
+import assert from "node:assert/strict";
 import { convertValue, setNestedProperty } from "./parseDotNotation";
 import { processContainerLabels } from "./parseDockerContainers";
 import { AuthSchema, ResourcePolicySchema } from "./types";
 
-function testResourcePincode() {
-    console.log("Running resource blueprint pincode test...");
-    assertEquals(
+test("resource blueprint pincode", () => {
+    assert.equal(
         AuthSchema.parse({ pincode: "012345" }).pincode,
         "012345",
         "a PIN with a leading zero is accepted as a string"
     );
-    assertEquals(
+    assert.equal(
         AuthSchema.parse({ pincode: 123456 }).pincode,
         "123456",
         "a numeric PIN is still accepted"
     );
     for (const pincode of ["12345", "1234567", "12a456", 12345, 1234567]) {
-        assertEquals(
+        assert.equal(
             AuthSchema.safeParse({ pincode }).success,
             false,
             `${JSON.stringify(pincode)} is not a 6-digit PIN`
         );
     }
-}
+});
 
-function testResourcePolicyPincode() {
-    console.log("Running resource policy blueprint pincode test...");
+test("resource policy blueprint pincode", () => {
     for (const [pincode, expected] of [
         ["012345", "012345"],
         [123456, "123456"]
@@ -35,31 +33,29 @@ function testResourcePolicyPincode() {
             name: "policy",
             pincode
         });
-        assertEquals(
+        assert.equal(
             parsed.success && parsed.data.pincode,
             expected,
             `policy pincode ${JSON.stringify(pincode)} is accepted`
         );
     }
-}
+});
 
-function testDockerLabelPincode() {
-    console.log("Running Docker label pincode test...");
-    assertEquals(convertValue("012345"), "012345", "leading zeros survive");
-    assertEquals(convertValue("123456"), 123456, "plain numbers convert");
-    assertEquals(convertValue("0"), 0, "zero converts");
+test("Docker label pincode", () => {
+    assert.equal(convertValue("012345"), "012345", "leading zeros survive");
+    assert.equal(convertValue("123456"), 123456, "plain numbers convert");
+    assert.equal(convertValue("0"), 0, "zero converts");
 
     const labels: any = {};
     setNestedProperty(labels, "resources.app.auth.pincode", "012345");
-    assertEquals(
+    assert.equal(
         AuthSchema.parse(labels.resources.app.auth).pincode,
         "012345",
         "a leading-zero PIN from a Docker label round-trips"
     );
-}
+});
 
-function testDockerLabelPrototypePollution() {
-    console.log("Running Docker label prototype pollution test...");
+test("Docker label prototype pollution", () => {
     const bad = [
         "resources.__proto__.userOrg.userId",
         "resources.app.__proto__.polluted",
@@ -73,23 +69,23 @@ function testDockerLabelPrototypePollution() {
     ];
     for (const path of bad) {
         const labels: any = Object.create(null);
-        assertEquals(
+        assert.equal(
             setNestedProperty(labels, path, "x"),
             false,
             `${path} is rejected`
         );
-        assertEquals(
+        assert.equal(
             Object.keys(labels).length,
             0,
             `${path} leaves the object untouched`
         );
     }
-    assertEquals(
+    assert.equal(
         ({} as any).userOrg,
         undefined,
         "Object.prototype.userOrg is not set"
     );
-    assertEquals(
+    assert.equal(
         ({} as any).polluted,
         undefined,
         "Object.prototype.polluted is not set"
@@ -114,9 +110,9 @@ function testDockerLabelPrototypePollution() {
             }
         }
     ] as any);
-    assertEquals(({} as any).userOrg, undefined, "no pollution via parser");
-    assertEquals(({} as any).actionIds, undefined, "no pollution via parser");
-    assertEquals(
+    assert.equal(({} as any).userOrg, undefined, "no pollution via parser");
+    assert.equal(({} as any).actionIds, undefined, "no pollution via parser");
+    assert.equal(
         result["proxy-resources"].app.name,
         "ok",
         "valid labels in the same container still apply"
@@ -128,15 +124,4 @@ function testDockerLabelPrototypePollution() {
         { state: "running", labels: null },
         null
     ] as any);
-}
-
-try {
-    testResourcePincode();
-    testResourcePolicyPincode();
-    testDockerLabelPincode();
-    testDockerLabelPrototypePollution();
-    console.log("All blueprint pincode tests passed!");
-} catch (error) {
-    console.error("Test failed:", error);
-    process.exit(1);
-}
+});
