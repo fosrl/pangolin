@@ -11,9 +11,8 @@
  * This file is not licensed under the AGPLv3.
  */
 
-// Run with: npx tsx server/private/lib/logStreaming/providers/HttpLogDestination.template.test.ts
-
-import { assertEquals } from "@test/assert";
+import { test, type TestContext } from "node:test";
+import assert from "node:assert/strict";
 import { HttpLogDestination, renderDataField } from "./HttpLogDestination";
 import type { HttpConfig, LogEvent } from "../types";
 
@@ -22,21 +21,30 @@ import type { HttpConfig, LogEvent } from "../types";
 // local server. An IP literal keeps the guard from doing a DNS lookup.
 const HOOK_URL = "http://93.184.215.14/hook";
 
-// Replaces global fetch for the duration of `fn`, recording each request body.
-async function withStubbedFetch<T>(
-    fn: (bodies: string[]) => Promise<T>
-): Promise<T> {
-    const realFetch = globalThis.fetch;
+// Replaces global fetch until the test ends and returns the request bodies.
+function stubFetch(t: TestContext): string[] {
     const bodies: string[] = [];
-    globalThis.fetch = (async (_input: unknown, init?: RequestInit) => {
-        bodies.push(String(init?.body ?? ""));
-        return new Response(null, { status: 204 });
-    }) as typeof fetch;
-    try {
-        return await fn(bodies);
-    } finally {
-        globalThis.fetch = realFetch;
-    }
+    t.mock.method(
+        globalThis,
+        "fetch",
+        async (_input: unknown, init?: RequestInit) => {
+            bodies.push(String(init?.body ?? ""));
+            return new Response(null, { status: 204 });
+        }
+    );
+    return bodies;
+}
+
+function makeDestination(bodyTemplate: string, url = HOOK_URL) {
+    return new HttpLogDestination({
+        name: "test",
+        url,
+        authType: "none",
+        headers: [],
+        format: "json_single",
+        useBodyTemplate: true,
+        bodyTemplate
+    } as HttpConfig);
 }
 
 // A request-log row, shaped like the ones LogStreamingManager streams.
@@ -62,26 +70,18 @@ const requestEvent: LogEvent = {
 
 // Sends one event through a json_single destination using `template` and
 // returns the parsed body that would have been posted.
-async function render(template: string): Promise<unknown> {
-    return withStubbedFetch(async (bodies) => {
-        const dest = new HttpLogDestination({
-            name: "test",
-            url: HOOK_URL,
-            authType: "none",
-            headers: [],
-            format: "json_single",
-            useBodyTemplate: true,
-            bodyTemplate: template
-        } as HttpConfig);
-        await dest.send([requestEvent]);
-        assertEquals(bodies.length, 1, "one request per event");
-        return JSON.parse(bodies[0]);
-    });
+async function render(t: TestContext, template: string): Promise<any> {
+    const bodies = stubFetch(t);
+    await makeDestination(template).send([requestEvent]);
+    assert.equal(bodies.length, 1, "one request per event");
+    return JSON.parse(bodies[0]);
 }
 
-async function testDiscordStyleTemplate() {
-    // The kind of template from #4129: single fields inside quoted strings.
-    const body = (await render(`{
+test("single fields expand inside quoted strings (Discord-style template)", async (t) => {
+    // The kind of template from #4129
+    const body = await render(
+        t,
+        `{
         "content": "Pangolin {{event}} in {{orgId}}",
         "embeds": [{
             "title": "{{timestamp}}",
@@ -93,142 +93,74 @@ async function testDiscordStyleTemplate() {
                 { "name": "Headers", "value": "{{headers}}" }
             ]
         }]
-    }`)) as any;
-
-    assertEquals(typeof body, "object", "body should be a JSON object");
-    assertEquals(
-        body.content,
-        "Pangolin request in org-1",
-        "{{orgId}} expands inside a quoted string"
+    }`
     );
+
+    assert.equal(body.content, "Pangolin request in org-1");
     const embed = body.embeds[0];
-    assertEquals(
+    assert.equal(
         embed.title,
         "2023-11-14T22:13:20.000Z",
         "{{timestamp}} stays the ISO event time, not the row's epoch column"
     );
-    assertEquals(
+    assert.equal(
         embed.description,
         'GET /api/"quoted"\\path',
-        "string fields are escaped so quotes and backslashes survive"
+        "quotes and backslashes survive"
     );
-    assertEquals(embed.fields[0].value, "100", "numbers render as text");
-    assertEquals(embed.fields[1].value, "true", "booleans render as text");
-    assertEquals(embed.fields[2].value, "", "null renders as empty text");
-    assertEquals(
-        embed.fields[3].value,
-        '{"x-a":"1"}',
-        "objects render as their JSON text"
+    assert.deepEqual(
+        embed.fields.map((f: { value: string }) => f.value),
+        ["100", "true", "", '{"x-a":"1"}']
     );
-}
+});
 
-async function testUnquotedScalarsAndRawData() {
-    const body = (await render(
+test("unquoted scalars keep their type and {{data}} is the raw row", async (t) => {
+    const body = await render(
+        t,
         `{ "reason": {{reason}}, "tls": {{tls}}, "payload": {{data}} }`
-    )) as any;
-    assertEquals(body.reason, 100, "unquoted numbers stay numbers");
-    assertEquals(body.tls, true, "unquoted booleans stay booleans");
-    assertEquals(
-        body.payload.path,
-        requestEvent.data.path,
-        "{{data}} keeps string values intact"
     );
-    assertEquals(
-        body.payload.timestamp,
-        1_700_000_000,
-        "{{data}} still inserts the raw row"
-    );
-}
+    assert.equal(body.reason, 100);
+    assert.equal(body.tls, true);
+    assert.equal(body.payload.path, requestEvent.data.path);
+    assert.equal(body.payload.timestamp, 1_700_000_000);
+});
 
-async function testNoReExpansionAndUnknownPlaceholders() {
-    const body = (await render(
+test("values are not expanded again and unknown placeholders stay as-is", async (t) => {
+    const body = await render(
+        t,
         `{ "note": "{{note}}", "missing": "{{doesNotExist}}" }`
-    )) as any;
-    assertEquals(
-        body.note,
-        "contains {{event}} literally",
-        "placeholders inside a value are not expanded again"
     );
-    assertEquals(
-        body.missing,
-        "{{doesNotExist}}",
-        "placeholders that name no field are left as-is"
-    );
-}
+    assert.equal(body.note, "contains {{event}} literally");
+    assert.equal(body.missing, "{{doesNotExist}}");
+});
 
-async function testExistingTemplateUnchanged() {
-    // The example template shown in the destination form.
-    const body = (await render(
+test("the example template from the destination form is unchanged", async (t) => {
+    const body = await render(
+        t,
         `{ "event": "{{event}}", "timestamp": "{{timestamp}}", "data": {{data}} }`
-    )) as any;
-    assertEquals(body.event, "request", "{{event}} is the log type");
-    assertEquals(
-        body.timestamp,
-        "2023-11-14T22:13:20.000Z",
-        "{{timestamp}} is the ISO event time"
     );
-    assertEquals(
-        JSON.stringify(body.data),
-        JSON.stringify(requestEvent.data),
-        "{{data}} is the whole row"
-    );
-}
-
-async function testOutboundGuardStillApplies() {
-    // Templating must not bypass the outbound URL guard.
-    await withStubbedFetch(async (bodies) => {
-        const dest = new HttpLogDestination({
-            name: "test",
-            url: "http://127.0.0.1:9/hook",
-            authType: "none",
-            headers: [],
-            format: "json_single",
-            useBodyTemplate: true,
-            bodyTemplate: `{ "org": "{{orgId}}" }`
-        } as HttpConfig);
-        let failed = false;
-        try {
-            await dest.send([requestEvent]);
-        } catch {
-            failed = true;
-        }
-        assertEquals(failed, true, "a loopback destination is refused");
-        assertEquals(bodies.length, 0, "nothing is posted to it");
+    assert.deepEqual(body, {
+        event: "request",
+        timestamp: "2023-11-14T22:13:20.000Z",
+        data: requestEvent.data
     });
-}
+});
 
-function testRenderDataField() {
-    assertEquals(
-        renderDataField('a"b\n'),
-        'a\\"b\\n',
-        "strings are JSON-escaped"
+test("templating doesn't bypass the outbound URL guard", async (t) => {
+    const bodies = stubFetch(t);
+    await assert.rejects(
+        makeDestination(
+            `{ "org": "{{orgId}}" }`,
+            "http://127.0.0.1:9/hook"
+        ).send([requestEvent])
     );
-    assertEquals(renderDataField(0), "0", "zero is not treated as empty");
-    assertEquals(
-        renderDataField(false),
-        "false",
-        "false is not treated as empty"
-    );
-    assertEquals(renderDataField(undefined), "", "undefined is empty");
-    assertEquals(
-        renderDataField([1, "x"]),
-        '[1,\\"x\\"]',
-        "arrays become escaped JSON text"
-    );
-}
+    assert.equal(bodies.length, 0, "nothing is posted to loopback");
+});
 
-async function runTests() {
-    console.log("Running HttpLogDestination template tests...");
-    await testDiscordStyleTemplate();
-    await testUnquotedScalarsAndRawData();
-    await testNoReExpansionAndUnknownPlaceholders();
-    await testExistingTemplateUnchanged();
-    await testOutboundGuardStillApplies();
-    testRenderDataField();
-    console.log("All HttpLogDestination template tests passed!");
-}
-
-runTests().catch((err) => {
-    console.error("Test failed:", err);
-    process.exit(1);
+test("renderDataField JSON-escapes values for use inside a string", () => {
+    assert.equal(renderDataField('a"b\n'), 'a\\"b\\n');
+    assert.equal(renderDataField(0), "0", "zero is not treated as empty");
+    assert.equal(renderDataField(false), "false");
+    assert.equal(renderDataField(undefined), "");
+    assert.equal(renderDataField([1, "x"]), '[1,\\"x\\"]');
 });
