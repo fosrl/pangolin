@@ -3603,6 +3603,7 @@
     "httpDestEnableBodyTemplate": "Aktiver egendefinert meldingsmal",
     "httpDestBodyTemplateLabel": "Kroppsmal (JSON)",
     "httpDestBodyTemplateHint": "Bruk designmal variabler for å referere til eventfelt i din betaling.",
+    "httpDestBodyTemplateFieldsHint": "{event} and {timestamp} are text, so put them inside quotes. {data} inserts the whole event as a JSON object, so do not quote it. To use one field of the event inside text, such as a Discord embed, put the field name in double braces inside quotes, for example {example}.",
     "httpDestPayloadFormatTitle": "Mål format",
     "httpDestPayloadFormatDescription": "Hvordan blir hendelser serialisert inn i hver forespørselsorgan.",
     "httpDestFormatJsonArrayTitle": "JSON liste",
