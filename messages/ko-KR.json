@@ -3603,6 +3603,7 @@
     "httpDestEnableBodyTemplate": "사용자 정의 본문 템플릿 활성화",
     "httpDestBodyTemplateLabel": "본문 템플릿 (JSON)",
     "httpDestBodyTemplateHint": "템플릿 변수를 사용하여 페이로드에서 이벤트 필드를 참조하세요.",
+    "httpDestBodyTemplateFieldsHint": "{event} and {timestamp} are text, so put them inside quotes. {data} inserts the whole event as a JSON object, so do not quote it. To use one field of the event inside text, such as a Discord embed, put the field name in double braces inside quotes, for example {example}.",
     "httpDestPayloadFormatTitle": "페이로드 형식",
     "httpDestPayloadFormatDescription": "각 요청 본문에 이벤트가 시리얼라이즈되는 방식입니다.",
     "httpDestFormatJsonArrayTitle": "JSON 배열",
