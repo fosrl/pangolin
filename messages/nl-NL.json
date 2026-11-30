@@ -3603,6 +3603,7 @@
     "httpDestEnableBodyTemplate": "Aangepaste lichaam sjabloon inschakelen",
     "httpDestBodyTemplateLabel": "Body sjabloon (JSON)",
     "httpDestBodyTemplateHint": "Gebruik sjabloonvariabelen om te verwijzen naar gebeurtenisvelden in uw payload.",
+    "httpDestBodyTemplateFieldsHint": "{event} and {timestamp} are text, so put them inside quotes. {data} inserts the whole event as a JSON object, so do not quote it. To use one field of the event inside text, such as a Discord embed, put the field name in double braces inside quotes, for example {example}.",
     "httpDestPayloadFormatTitle": "Payload formaat",
     "httpDestPayloadFormatDescription": "Hoe evenementen worden geserialiseerd in elk verzoeklichaam.",
     "httpDestFormatJsonArrayTitle": "JSON matrix",
