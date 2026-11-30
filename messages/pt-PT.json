@@ -3603,6 +3603,7 @@
     "httpDestEnableBodyTemplate": "Ativar modelo personalizado de corpo",
     "httpDestBodyTemplateLabel": "Modelo de corpo (JSON)",
     "httpDestBodyTemplateHint": "Use variáveis de template para referenciar campos de evento em seu payload.",
+    "httpDestBodyTemplateFieldsHint": "{event} and {timestamp} are text, so put them inside quotes. {data} inserts the whole event as a JSON object, so do not quote it. To use one field of the event inside text, such as a Discord embed, put the field name in double braces inside quotes, for example {example}.",
     "httpDestPayloadFormatTitle": "Formato de carga",
     "httpDestPayloadFormatDescription": "Como os eventos são serializados em cada corpo do pedido.",
     "httpDestFormatJsonArrayTitle": "Matriz JSON",
