@@ -3603,6 +3603,7 @@
     "httpDestEnableBodyTemplate": "启用自定义实体模板",
     "httpDestBodyTemplateLabel": "身体模板 (JSON)",
     "httpDestBodyTemplateHint": "将模板变量用于您有效载荷中的参考事件字段。",
+    "httpDestBodyTemplateFieldsHint": "{event} and {timestamp} are text, so put them inside quotes. {data} inserts the whole event as a JSON object, so do not quote it. To use one field of the event inside text, such as a Discord embed, put the field name in double braces inside quotes, for example {example}.",
     "httpDestPayloadFormatTitle": "有效载荷格式",
     "httpDestPayloadFormatDescription": "事件如何序列化为每个请求实体。",
     "httpDestFormatJsonArrayTitle": "JSON 数组",
