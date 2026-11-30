@@ -12,17 +12,23 @@
  */
 
 import { test, type TestContext } from "node:test";
+import dns from "node:dns";
 import assert from "node:assert/strict";
 import { HttpLogDestination, renderDataField } from "./HttpLogDestination";
 import type { HttpConfig, LogEvent } from "../types";
 
-// The destination must point at a public address: the outbound URL guard
-// always refuses loopback, so these tests stub fetch instead of running a
-// local server. An IP literal keeps the guard from doing a DNS lookup.
+// `.invalid` can never resolve (RFC 6761), so nothing here can reach a real
+// host. The outbound URL guard refuses loopback, so instead of a local server
+// the tests stub fetch, and stub the guard's DNS lookup with an address from
+// the discard-only prefix (RFC 6666), which the guard allows.
 const HOOK_URL = "http://log-sink.invalid/hook";
 
-// Replaces global fetch until the test ends and returns the request bodies.
+// Replaces global fetch and the guard's DNS lookup until the test ends and
+// returns the request bodies.
 function stubFetch(t: TestContext): string[] {
+    t.mock.method(dns.promises, "lookup", async () => [
+        { address: "100::1", family: 6 }
+    ]);
     const bodies: string[] = [];
     t.mock.method(
         globalThis,
