@@ -116,5 +116,5 @@ with gateways that are still running the old version.
 ## Tests
 
 `server/private/wsGateway/gateway.test.ts` runs the gateway and bridge against a
-real Redis. The instructions are at the top of the file. Like other tests under
-`server/private`, `npm test` doesn't pick it up.
+real Redis. The instructions are at the top of the file. `npm test` includes it
+but skips every test unless `WS_GATEWAY_TEST_REDIS_PORT` is set.

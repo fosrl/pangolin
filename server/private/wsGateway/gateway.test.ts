@@ -15,10 +15,12 @@
 //
 //   docker run -d --name ws-gw-test -p 16399:6379 redis:latest
 //   WS_GATEWAY_TEST_REDIS_PORT=16399 WS_GATEWAY_TEST_REDIS_CONTAINER=ws-gw-test \
-//       npx tsx server/private/wsGateway/gateway.test.ts
+//       npm run test:file -- server/private/wsGateway/gateway.test.ts
 //
-// The Redis is flushed. WS_GATEWAY_TEST_REDIS_CONTAINER is optional and enables
-// the tests that restart it.
+// Without WS_GATEWAY_TEST_REDIS_PORT the tests are skipped. The Redis is
+// flushed before each test, so never point it at one you care about.
+// WS_GATEWAY_TEST_REDIS_CONTAINER is optional and enables the tests that
+// restart it.
 
 import { execFileSync } from "child_process";
 import { createHash, randomUUID } from "crypto";
@@ -26,7 +28,8 @@ import net from "net";
 import zlib from "zlib";
 import Redis from "ioredis";
 import { WebSocket } from "ws";
-import { assertEquals } from "@test/assert";
+import { after, before, beforeEach, test as nodeTest } from "node:test";
+import assert from "node:assert/strict";
 import { BridgeHandlers, WsGatewayBridge } from "./bridge";
 import { WsGateway } from "./gateway";
 import { AUTH_STREAM, INBOUND_STREAM, presenceKey } from "./protocol";
@@ -146,17 +149,40 @@ async function expectRejected(promise: Promise<unknown>, status: string) {
     try {
         await promise;
     } catch (error) {
-        assertEquals((error as Error).message, status, "connection rejected");
+        assert.equal((error as Error).message, status, "connection rejected");
         return;
     }
     throw new Error(`Expected ${status}`);
 }
 
-const tests: [string, () => Promise<void>][] = [];
+const skip = redisPort ? false : "set WS_GATEWAY_TEST_REDIS_PORT to run";
 const test = (name: string, run: () => Promise<void>) =>
-    tests.push([name, run]);
+    nodeTest(name, { skip }, run);
 
 let redis: Redis;
+
+before(() => {
+    if (!redisPort) return;
+    redis = new Redis({
+        ...redisOptions,
+        // Matches the regional Redis client the bridge is given in production
+        commandTimeout: 5000,
+        maxRetriesPerRequest: 50,
+        enableReadyCheck: false
+    });
+    redis.on("error", () => {});
+});
+
+beforeEach(async () => {
+    if (!redisPort) return;
+    await waitFor(() => redis.status === "ready", "Redis");
+    await redis.flushall();
+    await sleep(20);
+});
+
+after(() => {
+    redis?.disconnect();
+});
 
 test("authenticates devices without putting their tokens in Redis", async () => {
     const pangolin = startPangolin(redis);
@@ -176,12 +202,12 @@ test("authenticates devices without putting their tokens in Redis", async () => 
     await sleep(50);
     monitor.disconnect();
 
-    assertEquals(
+    assert.equal(
         seen.some((line) => line.includes("good-token")),
         false,
         "raw token never reaches Redis"
     );
-    assertEquals(
+    assert.equal(
         seen.some((line) => line.includes(hash("good-token"))),
         true,
         "token hash does"
@@ -230,7 +256,7 @@ test("a device resetting its connection during auth doesn't crash the gateway", 
         socket.on("error", reject);
     });
     await sleep(200);
-    assertEquals(
+    assert.equal(
         (await fetch(`http://127.0.0.1:${port}/healthz`)).status,
         200,
         "gateway still up"
@@ -247,18 +273,18 @@ test("carries frames both ways, text and gzipped", async () => {
     device.ws.send("hello");
     device.ws.send(zlib.gzipSync("zipped"), { binary: true });
     await waitFor(() => pangolin.frames.length === 2, "frames");
-    assertEquals(pangolin.frames[0].clientId, "newt-1", "sender");
-    assertEquals(pangolin.frames[0].text, "hello", "text frame");
-    assertEquals(pangolin.frames[1].text, "zipped", "binary frame");
+    assert.equal(pangolin.frames[0].clientId, "newt-1", "sender");
+    assert.equal(pangolin.frames[0].text, "hello", "text frame");
+    assert.equal(pangolin.frames[1].text, "zipped", "binary frame");
 
     const delivered = await pangolin.bridge.deliver([
         { clientId: "newt-1", data: "reply", isBinary: false },
         { clientId: "newt-1", data: zlib.gzipSync("big"), isBinary: true },
         { clientId: "not-connected", data: "x", isBinary: false }
     ]);
-    assertEquals(delivered.join(), "true,true,false", "presence decides");
+    assert.equal(delivered.join(), "true,true,false", "presence decides");
     await waitFor(() => device.received.length === 2, "replies");
-    assertEquals(device.received.join(), "reply,big", "replies in order");
+    assert.equal(device.received.join(), "reply,big", "replies in order");
 
     device.ws.close();
     await pangolin.bridge.stop();
@@ -279,12 +305,12 @@ test("a Pangolin restart keeps sockets open and loses no frames", async () => {
         device.ws.send(`during-${i}`);
     }
     await sleep(100);
-    assertEquals(device.ws.readyState, WebSocket.OPEN, "socket stays open");
-    assertEquals(first.frames.length, 1, "nothing consumed while down");
+    assert.equal(device.ws.readyState, WebSocket.OPEN, "socket stays open");
+    assert.equal(first.frames.length, 1, "nothing consumed while down");
 
     const second = startPangolin(redis);
     await waitFor(() => second.frames.length === 500, "queued frames");
-    assertEquals(
+    assert.equal(
         new Set(second.frames.map((frame) => frame.text)).size,
         500,
         "each frame exactly once"
@@ -326,7 +352,7 @@ test("frames from a Pangolin that died mid-handling go to another", async () => 
 
     const survivor = startPangolin(redis);
     await waitFor(() => survivor.frames.length === 1, "frame to be claimed");
-    assertEquals(survivor.frames[0].text, "in-flight", "claimed frame");
+    assert.equal(survivor.frames[0].text, "in-flight", "claimed frame");
 
     device.ws.close();
     await survivor.bridge.stop();
@@ -355,8 +381,8 @@ test("a slow handler on a live Pangolin isn't claimed by another", async () => {
     await waitFor(() => handled + other.frames.length === 1, "frame");
     if (handled === 1) {
         await sleep(800);
-        assertEquals(other.frames.length, 0, "not claimed while in progress");
-        assertEquals(handled, 1, "not run twice");
+        assert.equal(other.frames.length, 0, "not claimed while in progress");
+        assert.equal(handled, 1, "not run twice");
     }
     finish();
 
@@ -384,7 +410,7 @@ test("frames too old to matter are dropped", async () => {
         async () => (await redis.xlen(INBOUND_STREAM)) === 0,
         "stale frame to be removed"
     );
-    assertEquals(pangolin.frames.length, 0, "stale frame not handled");
+    assert.equal(pangolin.frames.length, 0, "stale frame not handled");
     await pangolin.bridge.stop();
 });
 
@@ -414,12 +440,12 @@ test("each gateway delivers only to its own sockets, and each frame once", async
         "delivery"
     );
     await sleep(100);
-    assertEquals(deviceA.received.join(), "for-a", "gateway a");
-    assertEquals(deviceB.received.join(), "for-b", "gateway b");
+    assert.equal(deviceA.received.join(), "for-a", "gateway a");
+    assert.equal(deviceB.received.join(), "for-b", "gateway b");
 
     await pangolin.bridge.broadcast("client-a", "all", false);
     await waitFor(() => deviceB.received.length === 2, "broadcast");
-    assertEquals(deviceA.received.length, 1, "excluded client skipped");
+    assert.equal(deviceA.received.length, 1, "excluded client skipped");
 
     await pangolin.bridge.disconnect("client-b");
     await waitFor(() => deviceB.closeCode === 1000, "disconnect");
@@ -427,7 +453,7 @@ test("each gateway delivers only to its own sockets, and each frame once", async
         async () => (await redis.exists(presenceKey("client-b"))) === 0,
         "presence removal"
     );
-    assertEquals(
+    assert.equal(
         await redis.exists(presenceKey("client-a")),
         1,
         "other client unaffected"
@@ -455,7 +481,7 @@ test("a late close doesn't hide a client that already reconnected", async () => 
     const [delivered] = await pangolin.bridge.deliver([
         { clientId: "client-a", data: "still-here", isBinary: false }
     ]);
-    assertEquals(delivered, true, "presence survives the old close");
+    assert.equal(delivered, true, "presence survives the old close");
     await waitFor(() => newSocket.received.length === 1, "delivery");
 
     newSocket.ws.close();
@@ -472,7 +498,7 @@ test("one Pangolin in a region claims a cross-region forward", async () => {
         b.bridge.claimForward("message-1"),
         a.bridge.claimForward("message-1")
     ]);
-    assertEquals(claims.filter(Boolean).length, 1, "single winner");
+    assert.equal(claims.filter(Boolean).length, 1, "single winner");
     await a.bridge.stop();
     await b.bridge.stop();
 });
@@ -486,7 +512,7 @@ test("reports live sites and reaps sockets that stop answering", async () => {
     const olm = await connect(port, "olm-token", "&clientType=olm");
 
     await waitFor(() => pangolin.sites.includes(42), "site liveness");
-    assertEquals(gateway.connectionCount, 2, "both sockets stay connected");
+    assert.equal(gateway.connectionCount, 2, "both sockets stay connected");
 
     // Stop answering pings, like a device that lost its network
     (newt.ws as any)._socket.pause();
@@ -498,7 +524,7 @@ test("reports live sites and reaps sockets that stop answering", async () => {
 
     pangolin.sites.length = 0;
     await sleep(350);
-    assertEquals(pangolin.sites.includes(42), false, "site no longer reported");
+    assert.equal(pangolin.sites.includes(42), false, "site no longer reported");
 
     newt.ws.terminate();
     olm.ws.close();
@@ -513,15 +539,15 @@ test("draining closes sockets cleanly and fails health checks", async () => {
     const device = await connect(port, "token");
 
     const healthy = await fetch(`http://127.0.0.1:${port}/healthz`);
-    assertEquals(healthy.status, 200, "healthy before draining");
+    assert.equal(healthy.status, 200, "healthy before draining");
 
     const stopping = gateway.stop();
     const draining = await fetch(`http://127.0.0.1:${port}/healthz`);
-    assertEquals(draining.status, 503, "unhealthy while draining");
+    assert.equal(draining.status, 503, "unhealthy while draining");
     await stopping;
 
     await waitFor(() => device.closeCode === 1001, "close code");
-    assertEquals(
+    assert.equal(
         await redis.exists(presenceKey("newt-1")),
         0,
         "presence removed"
@@ -544,7 +570,7 @@ if (redisContainer) {
             device.ws.send(`during-${i}`);
         }
         await sleep(500);
-        assertEquals(device.ws.readyState, WebSocket.OPEN, "socket stays open");
+        assert.equal(device.ws.readyState, WebSocket.OPEN, "socket stays open");
         docker("unpause", redisContainer);
 
         await waitFor(
@@ -567,7 +593,7 @@ if (redisContainer) {
         await waitFor(() => redis.status === "ready", "Redis to come back");
         await sleep(1500);
 
-        assertEquals(device.ws.readyState, WebSocket.OPEN, "socket stays open");
+        assert.equal(device.ws.readyState, WebSocket.OPEN, "socket stays open");
         device.ws.send("after-restart");
         await waitFor(
             () => pangolin.frames.length === 1,
@@ -584,40 +610,3 @@ if (redisContainer) {
         await gateway.stop();
     });
 }
-
-async function main() {
-    if (!redisPort) {
-        console.log("Skipped: set WS_GATEWAY_TEST_REDIS_PORT");
-        return;
-    }
-
-    redis = new Redis({
-        ...redisOptions,
-        // Matches the regional Redis client the bridge is given in production
-        commandTimeout: 5000,
-        maxRetriesPerRequest: 50,
-        enableReadyCheck: false
-    });
-    redis.on("error", () => {});
-
-    let failed = 0;
-    for (const [name, run] of tests) {
-        await waitFor(() => redis.status === "ready", "Redis");
-        await redis.flushall();
-        await sleep(20);
-        const started = Date.now();
-        try {
-            await run();
-            console.log(`ok    ${name} (${Date.now() - started}ms)`);
-        } catch (error) {
-            failed++;
-            console.log(`FAIL  ${name}\n      ${(error as Error).message}`);
-        }
-    }
-
-    redis.disconnect();
-    console.log(`\n${tests.length - failed}/${tests.length} passed`);
-    process.exit(failed > 0 ? 1 : 0);
-}
-
-main();

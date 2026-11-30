@@ -1,7 +1,7 @@
 import { sha256 } from "@oslojs/crypto/sha2";
 import { encodeHexLowerCase } from "@oslojs/encoding";
 import { currentFingerprint, db, fingerprintSnapshots, Olm } from "@server/db";
-import { calculateCutoffTimestamp } from "@server/lib/cleanupLogs";
+import { calculateCutoffTimestamp } from "@server/lib/logRetention";
 import { desc, eq, lt } from "drizzle-orm";
 
 function fingerprintSnapshotHash(fingerprint: any, postures: any): string {

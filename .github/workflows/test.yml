@@ -48,7 +48,9 @@ jobs:
       - name: Test with tsc
         run: npx tsc --noEmit
 
-      - name: Run unit tests
+      # Tests read and write the database created by db:push above; they
+      # never create one themselves (see docs/testing.md).
+      - name: Run tests
         run: npm test
 
       - name: Start app in background

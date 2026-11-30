@@ -33,6 +33,29 @@ export function encodePath(path: string | null | undefined): string {
     });
 }
 
+/**
+ * Key that groups targets sharing a resource and the same path and rewrite
+ * config into one Traefik router/service. The path goes through encodePath so
+ * "/a/b" and "/a-b" get different keys.
+ */
+export function targetMapKey(
+    resourceId: number,
+    path: string | null | undefined,
+    pathMatchType: string | null | undefined,
+    rewritePath: string | null | undefined,
+    rewritePathType: string | null | undefined
+): string {
+    const pathKey = [
+        encodePath(path),
+        pathMatchType || "",
+        rewritePath || "",
+        rewritePathType || ""
+    ]
+        .filter(Boolean)
+        .join("-");
+    return [resourceId, pathKey].filter(Boolean).join("-");
+}
+
 export function validatePathRewriteConfig(
     path: string | null,
     pathMatchType: string | null,

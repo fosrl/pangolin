@@ -1,5 +1,5 @@
-import "@server/extendZod";
-import { assertEqualsObj } from "@test/assert";
+import { test } from "node:test";
+import assert from "node:assert/strict";
 import {
     buildHttpLoadBalancerServers,
     buildLoadBalancingStrategy,
@@ -27,7 +27,7 @@ function makeTarget(ip: string, siteType: string): TargetWithSite {
     };
 }
 
-function runTests() {
+test("builds load balancer servers and strategy", () => {
     const ipCases = [
         { ip: "2001:db8::1", host: "[2001:db8::1]" },
         { ip: "192.0.2.1", host: "192.0.2.1" }
@@ -39,12 +39,12 @@ function runTests() {
 
     for (const { ip, host } of cases) {
         const target = makeTarget(ip, "local");
-        assertEqualsObj(
+        assert.deepEqual(
             buildHttpLoadBalancerServers([target]),
             [{ url: `http://${host}:8080` }],
             `Local HTTP target ${ip} should format its endpoint`
         );
-        assertEqualsObj(
+        assert.deepEqual(
             buildTcpUdpLoadBalancerServers([target]),
             [{ address: `${host}:8080` }],
             `Local TCP/UDP target ${ip} should format its endpoint`
@@ -55,37 +55,33 @@ function runTests() {
         const target = makeTarget("backend.example.com", "newt");
         target.site.subnet = `${ip}/${ip.includes(":") ? 128 : 32}`;
 
-        assertEqualsObj(
+        assert.deepEqual(
             buildHttpLoadBalancerServers([target]),
             [{ url: `http://${host}:9000` }],
             "Newt HTTP target should use the subnet endpoint and internal port"
         );
-        assertEqualsObj(
+        assert.deepEqual(
             buildTcpUdpLoadBalancerServers([target]),
             [{ address: `${host}:9000` }],
             "Newt TCP/UDP target should use the subnet endpoint and internal port"
         );
     }
 
-    assertEqualsObj(
+    assert.deepEqual(
         buildLoadBalancingStrategy("wrr"),
         {},
         "Default wrr strategy should be omitted"
     );
-    assertEqualsObj(
+    assert.deepEqual(
         buildLoadBalancingStrategy(null),
         {},
         "Missing strategy should be omitted"
     );
     for (const strategy of ["p2c", "hrw", "leasttime"]) {
-        assertEqualsObj(
+        assert.deepEqual(
             buildLoadBalancingStrategy(strategy),
             { strategy },
             `${strategy} strategy should be emitted`
         );
     }
-
-    console.log("All load balancer endpoint tests passed!");
-}
-
-runTests();
+});

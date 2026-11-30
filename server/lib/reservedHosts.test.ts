@@ -1,8 +1,8 @@
-import { assertEquals } from "@test/assert";
+import { test } from "node:test";
+import assert from "node:assert/strict";
 import { hostCovers } from "./reservedHosts";
 
-function testHostCovers() {
-    console.log("Running hostCovers tests...");
+test("hostCovers", () => {
     const cases: [string, string, boolean][] = [
         ["app.example.com", "app.example.com", true],
         ["App.Example.com", "app.example.com", true],
@@ -15,18 +15,10 @@ function testHostCovers() {
         ["*.app.example.com", "app.example.com", false]
     ];
     for (const [host, candidate, expected] of cases) {
-        assertEquals(
+        assert.equal(
             hostCovers(host, candidate),
             expected,
             `${host} covers ${candidate}`
         );
     }
-}
-
-try {
-    testHostCovers();
-    console.log("All reservedHosts tests passed!");
-} catch (error) {
-    console.error("Test failed:", error);
-    process.exit(1);
-}
+});

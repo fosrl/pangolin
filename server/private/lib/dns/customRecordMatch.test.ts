@@ -12,7 +12,8 @@
  */
 
 import { matchCustomRecords } from "./customRecordMatch";
-import { assertEquals } from "@test/assert";
+import { test } from "node:test";
+import assert from "node:assert/strict";
 
 const zone = "example.com";
 
@@ -52,134 +53,116 @@ function exists(name: string) {
     return matchCustomRecords(zoneRecords, name, zone).nameExists;
 }
 
-function testExactMatches() {
-    console.log("Running exact match tests...");
-
-    assertEquals(
+test("exact match", () => {
+    assert.equal(
         names("example.com"),
         "example.com/A,example.com/MX",
         "apex returns all its records"
     );
-    assertEquals(
+    assert.equal(
         names("coder.example.com"),
         "coder.example.com/A",
         "an exact name is never answered by its child wildcard"
     );
-    assertEquals(
+    assert.equal(
         names("Coder.Example.Com."),
         "coder.example.com/A",
         "names are matched case-insensitively and without a trailing dot"
     );
-    assertEquals(
+    assert.equal(
         names("*.coder.example.com"),
         "*.coder.example.com/A",
         "the wildcard owner name itself matches literally"
     );
-}
+});
 
-function testWildcards() {
-    console.log("Running wildcard tests...");
-
-    assertEquals(
+test("wildcard", () => {
+    assert.equal(
         names("foo.coder.example.com"),
         "*.coder.example.com/A",
         "single-label name below a wildcard"
     );
-    assertEquals(
+    assert.equal(
         names("bar.baz.coder.example.com"),
         "*.coder.example.com/A",
         "multi-label name below a wildcard (RFC 4592)"
     );
-    assertEquals(
+    assert.equal(
         names("a.b.c.coder.example.com"),
         "*.coder.example.com/A",
         "deeply nested name below a wildcard"
     );
-    assertEquals(
+    assert.equal(
         names("other.nested.coder.example.com"),
         "",
         "an existing intermediate name blocks the wildcard above it"
     );
-    assertEquals(
+    assert.equal(
         exists("other.nested.coder.example.com"),
         false,
         "a blocked name is NXDOMAIN"
     );
-    assertEquals(
+    assert.equal(
         names("a.b.x.svc.example.com"),
         "*.x.svc.example.com/TXT",
         "the closest wildcard wins over one further up"
     );
-    assertEquals(
+    assert.equal(
         names("q.svc.example.com"),
         "*.svc.example.com/A",
         "a sibling of a nested wildcard uses the outer one"
     );
-    assertEquals(
+    assert.equal(
         names("unknown.example.com"),
         "",
         "no wildcard at the apex means nothing matches"
     );
-    assertEquals(
+    assert.equal(
         exists("unknown.example.com"),
         false,
         "an unknown name is NXDOMAIN"
     );
-}
+});
 
-function testEmptyNonTerminals() {
-    console.log("Running empty non-terminal tests...");
-
-    assertEquals(
+test("empty non-terminal", () => {
+    assert.equal(
         names("_tcp.example.com"),
         "",
         "an empty non-terminal has no records"
     );
-    assertEquals(
+    assert.equal(
         exists("_tcp.example.com"),
         true,
         "an empty non-terminal exists (NODATA, not NXDOMAIN)"
     );
-    assertEquals(
+    assert.equal(
         names("nested.coder.example.com"),
         "",
         "an empty non-terminal is not answered by the wildcard above it"
     );
-    assertEquals(
+    assert.equal(
         exists("nested.coder.example.com"),
         true,
         "an empty non-terminal under a wildcard still exists"
     );
-    assertEquals(
-        exists("svc.example.com"),
-        true,
-        "a wildcard's parent exists"
-    );
-    assertEquals(
+    assert.equal(exists("svc.example.com"), true, "a wildcard's parent exists");
+    assert.equal(
         exists("x.svc.example.com"),
         true,
         "a nested wildcard's parent exists"
     );
-}
+});
 
-function testOutsideZone() {
-    console.log("Running out-of-zone tests...");
-
-    assertEquals(
+test("out-of-zone", () => {
+    assert.equal(
         names("example.org"),
         "",
         "names outside the zone never match"
     );
-    assertEquals(
+    assert.equal(
         names("notexample.com"),
         "",
         "a name that merely ends with the zone string does not match"
     );
-    assertEquals(exists("com"), false, "the zone's parent does not exist");
-}
-
-testExactMatches();
-testWildcards();
-testEmptyNonTerminals();
-testOutsideZone();
-console.log("All custom record match tests passed");
+    assert.equal(exists("com"), false, "the zone's parent does not exist");
+});
