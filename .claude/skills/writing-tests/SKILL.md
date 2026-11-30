@@ -26,8 +26,10 @@ Read `docs/testing.md` before writing a test. Key rules:
 - Don't run code that rewrites rows across the whole database in a way that
   depends on test-only config. Test the decision as a pure function instead
   (`server/setup/copyInConfig.test.ts`).
-- Tests that need Redis or Docker read an env var and pass
-  `{ skip: "set X to run" }` when it isn't set.
+- No skipped tests. A test that needs Redis or Docker is an integration test:
+  name it `<name>.itest.ts` (run by `npm run test:integration`, not
+  `npm test`), throw at the top if its env vars are missing, and add the
+  service to CI. See `server/private/wsGateway/gateway.itest.ts`.
 - After touching `#dynamic` imports or moving code, run `npm test` under both
   `npm run set:oss` and `npm run set:enterprise`, then switch back to the
   build you started on.

@@ -63,4 +63,4 @@ to the detailed docs so you don't have to search for where things live.
 - `npm run dev` runs the API server (tsx watch). The Next app is served by the same process.
 - `npx tsc --noEmit` type-checks. The active build and DB driver come from `tsconfig.json` and `server/build.ts` / `server/db/index.ts`, which are gitignored and **generated** by `npm run set:{oss,enterprise,saas}` and `npm run set:{sqlite,pg}`. Switch builds with those scripts instead of editing the files by hand. Type-check under both `set:oss` and `set:enterprise` when you touch `#dynamic` code.
 - `npm run format` / `npm run format:check` run Prettier (4-space indent).
-- `npm test` runs the tests (needs `npm run dev:setup` done first). `npm run test:file -- <path>` runs one file.
+- `npm test` runs the tests (needs `npm run dev:setup` done first). `npm run test:file -- <path>` runs one file. `npm run test:integration` runs the `*.itest.ts` tests that need Redis (see `docs/testing.md`).

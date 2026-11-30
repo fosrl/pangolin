@@ -34,7 +34,8 @@
         "translations:prune": "node scripts/check-translations.mjs --write",
         "test": "tsx --test --test-concurrency=1 --test-force-exit --import ./test/setup.ts \"server/**/*.test.ts\" \"src/**/*.test.ts\"",
         "test:watch": "tsx --test --test-concurrency=1 --test-force-exit --import ./test/setup.ts --watch \"server/**/*.test.ts\" \"src/**/*.test.ts\"",
-        "test:file": "tsx --test --test-concurrency=1 --test-force-exit --import ./test/setup.ts"
+        "test:file": "tsx --test --test-concurrency=1 --test-force-exit --import ./test/setup.ts",
+        "test:integration": "tsx --test --test-concurrency=1 --test-force-exit --import ./test/setup.ts \"server/**/*.itest.ts\""
     },
     "dependencies": {
         "@asteasolutions/zod-to-openapi": "9.1.0",

@@ -12,15 +12,14 @@
  */
 
 // Runs the real gateway and bridge against a real Redis, with real sockets.
+// It's an integration test (`.itest.ts`), so `npm test` doesn't pick it up:
 //
-//   docker run -d --name ws-gw-test -p 16399:6379 redis:latest
+//   docker run -d --name ws-gw-test -p 16399:6379 redis:7-alpine
 //   WS_GATEWAY_TEST_REDIS_PORT=16399 WS_GATEWAY_TEST_REDIS_CONTAINER=ws-gw-test \
-//       npm run test:file -- server/private/wsGateway/gateway.test.ts
+//       npm run test:integration
 //
-// Without WS_GATEWAY_TEST_REDIS_PORT the tests are skipped. The Redis is
-// flushed before each test, so never point it at one you care about.
-// WS_GATEWAY_TEST_REDIS_CONTAINER is optional and enables the tests that
-// restart it.
+// The Redis is flushed before each test, so never point it at one you care
+// about. The container name is used to pause and restart Redis.
 
 import { execFileSync } from "child_process";
 import { createHash, randomUUID } from "crypto";
@@ -28,14 +27,19 @@ import net from "net";
 import zlib from "zlib";
 import Redis from "ioredis";
 import { WebSocket } from "ws";
-import { after, before, beforeEach, test as nodeTest } from "node:test";
+import { after, before, beforeEach, test } from "node:test";
 import assert from "node:assert/strict";
 import { BridgeHandlers, WsGatewayBridge } from "./bridge";
 import { WsGateway } from "./gateway";
 import { AUTH_STREAM, INBOUND_STREAM, presenceKey } from "./protocol";
 
 const redisPort = Number(process.env.WS_GATEWAY_TEST_REDIS_PORT);
-const redisContainer = process.env.WS_GATEWAY_TEST_REDIS_CONTAINER;
+const redisContainer = process.env.WS_GATEWAY_TEST_REDIS_CONTAINER!;
+if (!redisPort || !redisContainer) {
+    throw new Error(
+        "Set WS_GATEWAY_TEST_REDIS_PORT and WS_GATEWAY_TEST_REDIS_CONTAINER (see the top of this file)"
+    );
+}
 const redisOptions = { host: "127.0.0.1", port: redisPort };
 
 const quiet = { info() {}, warn() {}, error() {} };
@@ -155,14 +159,9 @@ async function expectRejected(promise: Promise<unknown>, status: string) {
     throw new Error(`Expected ${status}`);
 }
 
-const skip = redisPort ? false : "set WS_GATEWAY_TEST_REDIS_PORT to run";
-const test = (name: string, run: () => Promise<void>) =>
-    nodeTest(name, { skip }, run);
-
 let redis: Redis;
 
 before(() => {
-    if (!redisPort) return;
     redis = new Redis({
         ...redisOptions,
         // Matches the regional Redis client the bridge is given in production
@@ -174,7 +173,6 @@ before(() => {
 });
 
 beforeEach(async () => {
-    if (!redisPort) return;
     await waitFor(() => redis.status === "ready", "Redis");
     await redis.flushall();
     await sleep(20);
@@ -555,58 +553,50 @@ test("draining closes sockets cleanly and fails health checks", async () => {
     await pangolin.bridge.stop();
 });
 
-if (redisContainer) {
-    const docker = (...args: string[]) =>
-        execFileSync("docker", args, { stdio: "ignore" });
+const docker = (...args: string[]) =>
+    execFileSync("docker", args, { stdio: "ignore" });
 
-    test("frames sent during a Redis blip aren't lost", async () => {
-        const pangolin = startPangolin(redis);
-        const { gateway, port } = await startGateway();
-        addDevice("token", "newt-1");
-        const device = await connect(port, "token");
+test("frames sent during a Redis blip aren't lost", async () => {
+    const pangolin = startPangolin(redis);
+    const { gateway, port } = await startGateway();
+    addDevice("token", "newt-1");
+    const device = await connect(port, "token");
 
-        docker("pause", redisContainer);
-        for (let i = 0; i < 100; i++) {
-            device.ws.send(`during-${i}`);
-        }
-        await sleep(500);
-        assert.equal(device.ws.readyState, WebSocket.OPEN, "socket stays open");
-        docker("unpause", redisContainer);
+    docker("pause", redisContainer);
+    for (let i = 0; i < 100; i++) {
+        device.ws.send(`during-${i}`);
+    }
+    await sleep(500);
+    assert.equal(device.ws.readyState, WebSocket.OPEN, "socket stays open");
+    docker("unpause", redisContainer);
 
-        await waitFor(
-            () => pangolin.frames.length === 100,
-            "frames after blip"
-        );
+    await waitFor(() => pangolin.frames.length === 100, "frames after blip");
 
-        device.ws.close();
-        await pangolin.bridge.stop();
-        await gateway.stop();
-    });
+    device.ws.close();
+    await pangolin.bridge.stop();
+    await gateway.stop();
+});
 
-    test("recovers from Redis restarting without its data", async () => {
-        const pangolin = startPangolin(redis);
-        const { gateway, port } = await startGateway();
-        addDevice("token", "newt-1");
-        const device = await connect(port, "token");
+test("recovers from Redis restarting without its data", async () => {
+    const pangolin = startPangolin(redis);
+    const { gateway, port } = await startGateway();
+    addDevice("token", "newt-1");
+    const device = await connect(port, "token");
 
-        docker("restart", "--time", "0", redisContainer);
-        await waitFor(() => redis.status === "ready", "Redis to come back");
-        await sleep(1500);
+    docker("restart", "--time", "0", redisContainer);
+    await waitFor(() => redis.status === "ready", "Redis to come back");
+    await sleep(1500);
 
-        assert.equal(device.ws.readyState, WebSocket.OPEN, "socket stays open");
-        device.ws.send("after-restart");
-        await waitFor(
-            () => pangolin.frames.length === 1,
-            "frame after restart"
-        );
+    assert.equal(device.ws.readyState, WebSocket.OPEN, "socket stays open");
+    device.ws.send("after-restart");
+    await waitFor(() => pangolin.frames.length === 1, "frame after restart");
 
-        // New devices can still connect, which needs the auth group back too
-        addDevice("second", "newt-2");
-        const second = await connect(port, "second");
+    // New devices can still connect, which needs the auth group back too
+    addDevice("second", "newt-2");
+    const second = await connect(port, "second");
 
-        second.ws.close();
-        device.ws.close();
-        await pangolin.bridge.stop();
-        await gateway.stop();
-    });
-}
+    second.ws.close();
+    device.ws.close();
+    await pangolin.bridge.stop();
+    await gateway.stop();
+});

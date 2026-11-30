@@ -115,6 +115,7 @@ with gateways that are still running the old version.
 
 ## Tests
 
-`server/private/wsGateway/gateway.test.ts` runs the gateway and bridge against a
-real Redis. The instructions are at the top of the file. `npm test` includes it
-but skips every test unless `WS_GATEWAY_TEST_REDIS_PORT` is set.
+`server/private/wsGateway/gateway.itest.ts` runs the gateway and bridge against
+a real Redis. It's an integration test, so `npm test` leaves it out; run it
+with `npm run test:integration` (instructions at the top of the file). CI runs
+it against a Redis container.

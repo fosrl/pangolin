@@ -11,6 +11,7 @@ npm test                                         # every server/**/*.test.ts and
 npm run test:file -- server/lib/ip.test.ts       # one or more files
 npm run test:file -- --test-name-pattern="CIDR" server/lib/ip.test.ts
 npm run test:watch
+npm run test:integration                         # *.itest.ts, need Redis etc. (see below)
 ```
 
 Run them from the repo root. They need the same setup as `npm run dev`:
@@ -25,7 +26,8 @@ share one database. The whole suite takes a few seconds.
 timers started by app modules don't hang the run.
 
 CI (`.github/workflows/test.yml`) runs `npm test` on the OSS build with SQLite,
-after `db:generate` and `db:push`.
+after `db:generate` and `db:push`, then starts a Redis container and runs
+`npm run test:integration`.
 
 ## Writing a test
 
@@ -56,9 +58,17 @@ test("a wildcard covers one level of subdomain", () => {
   results and sets the exit code.
 - Use `{ timeout: ms }` on a test that could hang, and `t.after()` or the
   `before`/`after` hooks to close servers and sockets you open.
-- For a test that needs something CI doesn't have (Redis, Docker), read the
-  setting from an env var and pass `{ skip: "set FOO to run" }` when it is
-  missing. `server/private/wsGateway/gateway.test.ts` is the example.
+- Don't skip tests. `npm test` should report zero skipped.
+
+### Integration tests
+
+A test that needs an outside service (Redis, Docker) is an integration test.
+Name it `<name>.itest.ts` so `npm test` doesn't pick it up, and run it with
+`npm run test:integration`. Read the connection details from env vars and
+throw at the top of the file if they're missing, so a misconfigured run fails
+instead of skipping. Add the service to the integration step in
+`.github/workflows/test.yml`. `server/private/wsGateway/gateway.itest.ts` is
+the example.
 
 ### Import cycles
 

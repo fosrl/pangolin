@@ -53,6 +53,15 @@ jobs:
       - name: Run tests
         run: npm test
 
+      - name: Start Redis for integration tests
+        run: docker run -d --name ws-gw-test -p 16399:6379 redis:7-alpine
+
+      - name: Run integration tests
+        run: npm run test:integration
+        env:
+          WS_GATEWAY_TEST_REDIS_PORT: "16399"
+          WS_GATEWAY_TEST_REDIS_CONTAINER: ws-gw-test
+
       - name: Start app in background
         run: |
           nohup npm run dev > app.log 2>&1 &
