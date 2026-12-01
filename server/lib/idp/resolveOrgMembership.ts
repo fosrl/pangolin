@@ -163,7 +163,7 @@ export async function createRoles(
         )
     );
 
-    logger.info(
+    logger.debug(
         `IdP: created missing roles in org ${orgId}: ${createdRoles.map((r) => r.name).join(", ")}`
     );
 

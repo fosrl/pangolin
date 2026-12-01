@@ -124,7 +124,7 @@ export class AzureDirectorySyncProvider extends IDPAPIProvider {
         const groups = new Map<string, IDPGroup>();
 
         while (nextUrl) {
-            logger.info(`Fetching URL: ${nextUrl}`);
+            logger.debug(`Fetching URL: ${nextUrl}`);
             const res = await fetch(nextUrl, {
                 headers: {
                     Authorization: `Bearer ${token}`
@@ -434,11 +434,11 @@ export class AzureDirectorySyncProvider extends IDPAPIProvider {
                 : await cache.get<string>(cacheKey);
 
         if (cached) {
-            logger.info("Returning cached access token");
+            logger.debug("Returning cached access token");
             return cached;
         }
 
-        logger.info("Fetching fresh access token");
+        logger.debug("Fetching fresh access token");
         const key = config.getRawConfig().server.secret!;
 
         let clientId = "";
@@ -486,7 +486,7 @@ export class AzureDirectorySyncProvider extends IDPAPIProvider {
                 );
             }
 
-            logger.info(
+            logger.debug(
                 `Got new access token (expires in: ${tokenResponse.expires_in}s)`
             );
 
@@ -512,7 +512,7 @@ export class AzureDirectorySyncProvider extends IDPAPIProvider {
         const allUsers: MicrosoftGraphUser[] = [];
 
         while (nextUrl) {
-            logger.info(`Fetching URL: ${nextUrl}`);
+            logger.debug(`Fetching URL: ${nextUrl}`);
             const res = await fetch(nextUrl, {
                 headers: {
                     Authorization: `Bearer ${token}`
@@ -550,7 +550,7 @@ export class AzureDirectorySyncProvider extends IDPAPIProvider {
             }
         }
 
-        logger.info(`Fetched ${allUsers.length} users from Microsoft Graph`);
+        logger.debug(`Fetched ${allUsers.length} users from Microsoft Graph`);
         return {
             users: allUsers
         };
@@ -571,7 +571,7 @@ export class AzureDirectorySyncProvider extends IDPAPIProvider {
         const allGroups: MicrosoftGraphGroup[] = [];
 
         while (nextUrl) {
-            logger.info(`Fetching URL: ${nextUrl}`);
+            logger.debug(`Fetching URL: ${nextUrl}`);
 
             const res = await fetch(nextUrl, {
                 headers: {
@@ -619,7 +619,7 @@ export class AzureDirectorySyncProvider extends IDPAPIProvider {
             }
         }
 
-        logger.info(`Fetched ${allGroups.length} groups from Microsoft Graph`);
+        logger.debug(`Fetched ${allGroups.length} groups from Microsoft Graph`);
         return {
             groups: allGroups,
             deltaLink

@@ -387,11 +387,11 @@ export class GoogleDirectorySyncProvider extends IDPAPIProvider {
                 : await cache.get<string>(cacheKey);
 
         if (cached) {
-            logger.info("Returning cached access token");
+            logger.debug("Returning cached access token");
             return cached;
         }
 
-        logger.info("Fetching fresh access token");
+        logger.debug("Fetching fresh access token");
         const key = apiConfig.serviceAccountKey;
 
         const now = Math.floor(Date.now() / 1000);
@@ -444,7 +444,7 @@ export class GoogleDirectorySyncProvider extends IDPAPIProvider {
                 );
             }
 
-            logger.info(
+            logger.debug(
                 `Got new access token (expires in: ${tokenResponse.expires_in}s)`
             );
 
@@ -480,7 +480,7 @@ export class GoogleDirectorySyncProvider extends IDPAPIProvider {
                 pageUrl.searchParams.set("pageToken", pageToken);
             }
 
-            logger.info(`Fetching URL: ${pageUrl}`);
+            logger.debug(`Fetching URL: ${pageUrl}`);
             const res = await this.#fetchWithRetry(pageUrl, token);
 
             const body: any = await res.json().catch(() => ({}));
@@ -506,7 +506,7 @@ export class GoogleDirectorySyncProvider extends IDPAPIProvider {
             }
         } while (pageToken);
 
-        logger.info(`Fetched ${items.length} ${label} from Google Workspace`);
+        logger.debug(`Fetched ${items.length} ${label} from Google Workspace`);
         return items;
     }
 
