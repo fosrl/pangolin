@@ -122,7 +122,10 @@ export async function listOrgIdps(
 
         const [{ count }] = await db
             .select({ count: sql<number>`count(*)` })
-            .from(idp);
+            .from(idpOrg)
+            .innerJoin(idp, eq(idp.idpId, idpOrg.idpId))
+            .innerJoin(idpOidcConfig, eq(idpOidcConfig.idpId, idpOrg.idpId))
+            .where(eq(idpOrg.orgId, orgId));
 
         return response<ListOrgIdpsResponse>(res, {
             data: {
