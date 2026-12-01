@@ -40,11 +40,6 @@ export const ClientSchema = createSelectSchema(clients, {
         s.openapi({
             description: "Epoch seconds of the last ping from the client."
         }),
-    maxConnections: (s) =>
-        s.openapi({
-            description:
-                "Maximum number of simultaneous connections, when limited."
-        }),
     megabytesIn: (s) =>
         s.openapi({ description: "Megabytes received from the client." }),
     megabytesOut: (s) =>

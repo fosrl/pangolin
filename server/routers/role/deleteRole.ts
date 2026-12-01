@@ -211,8 +211,8 @@ export async function deleteRole(
         // Users who had the deleted role now hold the replacement role, and
         // machine clients lost it, so their devices need new blocklists.
         pushBlocklistForRoles(role[0].orgId, [newRoleId]);
-        for (const machineClient of machineClientsToRebuild) {
-            pushBlocklistForClient(machineClient.clientId);
+        for (const client of clientsToRebuild) {
+            pushBlocklistForClient(client.clientId);
         }
 
         return response(res, {

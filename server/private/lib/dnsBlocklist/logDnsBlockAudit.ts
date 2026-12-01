@@ -15,7 +15,7 @@ import { db, logsDb, dnsBlockLog, orgs } from "@server/db";
 import logger from "@server/logger";
 import { and, eq, lt } from "drizzle-orm";
 import cache from "#private/lib/cache";
-import { calculateCutoffTimestamp } from "@server/lib/cleanupLogs";
+import { calculateCutoffTimestamp } from "@server/lib/logRetention";
 
 // ---------------------------------------------------------------------------
 // Buffer / flush configuration
