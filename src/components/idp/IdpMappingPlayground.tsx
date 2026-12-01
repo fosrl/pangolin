@@ -115,13 +115,7 @@ export default function IdpMappingPlayground({
                             error: parsedClaims.error
                         })}
                     </p>
-                ) : (
-                    !claimsText.trim() && (
-                        <p className="text-sm text-muted-foreground">
-                            {t("idpPlaygroundClaimsHint")}
-                        </p>
-                    )
-                )}
+                ) : undefined}
             </div>
 
             {showOrgMapping && (
@@ -130,7 +124,6 @@ export default function IdpMappingPlayground({
                     <Input
                         id={`${id}-org`}
                         className="font-mono"
-                        placeholder="contains(groups, 'admins')"
                         value={orgMapping}
                         onChange={(e) => setOrgMapping(e.target.value)}
                     />
@@ -165,7 +158,6 @@ export default function IdpMappingPlayground({
                 <Input
                     id={`${id}-role`}
                     className="font-mono"
-                    placeholder="contains(groups, 'admins') && 'Admin' || 'Member'"
                     value={roleMapping}
                     onChange={(e) => setRoleMapping(e.target.value)}
                 />

@@ -65,7 +65,6 @@ export function OidcIdpProviderTypeSelect({ value, onTypeChange }: Props) {
                 value={value}
                 options={options}
                 onChange={onTypeChange}
-                cols={3}
             />
         </div>
     );

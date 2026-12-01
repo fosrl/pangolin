@@ -2,6 +2,8 @@
 
 import CopyTextBox from "@app/components/CopyTextBox";
 import {
+    SettingsFormCell,
+    SettingsFormGrid,
     SettingsSection,
     SettingsSectionBody,
     SettingsSectionDescription,
@@ -42,17 +44,30 @@ import type {
 import { AxiosResponse } from "axios";
 import { ExternalLink } from "lucide-react";
 import { useTranslations } from "next-intl";
-import { useCallback, useEffect, useRef, useState } from "react";
+import {
+    useCallback,
+    useEffect,
+    useRef,
+    useState,
+    type ReactNode
+} from "react";
 import { useForm } from "react-hook-form";
 import { z } from "zod";
 
 type IdpTestLinksSectionProps = {
+    /** Shown at the end of the card (e.g. the login claims setting). */
+    children?: ReactNode;
     /** `/idp/:idpId` or `/org/:orgId/idp/:idpId`. */
     apiBase: string;
+    /** Loaded server side: the list renders with the page, no first fetch. */
+    initialLinks?: IdpTestLinkListItem[];
     onViewResult: (view: {
+        linkId: string;
         label: string | null;
         result: OidcTestResult;
     }) => void;
+    /** A link was deleted (its result should stop showing). */
+    onLinkDeleted?: (linkId: string) => void;
 };
 
 const STATUS_VARIANT = {
@@ -75,14 +90,19 @@ const WHEN_LABEL = {
 
 /** Create single-use test links for other people, and open their results. */
 export default function IdpTestLinksSection({
+    children,
     apiBase,
-    onViewResult
+    initialLinks,
+    onViewResult,
+    onLinkDeleted
 }: IdpTestLinksSectionProps) {
     const t = useTranslations();
     const { env } = useEnvContext();
     const api = createApiClient({ env });
 
-    const [links, setLinks] = useState<IdpTestLinkListItem[]>([]);
+    const [links, setLinks] = useState<IdpTestLinkListItem[]>(
+        initialLinks ?? []
+    );
     const [creating, setCreating] = useState(false);
     const [createdUrl, setCreatedUrl] = useState<string | null>(null);
     const [busyLinkId, setBusyLinkId] = useState<string | null>(null);
@@ -101,8 +121,17 @@ export default function IdpTestLinksSection({
     // opens results as links complete, without the parent re-creating loadLinks
     const onViewResultRef = useRef(onViewResult);
     onViewResultRef.current = onViewResult;
-    // completed links already seen; null until the first load
-    const seenCompletedRef = useRef<Set<string> | null>(null);
+    // completed links already seen; null until the first load. With server data,
+    // the page already shows the newest result, so those count as seen
+    const seenCompletedRef = useRef<Set<string> | null>(
+        initialLinks
+            ? new Set(
+                  initialLinks
+                      .filter((l) => l.status === "completed")
+                      .map((l) => l.linkId)
+              )
+            : null
+    );
 
     const openResult = useCallback(
         async (linkId: string) => {
@@ -111,7 +140,7 @@ export default function IdpTestLinksSection({
             );
             const { result, label } = res.data.data;
             if (result) {
-                onViewResultRef.current({ label, result });
+                onViewResultRef.current({ linkId, label, result });
             }
         },
         // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -157,8 +186,11 @@ export default function IdpTestLinksSection({
         [apiBase, openResult]
     );
 
+    // without server data, load on mount (with it, polling and focus refresh it)
     useEffect(() => {
-        loadLinks();
+        if (!initialLinks) {
+            loadLinks();
+        }
     }, [loadLinks]);
 
     // pick up results when coming back from the tab where the link was opened
@@ -228,6 +260,7 @@ export default function IdpTestLinksSection({
         setBusyLinkId(link.linkId);
         try {
             await api.delete(`${apiBase}/oidc/test-links/${link.linkId}`);
+            onLinkDeleted?.(link.linkId);
             await loadLinks();
         } catch (e) {
             toast({
@@ -251,41 +284,45 @@ export default function IdpTestLinksSection({
                 </SettingsSectionDescription>
             </SettingsSectionHeader>
             <SettingsSectionBody>
-                <Form {...form}>
-                    <form
-                        id="idp-test-link-form"
-                        onSubmit={form.handleSubmit(onSubmit)}
-                        className="flex flex-col gap-2 sm:flex-row sm:items-end"
-                    >
-                        <FormField
-                            control={form.control}
-                            name="label"
-                            render={({ field }) => (
-                                <FormItem className="flex-1">
-                                    <FormLabel>
-                                        {t("idpTestLinkLabel")}
-                                    </FormLabel>
-                                    <FormControl>
-                                        <Input
-                                            {...field}
-                                            placeholder={t(
-                                                "idpTestLinkLabelPlaceholder"
-                                            )}
-                                        />
-                                    </FormControl>
-                                    <FormMessage />
-                                </FormItem>
-                            )}
-                        />
-                        <Button
-                            type="submit"
-                            loading={creating}
-                            disabled={creating}
-                        >
-                            {t("idpTestLinkCreate")}
-                        </Button>
-                    </form>
-                </Form>
+                <SettingsFormGrid>
+                    <SettingsFormCell span="half">
+                        <Form {...form}>
+                            <form
+                                id="idp-test-link-form"
+                                onSubmit={form.handleSubmit(onSubmit)}
+                                className="flex flex-col gap-2 sm:flex-row sm:items-end"
+                            >
+                                <FormField
+                                    control={form.control}
+                                    name="label"
+                                    render={({ field }) => (
+                                        <FormItem className="flex-1">
+                                            <FormLabel>
+                                                {t("idpTestLinkLabel")}
+                                            </FormLabel>
+                                            <FormControl>
+                                                <Input
+                                                    {...field}
+                                                    placeholder={t(
+                                                        "idpTestLinkLabelPlaceholder"
+                                                    )}
+                                                />
+                                            </FormControl>
+                                            <FormMessage />
+                                        </FormItem>
+                                    )}
+                                />
+                                <Button
+                                    type="submit"
+                                    loading={creating}
+                                    disabled={creating}
+                                >
+                                    {t("idpTestLinkCreate")}
+                                </Button>
+                            </form>
+                        </Form>
+                    </SettingsFormCell>
+                </SettingsFormGrid>
 
                 {createdUrl && (
                     <div className="space-y-2">
@@ -304,9 +341,6 @@ export default function IdpTestLinksSection({
                                     {t("idpTestLinkOpen")}
                                 </a>
                             </Button>
-                            <span className="text-xs text-muted-foreground">
-                                {t("idpTestLinkOpenHint")}
-                            </span>
                         </div>
                     </div>
                 )}
@@ -417,6 +451,7 @@ export default function IdpTestLinksSection({
                         </Table>
                     </div>
                 )}
+                {children}
             </SettingsSectionBody>
         </SettingsSection>
     );

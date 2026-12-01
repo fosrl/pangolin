@@ -28,6 +28,8 @@ export type SyncEntrySummary = {
     roles?: string[];
     /** Current roles, for "updateRoles" and "remove". */
     previousRoles?: string[];
+    /** The claims built from the directory user, what the mappings ran on (not for removals). */
+    claims?: object;
 };
 
 export type SyncCounts = {
@@ -205,6 +207,7 @@ function summarizeEntry(
             entry.membership.operation === "add" ||
             entry.membership.operation === "updateRoles"
                 ? entry.membership.roles.map((r) => r.name)
-                : undefined
+                : undefined,
+        claims: entry.claims
     };
 }

@@ -103,6 +103,8 @@ export const ORG_IDP_SYNC_DRAFT_KEYS = [
     ...GLOBAL_IDP_SYNC_DRAFT_KEYS,
     "roleMapping",
     "syncRoleMapping",
+    "orgMapping",
+    "syncOrgMapping",
     "mappingsLinked",
     "createMissingRoles",
     "syncCreateMissingRoles"

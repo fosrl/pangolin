@@ -1,12 +1,12 @@
 "use client";
 
+import { HorizontalTabs } from "@app/components/HorizontalTabs";
 import IdpMappingTabs from "@app/components/IdpMappingTabs";
 import { RoleMappingRoleOption } from "@app/components/RoleMappingConfigFields";
 import { SwitchInput } from "@app/components/SwitchInput";
 import { RoleMappingConfig } from "@app/lib/idpRoleMapping";
 import { useTranslations } from "next-intl";
 import type { Dispatch, SetStateAction } from "react";
-import { Separator } from "./ui/separator";
 import { Alert, AlertDescription } from "@app/components/ui/alert";
 import { AlertTriangle } from "lucide-react";
 
@@ -26,6 +26,11 @@ type IdpLinkedMappingsFieldsProps = {
     testResultsApiBase?: string;
     /** Directory sync is on (google/azure only). When false, only the JIT editor is shown, without the switch. */
     syncAvailable: boolean;
+    /**
+     * Just-in-time provisioning is on. When false (only sync is on), the switch is
+     * hidden and only the mappings sync uses are shown. Defaults to true.
+     */
+    jitAvailable?: boolean;
     linked: boolean;
     /** Called with the new value; the caller copies the JIT mappings to sync when unlinking. */
     onLinkedChange: (linked: boolean) => void;
@@ -45,6 +50,7 @@ type IdpLinkedMappingsFieldsProps = {
  */
 export default function IdpLinkedMappingsFields({
     syncAvailable,
+    jitAvailable = true,
     linked,
     onLinkedChange,
     jit,
@@ -78,6 +84,13 @@ export default function IdpLinkedMappingsFields({
         return renderTabs(jit, fieldIdPrefix);
     }
 
+    // only sync is on: choosing separate mappings doesn't matter, show what sync uses
+    if (!jitAvailable) {
+        return linked
+            ? renderTabs(jit, fieldIdPrefix)
+            : renderTabs(sync, `${fieldIdPrefix}-sync`);
+    }
+
     return (
         <div className="space-y-4">
             <SwitchInput
@@ -98,20 +111,17 @@ export default function IdpLinkedMappingsFields({
                             {t("idpMappingsSeparateWarning")}
                         </AlertDescription>
                     </Alert>
-                    <Separator className="mt-5 mb-10" />
-                    <div className="space-y-2">
-                        <h4 className="text-sm font-medium">
-                            {t("idpMappingsJit")}
-                        </h4>
-                        {renderTabs(jit, `${fieldIdPrefix}-jit`)}
-                    </div>
-                    <Separator className="mt-5 mb-10" />
-                    <div className="space-y-2">
-                        <h4 className="text-sm font-medium">
-                            {t("idpMappingsSync")}
-                        </h4>
-                        {renderTabs(sync, `${fieldIdPrefix}-sync`)}
-                    </div>
+                    <HorizontalTabs
+                        clientSide
+                        defaultTab={0}
+                        items={[
+                            { title: t("idpMappingsJit"), href: "#" },
+                            { title: t("idpMappingsSync"), href: "#" }
+                        ]}
+                    >
+                        <div>{renderTabs(jit, `${fieldIdPrefix}-jit`)}</div>
+                        <div>{renderTabs(sync, `${fieldIdPrefix}-sync`)}</div>
+                    </HorizontalTabs>
                 </>
             )}
         </div>

@@ -173,6 +173,8 @@ export type IdpSyncEntry = {
     reason?: string;
     roles?: string[];
     previousRoles?: string[];
+    /** The claims built from the directory user (dry run, not for removals). */
+    claims?: Record<string, unknown>;
 };
 
 export type IdpSyncResponse = {

@@ -1,11 +1,13 @@
 "use client";
 
-import DirectorySyncConfigWidget from "@app/components/DirectorySyncConfigWidget";
 import { PaidFeaturesAlert } from "@app/components/PaidFeaturesAlert";
 import { SwitchInput } from "@app/components/SwitchInput";
+import { ToggleOptionCard } from "@app/components/ToggleOptionCard";
+import { cn } from "@app/lib/cn";
 import { usePaidStatus } from "@app/hooks/usePaidStatus";
 import { tierMatrix } from "@server/lib/billing/tierMatrix";
 import { useTranslations } from "next-intl";
+import type { ReactNode } from "react";
 import { useFormContext } from "react-hook-form";
 
 export type IdpProvisioningMethodFormValues = {
@@ -21,13 +23,19 @@ type IdpProvisioningMethodFieldsProps = {
     syncAvailable: boolean;
     /** Org IdPs need a paid tier for JIT, global IdPs don't. */
     jitPaywalled?: boolean;
+    /** Shown on the directory sync option while it's off because the API integration is off. */
+    syncNeedsApiHint?: ReactNode;
+    /** More directory sync settings or actions, shown under it while it's on. */
+    syncExtra?: ReactNode;
 };
 
-/** Manual, JIT and sync toggles. */
+/** Manual, JIT and sync, one option card each: switch on, then configure. */
 // Must be rendered inside the `<Form>` of a form with `IdpProvisioningMethodFormValues` fields.
 export default function IdpProvisioningMethodFields({
     syncAvailable,
-    jitPaywalled = true
+    jitPaywalled = true,
+    syncNeedsApiHint,
+    syncExtra
 }: IdpProvisioningMethodFieldsProps) {
     const t = useTranslations();
     const { isPaidUser } = usePaidStatus();
@@ -39,26 +47,34 @@ export default function IdpProvisioningMethodFields({
     // Without the plan sync can't be turned on, but it can still be turned off after a downgrade
     const syncPaywalled =
         !isPaidUser(tierMatrix.idpAPIIntegration) && !directorySyncEnabled;
+    const syncDisabled = !apiIntegrationEnabled || syncPaywalled;
 
     return (
-        <div className="space-y-6">
-            <SwitchInput
-                id="manual-provisioning-toggle"
-                label={t("idpProvisioningManual")}
-                description={t("idpProvisioningManualDescription")}
-                checked={form.watch("allowManualProvisioning")}
-                onCheckedChange={(checked) =>
-                    form.setValue("allowManualProvisioning", checked)
-                }
-            />
+        <div className="space-y-3">
+            {jitPaywalled && (
+                <PaidFeaturesAlert tiers={tierMatrix.autoProvisioning} />
+            )}
 
-            <div className="space-y-4">
-                {jitPaywalled && (
-                    <PaidFeaturesAlert tiers={tierMatrix.autoProvisioning} />
+            {/* one row, a column per option (stacked on small screens), equal heights */}
+            <div
+                className={cn(
+                    "grid gap-3",
+                    syncAvailable ? "md:grid-cols-3" : "md:grid-cols-2"
                 )}
-                <SwitchInput
+            >
+                <ToggleOptionCard
+                    id="manual-provisioning-toggle"
+                    title={t("idpProvisioningManual")}
+                    description={t("idpProvisioningManualDescription")}
+                    checked={form.watch("allowManualProvisioning")}
+                    onCheckedChange={(checked) =>
+                        form.setValue("allowManualProvisioning", checked)
+                    }
+                />
+
+                <ToggleOptionCard
                     id="auto-provision-toggle"
-                    label={t("idpProvisioningJit")}
+                    title={t("idpProvisioningJit")}
                     description={t("idpProvisioningJitDescription")}
                     checked={form.watch("autoProvision")}
                     onCheckedChange={(checked) =>
@@ -68,26 +84,39 @@ export default function IdpProvisioningMethodFields({
                         jitPaywalled && !isPaidUser(tierMatrix.autoProvisioning)
                     }
                 />
-            </div>
 
-            {syncAvailable && (
-                <DirectorySyncConfigWidget
-                    directorySyncEnabled={directorySyncEnabled}
-                    onDirectorySyncEnabledChange={(checked) =>
-                        form.setValue("directorySyncEnabled", checked)
-                    }
-                    directorySyncDescription={
-                        apiIntegrationEnabled
-                            ? t("idpDirectorySyncDescription")
-                            : t("idpDirectorySyncRequiresApiIntegration")
-                    }
-                    disabled={!apiIntegrationEnabled || syncPaywalled}
-                    syncDeletions={form.watch("directorySyncDeletions")}
-                    onSyncDeletionsChange={(checked) =>
-                        form.setValue("directorySyncDeletions", checked)
-                    }
-                />
-            )}
+                {syncAvailable && (
+                    <ToggleOptionCard
+                        id="directory-sync-toggle"
+                        title={t("idpDirectorySync")}
+                        description={
+                            apiIntegrationEnabled
+                                ? t("idpDirectorySyncDescription")
+                                : (syncNeedsApiHint ??
+                                  t("idpDirectorySyncRequiresApiIntegration"))
+                        }
+                        checked={directorySyncEnabled}
+                        onCheckedChange={(checked) =>
+                            form.setValue("directorySyncEnabled", checked)
+                        }
+                        disabled={syncDisabled}
+                    >
+                        <SwitchInput
+                            id="directory-sync-deletions-toggle"
+                            label={t("idpDirectorySyncDeletions")}
+                            description={t(
+                                "idpDirectorySyncDeletionsDescription"
+                            )}
+                            checked={form.watch("directorySyncDeletions")}
+                            onCheckedChange={(checked) =>
+                                form.setValue("directorySyncDeletions", checked)
+                            }
+                            disabled={syncDisabled}
+                        />
+                        {syncExtra}
+                    </ToggleOptionCard>
+                )}
+            </div>
         </div>
     );
 }

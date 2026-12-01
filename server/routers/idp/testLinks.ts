@@ -1,4 +1,8 @@
 import { db, idp, idpOidcConfig, users } from "@server/db";
+import {
+    isOidcClientConfigured,
+    OIDC_CLIENT_NOT_CONFIGURED_MESSAGE
+} from "@server/lib/idp/oidcClientDefaults";
 import config from "@server/lib/config";
 import {
     buildOidcAuthorizationUrl,
@@ -378,6 +382,15 @@ export async function generateIdpTestLinkUrl(
                 createHttpError(
                     HttpCode.NOT_FOUND,
                     "Identity provider not found"
+                )
+            );
+        }
+
+        if (!isOidcClientConfigured(existingIdp.idpOidcConfig)) {
+            return next(
+                createHttpError(
+                    HttpCode.BAD_REQUEST,
+                    OIDC_CLIENT_NOT_CONFIGURED_MESSAGE
                 )
             );
         }

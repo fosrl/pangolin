@@ -1,14 +1,22 @@
 "use client";
 
+import { HorizontalTabs } from "@app/components/HorizontalTabs";
 import IdpMappingTabs from "@app/components/IdpMappingTabs";
 import IdpProvisioningMethodFields, {
     type IdpProvisioningMethodFormValues
 } from "@app/components/IdpProvisioningMethodFields";
 import { RoleMappingRoleOption } from "@app/components/RoleMappingConfigFields";
+import {
+    SettingsFormCell,
+    SettingsFormGrid,
+    SettingsSubsectionDescription,
+    SettingsSubsectionHeader,
+    SettingsSubsectionTitle
+} from "@app/components/Settings";
 import { SwitchInput } from "@app/components/SwitchInput";
 import { RoleMappingConfig } from "@app/lib/idpRoleMapping";
 import { useTranslations } from "next-intl";
-import type { Dispatch, SetStateAction } from "react";
+import type { Dispatch, ReactNode, SetStateAction } from "react";
 import { useFormContext, useWatch } from "react-hook-form";
 import { Alert, AlertDescription } from "@app/components/ui/alert";
 import { AlertTriangle } from "lucide-react";
@@ -29,6 +37,10 @@ type IdpUserProvisioningFieldsProps = {
     testResultsApiBase?: string;
     /** Directory sync is only offered for providers with an API integration (google/azure). */
     syncAvailable: boolean;
+    /** See `IdpProvisioningMethodFields`. */
+    syncNeedsApiHint?: ReactNode;
+    /** See `IdpProvisioningMethodFields`. */
+    syncExtra?: ReactNode;
     orgId: string;
     roles: RoleMappingRoleOption[];
     jitRoleMapping: RoleMappingConfig;
@@ -44,6 +56,8 @@ type IdpUserProvisioningFieldsProps = {
 // Must be rendered inside the `<Form>` of a form with `IdpUserProvisioningFormValues` fields.
 export default function IdpUserProvisioningFields({
     syncAvailable,
+    syncNeedsApiHint,
+    syncExtra,
     orgId,
     roles,
     jitRoleMapping,
@@ -55,13 +69,16 @@ export default function IdpUserProvisioningFields({
     const t = useTranslations();
     const form = useFormContext<IdpUserProvisioningFormValues>();
 
-    const autoProvision = form.watch("autoProvision");
-    const directorySyncEnabled =
-        syncAvailable && form.watch("directorySyncEnabled");
+    const [autoProvision, watchedSyncEnabled, watchedMappingsLinked] = useWatch(
+        {
+            control: form.control,
+            name: ["autoProvision", "directorySyncEnabled", "mappingsLinked"]
+        }
+    );
+    const directorySyncEnabled = syncAvailable && watchedSyncEnabled;
     // the switch and the separate editors only show once sync is on; while it's off
     // the stored value is kept, so separate sync mappings aren't lost
-    const mappingsLinked =
-        !directorySyncEnabled || form.watch("mappingsLinked");
+    const mappingsLinked = !directorySyncEnabled || watchedMappingsLinked;
     const createMissingRoles = form.watch("createMissingRoles") ?? false;
     const syncCreateMissingRoles =
         form.watch("syncCreateMissingRoles") ?? false;
@@ -75,127 +92,184 @@ export default function IdpUserProvisioningFields({
 
     const showJitMappings = autoProvision;
     const showSyncMappings = directorySyncEnabled;
+    // choosing separate mappings only matters when both methods are on
+    const showSeparateToggle = showJitMappings && showSyncMappings;
+
+    const syncEditor = (
+        <IdpMappingTabs
+            testResultsApiBase={testResultsApiBase}
+            groupClaimsAvailable={groupClaimsAvailable}
+            fieldIdPrefix="org-idp-sync-mappings"
+            orgId={orgId}
+            roles={roles}
+            roleMapping={syncRoleMapping}
+            onRoleMappingChange={onSyncRoleMappingChange}
+            orgMappingField={{
+                control: form.control,
+                name: "syncOrgMapping"
+            }}
+            createMissingRoles={syncCreateMissingRoles}
+            onCreateMissingRolesChange={(checked) =>
+                form.setValue("syncCreateMissingRoles", checked)
+            }
+        />
+    );
 
     return (
         <div className="space-y-6">
-            <IdpProvisioningMethodFields syncAvailable={syncAvailable} />
+            <IdpProvisioningMethodFields
+                syncAvailable={syncAvailable}
+                syncNeedsApiHint={syncNeedsApiHint}
+                syncExtra={syncExtra}
+            />
 
             {(showJitMappings || showSyncMappings) && (
-                <div className="space-y-4 border-t pt-6">
-                    <div>
-                        <h3 className="text-sm font-medium">
-                            {t("idpMappings")}
-                        </h3>
-                        <p className="text-sm text-muted-foreground">
-                            {t("idpMappingsDescription")}
-                        </p>
-                    </div>
+                <SettingsFormGrid>
+                    <SettingsFormCell span="half" className="space-y-4">
+                        <SettingsSubsectionHeader>
+                            <SettingsSubsectionTitle>
+                                {t("idpMappings")}
+                            </SettingsSubsectionTitle>
+                            <SettingsSubsectionDescription>
+                                {t("idpMappingsDescription")}
+                            </SettingsSubsectionDescription>
+                        </SettingsSubsectionHeader>
 
-                    {directorySyncEnabled && (
-                        <SwitchInput
-                            id="mappings-separate-toggle"
-                            label={t("idpMappingsSeparate")}
-                            description={t("idpMappingsSeparateDescription")}
-                            checked={!mappingsLinked}
-                            onCheckedChange={(separate) => {
-                                if (separate) {
-                                    // start the sync mappings from the shared ones
-                                    onSyncRoleMappingChange(jitRoleMapping);
-                                    form.setValue(
-                                        "syncOrgMapping",
-                                        form.getValues("orgMapping") ?? ""
-                                    );
-                                    form.setValue(
-                                        "syncCreateMissingRoles",
-                                        form.getValues("createMissingRoles")
-                                    );
+                        {showSeparateToggle && (
+                            <SwitchInput
+                                id="mappings-separate-toggle"
+                                label={t("idpMappingsSeparate")}
+                                description={t(
+                                    "idpMappingsSeparateDescription"
+                                )}
+                                checked={!mappingsLinked}
+                                onCheckedChange={(separate) => {
+                                    if (separate) {
+                                        // start the sync mappings from the shared ones
+                                        onSyncRoleMappingChange(jitRoleMapping);
+                                        form.setValue(
+                                            "syncOrgMapping",
+                                            form.getValues("orgMapping") ?? ""
+                                        );
+                                        form.setValue(
+                                            "syncCreateMissingRoles",
+                                            form.getValues("createMissingRoles")
+                                        );
+                                    }
+                                    form.setValue("mappingsLinked", !separate);
+                                }}
+                            />
+                        )}
+
+                        {mappingsLinked ? (
+                            <IdpMappingTabs
+                                testResultsApiBase={testResultsApiBase}
+                                groupClaimsAvailable={groupClaimsAvailable}
+                                fieldIdPrefix="org-idp-mappings"
+                                orgId={orgId}
+                                roles={roles}
+                                roleMapping={jitRoleMapping}
+                                onRoleMappingChange={onJitRoleMappingChange}
+                                orgMappingField={{
+                                    control: form.control,
+                                    name: "orgMapping"
+                                }}
+                                createMissingRoles={createMissingRoles}
+                                onCreateMissingRolesChange={(checked) =>
+                                    form.setValue("createMissingRoles", checked)
                                 }
-                                form.setValue("mappingsLinked", !separate);
-                            }}
-                        />
-                    )}
-
-                    {mappingsLinked ? (
-                        <IdpMappingTabs
-                            testResultsApiBase={testResultsApiBase}
-                            groupClaimsAvailable={groupClaimsAvailable}
-                            fieldIdPrefix="org-idp-mappings"
-                            orgId={orgId}
-                            roles={roles}
-                            roleMapping={jitRoleMapping}
-                            onRoleMappingChange={onJitRoleMappingChange}
-                            createMissingRoles={createMissingRoles}
-                            onCreateMissingRolesChange={(checked) =>
-                                form.setValue("createMissingRoles", checked)
-                            }
-                        />
-                    ) : (
-                        <>
-                            <Alert variant="warning">
-                                <AlertTriangle className="h-4 w-4" />
-                                <AlertDescription>
-                                    {t("idpMappingsSeparateWarning")}
-                                </AlertDescription>
-                            </Alert>
-                            {showJitMappings && (
-                                <div className="space-y-2">
-                                    <h4 className="text-sm font-medium">
-                                        {t("idpMappingsJit")}
-                                    </h4>
-                                    <IdpMappingTabs
-                                        testResultsApiBase={testResultsApiBase}
-                                        groupClaimsAvailable={
-                                            groupClaimsAvailable
-                                        }
-                                        fieldIdPrefix="org-idp-jit-mappings"
-                                        orgId={orgId}
-                                        roles={roles}
-                                        roleMapping={jitRoleMapping}
-                                        onRoleMappingChange={
-                                            onJitRoleMappingChange
-                                        }
-                                        createMissingRoles={createMissingRoles}
-                                        onCreateMissingRolesChange={(checked) =>
-                                            form.setValue(
-                                                "createMissingRoles",
-                                                checked
-                                            )
-                                        }
-                                    />
-                                </div>
-                            )}
-                            {showSyncMappings && (
-                                <div className="space-y-2">
-                                    <h4 className="text-sm font-medium">
-                                        {t("idpMappingsSync")}
-                                    </h4>
-                                    <IdpMappingTabs
-                                        testResultsApiBase={testResultsApiBase}
-                                        groupClaimsAvailable={
-                                            groupClaimsAvailable
-                                        }
-                                        fieldIdPrefix="org-idp-sync-mappings"
-                                        orgId={orgId}
-                                        roles={roles}
-                                        roleMapping={syncRoleMapping}
-                                        onRoleMappingChange={
-                                            onSyncRoleMappingChange
-                                        }
-                                        createMissingRoles={
-                                            syncCreateMissingRoles
-                                        }
-                                        onCreateMissingRolesChange={(checked) =>
-                                            form.setValue(
-                                                "syncCreateMissingRoles",
-                                                checked
-                                            )
-                                        }
-                                    />
-                                </div>
-                            )}
-                        </>
-                    )}
-                </div>
+                            />
+                        ) : !showSeparateToggle ? (
+                            // only sync is on: its own mappings, no tabs needed
+                            syncEditor
+                        ) : (
+                            <>
+                                <Alert variant="warning">
+                                    <AlertTriangle className="h-4 w-4" />
+                                    <AlertDescription>
+                                        {t("idpMappingsSeparateWarning")}
+                                    </AlertDescription>
+                                </Alert>
+                                {/* the methods that are on get a tab each */}
+                                <HorizontalTabs
+                                    clientSide
+                                    defaultTab={0}
+                                    items={[
+                                        ...(showJitMappings
+                                            ? [
+                                                  {
+                                                      title: t(
+                                                          "idpMappingsJit"
+                                                      ),
+                                                      href: "#"
+                                                  }
+                                              ]
+                                            : []),
+                                        ...(showSyncMappings
+                                            ? [
+                                                  {
+                                                      title: t(
+                                                          "idpMappingsSync"
+                                                      ),
+                                                      href: "#"
+                                                  }
+                                              ]
+                                            : [])
+                                    ]}
+                                >
+                                    {[
+                                        ...(showJitMappings
+                                            ? [
+                                                  <div key="jit">
+                                                      <IdpMappingTabs
+                                                          testResultsApiBase={
+                                                              testResultsApiBase
+                                                          }
+                                                          groupClaimsAvailable={
+                                                              groupClaimsAvailable
+                                                          }
+                                                          fieldIdPrefix="org-idp-jit-mappings"
+                                                          orgId={orgId}
+                                                          roles={roles}
+                                                          roleMapping={
+                                                              jitRoleMapping
+                                                          }
+                                                          onRoleMappingChange={
+                                                              onJitRoleMappingChange
+                                                          }
+                                                          orgMappingField={{
+                                                              control:
+                                                                  form.control,
+                                                              name: "orgMapping"
+                                                          }}
+                                                          createMissingRoles={
+                                                              createMissingRoles
+                                                          }
+                                                          onCreateMissingRolesChange={(
+                                                              checked
+                                                          ) =>
+                                                              form.setValue(
+                                                                  "createMissingRoles",
+                                                                  checked
+                                                              )
+                                                          }
+                                                      />
+                                                  </div>
+                                              ]
+                                            : []),
+                                        ...(showSyncMappings
+                                            ? [
+                                                  <div key="sync">
+                                                      {syncEditor}
+                                                  </div>
+                                              ]
+                                            : [])
+                                    ]}
+                                </HorizontalTabs>
+                            </>
+                        )}
+                    </SettingsFormCell>
+                </SettingsFormGrid>
             )}
         </div>
     );

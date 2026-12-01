@@ -60,7 +60,7 @@ export default function IdpMappingTabs({
     const t = useTranslations();
 
     const testButton = (
-        <div className="flex justify-end p-1">
+        <div className="flex justify-start p-1">
             <IdpMappingTestButton
                 testResultsApiBase={testResultsApiBase}
                 orgId={orgId}
@@ -72,7 +72,7 @@ export default function IdpMappingTabs({
     );
 
     const roleMappingFields = (
-        <div className="space-y-4 mt-4 p-1">
+        <div className="space-y-4 p-1">
             <RoleMappingConfigFields
                 fieldIdPrefix={fieldIdPrefix}
                 showFreeformRoleNamesHint={showFreeformRoleNamesHint}
@@ -137,7 +137,7 @@ export default function IdpMappingTabs({
                 ]}
             >
                 {roleMappingFields}
-                <div className="space-y-4 mt-4 p-1">
+                <div className="space-y-4 p-1">
                     <p className="text-sm text-muted-foreground">
                         {t("defaultMappingsOrgDescription")}
                     </p>

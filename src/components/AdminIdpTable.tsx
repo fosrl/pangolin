@@ -2,6 +2,7 @@
 
 import { IdpDataTable } from "@app/components/AdminIdpDataTable";
 import ConfirmDeleteDialog from "@app/components/ConfirmDeleteDialog";
+import CreateIdpCredenza from "@app/components/idp/CreateIdpCredenza";
 import { Button } from "@app/components/ui/button";
 import { ExtendedColumnDef } from "@app/components/ui/data-table";
 import {
@@ -16,7 +17,7 @@ import { createApiClient, formatAxiosError } from "@app/lib/api";
 import { ArrowRight, ArrowUpDown, MoreHorizontal } from "lucide-react";
 import { useTranslations } from "next-intl";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { useState } from "react";
 import IdpTypeBadge from "./IdpTypeBadge";
 
@@ -38,6 +39,10 @@ export default function AdminIdpTable({ idps }: Props) {
     const api = createApiClient(useEnvContext());
     const router = useRouter();
     const [isRefreshing, setIsRefreshing] = useState(false);
+    // `?create=1` (the old create page and the command palette) opens the dialog
+    const [createOpen, setCreateOpen] = useState(
+        useSearchParams().get("create") === "1"
+    );
     const t = useTranslations();
 
     const refreshData = async () => {
@@ -212,11 +217,14 @@ export default function AdminIdpTable({ idps }: Props) {
                 />
             )}
 
+            <CreateIdpCredenza open={createOpen} setOpen={setCreateOpen} />
+
             <IdpDataTable
                 columns={columns}
                 data={idps}
                 onRefresh={refreshData}
                 isRefreshing={isRefreshing}
+                onAdd={() => setCreateOpen(true)}
             />
         </>
     );

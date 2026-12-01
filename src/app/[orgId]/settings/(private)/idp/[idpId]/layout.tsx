@@ -1,11 +1,15 @@
-import { internal } from "@app/lib/api";
-import { GetIdpResponse as GetOrgIdpResponse } from "@server/routers/idp";
-import { AxiosResponse } from "axios";
-import { redirect } from "next/navigation";
-import { authCookieHeader } from "@app/lib/api/cookies";
 import { HorizontalTabs, TabItem } from "@app/components/HorizontalTabs";
+import IdpInfoCard from "@app/components/IdpInfoCard";
 import SettingsSectionTitle from "@app/components/SettingsSectionTitle";
+import type { IdpDetails } from "@app/contexts/idpContext";
+import { internal } from "@app/lib/api";
+import { authCookieHeader } from "@app/lib/api/cookies";
+import { supportsApiIntegration } from "@app/lib/idpApiConfig";
+import { IdpProvider } from "@app/providers/IdpProvider";
+import type { GetOrgIdpResponse } from "@server/routers/orgIdp/types";
+import { AxiosResponse } from "axios";
 import { getTranslations } from "next-intl/server";
+import { redirect } from "next/navigation";
 import type { Metadata } from "next";
 
 export const metadata: Metadata = {
@@ -22,38 +26,43 @@ export default async function SettingsLayout(props: SettingsLayoutProps) {
     const { children } = props;
     const t = await getTranslations();
 
-    let idp = null;
+    let idp: IdpDetails | null = null;
     try {
         const res = await internal.get<AxiosResponse<GetOrgIdpResponse>>(
             `/org/${params.orgId}/idp/${params.idpId}`,
             await authCookieHeader()
         );
-        idp = res.data.data;
+        idp = res.data.data as IdpDetails;
     } catch {
         redirect(`/${params.orgId}/settings/idp`);
     }
+    if (!idp) {
+        redirect(`/${params.orgId}/settings/idp`);
+    }
 
+    const base = `/${params.orgId}/settings/idp/${params.idpId}`;
     const navItems: TabItem[] = [
-        {
-            title: t("general"),
-            href: `/${params.orgId}/settings/idp/${params.idpId}/general`
-        },
-        {
-            title: t("idpTestTab"),
-            href: `/${params.orgId}/settings/idp/${params.idpId}/test`
-        }
+        { title: t("general"), href: `${base}/general` },
+        { title: t("idpTabOAuth"), href: `${base}/oauth` },
+        // the API integration only exists for google/azure
+        ...(supportsApiIntegration(idp.idpOidcConfig?.variant)
+            ? [{ title: t("idpTabIntegration"), href: `${base}/integration` }]
+            : []),
+        { title: t("idpTabProvisioning"), href: `${base}/provisioning` },
+        { title: t("idpTestTab"), href: `${base}/test` }
     ];
 
     return (
-        <>
+        <IdpProvider idp={idp} orgId={params.orgId}>
             <SettingsSectionTitle
                 title={t("idpSettings", { idpName: idp.idp.name })}
                 description={t("idpSettingsDescription")}
             />
 
-            <div className="space-y-6">
+            <div className="space-y-4">
+                <IdpInfoCard />
                 <HorizontalTabs items={navItems}>{children}</HorizontalTabs>
             </div>
-        </>
+        </IdpProvider>
     );
 }

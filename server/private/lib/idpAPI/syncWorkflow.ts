@@ -55,6 +55,11 @@ type SyncedRole = { id: number | null; name: string };
 export type UserSyncEntry = {
     /** `null` when the user is in Pangolin but gone from the directory. */
     directoryUser: IDPDirectoryUser | null;
+    /**
+     * The claims built from the directory user (`provider.toClaims`), what the
+     * mappings ran on. Only for directory users; shown by the sync preview.
+     */
+    claims?: object;
     user:
         | { operation: "create"; data: InsertUser }
         | { operation: "update"; data: UpdateUser }
@@ -290,7 +295,7 @@ function effectiveSyncMappings(idp: {
 
 /**
  * The orgs to sync an IdP into, with their mappings.
- * - Org IdP mode: the IdP's `idpOrg` rows, without an org mapping.
+ * - Org IdP mode: the IdP's `idpOrg` rows, with the org policy's mappings.
  * - Global IdPs: same as login, every org, with the org policy's mappings or
  *   else the IdP defaults, field by field.
  */
@@ -323,7 +328,7 @@ async function getSyncTargets(
             });
             return {
                 orgId: policy.orgId,
-                orgMapping: null,
+                orgMapping: mappings.orgMapping,
                 roleMapping: mappings.roleMapping,
                 createMissingRoles: mappings.createMissingRoles,
                 directorySyncDeletions: policy.directorySyncDeletions
@@ -488,6 +493,7 @@ async function syncIdpOrg(
         if (typeof usernameClaim !== "string" || !usernameClaim) {
             syncPlan.entries.push({
                 directoryUser: user,
+                claims,
                 membership: {
                     operation: "unchanged",
                     reason: "noMatchingUserIdentifier"
@@ -516,6 +522,7 @@ async function syncIdpOrg(
             if (roles.length === 0) {
                 syncPlan.entries.push({
                     directoryUser: user,
+                    claims,
                     user: { operation: "skip" },
                     membership: {
                         operation: "unchanged",
@@ -527,6 +534,7 @@ async function syncIdpOrg(
 
             syncPlan.entries.push({
                 directoryUser: user,
+                claims,
                 user: {
                     operation: "create",
                     data: {
@@ -580,6 +588,7 @@ async function syncIdpOrg(
 
             syncPlan.entries.push({
                 directoryUser: user,
+                claims,
                 user: {
                     operation: "update",
                     data: {

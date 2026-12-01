@@ -10,6 +10,7 @@ import {
     CredenzaHeader,
     CredenzaTitle
 } from "@app/components/Credenza";
+import CopyTextBox from "@app/components/CopyTextBox";
 import IdpLastSyncedAt from "@app/components/IdpLastSyncedAt";
 import UserRoleBadges from "@app/components/UserRoleBadges";
 import { Alert, AlertDescription, AlertTitle } from "@app/components/ui/alert";
@@ -39,6 +40,13 @@ import { Fragment, useState } from "react";
 import { areArraysEqual } from "@app/lib/areArraysEqual";
 import { Loader2, Search } from "lucide-react";
 import { Input } from "@app/components/ui/input";
+import {
+    Select,
+    SelectContent,
+    SelectItem,
+    SelectTrigger,
+    SelectValue
+} from "@app/components/ui/select";
 
 type IdpSyncNowDialogProps = {
     open: boolean;
@@ -107,6 +115,8 @@ export default function IdpSyncNowDialog({
     const [applying, setApplying] = useState(false);
     const [changeFilter, setChangeFilter] = useState<ChangeFilter>("all");
     const [search, setSearch] = useState("");
+    // the user whose built claims are shown
+    const [claimsEntry, setClaimsEntry] = useState<IdpSyncEntry | null>(null);
 
     const isGlobal = orgId === undefined;
     const orgPreviewQuery = orgQueries.idpSyncPreview({
@@ -276,277 +286,351 @@ export default function IdpSyncNowDialog({
     }
 
     return (
-        <Credenza open={open} onOpenChange={onOpenChange}>
-            <CredenzaContent className="max-w-3xl sm:w-full">
-                <CredenzaHeader>
-                    <CredenzaTitle>{t("idpSyncPreviewTitle")}</CredenzaTitle>
-                    <CredenzaDescription>
-                        {canApply
-                            ? t("idpSyncPreviewDescription")
-                            : applyBlockedReason === "unsavedChanges"
-                              ? t("idpSyncPreviewUnsavedDescription")
-                              : t("idpSyncPreviewOnlyDescription")}
-                    </CredenzaDescription>
-                </CredenzaHeader>
-                <CredenzaBody className="min-w-0 space-y-4">
-                    {!isGlobal && (
-                        <IdpLastSyncedAt lastSyncedAt={lastSyncedAt ?? null} />
-                    )}
+        <>
+            <Credenza open={open} onOpenChange={onOpenChange}>
+                <CredenzaContent className="max-w-4xl sm:w-full">
+                    <CredenzaHeader>
+                        <CredenzaTitle>
+                            {t("idpSyncPreviewTitle")}
+                        </CredenzaTitle>
+                        <CredenzaDescription>
+                            {canApply
+                                ? t("idpSyncPreviewDescription")
+                                : applyBlockedReason === "unsavedChanges"
+                                  ? t("idpSyncPreviewUnsavedDescription")
+                                  : t("idpSyncPreviewOnlyDescription")}
+                        </CredenzaDescription>
+                    </CredenzaHeader>
+                    <CredenzaBody className="min-w-0 space-y-4">
+                        {!isGlobal && (
+                            <IdpLastSyncedAt
+                                lastSyncedAt={lastSyncedAt ?? null}
+                            />
+                        )}
 
-                    {loadingPreview && (
-                        <div
-                            role="status"
-                            className="flex items-center justify-center gap-2 py-10 text-sm text-muted-foreground"
-                        >
-                            <Loader2 className="size-4 animate-spin" />
-                            {t("idpSyncPreviewLoading")}
-                        </div>
-                    )}
+                        {loadingPreview && (
+                            <div
+                                role="status"
+                                className="flex items-center justify-center gap-2 py-10 text-sm text-muted-foreground"
+                            >
+                                <Loader2 className="size-4 animate-spin" />
+                                {t("idpSyncPreviewLoading")}
+                            </div>
+                        )}
 
-                    {previewError && !loadingPreview && (
-                        <Alert variant="destructive">
-                            <AlertDescription>
-                                {formatAxiosError(previewError)}
-                            </AlertDescription>
-                        </Alert>
-                    )}
+                        {previewError && !loadingPreview && (
+                            <Alert variant="destructive">
+                                <AlertDescription>
+                                    {formatAxiosError(previewError)}
+                                </AlertDescription>
+                            </Alert>
+                        )}
 
-                    {counts && (
-                        <>
-                            <p className="text-sm">
-                                {t("idpSyncPreviewSummary", {
-                                    added: counts.membershipsAdded,
-                                    updated: counts.membershipsUpdated,
-                                    removed: counts.membershipsRemoved,
-                                    unchanged: counts.unchanged
-                                })}
-                            </p>
-
-                            {globalIssues.length > 0 && (
-                                <Alert variant="warning">
-                                    <AlertDescription>
-                                        <ul className="space-y-1">
-                                            {globalIssues.map((org) => (
-                                                <li key={org.orgId}>
-                                                    <span className="font-medium">
-                                                        {org.orgName}
-                                                    </span>
-                                                    {": "}
-                                                    {org.status === "failed"
-                                                        ? org.error
-                                                        : t(
-                                                              "idpSyncOrgNotEntitled"
-                                                          )}
-                                                </li>
-                                            ))}
-                                        </ul>
-                                    </AlertDescription>
-                                </Alert>
-                            )}
-
-                            {unmappedOrgs.length > 0 && (
-                                <Alert variant="warning">
-                                    <AlertTitle>
-                                        {t("idpSyncOrgsNoRoleMapping")}
-                                    </AlertTitle>
-                                    <AlertDescription>
-                                        <ul className="list-disc space-y-1 pl-5">
-                                            {unmappedOrgs.map((org) => (
-                                                <li
-                                                    key={org.orgId}
-                                                    className="font-medium"
-                                                >
-                                                    {org.orgName}
-                                                </li>
-                                            ))}
-                                        </ul>
-                                    </AlertDescription>
-                                </Alert>
-                            )}
-
-                            {groupsWithChanges.length === 0 ? (
-                                <p className="text-sm text-muted-foreground">
-                                    {t("idpSyncPreviewNoChanges")}
+                        {counts && (
+                            <>
+                                <p className="text-sm">
+                                    {t("idpSyncPreviewSummary", {
+                                        added: counts.membershipsAdded,
+                                        updated: counts.membershipsUpdated,
+                                        removed: counts.membershipsRemoved,
+                                        unchanged: counts.unchanged
+                                    })}
                                 </p>
-                            ) : (
-                                <div className="space-y-3">
-                                    <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-                                        <div
-                                            role="group"
-                                            aria-label={t(
-                                                "idpSyncPreviewChange"
-                                            )}
-                                            className="flex flex-wrap gap-1.5"
-                                        >
-                                            {CHANGE_FILTERS.map((filter) => (
-                                                <Button
-                                                    key={filter.value}
-                                                    type="button"
-                                                    size="sm"
-                                                    variant={
-                                                        changeFilter ===
-                                                        filter.value
-                                                            ? "secondary"
-                                                            : "ghost"
-                                                    }
-                                                    aria-pressed={
-                                                        changeFilter ===
-                                                        filter.value
-                                                    }
-                                                    onClick={() =>
-                                                        setChangeFilter(
-                                                            filter.value
+
+                                {globalIssues.length > 0 && (
+                                    <Alert variant="warning">
+                                        <AlertDescription>
+                                            <ul className="space-y-1">
+                                                {globalIssues.map((org) => (
+                                                    <li key={org.orgId}>
+                                                        <span className="font-medium">
+                                                            {org.orgName}
+                                                        </span>
+                                                        {": "}
+                                                        {org.status === "failed"
+                                                            ? org.error
+                                                            : t(
+                                                                  "idpSyncOrgNotEntitled"
+                                                              )}
+                                                    </li>
+                                                ))}
+                                            </ul>
+                                        </AlertDescription>
+                                    </Alert>
+                                )}
+
+                                {unmappedOrgs.length > 0 && (
+                                    <Alert variant="warning">
+                                        <AlertTitle>
+                                            {t("idpSyncOrgsNoRoleMapping")}
+                                        </AlertTitle>
+                                        <AlertDescription>
+                                            <ul className="list-disc space-y-1 pl-5">
+                                                {unmappedOrgs.map((org) => (
+                                                    <li
+                                                        key={org.orgId}
+                                                        className="font-medium"
+                                                    >
+                                                        {org.orgName}
+                                                    </li>
+                                                ))}
+                                            </ul>
+                                        </AlertDescription>
+                                    </Alert>
+                                )}
+
+                                {groupsWithChanges.length === 0 ? (
+                                    <p className="text-sm text-muted-foreground">
+                                        {t("idpSyncPreviewNoChanges")}
+                                    </p>
+                                ) : (
+                                    <div className="space-y-3">
+                                        <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+                                            <div className="relative sm:w-80">
+                                                <Search className="pointer-events-none absolute left-2.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+                                                <Input
+                                                    value={search}
+                                                    onChange={(e) =>
+                                                        setSearch(
+                                                            e.target.value
                                                         )
                                                     }
-                                                    className="gap-1.5"
-                                                >
-                                                    {t(filter.labelKey)}
-                                                    <span className="text-muted-foreground">
-                                                        {filterCounts?.[
-                                                            filter.value
-                                                        ] ?? 0}
-                                                    </span>
-                                                </Button>
-                                            ))}
-                                        </div>
-                                        <div className="relative sm:w-64">
-                                            <Search className="pointer-events-none absolute left-2.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
-                                            <Input
-                                                value={search}
-                                                onChange={(e) =>
-                                                    setSearch(e.target.value)
+                                                    placeholder={t(
+                                                        "idpSyncPreviewSearchPlaceholder"
+                                                    )}
+                                                    aria-label={t(
+                                                        "idpSyncPreviewSearchPlaceholder"
+                                                    )}
+                                                    className="pl-8"
+                                                />
+                                            </div>
+                                            <Select
+                                                value={changeFilter}
+                                                onValueChange={(value) =>
+                                                    setChangeFilter(
+                                                        value as ChangeFilter
+                                                    )
                                                 }
-                                                placeholder={t(
-                                                    "idpSyncPreviewSearchPlaceholder"
-                                                )}
-                                                aria-label={t(
-                                                    "idpSyncPreviewSearchPlaceholder"
-                                                )}
-                                                className="pl-8"
-                                            />
-                                        </div>
-                                    </div>
-
-                                    {entriesTruncated && (
-                                        <p className="text-sm text-muted-foreground">
-                                            {t("idpSyncPreviewTruncated")}
-                                        </p>
-                                    )}
-
-                                    {filteredRowCount === 0 ? (
-                                        <p className="py-6 text-center text-sm text-muted-foreground">
-                                            {t("idpSyncPreviewNoMatches")}
-                                        </p>
-                                    ) : (
-                                        <div className="max-h-96 overflow-auto rounded-md border">
-                                            <Table sticky>
-                                                <TableHeader
-                                                    sticky
-                                                    className="z-10"
+                                            >
+                                                <SelectTrigger
+                                                    className="sm:w-40 sm:shrink-0"
+                                                    aria-label={t(
+                                                        "idpSyncPreviewChange"
+                                                    )}
                                                 >
-                                                    <TableRow>
-                                                        <TableHead className="px-3">
-                                                            {t("user")}
-                                                        </TableHead>
-                                                        <TableHead className="px-3">
-                                                            {t(
-                                                                "idpSyncPreviewChange"
-                                                            )}
-                                                        </TableHead>
-                                                        <TableHead className="px-3">
-                                                            {t(
-                                                                "idpSyncPreviousRoles"
-                                                            )}
-                                                        </TableHead>
-                                                        <TableHead className="px-3">
-                                                            {t(
-                                                                "idpSyncNewRoles"
-                                                            )}
-                                                        </TableHead>
-                                                    </TableRow>
-                                                </TableHeader>
-                                                <TableBody>
-                                                    {renderedGroups.map(
-                                                        (group) => (
-                                                            <Fragment
+                                                    <SelectValue />
+                                                </SelectTrigger>
+                                                <SelectContent>
+                                                    {CHANGE_FILTERS.map(
+                                                        (filter) => (
+                                                            <SelectItem
                                                                 key={
-                                                                    group.orgId
+                                                                    filter.value
+                                                                }
+                                                                value={
+                                                                    filter.value
                                                                 }
                                                             >
-                                                                {group.orgName && (
-                                                                    <TableRow className="bg-muted/50 hover:bg-muted/50">
-                                                                        <TableCell
-                                                                            colSpan={
-                                                                                4
-                                                                            }
-                                                                            className="px-3 py-2 text-sm font-medium"
-                                                                        >
-                                                                            {
-                                                                                group.orgName
-                                                                            }
-                                                                        </TableCell>
-                                                                    </TableRow>
+                                                                {t(
+                                                                    "idpSyncFilterOption",
+                                                                    {
+                                                                        label: t(
+                                                                            filter.labelKey
+                                                                        ),
+                                                                        count:
+                                                                            filterCounts?.[
+                                                                                filter
+                                                                                    .value
+                                                                            ] ??
+                                                                            0
+                                                                    }
                                                                 )}
-                                                                {group.changes.map(
-                                                                    (
-                                                                        entry,
-                                                                        i
-                                                                    ) => (
-                                                                        <ChangeRow
-                                                                            key={
-                                                                                i
-                                                                            }
-                                                                            entry={
-                                                                                entry
-                                                                            }
-                                                                        />
-                                                                    )
-                                                                )}
-                                                            </Fragment>
+                                                            </SelectItem>
                                                         )
                                                     )}
-                                                </TableBody>
-                                            </Table>
+                                                </SelectContent>
+                                            </Select>
                                         </div>
-                                    )}
 
-                                    {filteredRowCount > renderedRowCount && (
-                                        <p className="text-sm text-muted-foreground">
-                                            {t("idpSyncPreviewShowingFirst", {
-                                                shown: renderedRowCount,
-                                                total: filteredRowCount
-                                            })}
-                                        </p>
-                                    )}
-                                </div>
-                            )}
-                        </>
-                    )}
-                </CredenzaBody>
-                <CredenzaFooter>
-                    <CredenzaClose asChild>
-                        <Button variant="outline">
-                            {canApply ? t("cancel") : t("close")}
-                        </Button>
-                    </CredenzaClose>
-                    {canApply && (
-                        <Button
-                            onClick={apply}
-                            loading={applying}
-                            disabled={!counts || applying}
-                        >
-                            {t("idpSyncApply")}
-                        </Button>
-                    )}
-                </CredenzaFooter>
-            </CredenzaContent>
-        </Credenza>
+                                        {entriesTruncated && (
+                                            <p className="text-sm text-muted-foreground">
+                                                {t("idpSyncPreviewTruncated")}
+                                            </p>
+                                        )}
+
+                                        {filteredRowCount === 0 ? (
+                                            <p className="py-6 text-center text-sm text-muted-foreground">
+                                                {t("idpSyncPreviewNoMatches")}
+                                            </p>
+                                        ) : (
+                                            <div className="max-h-96 overflow-auto rounded-md border">
+                                                <Table sticky>
+                                                    <TableHeader
+                                                        sticky
+                                                        className="z-10"
+                                                    >
+                                                        <TableRow>
+                                                            <TableHead className="px-3">
+                                                                {t("user")}
+                                                            </TableHead>
+                                                            <TableHead className="px-3">
+                                                                {t(
+                                                                    "idpSyncPreviewChange"
+                                                                )}
+                                                            </TableHead>
+                                                            <TableHead className="px-3">
+                                                                {t(
+                                                                    "idpSyncPreviousRoles"
+                                                                )}
+                                                            </TableHead>
+                                                            <TableHead className="px-3">
+                                                                {t(
+                                                                    "idpSyncNewRoles"
+                                                                )}
+                                                            </TableHead>
+                                                            <TableHead className="w-0 px-3" />
+                                                        </TableRow>
+                                                    </TableHeader>
+                                                    <TableBody>
+                                                        {renderedGroups.map(
+                                                            (group) => (
+                                                                <Fragment
+                                                                    key={
+                                                                        group.orgId
+                                                                    }
+                                                                >
+                                                                    {group.orgName && (
+                                                                        <TableRow className="bg-muted/50 hover:bg-muted/50">
+                                                                            <TableCell
+                                                                                // every column, the View Claims one included
+                                                                                colSpan={
+                                                                                    5
+                                                                                }
+                                                                                className="px-3 py-2 text-sm font-medium"
+                                                                            >
+                                                                                {
+                                                                                    group.orgName
+                                                                                }
+                                                                            </TableCell>
+                                                                        </TableRow>
+                                                                    )}
+                                                                    {group.changes.map(
+                                                                        (
+                                                                            entry,
+                                                                            i
+                                                                        ) => (
+                                                                            <ChangeRow
+                                                                                key={
+                                                                                    i
+                                                                                }
+                                                                                entry={
+                                                                                    entry
+                                                                                }
+                                                                                onShowClaims={
+                                                                                    setClaimsEntry
+                                                                                }
+                                                                            />
+                                                                        )
+                                                                    )}
+                                                                </Fragment>
+                                                            )
+                                                        )}
+                                                    </TableBody>
+                                                </Table>
+                                            </div>
+                                        )}
+
+                                        {filteredRowCount >
+                                            renderedRowCount && (
+                                            <p className="text-sm text-muted-foreground">
+                                                {t(
+                                                    "idpSyncPreviewShowingFirst",
+                                                    {
+                                                        shown: renderedRowCount,
+                                                        total: filteredRowCount
+                                                    }
+                                                )}
+                                            </p>
+                                        )}
+                                    </div>
+                                )}
+                            </>
+                        )}
+                    </CredenzaBody>
+                    <CredenzaFooter>
+                        <CredenzaClose asChild>
+                            <Button variant="outline">
+                                {canApply ? t("cancel") : t("close")}
+                            </Button>
+                        </CredenzaClose>
+                        {canApply && (
+                            <Button
+                                onClick={apply}
+                                loading={applying}
+                                disabled={!counts || applying}
+                            >
+                                {t("idpSyncApply")}
+                            </Button>
+                        )}
+                    </CredenzaFooter>
+                </CredenzaContent>
+            </Credenza>
+
+            <Credenza
+                open={claimsEntry !== null}
+                onOpenChange={(next) => !next && setClaimsEntry(null)}
+            >
+                <CredenzaContent className="max-w-3xl sm:w-full">
+                    <CredenzaHeader>
+                        <CredenzaTitle>
+                            {claimsEntry?.name ??
+                                claimsEntry?.email ??
+                                claimsEntry?.username}
+                        </CredenzaTitle>
+                        <CredenzaDescription>
+                            {t("idpSyncClaimsDescription")}
+                        </CredenzaDescription>
+                    </CredenzaHeader>
+                    <CredenzaBody>
+                        {claimsEntry?.claims && (
+                            <CopyTextBox
+                                text={JSON.stringify(
+                                    claimsEntry.claims,
+                                    null,
+                                    2
+                                )}
+                                wrapText
+                                maxHeight="24rem"
+                            />
+                        )}
+                    </CredenzaBody>
+                    <CredenzaFooter>
+                        <CredenzaClose asChild>
+                            <Button variant="outline">{t("close")}</Button>
+                        </CredenzaClose>
+                    </CredenzaFooter>
+                </CredenzaContent>
+            </Credenza>
+        </>
     );
 }
 
-function ChangeRow({ entry }: { entry: IdpSyncEntry }) {
+function ChangeRow({
+    entry,
+    onShowClaims
+}: {
+    entry: IdpSyncEntry;
+    /** Opens the claims built for this user (not for removals: no directory user). */
+    onShowClaims: (entry: IdpSyncEntry) => void;
+}) {
+    const t = useTranslations();
+    const hasClaims = Boolean(entry.claims);
     return (
-        <TableRow>
+        <TableRow
+            className={hasClaims ? "cursor-pointer" : undefined}
+            onClick={hasClaims ? () => onShowClaims(entry) : undefined}
+            title={hasClaims ? t("idpSyncShowClaims") : undefined}
+        >
             <TableCell>
                 <div className="font-medium">
                     {entry.name ?? entry.email ?? entry.username ?? "-"}
@@ -565,6 +649,21 @@ function ChangeRow({ entry }: { entry: IdpSyncEntry }) {
             </TableCell>
             <TableCell className="text-sm">
                 <RoleBadges roles={entry.roles} />
+            </TableCell>
+            <TableCell className="w-0 whitespace-nowrap px-3 text-right">
+                {hasClaims && (
+                    <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        onClick={(e) => {
+                            e.stopPropagation();
+                            onShowClaims(entry);
+                        }}
+                    >
+                        {t("idpSyncViewClaims")}
+                    </Button>
+                )}
             </TableCell>
         </TableRow>
     );

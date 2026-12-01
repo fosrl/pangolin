@@ -88,9 +88,6 @@ export default function IdpApiIntegrationTest({
                     <PlugZap className="size-4 flex-none" />
                     {t("idpApiTest")}
                 </Button>
-                <p className="text-sm text-muted-foreground">
-                    {t("idpApiTestDescription")}
-                </p>
             </div>
 
             {result && (

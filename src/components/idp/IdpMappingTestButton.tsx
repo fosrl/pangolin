@@ -126,7 +126,6 @@ function TestCredenza({
             <Button
                 type="button"
                 variant="outline"
-                size="sm"
                 onClick={openPlayground}
             >
                 <FlaskConical className="mr-2 h-4 w-4" />

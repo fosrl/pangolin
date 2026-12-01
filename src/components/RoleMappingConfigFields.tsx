@@ -1,13 +1,11 @@
 "use client";
 
 import { FormLabel, FormDescription } from "@app/components/ui/form";
-import { RadioGroup, RadioGroupItem } from "@app/components/ui/radio-group";
 import { Button } from "@app/components/ui/button";
 import { Input } from "@app/components/ui/input";
 import { useTranslations } from "next-intl";
 import { useEffect, useMemo, useState } from "react";
 import { Tag, TagInput } from "@app/components/tags/tag-input";
-import { CheckboxWithLabel } from "@app/components/ui/checkbox";
 import {
     createMappingBuilderRule,
     MappingBuilderRule,
@@ -17,6 +15,16 @@ import { usePaidStatus } from "@app/hooks/usePaidStatus";
 import { useEnvContext } from "@app/hooks/useEnvContext";
 import { tierMatrix } from "@server/lib/billing/tierMatrix";
 import { build } from "@server/build";
+import { SwitchInput } from "@app/components/SwitchInput";
+import { OptionSelect } from "@app/components/OptionSelect";
+import {
+    Table,
+    TableBody,
+    TableCell,
+    TableHead,
+    TableHeader,
+    TableRow
+} from "@app/components/ui/table";
 import { RolesSelector } from "./roles-selector";
 import {
     Select,
@@ -163,61 +171,31 @@ export default function RoleMappingConfigFields({
         number | null
     >(null);
 
-    const fixedRadioId = `${fieldIdPrefix}-fixed-roles-mode`;
-    const builderRadioId = `${fieldIdPrefix}-mapping-builder-mode`;
-    const rawRadioId = `${fieldIdPrefix}-raw-expression-mode`;
-
     const mappingBuilderShowsRemoveColumn =
         supportsMultipleRolesPerUser || mappingBuilderRules.length > 1;
-
-    /** Same template on header + rows so 1fr/1.75fr columns line up (auto third col differs per row otherwise). */
-    const mappingRulesGridClass = mappingBuilderShowsRemoveColumn
-        ? "md:grid md:grid-cols-[minmax(0,1fr)_minmax(0,1.75fr)_6rem] md:gap-x-3"
-        : "md:grid md:grid-cols-[minmax(0,1fr)_minmax(0,1.75fr)] md:gap-x-3";
 
     return (
         <div className="space-y-4">
             <div>
-                <FormDescription className="mb-4">
-                    {t("roleMappingDescription")}
-                </FormDescription>
-
-                <RadioGroup
+                <OptionSelect<RoleMappingMode>
+                    fit
                     value={roleMappingMode}
-                    onValueChange={onRoleMappingModeChange}
-                    className="flex flex-wrap gap-x-6 gap-y-2"
-                >
-                    <div className="flex items-center space-x-2">
-                        <RadioGroupItem value="fixedRoles" id={fixedRadioId} />
-                        <label
-                            htmlFor={fixedRadioId}
-                            className="text-sm font-medium"
-                        >
-                            {t("roleMappingModeFixedRoles")}
-                        </label>
-                    </div>
-                    <div className="flex items-center space-x-2">
-                        <RadioGroupItem
-                            value="mappingBuilder"
-                            id={builderRadioId}
-                        />
-                        <label
-                            htmlFor={builderRadioId}
-                            className="text-sm font-medium"
-                        >
-                            {t("roleMappingModeMappingBuilder")}
-                        </label>
-                    </div>
-                    <div className="flex items-center space-x-2">
-                        <RadioGroupItem value="rawExpression" id={rawRadioId} />
-                        <label
-                            htmlFor={rawRadioId}
-                            className="text-sm font-medium"
-                        >
-                            {t("roleMappingModeRawExpression")}
-                        </label>
-                    </div>
-                </RadioGroup>
+                    onChange={onRoleMappingModeChange}
+                    options={[
+                        {
+                            value: "fixedRoles",
+                            label: t("roleMappingModeFixedRoles")
+                        },
+                        {
+                            value: "mappingBuilder",
+                            label: t("roleMappingModeMappingBuilder")
+                        },
+                        {
+                            value: "rawExpression",
+                            label: t("roleMappingModeRawExpression")
+                        }
+                    ]}
+                />
                 {showSingleRoleDisclaimer && (
                     <FormDescription className="mt-3">
                         {build === "saas"
@@ -394,60 +372,69 @@ export default function RoleMappingConfigFields({
                         )}
                     </div>
 
-                    <div className="space-y-3">
-                        <div
-                            className={`hidden ${mappingRulesGridClass} md:items-end`}
-                        >
-                            <FormLabel className="min-w-0">
-                                {t("roleMappingMatchValue")}
-                            </FormLabel>
-                            <FormLabel className="min-w-0">
-                                {t("roleMappingAssignRoles")}
-                            </FormLabel>
-                            {mappingBuilderShowsRemoveColumn ? (
-                                <span aria-hidden className="min-w-0" />
-                            ) : null}
-                        </div>
-
-                        {mappingBuilderRules.map((rule, index) => (
-                            <BuilderRuleRow
-                                key={rule.id ?? `mapping-rule-${index}`}
-                                mappingRulesGridClass={mappingRulesGridClass}
-                                fieldIdPrefix={`${fieldIdPrefix}-rule-${index}`}
-                                roleOptions={roleOptions}
-                                restrictToOrgRoles={restrictToOrgRoles}
-                                hasOrgRoles={hasOrgRoles}
-                                showFreeformRoleNamesHint={
-                                    showFreeformRoleNamesHint
-                                }
-                                orgId={orgId}
-                                supportsMultipleRolesPerUser={
-                                    supportsMultipleRolesPerUser
-                                }
-                                showRemoveButton={
-                                    mappingBuilderShowsRemoveColumn
-                                }
-                                rule={rule}
-                                onChange={(nextRule) => {
-                                    const nextRules = mappingBuilderRules.map(
-                                        (row, i) =>
-                                            i === index ? nextRule : row
-                                    );
-                                    onMappingBuilderRulesChange(nextRules);
-                                }}
-                                onRemove={() => {
-                                    const nextRules =
-                                        mappingBuilderRules.filter(
-                                            (_, i) => i !== index
-                                        );
-                                    onMappingBuilderRulesChange(
-                                        nextRules.length
-                                            ? nextRules
-                                            : [createMappingBuilderRule()]
-                                    );
-                                }}
-                            />
-                        ))}
+                    <div className="overflow-x-auto rounded-md border">
+                        <Table>
+                            <TableHeader>
+                                <TableRow>
+                                    <TableHead className="w-1/2 px-3">
+                                        {t("roleMappingMatchValue")}
+                                    </TableHead>
+                                    <TableHead className="w-1/2 px-3">
+                                        {t("roleMappingAssignRoles")}
+                                    </TableHead>
+                                    {mappingBuilderShowsRemoveColumn && (
+                                        <TableHead className="w-0 px-3" />
+                                    )}
+                                </TableRow>
+                            </TableHeader>
+                            <TableBody>
+                                {mappingBuilderRules.map((rule, index) => (
+                                    <BuilderRuleRow
+                                        key={rule.id ?? `mapping-rule-${index}`}
+                                        fieldIdPrefix={`${fieldIdPrefix}-rule-${index}`}
+                                        roleOptions={roleOptions}
+                                        restrictToOrgRoles={restrictToOrgRoles}
+                                        hasOrgRoles={hasOrgRoles}
+                                        showFreeformRoleNamesHint={
+                                            showFreeformRoleNamesHint
+                                        }
+                                        orgId={orgId}
+                                        supportsMultipleRolesPerUser={
+                                            supportsMultipleRolesPerUser
+                                        }
+                                        showRemoveButton={
+                                            mappingBuilderShowsRemoveColumn
+                                        }
+                                        rule={rule}
+                                        onChange={(nextRule) => {
+                                            const nextRules =
+                                                mappingBuilderRules.map(
+                                                    (row, i) =>
+                                                        i === index
+                                                            ? nextRule
+                                                            : row
+                                                );
+                                            onMappingBuilderRulesChange(
+                                                nextRules
+                                            );
+                                        }}
+                                        onRemove={() => {
+                                            const nextRules =
+                                                mappingBuilderRules.filter(
+                                                    (_, i) => i !== index
+                                                );
+                                            onMappingBuilderRulesChange(
+                                                nextRules.length
+                                                    ? nextRules
+                                                    : [
+                                                          createMappingBuilderRule()
+                                                      ]
+                                            );
+                                        }}
+                                    />
+                                ))}
+                            </TableBody>
+                        </Table>
                     </div>
 
                     {supportsMultipleRolesPerUser ? (
@@ -485,19 +472,13 @@ export default function RoleMappingConfigFields({
             )}
 
             {onCreateMissingRolesChange && (
-                <div className="space-y-1">
-                    <CheckboxWithLabel
-                        id={`${fieldIdPrefix}-create-missing-roles`}
-                        label={t("roleMappingCreateMissingRoles")}
-                        checked={createMissingRoles}
-                        onCheckedChange={(checked) =>
-                            onCreateMissingRolesChange(checked === true)
-                        }
-                    />
-                    <FormDescription>
-                        {t("roleMappingCreateMissingRolesDescription")}
-                    </FormDescription>
-                </div>
+                <SwitchInput
+                    id={`${fieldIdPrefix}-create-missing-roles`}
+                    label={t("roleMappingCreateMissingRoles")}
+                    description={t("roleMappingCreateMissingRolesDescription")}
+                    checked={createMissingRoles}
+                    onCheckedChange={onCreateMissingRolesChange}
+                />
             )}
         </div>
     );
@@ -510,7 +491,6 @@ function BuilderRuleRow({
     hasOrgRoles,
     showFreeformRoleNamesHint,
     fieldIdPrefix,
-    mappingRulesGridClass,
     supportsMultipleRolesPerUser,
     showRemoveButton,
     onChange,
@@ -523,7 +503,6 @@ function BuilderRuleRow({
     hasOrgRoles: boolean;
     showFreeformRoleNamesHint: boolean;
     fieldIdPrefix: string;
-    mappingRulesGridClass: string;
     supportsMultipleRolesPerUser: boolean;
     showRemoveButton: boolean;
     onChange: (rule: MappingBuilderRule) => void;
@@ -534,13 +513,8 @@ function BuilderRuleRow({
     const [activeTagIndex, setActiveTagIndex] = useState<number | null>(null);
 
     return (
-        <div
-            className={`grid gap-3 min-w-0 ${mappingRulesGridClass} md:items-start`}
-        >
-            <div className="space-y-1 min-w-0">
-                <FormLabel className="text-xs md:hidden">
-                    {t("roleMappingMatchValue")}
-                </FormLabel>
+        <TableRow className="align-top hover:bg-transparent">
+            <TableCell className="w-1/2 px-3">
                 <Input
                     id={`${fieldIdPrefix}-match`}
                     value={rule.matchValue}
@@ -552,11 +526,8 @@ function BuilderRuleRow({
                     }
                     placeholder={t("roleMappingMatchValuePlaceholder")}
                 />
-            </div>
-            <div className="space-y-1 min-w-0 w-full max-w-full">
-                <FormLabel className="text-xs md:hidden">
-                    {t("roleMappingAssignRoles")}
-                </FormLabel>
+            </TableCell>
+            <TableCell className="w-1/2 min-w-48 space-y-1 px-3">
                 <div className="min-w-0 max-w-full">
                     {restrictToOrgRoles ? (
                         <RolesSelector
@@ -662,14 +633,9 @@ function BuilderRuleRow({
                         />
                     )}
                 </div>
-                {showFreeformRoleNamesHint && (
-                    <p className="text-sm text-muted-foreground">
-                        {t("roleMappingBuilderFreeformRowHint")}
-                    </p>
-                )}
-            </div>
-            {showRemoveButton ? (
-                <div className="flex min-w-0 justify-end md:justify-start md:pt-0">
+            </TableCell>
+            {showRemoveButton && (
+                <TableCell className="w-0 px-3 text-right">
                     <Button
                         type="button"
                         variant="outline"
@@ -678,8 +644,8 @@ function BuilderRuleRow({
                     >
                         {t("roleMappingRemoveRule")}
                     </Button>
-                </div>
-            ) : null}
-        </div>
+                </TableCell>
+            )}
+        </TableRow>
     );
 }

@@ -1,4 +1,8 @@
 import { Request, Response, NextFunction } from "express";
+import {
+    isOidcClientConfigured,
+    OIDC_CLIENT_NOT_CONFIGURED_MESSAGE
+} from "@server/lib/idp/oidcClientDefaults";
 import { z } from "zod";
 import { db } from "@server/db";
 import response from "@server/lib/response";
@@ -123,6 +127,15 @@ export async function generateOidcUrl(
                     );
                 }
             }
+        }
+
+        if (!isOidcClientConfigured(existingIdp.idpOidcConfig)) {
+            return next(
+                createHttpError(
+                    HttpCode.BAD_REQUEST,
+                    OIDC_CLIENT_NOT_CONFIGURED_MESSAGE
+                )
+            );
         }
 
         const redirectUrl = await generateOidcRedirectUrl(idpId, orgId);

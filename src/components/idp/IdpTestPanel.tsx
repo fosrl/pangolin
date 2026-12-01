@@ -1,7 +1,6 @@
 "use client";
 
 import IdpMappingPlayground from "@app/components/idp/IdpMappingPlayground";
-import IdpStoreLoginClaimsSection from "@app/components/idp/IdpStoreLoginClaimsSection";
 import IdpTestLinksSection from "@app/components/idp/IdpTestLinksSection";
 import IdpTestResultView from "@app/components/idp/IdpTestResultView";
 import {
@@ -13,6 +12,7 @@ import {
     SettingsSectionTitle
 } from "@app/components/Settings";
 import type { OidcTestResult } from "@server/lib/idp/previewIdpLogin";
+import type { IdpTestPageData } from "@app/lib/idpTestPageData";
 import { useTranslations } from "next-intl";
 import { useState } from "react";
 
@@ -20,12 +20,16 @@ type IdpTestPanelProps = {
     idpId: number;
     /** Org IdP: only this org is evaluated. Omit for a global IdP. */
     orgId?: string;
-    /** Current value of the IdP's "store login claims" setting. */
-    storeLoginClaims: boolean;
+    /** Loaded server side (`loadIdpTestPageData`), so the tab renders complete. */
+    initialData?: IdpTestPageData;
 };
 
 /** The test link result being shown. */
-type ResultView = { label: string | null; result: OidcTestResult };
+type ResultView = {
+    linkId: string;
+    label: string | null;
+    result: OidcTestResult;
+};
 
 /**
  * Test tab of an IdP: test links (for anyone, including yourself), the result
@@ -34,12 +38,14 @@ type ResultView = { label: string | null; result: OidcTestResult };
 export default function IdpTestPanel({
     idpId,
     orgId,
-    storeLoginClaims
+    initialData
 }: IdpTestPanelProps) {
     const t = useTranslations();
     const apiBase = orgId ? `/org/${orgId}/idp/${idpId}` : `/idp/${idpId}`;
 
-    const [view, setView] = useState<ResultView | null>(null);
+    const [view, setView] = useState<ResultView | null>(
+        initialData?.initialView ?? null
+    );
     // the org whose mappings are loaded in the playground
     const [playgroundOrgId, setPlaygroundOrgId] = useState<string | null>(null);
 
@@ -53,9 +59,17 @@ export default function IdpTestPanel({
         <SettingsContainer>
             <IdpTestLinksSection
                 apiBase={apiBase}
+                initialLinks={initialData?.links}
                 onViewResult={(next) => {
                     setView(next);
                     setPlaygroundOrgId(null);
+                }}
+                onLinkDeleted={(linkId) => {
+                    // the deleted link's result (and its claims in the playground) go away
+                    if (view?.linkId === linkId) {
+                        setView(null);
+                        setPlaygroundOrgId(null);
+                    }
                 }}
             />
 
@@ -77,6 +91,8 @@ export default function IdpTestPanel({
                         <IdpTestResultView
                             result={view.result}
                             onTryMappings={setPlaygroundOrgId}
+                            // the mapping playground below shows the claims
+                            showClaims={false}
                         />
                     </SettingsSectionBody>
                 </SettingsSection>
@@ -107,11 +123,6 @@ export default function IdpTestPanel({
                     />
                 </SettingsSectionBody>
             </SettingsSection>
-
-            <IdpStoreLoginClaimsSection
-                apiBase={apiBase}
-                storeLoginClaims={storeLoginClaims}
-            />
         </SettingsContainer>
     );
 }

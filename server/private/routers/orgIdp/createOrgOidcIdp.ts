@@ -32,19 +32,22 @@ import { scopesForSessionRevalidation } from "@server/lib/idp/ensureOfflineAcces
 import { build } from "@server/build";
 import { resolveIDPAPIConfig } from "@server/private/lib/idpAPI/config";
 import { supportsApiIntegration } from "@app/lib/idpApiConfig";
+import { oidcClientDefaults } from "@server/lib/idp/oidcClientDefaults";
 
 const paramsSchema = z.strictObject({ orgId: z.string().nonempty() });
 
 const bodySchema = z.strictObject({
     name: z.string().nonempty(),
-    clientId: z.string().nonempty(),
-    clientSecret: z.string().nonempty(),
-    authUrl: z.url(),
-    tokenUrl: z.url(),
-    identifierPath: z.string().nonempty(),
+    // the OAuth client can be set later (on the IdP's OAuth tab); until then the
+    // IdP can't be used to sign in
+    clientId: z.string().optional().default(""),
+    clientSecret: z.string().optional().default(""),
+    authUrl: z.url().or(z.literal("")).optional(),
+    tokenUrl: z.url().or(z.literal("")).optional(),
+    identifierPath: z.string().nonempty().optional(),
     emailPath: z.string().optional(),
     namePath: z.string().optional(),
-    scopes: z.string().nonempty(),
+    scopes: z.string().nonempty().optional(),
     autoProvision: z.boolean().optional(),
     apiIntegrationEnabled: z.boolean().optional(),
     allowManualProvisioning: z.boolean().optional(),
@@ -128,11 +131,6 @@ export async function createOrgOidcIdp(
         const {
             clientId,
             clientSecret,
-            authUrl,
-            tokenUrl,
-            identifierPath,
-            emailPath,
-            namePath,
             name,
             variant,
             roleMapping,
@@ -150,11 +148,17 @@ export async function createOrgOidcIdp(
             tags
         } = parsedBody.data;
 
-        let {
-            autoProvision,
-            scopes,
-            sessionRevalidation = false
-        } = parsedBody.data;
+        let { autoProvision, sessionRevalidation = false } = parsedBody.data;
+
+        // unset fields get the variant's defaults (see oidcClientDefaults)
+        const defaults = oidcClientDefaults(variant);
+        const authUrl = parsedBody.data.authUrl || defaults.authUrl;
+        const tokenUrl = parsedBody.data.tokenUrl || defaults.tokenUrl;
+        const identifierPath =
+            parsedBody.data.identifierPath ?? defaults.identifierPath;
+        const emailPath = parsedBody.data.emailPath ?? defaults.emailPath;
+        const namePath = parsedBody.data.namePath ?? defaults.namePath;
+        let scopes = parsedBody.data.scopes ?? defaults.scopes;
 
         if (build == "saas") {
             // this is not paywalled with a ee license because this whole endpoint is restricted

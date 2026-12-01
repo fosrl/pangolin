@@ -40,6 +40,8 @@ export const idpSyncDraftSchema = z.strictObject({
     // org IdPs only: the org's policy
     roleMapping: z.string().nullish(),
     syncRoleMapping: z.string().nullish(),
+    orgMapping: z.string().nullish(),
+    syncOrgMapping: z.string().nullish(),
     mappingsLinked: z.boolean().optional(),
     createMissingRoles: z.boolean().optional(),
     syncCreateMissingRoles: z.boolean().optional()
@@ -119,6 +121,12 @@ export function policyDraft(draft: IdpSyncDraft): Partial<IdpOrgPolicy> {
     }
     if (draft.syncRoleMapping !== undefined) {
         policy.syncRoleMapping = draft.syncRoleMapping;
+    }
+    if (draft.orgMapping !== undefined) {
+        policy.orgMapping = draft.orgMapping;
+    }
+    if (draft.syncOrgMapping !== undefined) {
+        policy.syncOrgMapping = draft.syncOrgMapping;
     }
     if (draft.mappingsLinked !== undefined) {
         policy.mappingsLinked = draft.mappingsLinked;

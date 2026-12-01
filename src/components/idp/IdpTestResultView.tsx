@@ -2,6 +2,16 @@
 
 import CopyTextBox from "@app/components/CopyTextBox";
 import {
+    Credenza,
+    CredenzaBody,
+    CredenzaClose,
+    CredenzaContent,
+    CredenzaDescription,
+    CredenzaFooter,
+    CredenzaHeader,
+    CredenzaTitle
+} from "@app/components/Credenza";
+import {
     InfoSection,
     InfoSectionContent,
     InfoSections,
@@ -30,6 +40,7 @@ import type {
     OidcTestWarning
 } from "@server/lib/idp/previewIdpLogin";
 import { useTranslations } from "next-intl";
+import { useState } from "react";
 
 const STATUS_VARIANT: Record<
     OidcTestOrgResult["status"],
@@ -61,6 +72,8 @@ const CHANGE_LABEL: Record<OidcTestOrgResult["change"], string> = {
 };
 
 type IdpTestResultViewProps = {
+    /** `false` hides the claims, e.g. when a mapping playground beside it shows them. */
+    showClaims?: boolean;
     result: OidcTestResult;
     /** Shows a button per org to load its mappings in the playground. */
     onTryMappings?: (orgId: string) => void;
@@ -69,7 +82,8 @@ type IdpTestResultViewProps = {
 /** What a login with these claims does: identity, per-org mappings, claims. */
 export default function IdpTestResultView({
     result,
-    onTryMappings
+    onTryMappings,
+    showClaims = true
 }: IdpTestResultViewProps) {
     const t = useTranslations();
 
@@ -138,25 +152,27 @@ export default function IdpTestResultView({
                 )}
             </div>
 
-            <div>
-                <SettingsSubsectionHeader>
-                    <SettingsSubsectionTitle>
-                        {t("idpTestClaimsTitle")}
-                    </SettingsSubsectionTitle>
-                    <SettingsSubsectionDescription>
-                        {result.enrichedClaimKeys.length > 0
-                            ? t("idpTestClaimsEnriched", {
-                                  keys: result.enrichedClaimKeys.join(", ")
-                              })
-                            : t("idpTestClaimsDescription")}
-                    </SettingsSubsectionDescription>
-                </SettingsSubsectionHeader>
-                <CopyTextBox
-                    text={JSON.stringify(result.claims, null, 2)}
-                    wrapText
-                    maxHeight="20rem"
-                />
-            </div>
+            {showClaims && (
+                <div>
+                    <SettingsSubsectionHeader>
+                        <SettingsSubsectionTitle>
+                            {t("idpTestClaimsTitle")}
+                        </SettingsSubsectionTitle>
+                        <SettingsSubsectionDescription>
+                            {result.enrichedClaimKeys.length > 0
+                                ? t("idpTestClaimsEnriched", {
+                                      keys: result.enrichedClaimKeys.join(", ")
+                                  })
+                                : t("idpTestClaimsDescription")}
+                        </SettingsSubsectionDescription>
+                    </SettingsSubsectionHeader>
+                    <CopyTextBox
+                        text={JSON.stringify(result.claims, null, 2)}
+                        wrapText
+                        maxHeight="20rem"
+                    />
+                </div>
+            )}
         </div>
     );
 }
@@ -272,6 +288,7 @@ function WarningText({ warning }: { warning: OidcTestWarning }) {
     }
 }
 
+/** One single-height row per org: the outcome. The mappings are in the details dialog. */
 function OrgResultsTable({
     orgs,
     onTest
@@ -280,6 +297,8 @@ function OrgResultsTable({
     onTest?: (orgId: string) => void;
 }) {
     const t = useTranslations();
+    const [detailsOrgId, setDetailsOrgId] = useState<string | null>(null);
+    const detailsOrg = orgs.find((org) => org.orgId === detailsOrgId) ?? null;
 
     if (orgs.length === 0) {
         return (
@@ -290,103 +309,179 @@ function OrgResultsTable({
     }
 
     return (
-        <div className="overflow-x-auto rounded-md border">
-            <Table>
-                <TableHeader>
-                    <TableRow>
-                        <TableHead className="px-3">
-                            {t("organization")}
-                        </TableHead>
-                        <TableHead className="px-3">
-                            {t("orgMapping")}
-                        </TableHead>
-                        <TableHead className="px-3">
-                            {t("roleMapping")}
-                        </TableHead>
-                        <TableHead className="px-3">{t("status")}</TableHead>
-                        <TableHead className="px-3">
-                            {t("idpTestChange")}
-                        </TableHead>
-                        {onTest && <TableHead className="px-3" />}
-                    </TableRow>
-                </TableHeader>
-                <TableBody>
-                    {orgs.map((org) => (
-                        <TableRow key={org.orgId} className="align-top">
-                            <TableCell className="px-3 font-medium">
-                                {org.orgName}
-                            </TableCell>
-                            <TableCell className="px-3">
-                                {org.trace?.orgMapping ? (
-                                    <ExpressionResult
-                                        expression={
-                                            org.trace.orgMapping.expression
-                                        }
-                                        result={org.trace.orgMapping.result}
-                                        error={org.trace.orgMapping.error}
-                                        source={org.orgMappingSource}
-                                    />
-                                ) : (
-                                    <span className="text-sm text-muted-foreground">
-                                        {t("idpTestNoOrgMapping")}
-                                    </span>
-                                )}
-                            </TableCell>
-                            <TableCell className="px-3">
-                                {org.trace?.roleMapping ? (
-                                    <div className="space-y-2">
-                                        <ExpressionResult
-                                            expression={
-                                                org.trace.roleMapping.expression
-                                            }
-                                            result={
-                                                org.trace.roleMapping.result
-                                            }
-                                            error={org.trace.roleMapping.error}
-                                            source={org.roleMappingSource}
-                                        />
-                                        <RoleBadges org={org} />
-                                    </div>
-                                ) : (
-                                    <span className="text-sm text-muted-foreground">
-                                        {org.status === "noRoleMapping"
-                                            ? t("idpTestNoRoleMapping")
+        <>
+            <div className="overflow-x-auto rounded-md border">
+                <Table>
+                    <TableHeader>
+                        <TableRow>
+                            <TableHead className="px-3">
+                                {t("organization")}
+                            </TableHead>
+                            <TableHead className="px-3">
+                                {t("status")}
+                            </TableHead>
+                            <TableHead className="px-3">
+                                {t("idpTestChange")}
+                            </TableHead>
+                            <TableHead className="px-3">{t("roles")}</TableHead>
+                            <TableHead className="px-3" />
+                        </TableRow>
+                    </TableHeader>
+                    <TableBody>
+                        {orgs.map((org) => (
+                            <TableRow
+                                key={org.orgId}
+                                className="cursor-pointer"
+                                onClick={() => setDetailsOrgId(org.orgId)}
+                            >
+                                <TableCell className="px-3 font-medium whitespace-nowrap">
+                                    {org.orgName}
+                                </TableCell>
+                                <TableCell className="px-3">
+                                    <Badge variant={STATUS_VARIANT[org.status]}>
+                                        {t(STATUS_LABEL[org.status])}
+                                    </Badge>
+                                </TableCell>
+                                <TableCell className="px-3 text-sm whitespace-nowrap">
+                                    {t(CHANGE_LABEL[org.change])}
+                                </TableCell>
+                                <TableCell className="px-3 text-sm">
+                                    <span
+                                        className="block max-w-64 truncate"
+                                        title={org.roleNames.join(", ")}
+                                    >
+                                        {org.roleNames.length > 0
+                                            ? org.roleNames.join(", ")
                                             : "-"}
                                     </span>
-                                )}
-                            </TableCell>
-                            <TableCell className="px-3">
-                                <Badge variant={STATUS_VARIANT[org.status]}>
-                                    {t(STATUS_LABEL[org.status])}
-                                </Badge>
-                            </TableCell>
-                            <TableCell className="px-3 text-sm">
-                                <div>{t(CHANGE_LABEL[org.change])}</div>
-                                {org.currentRoleNames.length > 0 && (
-                                    <div className="text-xs text-muted-foreground">
-                                        {t("idpTestCurrentRoles", {
-                                            roles: org.currentRoleNames.join(
-                                                ", "
-                                            )
-                                        })}
-                                    </div>
-                                )}
-                            </TableCell>
-                            {onTest && (
+                                </TableCell>
                                 <TableCell className="px-3 text-right">
                                     <Button
                                         variant="outline"
                                         size="sm"
-                                        onClick={() => onTest(org.orgId)}
+                                        onClick={(e) => {
+                                            e.stopPropagation();
+                                            setDetailsOrgId(org.orgId);
+                                        }}
+                                    >
+                                        {t("idpTestOrgDetails")}
+                                    </Button>
+                                </TableCell>
+                            </TableRow>
+                        ))}
+                    </TableBody>
+                </Table>
+            </div>
+
+            <Credenza
+                open={detailsOrg !== null}
+                onOpenChange={(open) => !open && setDetailsOrgId(null)}
+            >
+                <CredenzaContent>
+                    {detailsOrg && (
+                        <>
+                            <CredenzaHeader>
+                                <CredenzaTitle>
+                                    {detailsOrg.orgName}
+                                </CredenzaTitle>
+                                <CredenzaDescription>
+                                    {t("idpTestOrgDetailsDescription")}
+                                </CredenzaDescription>
+                            </CredenzaHeader>
+                            <CredenzaBody>
+                                <OrgResultDetails org={detailsOrg} />
+                            </CredenzaBody>
+                            <CredenzaFooter>
+                                <CredenzaClose asChild>
+                                    <Button variant="outline">
+                                        {t("close")}
+                                    </Button>
+                                </CredenzaClose>
+                                {onTest && (
+                                    <Button
+                                        onClick={() => {
+                                            onTest(detailsOrg.orgId);
+                                            setDetailsOrgId(null);
+                                        }}
                                     >
                                         {t("idpTestOpenInPlayground")}
                                     </Button>
-                                </TableCell>
-                            )}
-                        </TableRow>
-                    ))}
-                </TableBody>
-            </Table>
+                                )}
+                            </CredenzaFooter>
+                        </>
+                    )}
+                </CredenzaContent>
+            </Credenza>
+        </>
+    );
+}
+
+/** Everything the test decided for one org: status, change, both mappings and the roles. */
+function OrgResultDetails({ org }: { org: OidcTestOrgResult }) {
+    const t = useTranslations();
+
+    return (
+        <div className="space-y-5">
+            <InfoSections cols={2} size="sm">
+                <InfoSection>
+                    <InfoSectionTitle>{t("status")}</InfoSectionTitle>
+                    <InfoSectionContent>
+                        <Badge variant={STATUS_VARIANT[org.status]}>
+                            {t(STATUS_LABEL[org.status])}
+                        </Badge>
+                    </InfoSectionContent>
+                </InfoSection>
+                <InfoSection>
+                    <InfoSectionTitle>{t("idpTestChange")}</InfoSectionTitle>
+                    <InfoSectionContent>
+                        <div>{t(CHANGE_LABEL[org.change])}</div>
+                        {org.currentRoleNames.length > 0 && (
+                            <div className="text-xs text-muted-foreground">
+                                {t("idpTestCurrentRoles", {
+                                    roles: org.currentRoleNames.join(", ")
+                                })}
+                            </div>
+                        )}
+                    </InfoSectionContent>
+                </InfoSection>
+            </InfoSections>
+
+            <div className="space-y-2">
+                <div className="text-sm font-medium">{t("orgMapping")}</div>
+                {org.trace?.orgMapping ? (
+                    <ExpressionResult
+                        expression={org.trace.orgMapping.expression}
+                        result={org.trace.orgMapping.result}
+                        error={org.trace.orgMapping.error}
+                        source={org.orgMappingSource}
+                    />
+                ) : (
+                    <p className="text-sm text-muted-foreground">
+                        {t("idpTestNoOrgMapping")}
+                    </p>
+                )}
+            </div>
+
+            <div className="space-y-2">
+                <div className="text-sm font-medium">{t("roleMapping")}</div>
+                {org.trace?.roleMapping ? (
+                    <div className="space-y-2">
+                        <ExpressionResult
+                            expression={org.trace.roleMapping.expression}
+                            result={org.trace.roleMapping.result}
+                            error={org.trace.roleMapping.error}
+                            source={org.roleMappingSource}
+                        />
+                        <RoleBadges org={org} />
+                    </div>
+                ) : (
+                    <p className="text-sm text-muted-foreground">
+                        {org.status === "noRoleMapping"
+                            ? t("idpTestNoRoleMapping")
+                            : "-"}
+                    </p>
+                )}
+            </div>
         </div>
     );
 }
@@ -405,7 +500,7 @@ function ExpressionResult({
     const t = useTranslations();
 
     return (
-        <div className="space-y-1 max-w-xs">
+        <div className="space-y-1">
             <code className="block break-all text-xs">{expression}</code>
             {source === "default" && (
                 <div className="text-xs text-muted-foreground">

@@ -16,17 +16,20 @@ import config from "@server/lib/config";
 import { resolveIDPAPIConfig } from "#dynamic/lib/idpAPI/config";
 import license from "#dynamic/license/license";
 import { supportsApiIntegration } from "@app/lib/idpApiConfig";
+import { oidcClientDefaults } from "@server/lib/idp/oidcClientDefaults";
 
 const bodySchema = z.strictObject({
     name: z.string().nonempty(),
-    clientId: z.string().nonempty(),
-    clientSecret: z.string().nonempty(),
-    authUrl: z.url(),
-    tokenUrl: z.url(),
-    identifierPath: z.string().nonempty(),
+    // the OAuth client can be set later (on the IdP's OAuth tab); until then the
+    // IdP can't be used to sign in
+    clientId: z.string().optional().default(""),
+    clientSecret: z.string().optional().default(""),
+    authUrl: z.url().or(z.literal("")).optional(),
+    tokenUrl: z.url().or(z.literal("")).optional(),
+    identifierPath: z.string().nonempty().optional(),
     emailPath: z.string().optional(),
     namePath: z.string().optional(),
-    scopes: z.string().nonempty(),
+    scopes: z.string().nonempty().optional(),
     autoProvision: z.boolean().optional(),
     apiIntegrationEnabled: z.boolean().optional(),
     allowManualProvisioning: z.boolean().optional(),
@@ -93,11 +96,6 @@ export async function createOidcIdp(
         const {
             clientId,
             clientSecret,
-            authUrl,
-            tokenUrl,
-            identifierPath,
-            emailPath,
-            namePath,
             name,
             autoProvision,
             apiIntegrationEnabled,
@@ -109,7 +107,17 @@ export async function createOidcIdp(
             variant
         } = parsedBody.data;
 
-        let { scopes, sessionRevalidation = false } = parsedBody.data;
+        let { sessionRevalidation = false } = parsedBody.data;
+
+        // unset fields get the variant's defaults (see oidcClientDefaults)
+        const defaults = oidcClientDefaults(variant);
+        const authUrl = parsedBody.data.authUrl || defaults.authUrl;
+        const tokenUrl = parsedBody.data.tokenUrl || defaults.tokenUrl;
+        const identifierPath =
+            parsedBody.data.identifierPath ?? defaults.identifierPath;
+        const emailPath = parsedBody.data.emailPath ?? defaults.emailPath;
+        const namePath = parsedBody.data.namePath ?? defaults.namePath;
+        let scopes = parsedBody.data.scopes ?? defaults.scopes;
 
         if (process.env.IDENTITY_PROVIDER_MODE === "org") {
             return next(
