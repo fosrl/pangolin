@@ -65,7 +65,9 @@ const ListEventStreamingDestinationsResponseDataSchema = z.object({
             sendRequestLogs: z.boolean(),
             sendActionLogs: z.boolean(),
             sendAccessLogs: z.boolean(),
-            sendAISessionLogs: z.boolean()
+            sendAISessionLogs: z.boolean(),
+            sendDnsLogs: z.boolean(),
+            sendSshLogs: z.boolean()
         })
     ),
     pagination: z.object({

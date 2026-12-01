@@ -7,7 +7,6 @@ import LogRetentionWarning from "@app/components/LogRetentionWarning";
 import { PaidFeaturesAlert } from "@app/components/PaidFeaturesAlert";
 import SettingsSectionTitle from "@app/components/SettingsSectionTitle";
 import { Timestamp } from "@app/components/Timestamp";
-import { Badge } from "@app/components/ui/badge";
 import { Button } from "@app/components/ui/button";
 import { useEnvContext } from "@app/hooks/useEnvContext";
 import { useOrgContext } from "@app/hooks/useOrgContext";
@@ -262,12 +261,13 @@ export default function DnsLogsPage() {
                     />
                 </div>
             ),
-            cell: ({ row }) =>
-                row.original.action === "blocked" ? (
-                    <Badge variant="red">{t("dnsLogsBlocked")}</Badge>
-                ) : (
-                    <Badge variant="green">{t("dnsLogsAllowed")}</Badge>
-                )
+            cell: ({ row }) => (
+                <span className="flex items-center gap-1">
+                    {row.original.action === "blocked"
+                        ? t("dnsLogsBlocked")
+                        : t("dnsLogsAllowed")}
+                </span>
+            )
         },
         {
             accessorKey: "domain",
@@ -424,6 +424,7 @@ export default function DnsLogsPage() {
                 }}
                 isLoading={isLoading}
                 disabled={!enabled}
+                rowAllowed={(row) => row.action === "allowed"}
             />
         </>
     );

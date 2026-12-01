@@ -499,6 +499,12 @@ export const eventStreamingDestinations = sqliteTable(
         sendAISessionLogs: integer("sendAISessionLogs", { mode: "boolean" })
             .notNull()
             .default(false),
+        sendDnsLogs: integer("sendDnsLogs", { mode: "boolean" })
+            .notNull()
+            .default(false),
+        sendSshLogs: integer("sendSshLogs", { mode: "boolean" }) // SSH sessions and commands
+            .notNull()
+            .default(false),
         type: text("type").notNull(), // e.g. "http", "kafka", etc.
         config: text("config").notNull(), // JSON string with the configuration for the destination
         enabled: integer("enabled", { mode: "boolean" })
@@ -520,9 +526,12 @@ export const eventStreamingCursors = sqliteTable(
             .references(() => eventStreamingDestinations.destinationId, {
                 onDelete: "cascade"
             }),
-        logType: text("logType").notNull(), // "request" | "action" | "access" | "connection"
+        logType: text("logType").notNull(), // a LogType from server/private/lib/logStreaming/types.ts
         lastSentId: integer("lastSentId").notNull().default(0),
-        lastSentAt: integer("lastSentAt") // epoch milliseconds, null if never sent
+        lastSentAt: integer("lastSentAt"), // epoch milliseconds, null if never sent
+        // Second cursor component for log types not streamed in id order
+        // (sshSession: endedLoggedAt of the last sent row), null otherwise
+        lastSentTimestamp: integer("lastSentTimestamp")
     },
     (table) => [
         uniqueIndex("idx_eventStreamingCursors_dest_type").on(
@@ -887,12 +896,19 @@ export const sshSessionLog = sqliteTable(
         certKeyId: text("certKeyId"),
         commandCount: integer("commandCount").notNull().default(0),
         startedAt: integer("startedAt").notNull(), // epoch seconds
-        endedAt: integer("endedAt")
+        endedAt: integer("endedAt"),
+        // Server time (epoch seconds) when endedAt was first recorded; ended
+        // sessions are streamed in this order
+        endedLoggedAt: integer("endedLoggedAt")
     },
     (t) => [
         uniqueIndex("idx_ssh_session_log_site_session").on(
             t.siteId,
             t.sessionId
+        ),
+        index("idx_ssh_session_log_org_ended_logged").on(
+            t.orgId,
+            t.endedLoggedAt
         ),
         index("idx_ssh_session_log_org_started").on(t.orgId, t.startedAt),
         index("idx_ssh_session_log_org_site_resource_started").on(

@@ -91,6 +91,8 @@ export function S3DestinationCredenza({
     const [sendConnectionLogs, setSendConnectionLogs] = useState(false);
     const [sendRequestLogs, setSendRequestLogs] = useState(false);
     const [sendAISessionLogs, setSendAISessionLogs] = useState(false);
+    const [sendDnsLogs, setSendDnsLogs] = useState(false);
+    const [sendSshLogs, setSendSshLogs] = useState(false);
 
     useEffect(() => {
         if (open) {
@@ -100,6 +102,8 @@ export function S3DestinationCredenza({
             setSendConnectionLogs(editing?.sendConnectionLogs ?? false);
             setSendRequestLogs(editing?.sendRequestLogs ?? false);
             setSendAISessionLogs(editing?.sendAISessionLogs ?? false);
+            setSendDnsLogs(editing?.sendDnsLogs ?? false);
+            setSendSshLogs(editing?.sendSshLogs ?? false);
         }
     }, [open, editing]);
 
@@ -124,7 +128,9 @@ export function S3DestinationCredenza({
                 sendActionLogs,
                 sendConnectionLogs,
                 sendRequestLogs,
-                sendAISessionLogs
+                sendAISessionLogs,
+                sendDnsLogs,
+                sendSshLogs
             };
             if (editing) {
                 await api.post(
@@ -534,6 +540,50 @@ export function S3DestinationCredenza({
                                             {t(
                                                 "httpDestAISessionLogsDescription"
                                             )}
+                                        </p>
+                                    </div>
+                                </div>
+
+                                <div className="flex items-start gap-3 rounded-md border p-3">
+                                    <Checkbox
+                                        id="s3-log-dns"
+                                        checked={sendDnsLogs}
+                                        onCheckedChange={(v) =>
+                                            setSendDnsLogs(v === true)
+                                        }
+                                        className="mt-0.5"
+                                    />
+                                    <div>
+                                        <Label
+                                            htmlFor="s3-log-dns"
+                                            className="cursor-pointer font-medium"
+                                        >
+                                            {t("httpDestDnsLogsTitle")}
+                                        </Label>
+                                        <p className="text-xs text-muted-foreground mt-0.5">
+                                            {t("httpDestDnsLogsDescription")}
+                                        </p>
+                                    </div>
+                                </div>
+
+                                <div className="flex items-start gap-3 rounded-md border p-3">
+                                    <Checkbox
+                                        id="s3-log-ssh"
+                                        checked={sendSshLogs}
+                                        onCheckedChange={(v) =>
+                                            setSendSshLogs(v === true)
+                                        }
+                                        className="mt-0.5"
+                                    />
+                                    <div>
+                                        <Label
+                                            htmlFor="s3-log-ssh"
+                                            className="cursor-pointer font-medium"
+                                        >
+                                            {t("httpDestSshLogsTitle")}
+                                        </Label>
+                                        <p className="text-xs text-muted-foreground mt-0.5">
+                                            {t("httpDestSshLogsDescription")}
                                         </p>
                                     </div>
                                 </div>

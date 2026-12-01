@@ -504,6 +504,8 @@ export const eventStreamingDestinations = pgTable(
         sendAISessionLogs: boolean("sendAISessionLogs")
             .notNull()
             .default(false),
+        sendDnsLogs: boolean("sendDnsLogs").notNull().default(false),
+        sendSshLogs: boolean("sendSshLogs").notNull().default(false), // SSH sessions and commands
         type: varchar("type", { length: 50 }).notNull(), // e.g. "http", "kafka", etc.
         config: text("config").notNull(), // JSON string with the configuration for the destination
         enabled: boolean("enabled").notNull().default(true),
@@ -523,11 +525,14 @@ export const eventStreamingCursors = pgTable(
             .references(() => eventStreamingDestinations.destinationId, {
                 onDelete: "cascade"
             }),
-        logType: varchar("logType", { length: 50 }).notNull(), // "request" | "action" | "access" | "connection"
+        logType: varchar("logType", { length: 50 }).notNull(), // a LogType from server/private/lib/logStreaming/types.ts
         lastSentId: bigint("lastSentId", { mode: "number" })
             .notNull()
             .default(0),
-        lastSentAt: bigint("lastSentAt", { mode: "number" }) // epoch milliseconds, null if never sent
+        lastSentAt: bigint("lastSentAt", { mode: "number" }), // epoch milliseconds, null if never sent
+        // Second cursor component for log types not streamed in id order
+        // (sshSession: endedLoggedAt of the last sent row), null otherwise
+        lastSentTimestamp: bigint("lastSentTimestamp", { mode: "number" })
     },
     (table) => [
         uniqueIndex("idx_eventStreamingCursors_dest_type").on(
@@ -876,12 +881,19 @@ export const sshSessionLog = pgTable(
         certKeyId: varchar("certKeyId"),
         commandCount: integer("commandCount").notNull().default(0),
         startedAt: bigint("startedAt", { mode: "number" }).notNull(), // epoch seconds
-        endedAt: bigint("endedAt", { mode: "number" })
+        endedAt: bigint("endedAt", { mode: "number" }),
+        // Server time (epoch seconds) when endedAt was first recorded; ended
+        // sessions are streamed in this order
+        endedLoggedAt: bigint("endedLoggedAt", { mode: "number" })
     },
     (t) => [
         uniqueIndex("idx_ssh_session_log_site_session").on(
             t.siteId,
             t.sessionId
+        ),
+        index("idx_ssh_session_log_org_ended_logged").on(
+            t.orgId,
+            t.endedLoggedAt
         ),
         index("idx_ssh_session_log_org_started").on(t.orgId, t.startedAt),
         index("idx_ssh_session_log_org_site_resource_started").on(

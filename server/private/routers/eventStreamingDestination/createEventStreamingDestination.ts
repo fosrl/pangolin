@@ -38,7 +38,9 @@ const bodySchema = z.strictObject({
     sendRequestLogs: z.boolean().optional().default(false),
     sendActionLogs: z.boolean().optional().default(false),
     sendAccessLogs: z.boolean().optional().default(false),
-    sendAISessionLogs: z.boolean().optional().default(false)
+    sendAISessionLogs: z.boolean().optional().default(false),
+    sendDnsLogs: z.boolean().optional().default(false),
+    sendSshLogs: z.boolean().optional().default(false)
 });
 
 export type CreateEventStreamingDestinationResponse = z.infer<
@@ -126,7 +128,9 @@ export async function createEventStreamingDestination(
                 sendActionLogs: parsedBody.data.sendActionLogs,
                 sendConnectionLogs: parsedBody.data.sendConnectionLogs,
                 sendRequestLogs: parsedBody.data.sendRequestLogs,
-                sendAISessionLogs: parsedBody.data.sendAISessionLogs
+                sendAISessionLogs: parsedBody.data.sendAISessionLogs,
+                sendDnsLogs: parsedBody.data.sendDnsLogs,
+                sendSshLogs: parsedBody.data.sendSshLogs
             })
             .returning();
 
