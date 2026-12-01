@@ -31,8 +31,8 @@ import CopyTextBox from "@app/components/CopyTextBox";
 import { Alert, AlertDescription, AlertTitle } from "@app/components/ui/alert";
 import { InfoIcon } from "lucide-react";
 import {
-    generateWireGuardConfig,
-    generateObfuscatedWireGuardConfig
+    generateObfuscatedWireGuardConfig,
+    generateSiteClientWireGuardConfig
 } from "@app/lib/wireguard";
 import { QRCodeCanvas } from "qrcode.react";
 import { NewtSiteInstallCommands } from "@app/components/newt-install-commands";
@@ -110,14 +110,9 @@ export default function CredentialsPage() {
                     const data = res.data.data;
                     setSiteDefaults(data);
 
-                    // generate config with the fetched data
-                    generatedWgConfig = generateWireGuardConfig(
+                    generatedWgConfig = generateSiteClientWireGuardConfig(
                         generatedKeypair.privateKey,
-                        generatedKeypair.publicKey,
-                        data.subnet,
-                        data.address,
-                        data.endpoint,
-                        data.listenPort
+                        data
                     );
                     setWgConfig(generatedWgConfig);
                     setShowWireGuardAlert(true);
