@@ -5,12 +5,13 @@ import { getOrgIdsWithDnsBlocking, pushBlocklistForOrg } from "./pushBlocklist";
 const CHECK_INTERVAL_MS = 60_000;
 
 /**
- * Watches the blocklist source for changes and pushes new lists to the devices
- * of orgs that use DNS blocking. Today that means a file on disk was replaced;
- * later it will be a new version from the upstream API.
+ * Starts the blocklist source's background updates and pushes new lists to the
+ * devices of orgs that use DNS blocking whenever the source changes: a new
+ * version downloaded from the API, or a replaced file on disk.
  */
 export function startDnsBlocklistWatcher(): NodeJS.Timeout {
     let lastVersion: string | null = null;
+    getBlocklistSource().start?.();
 
     const timer = setInterval(async () => {
         try {

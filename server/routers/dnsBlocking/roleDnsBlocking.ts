@@ -73,10 +73,9 @@ export async function listDnsBlockCategories(
 
         const categories = [];
         for (const id of DNS_BLOCK_CATEGORIES) {
-            const domains = await source.getCategoryDomains(id);
             categories.push({
                 id,
-                domainCount: domains.size,
+                domainCount: await source.getCategoryCount(id),
                 // Ads and malware is a community feature
                 available: id === "ads" || entitlements.allCategories
             });
