@@ -22,6 +22,8 @@ import {
     connectionAuditLog,
     aiSessionLog,
     dnsQueryLog,
+    dnsQueryLogLists,
+    dnsBlockLists,
     sshSessionLog,
     sshCommandLog,
     users,
@@ -915,6 +917,57 @@ export class LogStreamingManager {
                 typeof row.clientId === "number"
                     ? (clientNames.get(row.clientId) ?? null)
                     : null;
+        }
+
+        // Lists each domain was on, by name: the category id for built-in
+        // categories, the list name for custom lists.
+        const tags = await logsDb
+            .select({
+                id: dnsQueryLogLists.dnsQueryLogId,
+                listKey: dnsQueryLogLists.listKey
+            })
+            .from(dnsQueryLogLists)
+            .where(
+                inArray(
+                    dnsQueryLogLists.dnsQueryLogId,
+                    rows.map((r) => r.id as number)
+                )
+            );
+        const customIds = [
+            ...new Set(
+                tags
+                    .filter((t) => t.listKey.startsWith("custom:"))
+                    .map((t) => Number(t.listKey.slice("custom:".length)))
+                    .filter((id) => Number.isInteger(id))
+            )
+        ];
+        const customNames = new Map(
+            customIds.length
+                ? (
+                      await db
+                          .select({
+                              id: dnsBlockLists.dnsBlockListId,
+                              name: dnsBlockLists.name
+                          })
+                          .from(dnsBlockLists)
+                          .where(
+                              inArray(dnsBlockLists.dnsBlockListId, customIds)
+                          )
+                  ).map((l) => [`custom:${l.id}`, l.name])
+                : []
+        );
+        const listsById = new Map<number, string[]>();
+        for (const tag of tags) {
+            const name = tag.listKey.startsWith("cat:")
+                ? tag.listKey.slice("cat:".length)
+                : customNames.get(tag.listKey);
+            if (!name) continue; // a custom list deleted since
+            const names = listsById.get(tag.id) ?? [];
+            names.push(name);
+            listsById.set(tag.id, names);
+        }
+        for (const row of rows) {
+            row.lists = listsById.get(row.id as number) ?? [];
         }
         return rows;
     }

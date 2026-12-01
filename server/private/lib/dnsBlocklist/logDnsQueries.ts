@@ -11,7 +11,7 @@
  * This file is not licensed under the AGPLv3.
  */
 
-import { db, logsDb, dnsQueryLog, orgs } from "@server/db";
+import { db, logsDb, dnsQueryLog, dnsQueryLogLists, orgs } from "@server/db";
 import logger from "@server/logger";
 import { and, eq, lt } from "drizzle-orm";
 import cache from "#private/lib/cache";
@@ -43,6 +43,8 @@ export type DnsQueryLogRecord = {
     action: DnsQueryAction;
     count: number;
     timestamp: number; // epoch seconds
+    /** Keys of the lists the domain is on (see listMatcher.ts). */
+    lists: string[];
 };
 
 let buffer: DnsQueryLogRecord[] = [];
@@ -80,8 +82,12 @@ export async function flushDnsQueryLogToDb(): Promise<void> {
 
     for (let i = 0; i < snapshot.length; i += INSERT_BATCH_SIZE) {
         const batch = snapshot.slice(i, i + INSERT_BATCH_SIZE);
+        let ids: { id: number }[];
         try {
-            await logsDb.insert(dnsQueryLog).values(batch);
+            ids = await logsDb
+                .insert(dnsQueryLog)
+                .values(batch.map(({ lists, ...row }) => row))
+                .returning({ id: dnsQueryLog.id });
         } catch (error) {
             logger.error(
                 `Failed to flush DNS query log batch of ${batch.length} rows:`,
@@ -101,6 +107,29 @@ export async function flushDnsQueryLogToDb(): Promise<void> {
                 );
             }
             break;
+        }
+
+        // The query rows are stored at this point, so a failure here only
+        // loses their list tags; retrying would duplicate the queries.
+        const listRows = batch.flatMap((record, index) =>
+            ids[index]
+                ? record.lists.map((listKey) => ({
+                      dnsQueryLogId: ids[index].id,
+                      orgId: record.orgId,
+                      listKey,
+                      timestamp: record.timestamp
+                  }))
+                : []
+        );
+        for (let j = 0; j < listRows.length; j += INSERT_BATCH_SIZE) {
+            try {
+                await logsDb
+                    .insert(dnsQueryLogLists)
+                    .values(listRows.slice(j, j + INSERT_BATCH_SIZE));
+            } catch (error) {
+                logger.error("Failed to store DNS query log list tags:", error);
+                break;
+            }
         }
     }
 }
@@ -136,6 +165,16 @@ export async function cleanUpOldDnsQueryLogs(
 ): Promise<void> {
     const cutoff = calculateCutoffTimestamp(retentionDays);
     try {
+        // Deleted explicitly rather than through the foreign key, which
+        // SQLite only enforces when foreign keys are switched on.
+        await logsDb
+            .delete(dnsQueryLogLists)
+            .where(
+                and(
+                    eq(dnsQueryLogLists.orgId, orgId),
+                    lt(dnsQueryLogLists.timestamp, cutoff)
+                )
+            );
         await logsDb
             .delete(dnsQueryLog)
             .where(

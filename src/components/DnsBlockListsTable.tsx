@@ -16,7 +16,13 @@ import { useEnvContext } from "@app/hooks/useEnvContext";
 import { toast } from "@app/hooks/useToast";
 import { createApiClient, formatAxiosError } from "@app/lib/api";
 import type { DnsBlockListSummary } from "@server/routers/dnsBlocking/types";
-import { ArrowRight, ArrowUpDown, MoreHorizontal } from "lucide-react";
+import {
+    AlertTriangle,
+    ArrowRight,
+    ArrowUpDown,
+    MoreHorizontal
+} from "lucide-react";
+import { Badge } from "@app/components/ui/badge";
 import { useTranslations } from "next-intl";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -84,6 +90,41 @@ export default function DnsBlockListsTable({
             cell: ({ row }) => row.original.description ?? ""
         },
         {
+            accessorKey: "listType",
+            friendlyName: t("dnsListType"),
+            header: () => <span className="p-3">{t("dnsListType")}</span>,
+            cell: ({ row }) =>
+                row.original.listType === "allow" ? (
+                    <Badge variant="green">{t("dnsListTypeAllow")}</Badge>
+                ) : (
+                    <Badge variant="secondary">{t("dnsListTypeBlock")}</Badge>
+                )
+        },
+        {
+            accessorKey: "sourceUrl",
+            friendlyName: t("dnsListSource"),
+            header: () => <span className="p-3">{t("dnsListSource")}</span>,
+            cell: ({ row }) => {
+                const list = row.original;
+                if (!list.sourceUrl) return t("dnsListSourceManualShort");
+                return (
+                    <span className="flex items-center gap-2">
+                        <span
+                            className="max-w-64 truncate font-mono text-xs"
+                            title={list.sourceUrl}
+                        >
+                            {list.sourceUrl}
+                        </span>
+                        {list.lastFetchError && (
+                            <span title={list.lastFetchError}>
+                                <AlertTriangle className="size-4 text-red-500" />
+                            </span>
+                        )}
+                    </span>
+                );
+            }
+        },
+        {
             accessorKey: "domainCount",
             friendlyName: t("dnsBlockListDomains"),
             header: ({ column }) => (
@@ -108,7 +149,12 @@ export default function DnsBlockListsTable({
             header: () => (
                 <span className="p-3">{t("dnsBlockListBlockPage")}</span>
             ),
-            cell: ({ row }) => (row.original.showBlockPage ? t("yes") : t("no"))
+            cell: ({ row }) =>
+                row.original.listType === "allow"
+                    ? ""
+                    : row.original.showBlockPage
+                      ? t("yes")
+                      : t("no")
         },
         {
             accessorKey: "updatedAt",
@@ -158,7 +204,7 @@ export default function DnsBlockListsTable({
                             </DropdownMenuContent>
                         </DropdownMenu>
                         <Link
-                            href={`/${orgId}/settings/dns-blocking/${list.dnsBlockListId}`}
+                            href={`/${orgId}/settings/dns-lists/${list.dnsBlockListId}`}
                         >
                             <Button variant="outline">
                                 {t("edit")}
@@ -207,7 +253,7 @@ export default function DnsBlockListsTable({
                 addButtonText={t("dnsBlockListAdd")}
                 onAdd={() =>
                     startNavigation(() =>
-                        router.push(`/${orgId}/settings/dns-blocking/create`)
+                        router.push(`/${orgId}/settings/dns-lists/create`)
                     )
                 }
                 onRefresh={() => startRefresh(() => router.refresh())}

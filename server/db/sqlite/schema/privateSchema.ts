@@ -702,6 +702,16 @@ export const dnsBlockLists = sqliteTable(
         showBlockPage: integer("showBlockPage", { mode: "boolean" })
             .notNull()
             .default(false),
+        // "block" or "allow", fixed when the list is created. An allow list
+        // overrides every block list on the same device.
+        listType: text("listType").notNull().default("block"),
+        // Set for lists fetched from a URL; their domains are replaced on
+        // every refresh and can't be edited.
+        sourceUrl: text("sourceUrl"),
+        lastFetchedAt: integer("lastFetchedAt"), // epoch seconds
+        lastFetchError: text("lastFetchError"),
+        etag: text("etag"),
+        skippedLines: integer("skippedLines").notNull().default(0),
         updatedAt: integer("updatedAt").notNull() // epoch seconds
     },
     (table) => [index("idx_dnsBlockLists_orgId").on(table.orgId)]
@@ -757,6 +767,31 @@ export const dnsQueryLog = sqliteTable(
         index("idx_dnsQueryLog_timestamp").on(table.timestamp),
         index("idx_dnsQueryLog_org_timestamp").on(table.orgId, table.timestamp),
         index("idx_dnsQueryLog_org_domain").on(table.orgId, table.domain)
+    ]
+);
+
+// The lists (built-in categories and the org's custom lists) each logged query
+// matched, so the log can be filtered and summarized by list. listKey is
+// "cat:<category>" or "custom:<dnsBlockListId>".
+export const dnsQueryLogLists = sqliteTable(
+    "dnsQueryLogLists",
+    {
+        id: integer("id").primaryKey({ autoIncrement: true }),
+        dnsQueryLogId: integer("dnsQueryLogId")
+            .notNull()
+            .references(() => dnsQueryLog.id, { onDelete: "cascade" }),
+        orgId: text("orgId").notNull(),
+        listKey: text("listKey").notNull(),
+        timestamp: integer("timestamp").notNull() // copied from dnsQueryLog
+    },
+    (table) => [
+        index("idx_dnsQueryLogLists_log").on(table.dnsQueryLogId),
+        index("idx_dnsQueryLogLists_org_list_timestamp").on(
+            table.orgId,
+            table.listKey,
+            table.timestamp
+        ),
+        index("idx_dnsQueryLogLists_timestamp").on(table.timestamp)
     ]
 );
 
@@ -1026,3 +1061,4 @@ export type DnsBlockPageSettings = InferSelectModel<
     typeof dnsBlockPageSettings
 >;
 export type DnsQueryLog = InferSelectModel<typeof dnsQueryLog>;
+export type DnsQueryLogList = InferSelectModel<typeof dnsQueryLogLists>;

@@ -1063,7 +1063,8 @@ export const dnsAnalyticsFiltersSchema = z.object({
     timeStart: isoDateFilter,
     timeEnd: isoDateFilter,
     userId: z.string().optional().catch(undefined),
-    clientId: z.coerce.number().optional().catch(undefined)
+    clientId: z.coerce.number().optional().catch(undefined),
+    list: z.string().optional().catch(undefined)
 });
 
 export type DnsAnalyticsFilters = z.output<typeof dnsAnalyticsFiltersSchema>;

@@ -196,7 +196,7 @@ export const orgNavSections = (
                 ? [
                       {
                           title: "sidebarDnsBlocking",
-                          href: "/{orgId}/settings/dns-blocking",
+                          href: "/{orgId}/settings/dns-lists",
                           icon: <ShieldBan className="size-4 flex-none" />
                       }
                   ]
@@ -570,7 +570,7 @@ export const commandBarNavSections = (
                 ? [
                       {
                           title: "commandDnsBlocking",
-                          href: "/{orgId}/settings/dns-blocking",
+                          href: "/{orgId}/settings/dns-lists",
                           icon: <ShieldBan className="size-4 flex-none" />
                       }
                   ]

@@ -1,20 +1,31 @@
 import type { Transaction } from "@server/db";
 
-// Org-defined block lists are an enterprise feature. This is the OSS version of
+// Org-defined block and allow lists are an enterprise feature. This is the OSS version of
 // server/private/lib/dnsBlocklist/customLists.ts, where there are none.
 
 export type CustomListSnapshot = {
+    listId: number;
+    name: string;
     /** Changes whenever the list's domains change. */
     key: string;
     domains: ReadonlySet<string>;
     /** Whether its domains get the block page instead of a failed lookup. */
     showBlockPage: boolean;
+    /** "allow" lists override block lists on the same device. */
+    listType: "block" | "allow";
 };
 
 /** The custom lists selected by any of these roles. */
 export async function getCustomListsForRoles(
     orgId: string,
     roleIds: number[]
+): Promise<CustomListSnapshot[]> {
+    return [];
+}
+
+/** Every custom list of the org, block and allow. */
+export async function getCustomListsForOrg(
+    orgId: string
 ): Promise<CustomListSnapshot[]> {
     return [];
 }

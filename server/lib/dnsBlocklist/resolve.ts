@@ -12,7 +12,10 @@ import { deflate } from "zlib";
 import { promisify } from "util";
 import logger from "@server/logger";
 import config from "@server/lib/config";
-import { supportsDnsBlockPage } from "@server/lib/clientVersionChecks";
+import {
+    supportsDnsAllowList,
+    supportsDnsBlockPage
+} from "@server/lib/clientVersionChecks";
 import { getDnsBlockEntitlements } from "#dynamic/lib/dnsBlocklist/entitlements";
 import { getCustomListsForRoles } from "#dynamic/lib/dnsBlocklist/customLists";
 import {
@@ -21,6 +24,7 @@ import {
     getBlocklistSource,
     isDnsBlockCategory
 } from "./source";
+import { domainOrParentIn } from "./parse";
 
 const zlibDeflate = promisify(deflate);
 
@@ -49,6 +53,15 @@ export type ResolvedBlocklist = {
     /** Block page olm redirects to, without the domain parameter. */
     pageUrl: string;
     /**
+     * Same encoding: allowed domains that are under a domain still in one of
+     * the lists above (an allow list has music.example.com while a block
+     * list has example.com). olm lets these through before checking the
+     * lists. Allowed domains not under a blocked one are simply left out of
+     * the lists and not sent here. Always "" for olms that do not support it.
+     */
+    allowCompressed: string;
+    allowDomainCount: number;
+    /**
      * Whether olm should report its queries, allowed and blocked, for the DNS
      * query log. Can be set with nothing to block.
      */
@@ -62,6 +75,8 @@ export const EMPTY_BLOCKLIST: ResolvedBlocklist = {
     pageCompressed: "",
     pageDomainCount: 0,
     pageUrl: "",
+    allowCompressed: "",
+    allowDomainCount: 0,
     logQueries: false
 };
 
@@ -82,6 +97,8 @@ type CachedList = {
     domainCount: number;
     pageCompressed: string;
     pageDomainCount: number;
+    allowCompressed: string;
+    allowDomainCount: number;
 };
 const resultCache = new Map<string, CachedList>();
 
@@ -162,8 +179,8 @@ async function getRoleIdsForOlm(olm: Olm, orgId: string): Promise<number[]> {
 
 /**
  * Computes the blocklist an olm should enforce: the union of everything the
- * enabled DNS blocking configs of its roles select, limited to what the org may
- * use. Without a license that is the ads category only. The list is empty when
+ * enabled DNS blocking configs of its roles select, minus what the allow lists
+ * those roles select cover, limited to what the org may use. Without a license that is the ads category only. The list is empty when
  * no role blocks anything, but it still carries logQueries, which applies to
  * every device in an org that keeps a query log.
  */
@@ -213,8 +230,10 @@ export async function resolveBlocklistForOlm(
               configs.map((c) => c.roleId)
           )
         : [];
+    const blockLists = customLists.filter((l) => l.listType === "block");
+    const allowLists = customLists.filter((l) => l.listType === "allow");
 
-    if (categories.size === 0 && customLists.length === 0) {
+    if (categories.size === 0 && blockLists.length === 0) {
         return emptyList(logQueries);
     }
 
@@ -224,11 +243,13 @@ export async function resolveBlocklistForOlm(
         ? getBlockPageUrl(orgId)
         : "";
     const split = pageUrl !== "";
+    const sendAllow = supportsDnsAllowList(olm.version);
 
     const source = getBlocklistSource();
     const sortedCategories = [...categories].sort();
     const key = [
         split ? "split" : "merged",
+        sendAllow ? "allow" : "noallow",
         sortedCategories.join(","),
         customLists
             .map((l) => l.key)
@@ -250,7 +271,7 @@ export async function resolveBlocklistForOlm(
                 target.add(d);
             }
         }
-        for (const customList of customLists) {
+        for (const customList of blockLists) {
             const target =
                 split && customList.showBlockPage ? pageDomains : domains;
             for (const d of customList.domains) target.add(d);
@@ -258,28 +279,60 @@ export async function resolveBlocklistForOlm(
         // A domain on both kinds of list shows the page.
         for (const d of pageDomains) domains.delete(d);
 
+        // Allow lists win over every block list. Take out what they cover
+        // (the domain and its subdomains); allowed domains still under a
+        // blocked parent go to olm as exceptions.
+        const allowed = new Set<string>();
+        for (const allowList of allowLists) {
+            for (const d of allowList.domains) allowed.add(d);
+        }
+        const exceptions = new Set<string>();
+        if (allowed.size > 0) {
+            for (const set of [domains, pageDomains]) {
+                for (const d of set) {
+                    if (domainOrParentIn(d, allowed)) set.delete(d);
+                }
+            }
+            if (sendAllow) {
+                for (const d of allowed) {
+                    if (
+                        domainOrParentIn(d, domains) ||
+                        domainOrParentIn(d, pageDomains)
+                    ) {
+                        exceptions.add(d);
+                    }
+                }
+            }
+        }
+
         if (domains.size === 0 && pageDomains.size === 0) {
             return emptyList(logQueries);
         }
 
         const failing = await encodeDomains(domains);
         const page = await encodeDomains(pageDomains);
+        const allow = await encodeDomains(exceptions);
         const hash = createHash("sha256").update(failing.plain);
         if (split) {
             hash.update("\0page\0").update(page.plain);
+        }
+        if (allow.count > 0) {
+            hash.update("\0allow\0").update(allow.plain);
         }
         list = {
             version: hash.digest("hex").slice(0, 16),
             compressed: failing.compressed,
             domainCount: failing.count,
             pageCompressed: page.compressed,
-            pageDomainCount: page.count
+            pageDomainCount: page.count,
+            allowCompressed: allow.compressed,
+            allowDomainCount: allow.count
         };
         cacheResult(key, list);
     }
 
     logger.debug(
-        `Resolved DNS blocklist for olm ${olm.olmId}: ${list.domainCount} domains, ${list.pageDomainCount} with block page (${list.compressed.length + list.pageCompressed.length} bytes compressed)`
+        `Resolved DNS blocklist for olm ${olm.olmId}: ${list.domainCount} domains, ${list.pageDomainCount} with block page, ${list.allowDomainCount} allowed exceptions (${list.compressed.length + list.pageCompressed.length + list.allowCompressed.length} bytes compressed)`
     );
 
     // The query log setting and page URL are not part of the cached list, but

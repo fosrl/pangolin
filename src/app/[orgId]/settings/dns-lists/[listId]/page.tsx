@@ -26,7 +26,7 @@ export default async function DnsBlockListPage({ params }: Props) {
 
     const list = res?.data.data;
     if (!list) {
-        redirect(`/${orgId}/settings/dns-blocking`);
+        redirect(`/${orgId}/settings/dns-lists`);
     }
 
     return (

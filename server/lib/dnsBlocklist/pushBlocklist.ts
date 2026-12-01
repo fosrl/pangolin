@@ -70,6 +70,10 @@ async function sendBlocklist(
                           pageUrl: resolved.pageUrl
                       }
                     : {}),
+                // only sent to olms that support allow lists
+                ...(resolved.allowCompressed
+                    ? { allowCompressed: resolved.allowCompressed }
+                    : {}),
                 logQueries: resolved.logQueries
             }
         },

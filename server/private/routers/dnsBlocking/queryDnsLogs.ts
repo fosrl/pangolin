@@ -15,7 +15,9 @@ import { Request, Response, NextFunction } from "express";
 import { z } from "zod";
 import {
     clients,
+    dnsBlockLists,
     dnsQueryLog,
+    dnsQueryLogLists,
     driver,
     logsDb,
     primaryDb,
@@ -42,9 +44,11 @@ import {
 import { getSevenDaysAgo } from "@app/lib/getSevenDaysAgo";
 import { generateCSV } from "@server/routers/auditLogs/generateCSV";
 import { MAX_EXPORT_LIMIT } from "@server/routers/auditLogs";
+import { DNS_BLOCK_CATEGORIES } from "@server/lib/dnsBlocklist/categories";
 import type {
     DnsAnalyticsResponse,
     DnsLogFilterAttributes,
+    DnsLogListRef,
     DnsQueryAction,
     DnsQueryLogRow,
     QueryDnsQueryLogsResponse
@@ -83,7 +87,16 @@ const filterShape = {
             description: "End time as ISO date string (defaults to now)"
         }),
     userId: z.string().optional(),
-    clientId: z.coerce.number<string>().int().positive().optional()
+    clientId: z.coerce.number<string>().int().positive().optional(),
+    list: z
+        .string()
+        .max(64)
+        .regex(/^(cat|custom):[a-z0-9]+$/)
+        .optional()
+        .openapi({
+            description:
+                'Only queries for domains on this list: "cat:<category>" or "custom:<listId>"'
+        })
 };
 
 const analyticsQuerySchema = z.object(filterShape);
@@ -102,8 +115,13 @@ const logsQuerySchema = z.object({
     offset: z.coerce.number<string>().int().min(0).default(0)
 });
 
-type Filters = z.infer<typeof analyticsQuerySchema> & {
+type Filters = {
     orgId: string;
+    timeStart: number;
+    timeEnd: number;
+    userId?: string;
+    clientId?: number;
+    list?: string;
     action?: DnsQueryAction;
     domain?: string;
 };
@@ -124,7 +142,76 @@ function whereFor(f: Filters): SQL | undefined {
     if (f.clientId) conditions.push(eq(dnsQueryLog.clientId, f.clientId));
     if (f.action) conditions.push(eq(dnsQueryLog.action, f.action));
     if (f.domain) conditions.push(eq(dnsQueryLog.domain, f.domain));
+    if (f.list) {
+        // Driven by the (orgId, listKey, timestamp) index of the tags.
+        conditions.push(
+            inArray(
+                dnsQueryLog.id,
+                logsDb
+                    .select({ id: dnsQueryLogLists.dnsQueryLogId })
+                    .from(dnsQueryLogLists)
+                    .where(
+                        and(
+                            eq(dnsQueryLogLists.orgId, f.orgId),
+                            eq(dnsQueryLogLists.listKey, f.list),
+                            gte(dnsQueryLogLists.timestamp, f.timeStart),
+                            lte(dnsQueryLogLists.timestamp, f.timeEnd)
+                        )
+                    )
+            )
+        );
+    }
     return and(...conditions);
+}
+
+/** The built-in categories and the org's custom lists, as filter options. */
+async function listRefsForOrg(orgId: string): Promise<DnsLogListRef[]> {
+    const custom = await primaryDb
+        .select({
+            dnsBlockListId: dnsBlockLists.dnsBlockListId,
+            name: dnsBlockLists.name,
+            listType: dnsBlockLists.listType
+        })
+        .from(dnsBlockLists)
+        .where(eq(dnsBlockLists.orgId, orgId));
+    return [
+        ...DNS_BLOCK_CATEGORIES.map((category): DnsLogListRef => ({
+            key: `cat:${category}`,
+            category,
+            name: null,
+            listType: "block"
+        })),
+        ...custom
+            .map((l): DnsLogListRef => ({
+                key: `custom:${l.dnsBlockListId}`,
+                category: null,
+                name: l.name,
+                listType: l.listType === "allow" ? "allow" : "block"
+            }))
+            .sort((a, b) => a.name!.localeCompare(b.name!))
+    ];
+}
+
+/** List keys of each of these query log rows. */
+async function listKeysForRows(ids: number[]): Promise<Map<number, string[]>> {
+    const byId = new Map<number, string[]>();
+    for (let i = 0; i < ids.length; i += 1000) {
+        const rows = await logsDb
+            .select({
+                id: dnsQueryLogLists.dnsQueryLogId,
+                listKey: dnsQueryLogLists.listKey
+            })
+            .from(dnsQueryLogLists)
+            .where(
+                inArray(dnsQueryLogLists.dnsQueryLogId, ids.slice(i, i + 1000))
+            );
+        for (const row of rows) {
+            const keys = byId.get(row.id);
+            if (keys) keys.push(row.listKey);
+            else byId.set(row.id, [row.listKey]);
+        }
+    }
+    return byId;
 }
 
 function parseRequest<T extends z.ZodTypeAny>(
@@ -211,6 +298,7 @@ async function queryFilterAttributes(
 
     return {
         domains: domainRows.map((r) => r.domain),
+        lists: await listRefsForOrg(orgId),
         users: userIds
             .map((id) => ({ id, email: names.users.get(id) ?? null }))
             .sort((a, b) => (a.email ?? a.id).localeCompare(b.email ?? b.id)),
@@ -253,6 +341,7 @@ async function enrichLogRows(
         rows.map((r) => r.userId).filter((id): id is string => id !== null),
         rows.map((r) => r.clientId).filter((id): id is number => id !== null)
     );
+    const lists = await listKeysForRows(rows.map((r) => r.id));
     return rows.map((r) => {
         const client =
             r.clientId !== null ? names.clients.get(r.clientId) : undefined;
@@ -261,7 +350,8 @@ async function enrichLogRows(
             action: r.action === "allowed" ? "allowed" : "blocked",
             userEmail: r.userId ? (names.users.get(r.userId) ?? null) : null,
             clientName: client?.name ?? null,
-            clientNiceId: client?.niceId ?? null
+            clientNiceId: client?.niceId ?? null,
+            lists: lists.get(r.id) ?? []
         };
     });
 }
@@ -350,6 +440,12 @@ export async function exportDnsQueryLogs(
 
         const rows = await selectLogRows(f).limit(MAX_EXPORT_LIMIT);
         const log = await enrichLogRows(rows);
+        const listNames = new Map(
+            (await listRefsForOrg(f.orgId)).map((l) => [
+                l.key,
+                l.name ?? l.category ?? l.key
+            ])
+        );
         const csvData = generateCSV(
             log.map((r) => ({
                 timestamp: new Date(r.timestamp * 1000).toISOString(),
@@ -359,7 +455,8 @@ export async function exportDnsQueryLogs(
                 userId: r.userId,
                 userEmail: r.userEmail,
                 clientId: r.clientId,
-                clientName: r.clientName
+                clientName: r.clientName,
+                lists: r.lists.map((k) => listNames.get(k) ?? k).join("; ")
             }))
         );
 
@@ -465,6 +562,29 @@ export async function queryDnsAnalytics(
             .groupBy(dayBucket)
             .orderBy(dayBucket);
 
+        const topListRows = await logsDb
+            .select({
+                key: dnsQueryLogLists.listKey,
+                total: total.mapWith(Number).as("total_count"),
+                blocked: blocked.mapWith(Number).as("blocked_count")
+            })
+            .from(dnsQueryLogLists)
+            .innerJoin(
+                dnsQueryLog,
+                eq(dnsQueryLog.id, dnsQueryLogLists.dnsQueryLogId)
+            )
+            .where(
+                and(
+                    where,
+                    eq(dnsQueryLogLists.orgId, f.orgId),
+                    gte(dnsQueryLogLists.timestamp, f.timeStart),
+                    lte(dnsQueryLogLists.timestamp, f.timeEnd)
+                )
+            )
+            .groupBy(dnsQueryLogLists.listKey)
+            .orderBy(desc(sql`total_count`))
+            .limit(TOP_N);
+
         const names = await lookupNames(
             topUserRows
                 .map((r) => r.userId)
@@ -494,6 +614,11 @@ export async function queryDnsAnalytics(
                         total: r.total,
                         blocked: r.blocked
                     })),
+                topLists: topListRows.map((r) => ({
+                    key: r.key,
+                    total: r.total,
+                    blocked: r.blocked
+                })),
                 timeSeries: perDay.map((d) => ({
                     day: String(d.day),
                     allowed: Number(d.allowed),

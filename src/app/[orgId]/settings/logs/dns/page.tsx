@@ -15,6 +15,8 @@ import { useStoredPageSize } from "@app/hooks/useStoredPageSize";
 import { toast } from "@app/hooks/useToast";
 import { createApiClient } from "@app/lib/api";
 import { getSevenDaysAgo } from "@app/lib/getSevenDaysAgo";
+import { dnsListLabel } from "@app/lib/dnsListLabel";
+import { Badge } from "@app/components/ui/badge";
 import { logQueries } from "@app/lib/queries";
 import { tierMatrix } from "@server/lib/billing/tierMatrix";
 import type {
@@ -35,6 +37,7 @@ type Filters = {
     domain?: string;
     clientId?: string;
     userId?: string;
+    list?: string;
 };
 
 function parseAction(value?: string): DnsQueryAction | undefined {
@@ -57,7 +60,8 @@ export default function DnsLogsPage() {
         action: searchParams.get("action") || undefined,
         domain: searchParams.get("domain") || undefined,
         clientId: searchParams.get("clientId") || undefined,
-        userId: searchParams.get("userId") || undefined
+        userId: searchParams.get("userId") || undefined,
+        list: searchParams.get("list") || undefined
     });
 
     const [currentPage, setCurrentPage] = useState(0);
@@ -124,6 +128,7 @@ export default function DnsLogsPage() {
             userId: filters.userId,
             domain: filters.domain,
             clientId: filters.clientId ? Number(filters.clientId) : undefined,
+            list: filters.list,
             action: parseAction(filters.action)
         }),
         [timeRange, currentPage, pageSize, filters]
@@ -142,7 +147,8 @@ export default function DnsLogsPage() {
     const filterAttributes = data?.filterAttributes ?? {
         domains: [],
         users: [],
-        clients: []
+        clients: [],
+        lists: []
     };
 
     const updateUrlParams = (values: Record<string, string | undefined>) => {
@@ -297,6 +303,42 @@ export default function DnsLogsPage() {
                     {row.original.domain}
                 </span>
             )
+        },
+        {
+            accessorKey: "lists",
+            header: () => (
+                <div className="flex items-center gap-2 px-2">
+                    <ColumnFilterButton
+                        options={filterAttributes.lists.map((l) => ({
+                            value: l.key,
+                            label: dnsListLabel(
+                                t,
+                                l.key,
+                                filterAttributes.lists
+                            )
+                        }))}
+                        label={t("dnsLogsLists")}
+                        selectedValue={filters.list}
+                        onValueChange={(value) =>
+                            handleFilterChange("list", value)
+                        }
+                        searchPlaceholder={t("searchPlaceholder")}
+                        emptyMessage={t("emptySearchOptions")}
+                    />
+                </div>
+            ),
+            cell: ({ row }) =>
+                row.original.lists.length === 0 ? (
+                    <span className="text-xs text-muted-foreground">-</span>
+                ) : (
+                    <div className="flex flex-wrap gap-1">
+                        {row.original.lists.map((key) => (
+                            <Badge key={key} variant="secondary">
+                                {dnsListLabel(t, key, filterAttributes.lists)}
+                            </Badge>
+                        ))}
+                    </div>
+                )
         },
         {
             accessorKey: "clientName",

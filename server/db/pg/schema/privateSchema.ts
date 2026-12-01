@@ -693,6 +693,18 @@ export const dnsBlockLists = pgTable(
         domainCount: integer("domainCount").notNull().default(0),
         // Send browsers to the org's block page instead of failing the lookup
         showBlockPage: boolean("showBlockPage").notNull().default(false),
+        // "block" or "allow", fixed when the list is created. An allow list
+        // overrides every block list on the same device.
+        listType: varchar("listType", { length: 16 })
+            .notNull()
+            .default("block"),
+        // Set for lists fetched from a URL; their domains are replaced on
+        // every refresh and can't be edited.
+        sourceUrl: varchar("sourceUrl", { length: 2048 }),
+        lastFetchedAt: bigint("lastFetchedAt", { mode: "number" }), // epoch seconds
+        lastFetchError: varchar("lastFetchError", { length: 1000 }),
+        etag: varchar("etag", { length: 255 }),
+        skippedLines: integer("skippedLines").notNull().default(0),
         updatedAt: bigint("updatedAt", { mode: "number" }).notNull() // epoch seconds
     },
     (table) => [index("idx_dnsBlockLists_orgId").on(table.orgId)]
@@ -748,6 +760,31 @@ export const dnsQueryLog = pgTable(
         index("idx_dnsQueryLog_timestamp").on(table.timestamp),
         index("idx_dnsQueryLog_org_timestamp").on(table.orgId, table.timestamp),
         index("idx_dnsQueryLog_org_domain").on(table.orgId, table.domain)
+    ]
+);
+
+// The lists (built-in categories and the org's custom lists) each logged query
+// matched, so the log can be filtered and summarized by list. listKey is
+// "cat:<category>" or "custom:<dnsBlockListId>".
+export const dnsQueryLogLists = pgTable(
+    "dnsQueryLogLists",
+    {
+        id: serial("id").primaryKey(),
+        dnsQueryLogId: integer("dnsQueryLogId")
+            .notNull()
+            .references(() => dnsQueryLog.id, { onDelete: "cascade" }),
+        orgId: varchar("orgId", { length: 255 }).notNull(),
+        listKey: varchar("listKey", { length: 64 }).notNull(),
+        timestamp: bigint("timestamp", { mode: "number" }).notNull() // copied from dnsQueryLog
+    },
+    (table) => [
+        index("idx_dnsQueryLogLists_log").on(table.dnsQueryLogId),
+        index("idx_dnsQueryLogLists_org_list_timestamp").on(
+            table.orgId,
+            table.listKey,
+            table.timestamp
+        ),
+        index("idx_dnsQueryLogLists_timestamp").on(table.timestamp)
     ]
 );
 
@@ -1018,3 +1055,4 @@ export type DnsBlockPageSettings = InferSelectModel<
     typeof dnsBlockPageSettings
 >;
 export type DnsQueryLog = InferSelectModel<typeof dnsQueryLog>;
+export type DnsQueryLogList = InferSelectModel<typeof dnsQueryLogLists>;

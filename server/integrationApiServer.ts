@@ -1,4 +1,5 @@
 import express from "express";
+import { jsonBodyParser } from "@server/lib/jsonBodyParser";
 import { initRequestAuthStateMiddleware } from "@server/middlewares/initRequestAuthState";
 import cors from "cors";
 import cookieParser from "cookie-parser";
@@ -40,7 +41,7 @@ export function createIntegrationApiServer() {
     }
 
     apiServer.use(cookieParser());
-    apiServer.use(express.json());
+    apiServer.use(jsonBodyParser());
 
     const openApiDocumentation = getOpenApiDocumentation();
 

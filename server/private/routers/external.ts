@@ -1061,6 +1061,16 @@ authenticated.post(
     dnsBlocking.updateDnsBlockList
 );
 
+authenticated.post(
+    "/org/:orgId/dns-block-list/:listId/refresh",
+    verifyValidLicense,
+    verifyValidSubscription(tierMatrix.dnsBlocking),
+    verifyOrgAccess,
+    verifyUserHasAction(ActionsEnum.updateDnsBlockList),
+    logActionAudit(ActionsEnum.updateDnsBlockList),
+    dnsBlocking.refreshDnsBlockList
+);
+
 authenticated.delete(
     "/org/:orgId/dns-block-list/:listId",
     verifyValidLicense,

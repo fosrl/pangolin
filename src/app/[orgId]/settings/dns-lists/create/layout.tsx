@@ -1,10 +1,10 @@
 import type { Metadata } from "next";
 
 export const metadata: Metadata = {
-    title: "Block List"
+    title: "Create DNS List"
 };
 
-export default function DnsBlockListLayout({
+export default function CreateDnsBlockListLayout({
     children
 }: {
     children: React.ReactNode;

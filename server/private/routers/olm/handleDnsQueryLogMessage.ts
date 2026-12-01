@@ -23,6 +23,7 @@ import {
     DnsQueryAction,
     DnsQueryLogRecord
 } from "#private/lib/dnsBlocklist/logDnsQueries";
+import { getListMatcher } from "#private/lib/dnsBlocklist/listMatcher";
 
 const zlibInflate = promisify(inflate);
 
@@ -105,6 +106,14 @@ export const handleDnsQueryLogMessage: MessageHandler = async (context) => {
     const now = Math.floor(Date.now() / 1000);
     const records: DnsQueryLogRecord[] = [];
 
+    let matchLists: (domain: string) => string[] = () => [];
+    try {
+        matchLists = await getListMatcher(orgId);
+    } catch (error) {
+        // Still log the queries, just without list tags.
+        logger.error("DNS query log: failed to load lists for tagging:", error);
+    }
+
     for (const entry of entries.slice(0, MAX_ENTRIES_PER_BATCH)) {
         const domain = cleanDomain(entry.domain);
         const action = cleanAction(entry.action);
@@ -130,7 +139,8 @@ export const handleDnsQueryLogMessage: MessageHandler = async (context) => {
             domain,
             action,
             count: Math.min(count, MAX_COUNT_PER_ENTRY),
-            timestamp: Math.floor(timestamp)
+            timestamp: Math.floor(timestamp),
+            lists: matchLists(domain)
         });
     }
 

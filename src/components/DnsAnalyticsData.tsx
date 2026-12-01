@@ -2,6 +2,7 @@
 
 import { cn } from "@app/lib/cn";
 import { getSevenDaysAgo } from "@app/lib/getSevenDaysAgo";
+import { dnsListLabel } from "@app/lib/dnsListLabel";
 import {
     dnsAnalyticsFiltersSchema,
     dnsAnalyticsQueries,
@@ -107,6 +108,11 @@ export function DnsAnalyticsData(props: DnsAnalyticsDataProps) {
         value: String(c.id),
         label: c.name
     }));
+    const lists = data?.filterAttributes.lists ?? [];
+    const listOptions = lists.map((l) => ({
+        value: l.key,
+        label: dnsListLabel(t, l.key, lists)
+    }));
 
     const blockedPercent =
         data && data.totalQueries > 0
@@ -170,6 +176,14 @@ export function DnsAnalyticsData(props: DnsAnalyticsDataProps) {
                             options={clientOptions}
                             placeholder={t("dnsAnalyticsAllClients")}
                             onValueChange={(v) => setFilter("clientId", v)}
+                        />
+                        <FilterSelect
+                            id="list"
+                            label={t("dnsAnalyticsList")}
+                            value={filters.list}
+                            options={listOptions}
+                            placeholder={t("dnsAnalyticsAllLists")}
+                            onValueChange={(v) => setFilter("list", v)}
                         />
 
                         <div className="flex items-center gap-2 ml-auto">
@@ -285,20 +299,36 @@ export function DnsAnalyticsData(props: DnsAnalyticsDataProps) {
                     />
                 </div>
 
-                <RankCard
-                    title={t("dnsAnalyticsTopUsers")}
-                    nameLabel={t("dnsLogsUser")}
-                    countLabel={t("dnsAnalyticsQueries")}
-                    secondaryLabel={t("dnsLogsBlocked")}
-                    emptyText={t("dnsAnalyticsNoData")}
-                    isLoading={isLoading}
-                    items={(data?.topUsers ?? []).map((u) => ({
-                        key: u.userId,
-                        label: u.email ?? u.userId,
-                        count: u.total,
-                        secondary: u.blocked
-                    }))}
-                />
+                <div className="grid lg:grid-cols-2 gap-5">
+                    <RankCard
+                        title={t("dnsAnalyticsTopLists")}
+                        nameLabel={t("dnsAnalyticsList")}
+                        countLabel={t("dnsAnalyticsQueries")}
+                        secondaryLabel={t("dnsLogsBlocked")}
+                        emptyText={t("dnsAnalyticsNoData")}
+                        isLoading={isLoading}
+                        items={(data?.topLists ?? []).map((l) => ({
+                            key: l.key,
+                            label: dnsListLabel(t, l.key, lists),
+                            count: l.total,
+                            secondary: l.blocked
+                        }))}
+                    />
+                    <RankCard
+                        title={t("dnsAnalyticsTopUsers")}
+                        nameLabel={t("dnsLogsUser")}
+                        countLabel={t("dnsAnalyticsQueries")}
+                        secondaryLabel={t("dnsLogsBlocked")}
+                        emptyText={t("dnsAnalyticsNoData")}
+                        isLoading={isLoading}
+                        items={(data?.topUsers ?? []).map((u) => ({
+                            key: u.userId,
+                            label: u.email ?? u.userId,
+                            count: u.total,
+                            secondary: u.blocked
+                        }))}
+                    />
+                </div>
             </div>
         </>
     );

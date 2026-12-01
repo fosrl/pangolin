@@ -1,10 +1,27 @@
+/**
+ * "block" lists stop lookups; "allow" lists override every block list
+ * (built-in categories included) on the devices they apply to. Fixed when the
+ * list is created.
+ */
+export type DnsListType = "block" | "allow";
+
+export const DNS_LIST_TYPES = ["block", "allow"] as const;
+
 export type DnsBlockListSummary = {
     dnsBlockListId: number;
     name: string;
     description: string | null;
+    listType: DnsListType;
     domainCount: number;
-    // Browsers opening a domain on this list are sent to the org's block page
+    // Browsers opening a domain on this list are sent to the org's block page.
+    // Always false for allow lists.
     showBlockPage: boolean;
+    // Set for lists fetched from a URL, whose domains can't be edited
+    sourceUrl: string | null;
+    lastFetchedAt: number | null;
+    lastFetchError: string | null;
+    // Rule lines of the source that could not be used (regexes, cosmetic rules)
+    skippedLines: number;
     updatedAt: number;
 };
 
@@ -17,6 +34,7 @@ export type ListDnsBlockListsResponse = {
 };
 
 export type GetDnsBlockListResponse = DnsBlockListDetail;
+export type RefreshDnsBlockListResponse = DnsBlockListDetail;
 export type CreateDnsBlockListResponse = DnsBlockListDetail;
 export type UpdateDnsBlockListResponse = DnsBlockListDetail;
 
@@ -63,9 +81,25 @@ export const DNS_BLOCK_PAGE_MESSAGE_MAX = 2000;
 export const DNS_BLOCK_PAGE_CONTACT_MAX = 1000;
 
 // Limits shared by the API and the dashboard.
-export const DNS_BLOCK_LIST_MAX_DOMAINS = 100_000;
+export const DNS_BLOCK_LIST_MAX_DOMAINS = 500_000;
+// Largest list text accepted, pasted or downloaded (after decompression).
+export const DNS_REMOTE_LIST_MAX_BYTES = 25 * 1024 * 1024;
 
 export type DnsQueryAction = "allowed" | "blocked";
+
+/**
+ * A list a logged query can be tagged with: a built-in category
+ * (key "cat:<category>") or one of the org's custom lists
+ * (key "custom:<dnsBlockListId>").
+ */
+export type DnsLogListRef = {
+    key: string;
+    /** Set for built-in categories. */
+    category: string | null;
+    /** Set for custom lists. */
+    name: string | null;
+    listType: DnsListType;
+};
 
 /** People and devices that show up in the DNS query log for a time range. */
 export type DnsLogFilterAttributes = {
@@ -73,6 +107,11 @@ export type DnsLogFilterAttributes = {
     domains: string[];
     users: { id: string; email: string | null }[];
     clients: { id: number; name: string }[];
+    /**
+     * Every list queries can be tagged with right now. Keys of deleted custom
+     * lists can still appear on older rows without a match here.
+     */
+    lists: DnsLogListRef[];
 };
 
 export type DnsAnalyticsResponse = {
@@ -88,6 +127,8 @@ export type DnsAnalyticsResponse = {
         total: number;
         blocked: number;
     }[];
+    /** Lists with the most queries on them (see DnsLogListRef). */
+    topLists: { key: string; total: number; blocked: number }[];
     /** Per UTC day; day is YYYY-MM-DD. */
     timeSeries: { day: string; allowed: number; blocked: number }[];
     filterAttributes: DnsLogFilterAttributes;
@@ -109,6 +150,8 @@ export type DnsQueryLogRow = {
     clientId: number | null;
     clientName: string | null;
     clientNiceId: string | null;
+    /** Keys of the lists the domain was on when it was queried. */
+    lists: string[];
 };
 
 export type QueryDnsQueryLogsResponse = {

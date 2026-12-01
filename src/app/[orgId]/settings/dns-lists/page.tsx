@@ -9,7 +9,7 @@ import type { Metadata } from "next";
 import { getTranslations } from "next-intl/server";
 
 export const metadata: Metadata = {
-    title: "DNS Blocking"
+    title: "DNS Lists"
 };
 
 export const dynamic = "force-dynamic";

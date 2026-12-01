@@ -8,6 +8,7 @@ import { useEnvContext } from "@app/hooks/useEnvContext";
 import { createApiClient } from "@app/lib/api";
 import { tierMatrix } from "@server/lib/billing/tierMatrix";
 import type {
+    DnsBlockListSummary,
     ListDnsBlockCategoriesResponse,
     ListDnsBlockListsResponse,
     RoleDnsBlockingValues
@@ -197,78 +198,130 @@ export function RoleDnsBlockingFields({
                 </div>
             </div>
 
-            <div className="space-y-3">
-                <div className="flex items-start justify-between gap-4">
-                    <div>
-                        <div className="text-sm font-medium">
-                            {t("dnsBlockingCustomLists")}
-                            {!customListsAvailable && (
-                                <Badge
-                                    variant="outlinePrimary"
-                                    className="ml-2"
-                                >
-                                    {t("dnsBlockingPaidBadge")}
-                                </Badge>
-                            )}
-                        </div>
-                        <p className="text-sm text-muted-foreground">
-                            {t("dnsBlockingCustomListsDescription")}
-                        </p>
+            <CustomListGroup
+                title={t("dnsBlockingBlockLists")}
+                description={t("dnsBlockingBlockListsDescription")}
+                emptyText={t("dnsBlockingNoBlockLists")}
+                orgId={orgId}
+                showManageLink
+                paid={!customListsAvailable}
+                loading={listsQuery.isLoading}
+                lists={lists.filter((l) => l.listType === "block")}
+                selected={value.listIds}
+                disabled={fieldsDisabled}
+                onToggle={(listId, checked) =>
+                    onChange({
+                        ...value,
+                        listIds: toggle(value.listIds, listId, checked)
+                    })
+                }
+            />
+
+            <CustomListGroup
+                title={t("dnsBlockingAllowLists")}
+                description={t("dnsBlockingAllowListsDescription")}
+                emptyText={t("dnsBlockingNoAllowLists")}
+                orgId={orgId}
+                paid={!customListsAvailable}
+                loading={listsQuery.isLoading}
+                lists={lists.filter((l) => l.listType === "allow")}
+                selected={value.listIds}
+                disabled={fieldsDisabled}
+                onToggle={(listId, checked) =>
+                    onChange({
+                        ...value,
+                        listIds: toggle(value.listIds, listId, checked)
+                    })
+                }
+            />
+        </div>
+    );
+}
+
+type CustomListGroupProps = {
+    title: string;
+    description: string;
+    emptyText: string;
+    orgId: string;
+    showManageLink?: boolean;
+    paid: boolean;
+    loading: boolean;
+    lists: DnsBlockListSummary[];
+    selected: number[];
+    disabled: boolean;
+    onToggle: (listId: number, checked: boolean) => void;
+};
+
+function CustomListGroup(props: CustomListGroupProps) {
+    const t = useTranslations();
+
+    return (
+        <div className="space-y-3">
+            <div className="flex items-start justify-between gap-4">
+                <div>
+                    <div className="text-sm font-medium">
+                        {props.title}
+                        {props.paid && (
+                            <Badge variant="outlinePrimary" className="ml-2">
+                                {t("dnsBlockingPaidBadge")}
+                            </Badge>
+                        )}
                     </div>
+                    <p className="text-sm text-muted-foreground">
+                        {props.description}
+                    </p>
+                </div>
+                {props.showManageLink && (
                     <Link
-                        href={`/${orgId}/settings/dns-blocking`}
+                        href={`/${props.orgId}/settings/dns-lists`}
                         className="shrink-0 text-sm text-primary hover:underline"
                     >
                         {t("dnsBlockingManageLists")}
                     </Link>
-                </div>
-                {lists.length === 0 && !listsQuery.isLoading ? (
-                    <p className="text-sm text-muted-foreground">
-                        {t("dnsBlockingNoCustomLists")}
-                    </p>
-                ) : (
-                    <div className="space-y-3">
-                        {lists.map((list) => {
-                            const id = `dns-block-list-${list.dnsBlockListId}`;
-                            return (
-                                <div
-                                    key={list.dnsBlockListId}
-                                    className="flex items-center gap-3"
-                                >
-                                    <Checkbox
-                                        id={id}
-                                        checked={value.listIds.includes(
-                                            list.dnsBlockListId
-                                        )}
-                                        disabled={fieldsDisabled}
-                                        onCheckedChange={(checked) =>
-                                            onChange({
-                                                ...value,
-                                                listIds: toggle(
-                                                    value.listIds,
-                                                    list.dnsBlockListId,
-                                                    checked === true
-                                                )
-                                            })
-                                        }
-                                    />
-                                    <label
-                                        htmlFor={id}
-                                        className="text-sm font-medium leading-none"
-                                    >
-                                        {list.name}
-                                        <span className="ml-2 font-normal text-muted-foreground">
-                                            {t("dnsBlockListDomainCount", {
-                                                count: list.domainCount
-                                            })}
-                                        </span>
-                                    </label>
-                                </div>
-                            );
-                        })}
-                    </div>
                 )}
             </div>
+            {props.lists.length === 0 && !props.loading ? (
+                <p className="text-sm text-muted-foreground">
+                    {props.emptyText}
+                </p>
+            ) : (
+                <div className="space-y-3">
+                    {props.lists.map((list) => {
+                        const id = `dns-block-list-${list.dnsBlockListId}`;
+                        return (
+                            <div
+                                key={list.dnsBlockListId}
+                                className="flex items-center gap-3"
+                            >
+                                <Checkbox
+                                    id={id}
+                                    checked={props.selected.includes(
+                                        list.dnsBlockListId
+                                    )}
+                                    disabled={props.disabled}
+                                    onCheckedChange={(checked) =>
+                                        props.onToggle(
+                                            list.dnsBlockListId,
+                                            checked === true
+                                        )
+                                    }
+                                />
+                                <label
+                                    htmlFor={id}
+                                    className="text-sm font-medium leading-none"
+                                >
+                                    {list.name}
+                                    <span className="ml-2 font-normal text-muted-foreground">
+                                        {t("dnsBlockListDomainCount", {
+                                            count: list.domainCount
+                                        })}
+                                    </span>
+                                </label>
+                            </div>
+                        );
+                    })}
+                </div>
+            )}
         </div>
     );
 }

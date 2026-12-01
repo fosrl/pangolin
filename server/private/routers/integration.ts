@@ -673,6 +673,16 @@ authenticated.post(
     dnsBlocking.updateDnsBlockList
 );
 
+authenticated.post(
+    "/org/:orgId/dns-block-list/:listId/refresh",
+    verifyValidLicense,
+    verifyValidSubscription(tierMatrix.dnsBlocking),
+    verifyApiKeyOrgAccess,
+    verifyApiKeyHasAction(ActionsEnum.updateDnsBlockList),
+    logActionAudit(ActionsEnum.updateDnsBlockList),
+    dnsBlocking.refreshDnsBlockList
+);
+
 authenticated.delete(
     "/org/:orgId/dns-block-list/:listId",
     verifyValidLicense,

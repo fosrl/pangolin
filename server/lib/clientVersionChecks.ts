@@ -134,3 +134,21 @@ export function supportsDnsBlockPage(
         return false;
     }
 }
+
+// Whether this olm client understands the allow list field of
+// olm/dns/blocklist (allowCompressed), which lets an allowed subdomain through
+// even when a parent domain is blocked. Older clients only get the block
+// lists with allowed domains taken out. Bump the version floor here to match
+// whatever release first ships the olm-side support.
+// OLM
+export function supportsDnsAllowList(
+    clientVersion: string | null | undefined
+): boolean {
+    try {
+        if (!clientVersion) return false;
+        if (!semver.valid(clientVersion)) return false;
+        return semver.gte(clientVersion, "1.11.0");
+    } catch {
+        return false;
+    }
+}
