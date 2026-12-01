@@ -1,6 +1,8 @@
 "use client";
 
 import ConfirmDeleteDialog from "@app/components/ConfirmDeleteDialog";
+import CopyToClipboard from "@app/components/CopyToClipboard";
+import { Timestamp } from "@app/components/Timestamp";
 import { Button } from "@app/components/ui/button";
 import {
     DataTable,
@@ -87,7 +89,7 @@ export default function DnsBlockListsTable({
             accessorKey: "description",
             friendlyName: t("description"),
             header: () => <span className="p-3">{t("description")}</span>,
-            cell: ({ row }) => row.original.description ?? ""
+            cell: ({ row }) => row.original.description || "-"
         },
         {
             accessorKey: "listType",
@@ -106,21 +108,19 @@ export default function DnsBlockListsTable({
             header: () => <span className="p-3">{t("dnsListSource")}</span>,
             cell: ({ row }) => {
                 const list = row.original;
-                if (!list.sourceUrl) return t("dnsListSourceManualShort");
+                if (!list.sourceUrl) return t("dnsListSourceCustom");
                 return (
-                    <span className="flex items-center gap-2">
-                        <span
-                            className="max-w-64 truncate font-mono text-xs"
-                            title={list.sourceUrl}
-                        >
-                            {list.sourceUrl}
-                        </span>
+                    <div className="flex min-w-0 max-w-64 items-center gap-2">
+                        <CopyToClipboard text={list.sourceUrl} isLink={true} />
                         {list.lastFetchError && (
-                            <span title={list.lastFetchError}>
+                            <span
+                                className="shrink-0"
+                                title={list.lastFetchError}
+                            >
                                 <AlertTriangle className="size-4 text-red-500" />
                             </span>
                         )}
-                    </span>
+                    </div>
                 );
             }
         },
@@ -145,13 +145,15 @@ export default function DnsBlockListsTable({
         },
         {
             accessorKey: "showBlockPage",
-            friendlyName: t("dnsBlockListBlockPage"),
+            friendlyName: t("dnsBlockListShowPlaceholderPage"),
             header: () => (
-                <span className="p-3">{t("dnsBlockListBlockPage")}</span>
+                <span className="p-3">
+                    {t("dnsBlockListShowPlaceholderPage")}
+                </span>
             ),
             cell: ({ row }) =>
                 row.original.listType === "allow"
-                    ? ""
+                    ? "-"
                     : row.original.showBlockPage
                       ? t("yes")
                       : t("no")
@@ -170,8 +172,9 @@ export default function DnsBlockListsTable({
                     <ArrowUpDown className="ml-2 h-4 w-4" />
                 </Button>
             ),
-            cell: ({ row }) =>
-                new Date(row.original.updatedAt * 1000).toLocaleString()
+            cell: ({ row }) => (
+                <Timestamp value={row.original.updatedAt} unit="s" />
+            )
         },
         {
             id: "actions",
@@ -259,6 +262,7 @@ export default function DnsBlockListsTable({
                 onRefresh={() => startRefresh(() => router.refresh())}
                 isRefreshing={isRefreshing}
                 enableColumnVisibility={true}
+                columnVisibility={{ showBlockPage: false }}
                 stickyLeftColumn="name"
                 stickyRightColumn="actions"
             />

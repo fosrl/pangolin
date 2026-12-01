@@ -14,6 +14,7 @@ import {
 } from "@app/components/RoleClientSettingsFields";
 import {
     defaultRoleDnsBlocking,
+    RoleDnsBlockingDescription,
     RoleDnsBlockingFields,
     saveRoleDnsBlocking
 } from "@app/components/RoleDnsBlockingFields";
@@ -463,7 +464,7 @@ export function RoleDnsBlockingSettings({
     return (
         <RoleFormSection
             title={t("accessRoleDnsBlocking")}
-            description={t("accessRoleDnsBlockingDescription")}
+            description={<RoleDnsBlockingDescription orgId={role.orgId} />}
             footer={
                 <SaveButton
                     loading={loading}

@@ -1,5 +1,12 @@
 "use client";
 
+import CopyToClipboard from "@app/components/CopyToClipboard";
+import {
+    InfoSection,
+    InfoSectionContent,
+    InfoSections,
+    InfoSectionTitle
+} from "@app/components/InfoSection";
 import {
     SettingsContainer,
     SettingsFormCell,
@@ -15,6 +22,8 @@ import {
 import { PaidFeaturesAlert } from "@app/components/PaidFeaturesAlert";
 import { StrategySelect } from "@app/components/StrategySelect";
 import { SwitchInput } from "@app/components/SwitchInput";
+import { Timestamp } from "@app/components/Timestamp";
+import { Alert, AlertDescription } from "@app/components/ui/alert";
 import { Button } from "@app/components/ui/button";
 import {
     Form,
@@ -34,6 +43,7 @@ import { createApiClient, formatAxiosError } from "@app/lib/api";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { tierMatrix } from "@server/lib/billing/tierMatrix";
 import type {
+    CreateDnsBlockListResponse,
     DnsBlockListDetail,
     DnsListType,
     RefreshDnsBlockListResponse
@@ -53,6 +63,8 @@ type DnsBlockListFormProps = {
 };
 
 type ListSource = "manual" | "url";
+
+const FORM_ID = "dns-block-list-form";
 
 export default function DnsBlockListForm({
     orgId,
@@ -139,7 +151,9 @@ export default function DnsBlockListForm({
                 });
                 router.refresh();
             } else {
-                await api.put(`/org/${orgId}/dns-block-list`, {
+                const res = await api.put<
+                    AxiosResponse<CreateDnsBlockListResponse>
+                >(`/org/${orgId}/dns-block-list`, {
                     ...common,
                     listType: values.listType
                 });
@@ -147,7 +161,9 @@ export default function DnsBlockListForm({
                     title: t("success"),
                     description: t("dnsBlockListCreated")
                 });
-                router.push(`/${orgId}/settings/dns-lists`);
+                router.push(
+                    `/${orgId}/settings/dns-lists/${res.data.data.dnsBlockListId}`
+                );
             }
         } catch (e) {
             toast({
@@ -209,7 +225,7 @@ export default function DnsBlockListForm({
     const sourceOptions = [
         {
             id: "manual" as const,
-            title: t("dnsListSourceManual"),
+            title: t("dnsListSourceCustom"),
             description: t("dnsListSourceManualDescription")
         },
         {
@@ -219,306 +235,312 @@ export default function DnsBlockListForm({
         }
     ];
 
+    const nameFields = (
+        <>
+            <SettingsFormCell span="half">
+                <FormField
+                    control={form.control}
+                    name="name"
+                    render={({ field }) => (
+                        <FormItem>
+                            <FormLabel>{t("name")}</FormLabel>
+                            <FormControl>
+                                <Input
+                                    autoComplete="off"
+                                    disabled={disabled}
+                                    {...field}
+                                />
+                            </FormControl>
+                            <FormMessage />
+                        </FormItem>
+                    )}
+                />
+            </SettingsFormCell>
+            <SettingsFormCell span="half">
+                <FormField
+                    control={form.control}
+                    name="description"
+                    render={({ field }) => (
+                        <FormItem>
+                            <FormLabel>{t("description")}</FormLabel>
+                            <FormControl>
+                                <Input
+                                    autoComplete="off"
+                                    disabled={disabled}
+                                    {...field}
+                                />
+                            </FormControl>
+                            <FormMessage />
+                        </FormItem>
+                    )}
+                />
+            </SettingsFormCell>
+        </>
+    );
+
+    const typeField = (
+        <SettingsFormCell span="full">
+            <FormField
+                control={form.control}
+                name="listType"
+                render={({ field }) => (
+                    <FormItem>
+                        <FormLabel>{t("dnsListType")}</FormLabel>
+                        <StrategySelect<DnsListType>
+                            idPrefix="dns-list-type"
+                            value={field.value}
+                            options={typeOptions}
+                            onChange={field.onChange}
+                            cols={2}
+                        />
+                        <FormDescription>
+                            {t("dnsListTypeFixed")}
+                        </FormDescription>
+                    </FormItem>
+                )}
+            />
+        </SettingsFormCell>
+    );
+
+    const blockPageField =
+        listType === "block" ? (
+            <SettingsFormCell span="full">
+                <FormField
+                    control={form.control}
+                    name="showBlockPage"
+                    render={({ field }) => (
+                        <FormItem>
+                            <FormControl>
+                                <SwitchInput
+                                    id="showBlockPage"
+                                    label={t("dnsBlockListShowBlockPage")}
+                                    description={t(
+                                        "dnsBlockListShowBlockPageDescription"
+                                    )}
+                                    checked={field.value}
+                                    onCheckedChange={field.onChange}
+                                    disabled={disabled}
+                                />
+                            </FormControl>
+                        </FormItem>
+                    )}
+                />
+            </SettingsFormCell>
+        ) : null;
+
+    const sourceField = (
+        <SettingsFormCell span="full">
+            <FormField
+                control={form.control}
+                name="source"
+                render={({ field }) => (
+                    <FormItem>
+                        <FormLabel>{t("dnsListSource")}</FormLabel>
+                        <StrategySelect<ListSource>
+                            idPrefix="dns-list-source"
+                            value={field.value}
+                            options={sourceOptions}
+                            onChange={field.onChange}
+                            cols={2}
+                        />
+                    </FormItem>
+                )}
+            />
+        </SettingsFormCell>
+    );
+
+    const urlField =
+        source === "url" ? (
+            <SettingsFormCell span="full">
+                <FormField
+                    control={form.control}
+                    name="sourceUrl"
+                    render={({ field }) => (
+                        <FormItem>
+                            <FormLabel>{t("dnsListUrl")}</FormLabel>
+                            <FormControl>
+                                <Input
+                                    autoComplete="off"
+                                    placeholder={t("dnsListUrlPlaceholder")}
+                                    disabled={disabled}
+                                    {...field}
+                                />
+                            </FormControl>
+                            <FormDescription>
+                                {t("dnsListUrlDescription")}
+                            </FormDescription>
+                            <FormMessage />
+                        </FormItem>
+                    )}
+                />
+            </SettingsFormCell>
+        ) : null;
+
+    // A new remote list has nothing to show until it is fetched.
+    const domainsField =
+        source === "manual" || list ? (
+            <SettingsFormCell span="full">
+                <FormField
+                    control={form.control}
+                    name="domains"
+                    render={({ field }) => (
+                        <FormItem>
+                            <FormLabel>{t("dnsBlockListDomains")}</FormLabel>
+                            <FormControl>
+                                <Textarea
+                                    rows={14}
+                                    className="font-mono text-sm"
+                                    spellCheck={false}
+                                    placeholder={t(
+                                        "dnsBlockListDomainsPlaceholder"
+                                    )}
+                                    disabled={disabled}
+                                    readOnly={source === "url"}
+                                    {...field}
+                                />
+                            </FormControl>
+                            <FormDescription>
+                                {source === "url"
+                                    ? t("dnsListRemoteDomainsDescription")
+                                    : listType === "allow"
+                                      ? t("dnsAllowListDomainsDescription")
+                                      : t("dnsBlockListDomainsDescription")}
+                            </FormDescription>
+                            {list && list.skippedLines > 0 && (
+                                <p className="text-sm text-muted-foreground">
+                                    {t("dnsListSkippedLines", {
+                                        count: list.skippedLines
+                                    })}
+                                </p>
+                            )}
+                            <FormMessage />
+                        </FormItem>
+                    )}
+                />
+            </SettingsFormCell>
+        ) : null;
+
+    if (list) {
+        return (
+            <SettingsContainer>
+                <PaidFeaturesAlert tiers={tierMatrix.dnsBlocking} />
+                <DnsListInfoCard
+                    list={list}
+                    refreshing={refreshing}
+                    disabled={disabled}
+                    onRefresh={refreshNow}
+                />
+                <SettingsSection>
+                    <SettingsSectionHeader>
+                        <SettingsSectionTitle>
+                            {t("dnsBlockListEditTitle")}
+                        </SettingsSectionTitle>
+                        <SettingsSectionDescription>
+                            {t("dnsBlockListEditDescription")}
+                        </SettingsSectionDescription>
+                    </SettingsSectionHeader>
+                    <SettingsSectionBody>
+                        <SettingsSectionForm variant="half">
+                            <Form {...form}>
+                                <form
+                                    id={FORM_ID}
+                                    onSubmit={form.handleSubmit(onSubmit)}
+                                >
+                                    <SettingsFormGrid>
+                                        {nameFields}
+                                        {blockPageField}
+                                        {urlField}
+                                        {domainsField}
+                                    </SettingsFormGrid>
+                                </form>
+                            </Form>
+                        </SettingsSectionForm>
+                    </SettingsSectionBody>
+                    <SettingsSectionFooter>
+                        <Button
+                            type="submit"
+                            form={FORM_ID}
+                            loading={loading}
+                            disabled={loading || refreshing || disabled}
+                        >
+                            {t("saveSettings")}
+                        </Button>
+                    </SettingsSectionFooter>
+                </SettingsSection>
+            </SettingsContainer>
+        );
+    }
+
     return (
-        <SettingsContainer>
-            <PaidFeaturesAlert tiers={tierMatrix.dnsBlocking} />
-            <SettingsSection>
-                <SettingsSectionHeader>
-                    <SettingsSectionTitle>
-                        {list
-                            ? t("dnsBlockListEditTitle")
-                            : t("dnsBlockListCreateTitle")}
-                    </SettingsSectionTitle>
-                    <SettingsSectionDescription>
-                        {list
-                            ? t("dnsBlockListEditDescription")
-                            : t("dnsBlockListCreateDescription")}
-                    </SettingsSectionDescription>
-                </SettingsSectionHeader>
-                <SettingsSectionBody>
-                    <SettingsSectionForm>
-                        <Form {...form}>
-                            <form
-                                id="dns-block-list-form"
-                                onSubmit={form.handleSubmit(onSubmit)}
-                            >
+        <Form {...form}>
+            <form id={FORM_ID} onSubmit={form.handleSubmit(onSubmit)}>
+                <SettingsContainer>
+                    <PaidFeaturesAlert tiers={tierMatrix.dnsBlocking} />
+                    <SettingsSection>
+                        <SettingsSectionHeader>
+                            <SettingsSectionTitle>
+                                {t("general")}
+                            </SettingsSectionTitle>
+                            <SettingsSectionDescription>
+                                {t("dnsListGeneralDescription")}
+                            </SettingsSectionDescription>
+                        </SettingsSectionHeader>
+                        <SettingsSectionBody>
+                            <SettingsSectionForm variant="half">
                                 <SettingsFormGrid>
-                                    <SettingsFormCell span="half">
-                                        <FormField
-                                            control={form.control}
-                                            name="name"
-                                            render={({ field }) => (
-                                                <FormItem>
-                                                    <FormLabel>
-                                                        {t("name")}
-                                                    </FormLabel>
-                                                    <FormControl>
-                                                        <Input
-                                                            autoComplete="off"
-                                                            disabled={disabled}
-                                                            {...field}
-                                                        />
-                                                    </FormControl>
-                                                    <FormMessage />
-                                                </FormItem>
-                                            )}
-                                        />
-                                    </SettingsFormCell>
-                                    <SettingsFormCell span="half">
-                                        <FormField
-                                            control={form.control}
-                                            name="description"
-                                            render={({ field }) => (
-                                                <FormItem>
-                                                    <FormLabel>
-                                                        {t("description")}
-                                                    </FormLabel>
-                                                    <FormControl>
-                                                        <Input
-                                                            autoComplete="off"
-                                                            disabled={disabled}
-                                                            {...field}
-                                                        />
-                                                    </FormControl>
-                                                    <FormMessage />
-                                                </FormItem>
-                                            )}
-                                        />
-                                    </SettingsFormCell>
-
-                                    <SettingsFormCell span="full">
-                                        <FormField
-                                            control={form.control}
-                                            name="listType"
-                                            render={({ field }) => (
-                                                <FormItem>
-                                                    <FormLabel>
-                                                        {t("dnsListType")}
-                                                    </FormLabel>
-                                                    {list ? (
-                                                        <p className="text-sm">
-                                                            {list.listType ===
-                                                            "allow"
-                                                                ? t(
-                                                                      "dnsListTypeAllow"
-                                                                  )
-                                                                : t(
-                                                                      "dnsListTypeBlock"
-                                                                  )}
-                                                        </p>
-                                                    ) : (
-                                                        <StrategySelect<DnsListType>
-                                                            idPrefix="dns-list-type"
-                                                            value={field.value}
-                                                            options={
-                                                                typeOptions
-                                                            }
-                                                            onChange={
-                                                                field.onChange
-                                                            }
-                                                            cols={2}
-                                                        />
-                                                    )}
-                                                    <FormDescription>
-                                                        {t("dnsListTypeFixed")}
-                                                    </FormDescription>
-                                                </FormItem>
-                                            )}
-                                        />
-                                    </SettingsFormCell>
-
-                                    {listType === "block" && (
-                                        <SettingsFormCell span="full">
-                                            <FormField
-                                                control={form.control}
-                                                name="showBlockPage"
-                                                render={({ field }) => (
-                                                    <FormItem>
-                                                        <FormControl>
-                                                            <SwitchInput
-                                                                id="showBlockPage"
-                                                                label={t(
-                                                                    "dnsBlockListShowBlockPage"
-                                                                )}
-                                                                description={t(
-                                                                    "dnsBlockListShowBlockPageDescription"
-                                                                )}
-                                                                checked={
-                                                                    field.value
-                                                                }
-                                                                onCheckedChange={
-                                                                    field.onChange
-                                                                }
-                                                                disabled={
-                                                                    disabled
-                                                                }
-                                                            />
-                                                        </FormControl>
-                                                    </FormItem>
-                                                )}
-                                            />
-                                        </SettingsFormCell>
-                                    )}
-
-                                    {!list && (
-                                        <SettingsFormCell span="full">
-                                            <FormField
-                                                control={form.control}
-                                                name="source"
-                                                render={({ field }) => (
-                                                    <FormItem>
-                                                        <FormLabel>
-                                                            {t("dnsListSource")}
-                                                        </FormLabel>
-                                                        <StrategySelect<ListSource>
-                                                            idPrefix="dns-list-source"
-                                                            value={field.value}
-                                                            options={
-                                                                sourceOptions
-                                                            }
-                                                            onChange={
-                                                                field.onChange
-                                                            }
-                                                            cols={2}
-                                                        />
-                                                    </FormItem>
-                                                )}
-                                            />
-                                        </SettingsFormCell>
-                                    )}
-
-                                    {source === "url" && (
-                                        <SettingsFormCell span="full">
-                                            <FormField
-                                                control={form.control}
-                                                name="sourceUrl"
-                                                render={({ field }) => (
-                                                    <FormItem>
-                                                        <FormLabel>
-                                                            {t("dnsListUrl")}
-                                                        </FormLabel>
-                                                        <FormControl>
-                                                            <Input
-                                                                autoComplete="off"
-                                                                placeholder={t(
-                                                                    "dnsListUrlPlaceholder"
-                                                                )}
-                                                                disabled={
-                                                                    disabled
-                                                                }
-                                                                {...field}
-                                                            />
-                                                        </FormControl>
-                                                        <FormDescription>
-                                                            {t(
-                                                                "dnsListUrlDescription"
-                                                            )}
-                                                        </FormDescription>
-                                                        <FormMessage />
-                                                    </FormItem>
-                                                )}
-                                            />
-                                        </SettingsFormCell>
-                                    )}
-
-                                    {list?.sourceUrl && (
-                                        <SettingsFormCell span="full">
-                                            <RemoteListStatus
-                                                list={list}
-                                                refreshing={refreshing}
-                                                disabled={disabled}
-                                                onRefresh={refreshNow}
-                                            />
-                                        </SettingsFormCell>
-                                    )}
-
-                                    {(source === "manual" || list) && (
-                                        <SettingsFormCell span="full">
-                                            <FormField
-                                                control={form.control}
-                                                name="domains"
-                                                render={({ field }) => (
-                                                    <FormItem>
-                                                        <FormLabel>
-                                                            {t(
-                                                                "dnsBlockListDomains"
-                                                            )}
-                                                        </FormLabel>
-                                                        <FormControl>
-                                                            <Textarea
-                                                                rows={14}
-                                                                className="font-mono text-sm"
-                                                                spellCheck={
-                                                                    false
-                                                                }
-                                                                placeholder={t(
-                                                                    "dnsBlockListDomainsPlaceholder"
-                                                                )}
-                                                                disabled={
-                                                                    disabled
-                                                                }
-                                                                readOnly={
-                                                                    source ===
-                                                                    "url"
-                                                                }
-                                                                {...field}
-                                                            />
-                                                        </FormControl>
-                                                        <FormDescription>
-                                                            {source === "url"
-                                                                ? t(
-                                                                      "dnsListRemoteDomainsDescription"
-                                                                  )
-                                                                : listType ===
-                                                                    "allow"
-                                                                  ? t(
-                                                                        "dnsAllowListDomainsDescription"
-                                                                    )
-                                                                  : t(
-                                                                        "dnsBlockListDomainsDescription"
-                                                                    )}
-                                                        </FormDescription>
-                                                        {list &&
-                                                            source ===
-                                                                "manual" &&
-                                                            list.skippedLines >
-                                                                0 && (
-                                                                <p className="text-sm text-muted-foreground">
-                                                                    {t(
-                                                                        "dnsListSkippedLines",
-                                                                        {
-                                                                            count: list.skippedLines
-                                                                        }
-                                                                    )}
-                                                                </p>
-                                                            )}
-                                                        <FormMessage />
-                                                    </FormItem>
-                                                )}
-                                            />
-                                        </SettingsFormCell>
-                                    )}
+                                    {nameFields}
+                                    {typeField}
+                                    {blockPageField}
                                 </SettingsFormGrid>
-                            </form>
-                        </Form>
-                    </SettingsSectionForm>
-                </SettingsSectionBody>
-                <SettingsSectionFooter>
+                            </SettingsSectionForm>
+                        </SettingsSectionBody>
+                    </SettingsSection>
+
+                    <SettingsSection>
+                        <SettingsSectionHeader>
+                            <SettingsSectionTitle>
+                                {t("dnsListSource")}
+                            </SettingsSectionTitle>
+                            <SettingsSectionDescription>
+                                {t("dnsListSourceSectionDescription")}
+                            </SettingsSectionDescription>
+                        </SettingsSectionHeader>
+                        <SettingsSectionBody>
+                            <SettingsSectionForm variant="half">
+                                <SettingsFormGrid>
+                                    {sourceField}
+                                    {urlField}
+                                    {domainsField}
+                                </SettingsFormGrid>
+                            </SettingsSectionForm>
+                        </SettingsSectionBody>
+                    </SettingsSection>
+                </SettingsContainer>
+
+                <div className="flex justify-end space-x-2 mt-8">
+                    <Button
+                        type="button"
+                        variant="outline"
+                        onClick={() =>
+                            router.push(`/${orgId}/settings/dns-lists`)
+                        }
+                    >
+                        {t("cancel")}
+                    </Button>
                     <Button
                         type="submit"
-                        form="dns-block-list-form"
                         loading={loading}
-                        disabled={loading || refreshing || disabled}
+                        disabled={loading || disabled}
                     >
-                        {t("saveSettings")}
+                        {t("create")}
                     </Button>
-                </SettingsSectionFooter>
-            </SettingsSection>
-        </SettingsContainer>
+                </div>
+            </form>
+        </Form>
     );
 }
 
-function RemoteListStatus({
+function DnsListInfoCard({
     list,
     refreshing,
     disabled,
@@ -530,52 +552,87 @@ function RemoteListStatus({
     onRefresh: () => void;
 }) {
     const t = useTranslations();
+    const remote = !!list.sourceUrl;
 
     return (
-        <div className="flex flex-col gap-3 rounded-lg border p-4 text-sm">
-            <div className="flex flex-wrap items-center justify-between gap-3">
-                <div className="flex flex-col gap-1">
-                    <span>
-                        {list.lastFetchedAt
-                            ? t("dnsListLastFetched", {
-                                  time: new Date(
-                                      list.lastFetchedAt * 1000
-                                  ).toLocaleString()
-                              })
-                            : t("dnsListNeverFetched")}
-                    </span>
-                    <span className="text-muted-foreground">
-                        {t("dnsBlockListDomainCount", {
-                            count: list.domainCount
-                        })}
-                        {list.skippedLines > 0 &&
-                            ` · ${t("dnsListSkippedLines", {
-                                count: list.skippedLines
-                            })}`}
-                    </span>
-                </div>
-                <Button
-                    type="button"
-                    variant="outline"
-                    onClick={onRefresh}
-                    loading={refreshing}
-                    disabled={refreshing || disabled}
-                    className="gap-2"
-                >
-                    {!refreshing && <RefreshCw className="size-4" />}
-                    {t("dnsListRefresh")}
-                </Button>
-            </div>
-            {list.lastFetchError && (
-                <div className="flex items-start gap-2 text-red-500">
-                    <AlertTriangle className="mt-0.5 size-4 flex-none" />
-                    <span>
-                        {t("dnsListFetchError", {
-                            error: list.lastFetchError
-                        })}
-                    </span>
-                </div>
-            )}
-        </div>
+        <Alert>
+            <AlertDescription className="space-y-3">
+                <InfoSections cols={remote ? 4 : 3}>
+                    <InfoSection>
+                        <InfoSectionTitle>{t("dnsListType")}</InfoSectionTitle>
+                        <InfoSectionContent>
+                            {list.listType === "allow"
+                                ? t("dnsListTypeAllow")
+                                : t("dnsListTypeBlock")}
+                        </InfoSectionContent>
+                    </InfoSection>
+                    <InfoSection>
+                        <InfoSectionTitle>
+                            {t("dnsListSource")}
+                        </InfoSectionTitle>
+                        <InfoSectionContent>
+                            {list.sourceUrl ? (
+                                <CopyToClipboard
+                                    text={list.sourceUrl}
+                                    isLink={true}
+                                />
+                            ) : (
+                                t("dnsListSourceCustom")
+                            )}
+                        </InfoSectionContent>
+                    </InfoSection>
+                    <InfoSection>
+                        <InfoSectionTitle>
+                            {t("dnsBlockListDomains")}
+                        </InfoSectionTitle>
+                        <InfoSectionContent>
+                            {t("dnsBlockListDomainCount", {
+                                count: list.domainCount
+                            })}
+                        </InfoSectionContent>
+                    </InfoSection>
+                    {remote && (
+                        <InfoSection>
+                            <InfoSectionTitle>
+                                {t("dnsListLastFetched")}
+                            </InfoSectionTitle>
+                            <InfoSectionContent>
+                                <span className="inline-flex items-center gap-2">
+                                    <Timestamp
+                                        value={list.lastFetchedAt}
+                                        unit="s"
+                                        fallback={t("dnsListNeverFetched")}
+                                    />
+                                    <Button
+                                        type="button"
+                                        variant="outline"
+                                        size="sm"
+                                        className="h-7 gap-1.5 px-2"
+                                        onClick={onRefresh}
+                                        loading={refreshing}
+                                        disabled={refreshing || disabled}
+                                    >
+                                        {!refreshing && (
+                                            <RefreshCw className="size-3.5" />
+                                        )}
+                                        {t("dnsListRefresh")}
+                                    </Button>
+                                </span>
+                            </InfoSectionContent>
+                        </InfoSection>
+                    )}
+                </InfoSections>
+                {list.lastFetchError && (
+                    <div className="flex items-start gap-2 text-red-500">
+                        <AlertTriangle className="mt-0.5 size-4 flex-none" />
+                        <span>
+                            {t("dnsListFetchError", {
+                                error: list.lastFetchError
+                            })}
+                        </span>
+                    </div>
+                )}
+            </AlertDescription>
+        </Alert>
     );
 }
