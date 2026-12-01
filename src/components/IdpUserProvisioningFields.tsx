@@ -41,6 +41,8 @@ type IdpUserProvisioningFieldsProps = {
     syncNeedsApiHint?: ReactNode;
     /** See `IdpProvisioningMethodFields`. */
     syncExtra?: ReactNode;
+    /** See `IdpProvisioningMethodFields`. */
+    syncPaused?: "plan" | "license";
     orgId: string;
     roles: RoleMappingRoleOption[];
     jitRoleMapping: RoleMappingConfig;
@@ -58,6 +60,7 @@ export default function IdpUserProvisioningFields({
     syncAvailable,
     syncNeedsApiHint,
     syncExtra,
+    syncPaused,
     orgId,
     roles,
     jitRoleMapping,
@@ -121,6 +124,7 @@ export default function IdpUserProvisioningFields({
                 syncAvailable={syncAvailable}
                 syncNeedsApiHint={syncNeedsApiHint}
                 syncExtra={syncExtra}
+                syncPaused={syncPaused}
             />
 
             {(showJitMappings || showSyncMappings) && (

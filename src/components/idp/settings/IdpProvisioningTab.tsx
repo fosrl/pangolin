@@ -25,6 +25,7 @@ import { Form } from "@app/components/ui/form";
 import { useEnvContext } from "@app/hooks/useEnvContext";
 import { useIdpContext } from "@app/hooks/useIdpContext";
 import { usePaidStatus } from "@app/hooks/usePaidStatus";
+import { build } from "@server/build";
 import { toast } from "@app/hooks/useToast";
 import { createApiClient, formatAxiosError } from "@app/lib/api";
 import { globalIdpQueries } from "@app/lib/queries";
@@ -93,6 +94,22 @@ export default function IdpProvisioningTab() {
 }
 
 /** Directory sync needs the API integration, which is on the Connection tab. */
+/**
+ * Sync is saved as on, but the sync job skips it: the org's plan (org IdPs) or
+ * the license (global IdPs; always unlocked on saas) doesn't include it.
+ */
+function useSyncPaused(): "plan" | "license" | undefined {
+    const { idp, orgId } = useIdpContext();
+    const { isPaidUser, hasEnterpriseLicense } = usePaidStatus();
+    if (!(idp.idp.apiIntegrationEnabled && idp.idp.directorySyncEnabled)) {
+        return undefined;
+    }
+    if (orgId) {
+        return isPaidUser(tierMatrix.idpAPIIntegration) ? undefined : "plan";
+    }
+    return build === "saas" || hasEnterpriseLicense ? undefined : "license";
+}
+
 function SyncNeedsApiHint() {
     const t = useTranslations();
     const { settingsPath } = useIdpContext();
@@ -221,6 +238,7 @@ function PreviewButton({ onClick }: { onClick: () => void }) {
 }
 
 function OrgProvisioning({ orgId }: { orgId: string }) {
+    const syncPaused = useSyncPaused();
     const t = useTranslations();
     const router = useRouter();
     const { env } = useEnvContext();
@@ -340,6 +358,7 @@ function OrgProvisioning({ orgId }: { orgId: string }) {
                                 testResultsApiBase={apiBase}
                                 syncAvailable={supportsApiIntegration(variant)}
                                 syncNeedsApiHint={<SyncNeedsApiHint />}
+                                syncPaused={syncPaused}
                                 syncExtra={
                                     <SyncExtra
                                         available={preview.available}
@@ -386,6 +405,7 @@ function OrgProvisioning({ orgId }: { orgId: string }) {
 }
 
 function GlobalProvisioning() {
+    const syncPaused = useSyncPaused();
     const t = useTranslations();
     const router = useRouter();
     const queryClient = useQueryClient();
@@ -501,6 +521,7 @@ function GlobalProvisioning() {
                                 syncAvailable={supportsApiIntegration(variant)}
                                 jitPaywalled={false}
                                 syncNeedsApiHint={<SyncNeedsApiHint />}
+                                syncPaused={syncPaused}
                                 syncExtra={
                                     <SyncExtra
                                         available={preview.available}
@@ -618,7 +639,8 @@ function GlobalProvisioning() {
                 </SettingsSectionFooter>
             </SettingsSection>
 
-            <IdpGlobalPolicies />
+            {/* policies only apply to JIT and sync; manual provisioning picks the org itself */}
+            {(autoProvision || syncOn) && <IdpGlobalPolicies />}
 
             <IdpSyncNowDialog
                 open={preview.open}

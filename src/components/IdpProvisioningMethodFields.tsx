@@ -2,10 +2,12 @@
 
 import { PaidFeaturesAlert } from "@app/components/PaidFeaturesAlert";
 import { SwitchInput } from "@app/components/SwitchInput";
+import { Alert, AlertDescription, AlertTitle } from "@app/components/ui/alert";
 import { ToggleOptionCard } from "@app/components/ToggleOptionCard";
 import { cn } from "@app/lib/cn";
 import { usePaidStatus } from "@app/hooks/usePaidStatus";
 import { tierMatrix } from "@server/lib/billing/tierMatrix";
+import { AlertTriangle } from "lucide-react";
 import { useTranslations } from "next-intl";
 import type { ReactNode } from "react";
 import { useFormContext } from "react-hook-form";
@@ -27,6 +29,11 @@ type IdpProvisioningMethodFieldsProps = {
     syncNeedsApiHint?: ReactNode;
     /** More directory sync settings or actions, shown under it while it's on. */
     syncExtra?: ReactNode;
+    /**
+     * Sync is saved as on but the org's plan (org IdPs) or the license (global
+     * IdPs) doesn't include it: the sync job skips it without changing anything.
+     */
+    syncPaused?: "plan" | "license";
 };
 
 /** Manual, JIT and sync, one option card each: switch on, then configure. */
@@ -35,7 +42,8 @@ export default function IdpProvisioningMethodFields({
     syncAvailable,
     jitPaywalled = true,
     syncNeedsApiHint,
-    syncExtra
+    syncExtra,
+    syncPaused
 }: IdpProvisioningMethodFieldsProps) {
     const t = useTranslations();
     const { isPaidUser } = usePaidStatus();
@@ -53,6 +61,18 @@ export default function IdpProvisioningMethodFields({
         <div className="space-y-3">
             {jitPaywalled && (
                 <PaidFeaturesAlert tiers={tierMatrix.autoProvisioning} />
+            )}
+
+            {syncAvailable && syncPaused && (
+                <Alert variant="warning">
+                    <AlertTriangle className="h-4 w-4" />
+                    <AlertTitle>{t("idpDirectorySyncPausedTitle")}</AlertTitle>
+                    <AlertDescription>
+                        {syncPaused === "license"
+                            ? t("idpDirectorySyncPausedLicense")
+                            : t("idpDirectorySyncPausedPlan")}
+                    </AlertDescription>
+                </Alert>
             )}
 
             {/* one row, a column per option (stacked on small screens), equal heights */}
@@ -90,10 +110,20 @@ export default function IdpProvisioningMethodFields({
                         id="directory-sync-toggle"
                         title={t("idpDirectorySync")}
                         description={
-                            apiIntegrationEnabled
-                                ? t("idpDirectorySyncDescription")
-                                : (syncNeedsApiHint ??
-                                  t("idpDirectorySyncRequiresApiIntegration"))
+                            apiIntegrationEnabled ? (
+                                t("idpDirectorySyncDescription")
+                            ) : (
+                                // what it does, then why it can't be turned on yet
+                                <div className="space-y-1">
+                                    <p>{t("idpDirectorySyncDescription")}</p>
+                                    <p>
+                                        {syncNeedsApiHint ??
+                                            t(
+                                                "idpDirectorySyncRequiresApiIntegration"
+                                            )}
+                                    </p>
+                                </div>
+                            )
                         }
                         checked={directorySyncEnabled}
                         onCheckedChange={(checked) =>
