@@ -11,7 +11,4 @@
  * This file is not licensed under the AGPLv3.
  */
 
-export {
-    cleanUpOldDnsBlockLogs,
-    flushDnsBlockLogToDb
-} from "./logDnsBlockAudit";
+export { cleanUpOldDnsQueryLogs, flushDnsQueryLogToDb } from "./logDnsQueries";

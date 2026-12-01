@@ -722,11 +722,11 @@ export const roleDnsBlockLists = pgTable(
     ]
 );
 
-// Blocked DNS queries reported by olm, aggregated per client, domain and
-// reporting batch. clientId and userId are not foreign keys because this table
-// can live in a separate logs database.
-export const dnsBlockLog = pgTable(
-    "dnsBlockLog",
+// DNS queries (allowed and blocked) reported by olm, aggregated per client,
+// domain, action and reporting batch. clientId and userId are not foreign keys
+// because this table can live in a separate logs database.
+export const dnsQueryLog = pgTable(
+    "dnsQueryLog",
     {
         id: serial("id").primaryKey(),
         orgId: varchar("orgId", { length: 255 })
@@ -735,13 +735,14 @@ export const dnsBlockLog = pgTable(
         clientId: integer("clientId"),
         userId: varchar("userId", { length: 255 }),
         domain: varchar("domain", { length: 255 }).notNull(),
+        action: varchar("action", { length: 16 }).notNull(), // "allowed" | "blocked"
         count: integer("count").notNull(),
-        timestamp: bigint("timestamp", { mode: "number" }).notNull() // epoch seconds, when the domain was first blocked in the batch
+        timestamp: bigint("timestamp", { mode: "number" }).notNull() // epoch seconds, when the domain was first queried in the batch
     },
     (table) => [
-        index("idx_dnsBlockLog_timestamp").on(table.timestamp),
-        index("idx_dnsBlockLog_org_timestamp").on(table.orgId, table.timestamp),
-        index("idx_dnsBlockLog_org_domain").on(table.orgId, table.domain)
+        index("idx_dnsQueryLog_timestamp").on(table.timestamp),
+        index("idx_dnsQueryLog_org_timestamp").on(table.orgId, table.timestamp),
+        index("idx_dnsQueryLog_org_domain").on(table.orgId, table.domain)
     ]
 );
 
@@ -1004,4 +1005,4 @@ export type DnsBlockList = InferSelectModel<typeof dnsBlockLists>;
 export type DnsBlockPageSettings = InferSelectModel<
     typeof dnsBlockPageSettings
 >;
-export type DnsBlockLog = InferSelectModel<typeof dnsBlockLog>;
+export type DnsQueryLog = InferSelectModel<typeof dnsQueryLog>;

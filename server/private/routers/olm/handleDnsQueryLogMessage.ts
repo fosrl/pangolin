@@ -18,29 +18,31 @@ import logger from "@server/logger";
 import { inflate } from "zlib";
 import { promisify } from "util";
 import {
-    getDnsBlockRetentionDays,
-    logDnsBlocks,
-    DnsBlockLogRecord
-} from "#private/lib/dnsBlocklist/logDnsBlockAudit";
+    getDnsLogRetentionDays,
+    logDnsQueries,
+    DnsQueryAction,
+    DnsQueryLogRecord
+} from "#private/lib/dnsBlocklist/logDnsQueries";
 
 const zlibInflate = promisify(inflate);
 
 // Entries accepted from one batch. olm sends at most a few thousand distinct
-// domains per batch; anything beyond this is ignored.
+// (domain, action) pairs per batch; anything beyond this is ignored.
 const MAX_ENTRIES_PER_BATCH = 5000;
 const MAX_COUNT_PER_ENTRY = 10_000_000;
 
-type BlockLogEntry = {
+type QueryLogEntry = {
     domain?: unknown;
+    action?: unknown;
     count?: unknown;
     firstSeen?: unknown;
 };
 
-async function decompress(compressed: string): Promise<BlockLogEntry[]> {
+async function decompress(compressed: string): Promise<QueryLogEntry[]> {
     const inflated = await zlibInflate(Buffer.from(compressed, "base64"));
     const parsed = JSON.parse(inflated.toString("utf-8"));
     if (!Array.isArray(parsed)) {
-        throw new Error("Decompressed DNS block log data is not an array");
+        throw new Error("Decompressed DNS query log data is not an array");
     }
     return parsed;
 }
@@ -55,20 +57,24 @@ function cleanDomain(value: unknown): string | null {
     return domain;
 }
 
-export const handleDnsBlockLogMessage: MessageHandler = async (context) => {
+function cleanAction(value: unknown): DnsQueryAction | null {
+    return value === "allowed" || value === "blocked" ? value : null;
+}
+
+export const handleDnsQueryLogMessage: MessageHandler = async (context) => {
     const { message, client } = context;
     const olm = client as Olm;
 
     if (!olm) {
-        logger.warn("DNS block log received but no olm in context");
+        logger.warn("DNS query log received but no olm in context");
         return;
     }
     if (!olm.clientId) {
-        logger.warn("DNS block log received but olm has no client");
+        logger.warn("DNS query log received but olm has no client");
         return;
     }
     if (typeof message.data?.compressed !== "string") {
-        logger.warn("DNS block log message missing compressed data");
+        logger.warn("DNS query log message missing compressed data");
         return;
     }
 
@@ -78,31 +84,34 @@ export const handleDnsBlockLogMessage: MessageHandler = async (context) => {
         .where(eq(clients.clientId, olm.clientId))
         .limit(1);
     if (!clientRow) {
-        logger.warn(`DNS block log: client ${olm.clientId} not found`);
+        logger.warn(`DNS query log: client ${olm.clientId} not found`);
         return;
     }
     const orgId = clientRow.orgId;
 
-    const retentionDays = await getDnsBlockRetentionDays(orgId);
+    const retentionDays = await getDnsLogRetentionDays(orgId);
     if (retentionDays === 0) {
         return;
     }
 
-    let entries: BlockLogEntry[];
+    let entries: QueryLogEntry[];
     try {
         entries = await decompress(message.data.compressed);
     } catch (error) {
-        logger.error("Failed to decompress DNS block log data:", error);
+        logger.error("Failed to decompress DNS query log data:", error);
         return;
     }
 
     const now = Math.floor(Date.now() / 1000);
-    const records: DnsBlockLogRecord[] = [];
+    const records: DnsQueryLogRecord[] = [];
 
     for (const entry of entries.slice(0, MAX_ENTRIES_PER_BATCH)) {
         const domain = cleanDomain(entry.domain);
+        const action = cleanAction(entry.action);
         const count = Number(entry.count);
-        if (!domain || !Number.isInteger(count) || count < 1) continue;
+        if (!domain || !action || !Number.isInteger(count) || count < 1) {
+            continue;
+        }
 
         let timestamp = Number(entry.firstSeen);
         // Trust the client's clock only loosely.
@@ -119,12 +128,13 @@ export const handleDnsBlockLogMessage: MessageHandler = async (context) => {
             clientId: olm.clientId,
             userId: olm.userId ?? null,
             domain,
+            action,
             count: Math.min(count, MAX_COUNT_PER_ENTRY),
             timestamp: Math.floor(timestamp)
         });
     }
 
     if (records.length > 0) {
-        logDnsBlocks(records);
+        logDnsQueries(records);
     }
 };

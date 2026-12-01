@@ -71,8 +71,8 @@ export const orgs = sqliteTable("orgs", {
     settingsLogRetentionDaysSsh: integer("settingsLogRetentionDaysSsh") // where 0 = dont keep logs and -1 = keep forever and 9001 = end of the following year
         .notNull()
         .default(0),
-    settingsLogRetentionDaysDnsBlock: integer(
-        "settingsLogRetentionDaysDnsBlock"
+    settingsLogRetentionDaysDns: integer(
+        "settingsLogRetentionDaysDns"
     ) // where 0 = dont keep logs and -1 = keep forever and 9001 = end of the following year
         .notNull()
         .default(0),

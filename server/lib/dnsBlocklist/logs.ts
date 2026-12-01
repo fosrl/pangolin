@@ -1,13 +1,13 @@
-// The DNS block log is an enterprise feature. This is the OSS version of
+// The DNS query log is an enterprise feature. This is the OSS version of
 // server/private/lib/dnsBlocklist/logs.ts.
 
-export async function cleanUpOldDnsBlockLogs(
+export async function cleanUpOldDnsQueryLogs(
     orgId: string,
     retentionDays: number
 ): Promise<void> {
     return;
 }
 
-export async function flushDnsBlockLogToDb(): Promise<void> {
+export async function flushDnsQueryLogToDb(): Promise<void> {
     return;
 }

@@ -16,7 +16,7 @@ import { useEnvContext } from "@app/hooks/useEnvContext";
 import { toast } from "@app/hooks/useToast";
 import { createApiClient, formatAxiosError } from "@app/lib/api";
 import type { DnsBlockListSummary } from "@server/routers/dnsBlocking/types";
-import { ArrowUpDown, MoreHorizontal } from "lucide-react";
+import { ArrowRight, ArrowUpDown, MoreHorizontal } from "lucide-react";
 import { useTranslations } from "next-intl";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -135,13 +135,6 @@ export default function DnsBlockListsTable({
                 const list = row.original;
                 return (
                     <div className="flex items-center gap-2 justify-end">
-                        <Link
-                            href={`/${orgId}/settings/dns-blocking/${list.dnsBlockListId}`}
-                        >
-                            <Button variant="outline" size="sm">
-                                {t("edit")}
-                            </Button>
-                        </Link>
                         <DropdownMenu>
                             <DropdownMenuTrigger asChild>
                                 <Button variant="ghost" className="h-8 w-8 p-0">
@@ -152,14 +145,6 @@ export default function DnsBlockListsTable({
                                 </Button>
                             </DropdownMenuTrigger>
                             <DropdownMenuContent align="end">
-                                <Link
-                                    className="block w-full"
-                                    href={`/${orgId}/settings/dns-blocking/${list.dnsBlockListId}`}
-                                >
-                                    <DropdownMenuItem>
-                                        {t("edit")}
-                                    </DropdownMenuItem>
-                                </Link>
                                 <DropdownMenuItem
                                     onClick={() => {
                                         setSelected(list);
@@ -172,6 +157,14 @@ export default function DnsBlockListsTable({
                                 </DropdownMenuItem>
                             </DropdownMenuContent>
                         </DropdownMenu>
+                        <Link
+                            href={`/${orgId}/settings/dns-blocking/${list.dnsBlockListId}`}
+                        >
+                            <Button variant="outline">
+                                {t("edit")}
+                                <ArrowRight className="ml-2 w-4 h-4" />
+                            </Button>
+                        </Link>
                     </div>
                 );
             }

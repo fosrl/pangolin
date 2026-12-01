@@ -727,11 +727,11 @@ export const roleDnsBlockLists = sqliteTable(
     ]
 );
 
-// Blocked DNS queries reported by olm, aggregated per client, domain and
-// reporting batch. clientId and userId are not foreign keys because this table
-// can live in a separate logs database.
-export const dnsBlockLog = sqliteTable(
-    "dnsBlockLog",
+// DNS queries (allowed and blocked) reported by olm, aggregated per client,
+// domain, action and reporting batch. clientId and userId are not foreign keys
+// because this table can live in a separate logs database.
+export const dnsQueryLog = sqliteTable(
+    "dnsQueryLog",
     {
         id: integer("id").primaryKey({ autoIncrement: true }),
         orgId: text("orgId")
@@ -740,13 +740,14 @@ export const dnsBlockLog = sqliteTable(
         clientId: integer("clientId"),
         userId: text("userId"),
         domain: text("domain").notNull(),
+        action: text("action").notNull(), // "allowed" | "blocked"
         count: integer("count").notNull(),
-        timestamp: integer("timestamp").notNull() // epoch seconds, when the domain was first blocked in the batch
+        timestamp: integer("timestamp").notNull() // epoch seconds, when the domain was first queried in the batch
     },
     (table) => [
-        index("idx_dnsBlockLog_timestamp").on(table.timestamp),
-        index("idx_dnsBlockLog_org_timestamp").on(table.orgId, table.timestamp),
-        index("idx_dnsBlockLog_org_domain").on(table.orgId, table.domain)
+        index("idx_dnsQueryLog_timestamp").on(table.timestamp),
+        index("idx_dnsQueryLog_org_timestamp").on(table.orgId, table.timestamp),
+        index("idx_dnsQueryLog_org_domain").on(table.orgId, table.domain)
     ]
 );
 
@@ -1008,4 +1009,4 @@ export type DnsBlockList = InferSelectModel<typeof dnsBlockLists>;
 export type DnsBlockPageSettings = InferSelectModel<
     typeof dnsBlockPageSettings
 >;
-export type DnsBlockLog = InferSelectModel<typeof dnsBlockLog>;
+export type DnsQueryLog = InferSelectModel<typeof dnsQueryLog>;

@@ -28,7 +28,8 @@ const zlibDeflate = promisify(deflate);
 export type ResolvedBlocklist = {
     /**
      * Identifies what olm should be running: the domain sets, the block page
-     * URL and whether it reports blocks. "" for an empty list.
+     * URL and whether it reports queries. "" for an empty list that reports
+     * nothing.
      */
     version: string;
     /**
@@ -47,8 +48,11 @@ export type ResolvedBlocklist = {
     pageDomainCount: number;
     /** Block page olm redirects to, without the domain parameter. */
     pageUrl: string;
-    /** Whether olm should report blocked requests for the DNS block log. */
-    logBlocks: boolean;
+    /**
+     * Whether olm should report its queries, allowed and blocked, for the DNS
+     * query log. Can be set with nothing to block.
+     */
+    logQueries: boolean;
 };
 
 export const EMPTY_BLOCKLIST: ResolvedBlocklist = {
@@ -58,8 +62,15 @@ export const EMPTY_BLOCKLIST: ResolvedBlocklist = {
     pageCompressed: "",
     pageDomainCount: 0,
     pageUrl: "",
-    logBlocks: false
+    logQueries: false
 };
+
+/** An empty list, plus the query log flag when the org keeps a query log. */
+function emptyList(logQueries: boolean): ResolvedBlocklist {
+    return logQueries
+        ? { ...EMPTY_BLOCKLIST, version: ":log", logQueries }
+        : EMPTY_BLOCKLIST;
+}
 
 // Building and compressing a list of 100k+ domains is not free and many olms
 // in the same org share the same list, so keep recent results. The key covers
@@ -152,8 +163,9 @@ async function getRoleIdsForOlm(olm: Olm, orgId: string): Promise<number[]> {
 /**
  * Computes the blocklist an olm should enforce: the union of everything the
  * enabled DNS blocking configs of its roles select, limited to what the org may
- * use. Without a license that is the ads category only. Returns an empty list
- * when no role blocks anything.
+ * use. Without a license that is the ads category only. The list is empty when
+ * no role blocks anything, but it still carries logQueries, which applies to
+ * every device in an org that keeps a query log.
  */
 export async function resolveBlocklistForOlm(
     olm: Olm
@@ -168,8 +180,11 @@ export async function resolveBlocklistForOlm(
     if (!client) return EMPTY_BLOCKLIST;
     const orgId = client.orgId;
 
+    const entitlements = await getDnsBlockEntitlements(orgId);
+    const logQueries = entitlements.queryLog;
+
     const roleIds = await getRoleIdsForOlm(olm, orgId);
-    if (roleIds.length === 0) return EMPTY_BLOCKLIST;
+    if (roleIds.length === 0) return emptyList(logQueries);
 
     const configs = await db
         .select()
@@ -180,9 +195,7 @@ export async function resolveBlocklistForOlm(
                 eq(roleDnsBlocking.enabled, true)
             )
         );
-    if (configs.length === 0) return EMPTY_BLOCKLIST;
-
-    const entitlements = await getDnsBlockEntitlements(orgId);
+    if (configs.length === 0) return emptyList(logQueries);
 
     const categories = new Set<DnsBlockCategory>();
     for (const config of configs) {
@@ -202,7 +215,7 @@ export async function resolveBlocklistForOlm(
         : [];
 
     if (categories.size === 0 && customLists.length === 0) {
-        return EMPTY_BLOCKLIST;
+        return emptyList(logQueries);
     }
 
     // Older olms only know one list. Newer ones get the domains that show
@@ -246,7 +259,7 @@ export async function resolveBlocklistForOlm(
         for (const d of pageDomains) domains.delete(d);
 
         if (domains.size === 0 && pageDomains.size === 0) {
-            return EMPTY_BLOCKLIST;
+            return emptyList(logQueries);
         }
 
         const failing = await encodeDomains(domains);
@@ -269,18 +282,17 @@ export async function resolveBlocklistForOlm(
         `Resolved DNS blocklist for olm ${olm.olmId}: ${list.domainCount} domains, ${list.pageDomainCount} with block page (${list.compressed.length + list.pageCompressed.length} bytes compressed)`
     );
 
-    // The block log setting and page URL are not part of the cached list, but
+    // The query log setting and page URL are not part of the cached list, but
     // they are part of the version, so changing them is pushed to devices.
-    const logBlocks = entitlements.blockLog;
     let version = list.version;
     if (list.pageCompressed) {
         version += `:${createHash("sha256").update(pageUrl).digest("hex").slice(0, 8)}`;
     }
-    if (logBlocks) version += ":log";
+    if (logQueries) version += ":log";
     return {
         ...list,
         version,
         pageUrl: list.pageCompressed ? pageUrl : "",
-        logBlocks
+        logQueries
     };
 }

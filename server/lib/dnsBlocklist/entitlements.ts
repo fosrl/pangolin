@@ -7,12 +7,15 @@ export type DnsBlockEntitlements = {
     allCategories: boolean;
     /** Org-defined block lists. */
     customLists: boolean;
-    /** Reporting blocked requests to the server for the DNS block log. */
-    blockLog: boolean;
+    /**
+     * Devices report their DNS queries (allowed and blocked) for the DNS query
+     * log. Needs a license and log retention turned on for the org.
+     */
+    queryLog: boolean;
 };
 
 export async function getDnsBlockEntitlements(
     orgId: string
 ): Promise<DnsBlockEntitlements> {
-    return { allCategories: false, customLists: false, blockLog: false };
+    return { allCategories: false, customLists: false, queryLog: false };
 }

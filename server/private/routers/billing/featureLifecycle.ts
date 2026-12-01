@@ -162,13 +162,13 @@ async function capRetentionDays(
     }
 
     if (
-        org.settingsLogRetentionDaysDnsBlock !== null &&
-        org.settingsLogRetentionDaysDnsBlock > maxRetentionDays
+        org.settingsLogRetentionDaysDns !== null &&
+        org.settingsLogRetentionDaysDns > maxRetentionDays
     ) {
-        updates.settingsLogRetentionDaysDnsBlock = maxRetentionDays;
+        updates.settingsLogRetentionDaysDns = maxRetentionDays;
         needsUpdate = true;
         logger.info(
-            `Capping DNS block log retention from ${org.settingsLogRetentionDaysDnsBlock} to ${maxRetentionDays} days for org ${orgId}`
+            `Capping DNS query log retention from ${org.settingsLogRetentionDaysDns} to ${maxRetentionDays} days for org ${orgId}`
         );
     }
 
@@ -557,7 +557,7 @@ async function disableSSHSessionLogs(orgId: string): Promise<void> {
 async function disableDnsBlocking(orgId: string): Promise<void> {
     await db
         .update(orgs)
-        .set({ settingsLogRetentionDaysDnsBlock: 0 })
+        .set({ settingsLogRetentionDaysDns: 0 })
         .where(eq(orgs.orgId, orgId));
 
     // Connected clients stop blocking once their lists are recomputed

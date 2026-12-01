@@ -53,7 +53,7 @@ const LogRetentionFormSchema = z.object({
     settingsLogRetentionDaysConnection: z.number(),
     settingsLogRetentionDaysAISessions: z.number(),
     settingsLogRetentionDaysSsh: z.number(),
-    settingsLogRetentionDaysDnsBlock: z.number()
+    settingsLogRetentionDaysDns: z.number()
 });
 
 const LOG_RETENTION_OPTIONS = [
@@ -95,7 +95,7 @@ function LogRetentionSectionForm({ org }: SectionFormProps) {
                 settingsLogRetentionDaysConnection: true,
                 settingsLogRetentionDaysAISessions: true,
                 settingsLogRetentionDaysSsh: true,
-                settingsLogRetentionDaysDnsBlock: true
+                settingsLogRetentionDaysDns: true
             })
         ),
         defaultValues: {
@@ -110,8 +110,8 @@ function LogRetentionSectionForm({ org }: SectionFormProps) {
             settingsLogRetentionDaysAISessions:
                 org.settingsLogRetentionDaysAISessions ?? 15,
             settingsLogRetentionDaysSsh: org.settingsLogRetentionDaysSsh ?? 15,
-            settingsLogRetentionDaysDnsBlock:
-                org.settingsLogRetentionDaysDnsBlock ?? 15
+            settingsLogRetentionDaysDns:
+                org.settingsLogRetentionDaysDns ?? 15
         },
         mode: "onChange"
     });
@@ -151,8 +151,8 @@ function LogRetentionSectionForm({ org }: SectionFormProps) {
                 settingsLogRetentionDaysAISessions:
                     data.settingsLogRetentionDaysAISessions,
                 settingsLogRetentionDaysSsh: data.settingsLogRetentionDaysSsh,
-                settingsLogRetentionDaysDnsBlock:
-                    data.settingsLogRetentionDaysDnsBlock
+                settingsLogRetentionDaysDns:
+                    data.settingsLogRetentionDaysDns
             } as any;
 
             // Update organization
@@ -961,7 +961,7 @@ function LogRetentionSectionForm({ org }: SectionFormProps) {
                                         <SettingsFormCell span="half">
                                             <FormField
                                                 control={form.control}
-                                                name="settingsLogRetentionDaysDnsBlock"
+                                                name="settingsLogRetentionDaysDns"
                                                 render={({ field }) => {
                                                     const isDisabled =
                                                         !isPaidUser(
@@ -972,7 +972,7 @@ function LogRetentionSectionForm({ org }: SectionFormProps) {
                                                         <FormItem>
                                                             <FormLabel>
                                                                 {t(
-                                                                    "logRetentionDnsBlockLabel"
+                                                                    "logRetentionDnsLabel"
                                                                 )}
                                                             </FormLabel>
                                                             <FormControl>

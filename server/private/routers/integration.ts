@@ -634,7 +634,7 @@ authenticated.post(
     roleClientSettings.updateRoleClientSettings
 );
 
-// DNS blocking: categories, custom lists, per-role selections and the block log
+// DNS blocking: categories, custom lists, per-role selections and the query log
 authenticated.get(
     "/org/:orgId/dns-block-lists",
     verifyValidLicense,
@@ -703,19 +703,30 @@ authenticated.post(
 );
 
 authenticated.get(
-    "/org/:orgId/logs/dns-blocks",
+    "/org/:orgId/logs/dns",
     verifyValidLicense,
     verifyValidSubscription(tierMatrix.dnsBlocking),
     verifyApiKeyOrgAccess,
     verifyApiKeyHasAction(ActionsEnum.viewLogs),
-    dnsBlocking.queryDnsBlockLogs
+    dnsBlocking.queryDnsQueryLogs
 );
 
 authenticated.get(
-    "/org/:orgId/logs/dns-blocks/analytics",
+    "/org/:orgId/logs/dns/export",
+    verifyValidLicense,
+    verifyValidSubscription(tierMatrix.dnsBlocking),
+    verifyValidSubscription(tierMatrix.logExport),
+    verifyApiKeyOrgAccess,
+    verifyApiKeyHasAction(ActionsEnum.exportLogs),
+    logActionAudit(ActionsEnum.exportLogs),
+    dnsBlocking.exportDnsQueryLogs
+);
+
+authenticated.get(
+    "/org/:orgId/logs/dns/analytics",
     verifyValidLicense,
     verifyValidSubscription(tierMatrix.dnsBlocking),
     verifyApiKeyOrgAccess,
     verifyApiKeyHasAction(ActionsEnum.viewLogs),
-    dnsBlocking.queryDnsBlockAnalytics
+    dnsBlocking.queryDnsAnalytics
 );

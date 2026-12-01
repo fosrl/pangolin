@@ -1,6 +1,6 @@
 import { flushBandwidthToDb } from "@server/routers/newt/handleReceiveBandwidthMessage";
 import { flushConnectionLogToDb } from "#dynamic/routers/newt";
-import { flushDnsBlockLogToDb } from "#dynamic/lib/dnsBlocklist/logs";
+import { flushDnsQueryLogToDb } from "#dynamic/lib/dnsBlocklist/logs";
 import { flushSiteBandwidthToDb } from "@server/routers/gerbil/receiveBandwidth";
 import { stopPingAccumulator } from "@server/routers/newt/pingAccumulator";
 import { cleanup as wsCleanup } from "#dynamic/routers/ws";
@@ -11,7 +11,7 @@ async function cleanup() {
     await stopPingAccumulator();
     await flushBandwidthToDb();
     await flushConnectionLogToDb();
-    await flushDnsBlockLogToDb();
+    await flushDnsQueryLogToDb();
     await flushSiteBandwidthToDb();
     await shutdownUsageRecorder();
     await shutdownAiSessionLogger();

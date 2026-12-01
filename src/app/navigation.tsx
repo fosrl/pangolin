@@ -15,6 +15,7 @@ import {
     CreditCard,
     Fingerprint,
     Globe,
+    Radar,
     KeyRound,
     Laptop,
     LayoutGrid,
@@ -292,7 +293,18 @@ export const orgNavSections = (
                         title: "sidebarLogsAiUsage",
                         href: "/{orgId}/settings/logs/ai-usage",
                         icon: <Coins className="size-4 flex-none" />
-                    }
+                    },
+                    ...(!env?.flags.disableEnterpriseFeatures
+                        ? [
+                              {
+                                  title: "sidebarDnsAnalytics",
+                                  href: "/{orgId}/settings/logs/dns-analytics",
+                                  icon: (
+                                      <ShieldBan className="size-4 flex-none" />
+                                  )
+                              }
+                          ]
+                        : [])
                 ]
             },
             {
@@ -336,11 +348,9 @@ export const orgNavSections = (
                                   )
                               },
                               {
-                                  title: "sidebarLogsDnsBlocks",
-                                  href: "/{orgId}/settings/logs/dns-blocks",
-                                  icon: (
-                                      <ShieldBan className="size-4 flex-none" />
-                                  )
+                                  title: "sidebarLogsDns",
+                                  href: "/{orgId}/settings/logs/dns",
+                                  icon: <Radar className="size-4 flex-none" />
                               },
                               {
                                   title: "sidebarLogsStreaming",
@@ -645,7 +655,16 @@ export const commandBarNavSections = (
                 title: "commandLogsAiUsage",
                 href: "/{orgId}/settings/logs/ai-usage",
                 icon: <Coins className="size-4 flex-none" />
-            }
+            },
+            ...(!env?.flags.disableEnterpriseFeatures
+                ? [
+                      {
+                          title: "commandDnsAnalytics",
+                          href: "/{orgId}/settings/logs/dns-analytics",
+                          icon: <ShieldBan className="size-4 flex-none" />
+                      }
+                  ]
+                : [])
         ]
     },
     {
@@ -684,9 +703,9 @@ export const commandBarNavSections = (
                           icon: <SquareTerminal className="size-4 flex-none" />
                       },
                       {
-                          title: "commandLogsDnsBlocks",
-                          href: "/{orgId}/settings/logs/dns-blocks",
-                          icon: <ShieldBan className="size-4 flex-none" />
+                          title: "commandLogsDns",
+                          href: "/{orgId}/settings/logs/dns",
+                          icon: <Radar className="size-4 flex-none" />
                       },
                       {
                           title: "commandLogsStreaming",

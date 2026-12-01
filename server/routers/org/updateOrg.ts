@@ -16,6 +16,7 @@ import { cache } from "#dynamic/lib/cache";
 import { isLicensedOrSubscribed } from "#dynamic/lib/isLicencedOrSubscribed";
 import { TierFeature, tierMatrix } from "@server/lib/billing/tierMatrix";
 import { getOrgTierData } from "#dynamic/lib/billing";
+import { pushBlocklistForOrg } from "@server/lib/dnsBlocklist";
 
 const updateOrgParamsSchema = z.strictObject({
     orgId: z.string()
@@ -51,7 +52,7 @@ const updateOrgBodySchema = z
             .number()
             .min(build === "saas" ? 0 : -1)
             .optional(),
-        settingsLogRetentionDaysDnsBlock: z
+        settingsLogRetentionDaysDns: z
             .number()
             .min(build === "saas" ? 0 : -1)
             .optional(),
@@ -195,7 +196,7 @@ export async function updateOrg(
             tierMatrix[TierFeature.DnsBlocking]
         );
         if (!hasDnsBlockingFeature) {
-            parsedBody.data.settingsLogRetentionDaysDnsBlock = undefined;
+            parsedBody.data.settingsLogRetentionDaysDns = undefined;
         }
 
         if (build == "saas") {
@@ -293,9 +294,8 @@ export async function updateOrg(
                     );
                 }
                 if (
-                    parsedBody.data.settingsLogRetentionDaysDnsBlock !==
-                        undefined &&
-                    parsedBody.data.settingsLogRetentionDaysDnsBlock >
+                    parsedBody.data.settingsLogRetentionDaysDns !== undefined &&
+                    parsedBody.data.settingsLogRetentionDaysDns >
                         maxRetentionDays
                 ) {
                     return next(
@@ -306,6 +306,18 @@ export async function updateOrg(
                     );
                 }
             }
+        }
+
+        // Devices report DNS queries only while the org keeps them, so turning
+        // the DNS log on or off has to reach connected devices.
+        let dnsLogWasOn: boolean | null = null;
+        if (parsedBody.data.settingsLogRetentionDaysDns !== undefined) {
+            const [current] = await db
+                .select({ days: orgs.settingsLogRetentionDaysDns })
+                .from(orgs)
+                .where(eq(orgs.orgId, orgId))
+                .limit(1);
+            dnsLogWasOn = current ? current.days !== 0 : null;
         }
 
         const updatedOrg = await db
@@ -327,8 +339,8 @@ export async function updateOrg(
                     parsedBody.data.settingsLogRetentionDaysAISessions,
                 settingsLogRetentionDaysSsh:
                     parsedBody.data.settingsLogRetentionDaysSsh,
-                settingsLogRetentionDaysDnsBlock:
-                    parsedBody.data.settingsLogRetentionDaysDnsBlock,
+                settingsLogRetentionDaysDns:
+                    parsedBody.data.settingsLogRetentionDaysDns,
                 settingsEnableGlobalNewtAutoUpdate:
                     parsedBody.data.settingsEnableGlobalNewtAutoUpdate
             })
@@ -350,7 +362,14 @@ export async function updateOrg(
         await cache.del(`org_${orgId}_accessDays`);
         await cache.del(`org_${orgId}_connectionDays`);
         await cache.del(`org_${orgId}_aiSessionsDays`);
-        await cache.del(`org_${orgId}_dnsBlockDays`);
+        await cache.del(`org_${orgId}_dnsDays`);
+
+        if (
+            dnsLogWasOn !== null &&
+            dnsLogWasOn !== (updatedOrg[0].settingsLogRetentionDaysDns !== 0)
+        ) {
+            await pushBlocklistForOrg(orgId);
+        }
 
         // sshCaPrivateKey is encrypted, but it should never leave the server
         const { sshCaPrivateKey: _, ...orgWithoutPrivateKey } = updatedOrg[0];

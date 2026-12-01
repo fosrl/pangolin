@@ -103,7 +103,7 @@ export function supportsRestart(
 }
 
 // Whether this olm client understands the olm/dns/blocklist message (DNS
-// blocklists pushed by the server) and sends olm/dns/blocklog batches. Bump the
+// blocklists pushed by the server) and sends olm/dns/querylog batches. Bump the
 // version floor here to match whatever release first ships the olm-side support.
 // OLM
 export function supportsDnsBlocklist(

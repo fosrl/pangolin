@@ -36,11 +36,14 @@ async function sendBlocklist(
     const key = sentVersionKey(olm.olmId);
 
     if (mode === "register") {
-        // A fresh connection starts with no list. Nothing to send if there is
-        // nothing to block, but record that so later pushes can tell.
+        // A fresh connection starts with no list and no query log. Nothing to
+        // send if there is nothing to block or log, but record that so later
+        // pushes can tell.
         if (
             resolved === EMPTY_BLOCKLIST ||
-            (!resolved.compressed && !resolved.pageCompressed)
+            (!resolved.compressed &&
+                !resolved.pageCompressed &&
+                !resolved.logQueries)
         ) {
             await cache.set(key, "", SENT_VERSION_TTL_SECONDS);
             return;
@@ -67,7 +70,7 @@ async function sendBlocklist(
                           pageUrl: resolved.pageUrl
                       }
                     : {}),
-                logBlocks: resolved.logBlocks
+                logQueries: resolved.logQueries
             }
         },
         { compress: false }

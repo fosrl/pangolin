@@ -11,7 +11,7 @@
  * This file is not licensed under the AGPLv3.
  */
 
-import { db, logsDb, dnsBlockLog, orgs } from "@server/db";
+import { db, logsDb, dnsQueryLog, orgs } from "@server/db";
 import logger from "@server/logger";
 import { and, eq, lt } from "drizzle-orm";
 import cache from "#private/lib/cache";
@@ -33,28 +33,31 @@ const INSERT_BATCH_SIZE = 200;
 /** How long an org's retention setting is cached. */
 const RETENTION_CACHE_SECONDS = 300;
 
-export type DnsBlockLogRecord = {
+export type DnsQueryAction = "allowed" | "blocked";
+
+export type DnsQueryLogRecord = {
     orgId: string;
     clientId: number | null;
     userId: string | null;
     domain: string;
+    action: DnsQueryAction;
     count: number;
     timestamp: number; // epoch seconds
 };
 
-let buffer: DnsBlockLogRecord[] = [];
+let buffer: DnsQueryLogRecord[] = [];
 
 /**
- * Retention in days for an org's DNS block log: 0 means do not store, -1 keep
+ * Retention in days for an org's DNS query log: 0 means do not store, -1 keep
  * forever. Cached because every batch from every olm asks.
  */
-export async function getDnsBlockRetentionDays(orgId: string): Promise<number> {
-    const key = `org_${orgId}_dnsBlockDays`;
+export async function getDnsLogRetentionDays(orgId: string): Promise<number> {
+    const key = `org_${orgId}_dnsDays`;
     const cached = await cache.get<number>(key);
     if (cached !== undefined && cached !== null) return cached;
 
     const [org] = await db
-        .select({ days: orgs.settingsLogRetentionDaysDnsBlock })
+        .select({ days: orgs.settingsLogRetentionDaysDns })
         .from(orgs)
         .where(eq(orgs.orgId, orgId))
         .limit(1);
@@ -69,7 +72,7 @@ export async function getDnsBlockRetentionDays(orgId: string): Promise<number> {
  * added during the flush are not lost, and rows that fail to write are
  * re-queued for the next flush. Exported for the shutdown handler.
  */
-export async function flushDnsBlockLogToDb(): Promise<void> {
+export async function flushDnsQueryLogToDb(): Promise<void> {
     if (buffer.length === 0) return;
 
     const snapshot = buffer;
@@ -78,10 +81,10 @@ export async function flushDnsBlockLogToDb(): Promise<void> {
     for (let i = 0; i < snapshot.length; i += INSERT_BATCH_SIZE) {
         const batch = snapshot.slice(i, i + INSERT_BATCH_SIZE);
         try {
-            await logsDb.insert(dnsBlockLog).values(batch);
+            await logsDb.insert(dnsQueryLog).values(batch);
         } catch (error) {
             logger.error(
-                `Failed to flush DNS block log batch of ${batch.length} rows:`,
+                `Failed to flush DNS query log batch of ${batch.length} rows:`,
                 error
             );
 
@@ -94,7 +97,7 @@ export async function flushDnsBlockLogToDb(): Promise<void> {
                 const dropped = buffer.length - hardLimit;
                 buffer = buffer.slice(dropped);
                 logger.warn(
-                    `DNS block log buffer overflow, dropped ${dropped} oldest rows`
+                    `DNS query log buffer overflow, dropped ${dropped} oldest rows`
                 );
             }
             break;
@@ -104,9 +107,9 @@ export async function flushDnsBlockLogToDb(): Promise<void> {
 
 const flushTimer = setInterval(async () => {
     try {
-        await flushDnsBlockLogToDb();
+        await flushDnsQueryLogToDb();
     } catch (error) {
-        logger.error("Unexpected error during DNS block log flush:", error);
+        logger.error("Unexpected error during DNS query log flush:", error);
     }
 }, FLUSH_INTERVAL_MS);
 
@@ -114,34 +117,34 @@ const flushTimer = setInterval(async () => {
 flushTimer.unref();
 
 /** Buffer rows for eventual persistence. */
-export function logDnsBlocks(records: DnsBlockLogRecord[]): void {
+export function logDnsQueries(records: DnsQueryLogRecord[]): void {
     buffer.push(...records);
 
     if (buffer.length >= MAX_BUFFERED_RECORDS) {
-        flushDnsBlockLogToDb().catch((error) => {
+        flushDnsQueryLogToDb().catch((error) => {
             logger.error(
-                "Unexpected error during size-triggered DNS block log flush:",
+                "Unexpected error during size-triggered DNS query log flush:",
                 error
             );
         });
     }
 }
 
-export async function cleanUpOldDnsBlockLogs(
+export async function cleanUpOldDnsQueryLogs(
     orgId: string,
     retentionDays: number
 ): Promise<void> {
     const cutoff = calculateCutoffTimestamp(retentionDays);
     try {
         await logsDb
-            .delete(dnsBlockLog)
+            .delete(dnsQueryLog)
             .where(
                 and(
-                    eq(dnsBlockLog.orgId, orgId),
-                    lt(dnsBlockLog.timestamp, cutoff)
+                    eq(dnsQueryLog.orgId, orgId),
+                    lt(dnsQueryLog.timestamp, cutoff)
                 )
             );
     } catch (error) {
-        logger.error("Error cleaning up old DNS block logs:", error);
+        logger.error("Error cleaning up old DNS query logs:", error);
     }
 }

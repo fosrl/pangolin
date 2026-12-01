@@ -6,7 +6,7 @@ import {
     cleanUpOldLogs as cleanUpOldConnectionLogs,
     cleanUpOldSshSessionLogs
 } from "#dynamic/routers/newt";
-import { cleanUpOldDnsBlockLogs } from "#dynamic/lib/dnsBlocklist/logs";
+import { cleanUpOldDnsQueryLogs } from "#dynamic/lib/dnsBlocklist/logs";
 import { cleanUpOldLogs as cleanUpOldAiSessionLogs } from "@server/routers/aiGateway/logAiSession";
 import { gt, or } from "drizzle-orm";
 import { cleanUpOldFingerprintSnapshots } from "@server/routers/olm/fingerprintingUtils";
@@ -34,8 +34,8 @@ export function initLogCleanupInterval() {
                         orgs.settingsLogRetentionDaysAISessions,
                     settingsLogRetentionDaysSsh:
                         orgs.settingsLogRetentionDaysSsh,
-                    settingsLogRetentionDaysDnsBlock:
-                        orgs.settingsLogRetentionDaysDnsBlock
+                    settingsLogRetentionDaysDns:
+                        orgs.settingsLogRetentionDaysDns
                 })
                 .from(orgs)
                 .where(
@@ -46,7 +46,7 @@ export function initLogCleanupInterval() {
                         gt(orgs.settingsLogRetentionDaysConnection, 0),
                         gt(orgs.settingsLogRetentionDaysAISessions, 0),
                         gt(orgs.settingsLogRetentionDaysSsh, 0),
-                        gt(orgs.settingsLogRetentionDaysDnsBlock, 0)
+                        gt(orgs.settingsLogRetentionDaysDns, 0)
                     )
                 );
 
@@ -60,7 +60,7 @@ export function initLogCleanupInterval() {
                     settingsLogRetentionDaysConnection,
                     settingsLogRetentionDaysAISessions,
                     settingsLogRetentionDaysSsh,
-                    settingsLogRetentionDaysDnsBlock
+                    settingsLogRetentionDaysDns
                 } = org;
 
                 if (settingsLogRetentionDaysAction > 0) {
@@ -105,10 +105,10 @@ export function initLogCleanupInterval() {
                     );
                 }
 
-                if (settingsLogRetentionDaysDnsBlock > 0) {
-                    await cleanUpOldDnsBlockLogs(
+                if (settingsLogRetentionDaysDns > 0) {
+                    await cleanUpOldDnsQueryLogs(
                         orgId,
-                        settingsLogRetentionDaysDnsBlock
+                        settingsLogRetentionDaysDns
                     );
                 }
             }

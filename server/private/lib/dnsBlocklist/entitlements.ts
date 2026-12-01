@@ -14,6 +14,7 @@
 import { isLicensedOrSubscribed } from "#private/lib/isLicencedOrSubscribed";
 import { tierMatrix, TierFeature } from "@server/lib/billing/tierMatrix";
 import type { DnsBlockEntitlements } from "@server/lib/dnsBlocklist/entitlements";
+import { getDnsLogRetentionDays } from "./logDnsQueries";
 
 export type { DnsBlockEntitlements };
 
@@ -24,9 +25,12 @@ export async function getDnsBlockEntitlements(
         orgId,
         tierMatrix[TierFeature.DnsBlocking]
     );
+    // Devices only report queries when the org keeps them, since reporting
+    // every query is far more traffic than reporting blocks.
+    const queryLog = licensed && (await getDnsLogRetentionDays(orgId)) !== 0;
     return {
         allCategories: licensed,
         customLists: licensed,
-        blockLog: licensed
+        queryLog
     };
 }

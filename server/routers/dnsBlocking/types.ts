@@ -65,30 +65,54 @@ export const DNS_BLOCK_PAGE_CONTACT_MAX = 1000;
 // Limits shared by the API and the dashboard.
 export const DNS_BLOCK_LIST_MAX_DOMAINS = 100_000;
 
-export type DnsBlockAnalyticsResponse = {
-    totalBlocked: number;
+export type DnsQueryAction = "allowed" | "blocked";
+
+/** People and devices that show up in the DNS query log for a time range. */
+export type DnsLogFilterAttributes = {
+    /** Most queried domains first. Only filled in for the query log. */
+    domains: string[];
+    users: { id: string; email: string | null }[];
+    clients: { id: number; name: string }[];
+};
+
+export type DnsAnalyticsResponse = {
+    totalQueries: number;
+    blockedQueries: number;
     uniqueDomains: number;
     activeClients: number;
-    topDomains: { domain: string; count: number }[];
+    topAllowedDomains: { domain: string; count: number }[];
+    topBlockedDomains: { domain: string; count: number }[];
     topUsers: {
-        userId: string | null;
-        username: string | null;
-        count: number;
+        userId: string;
+        email: string | null;
+        total: number;
+        blocked: number;
     }[];
-    timeSeries: { day: string; count: number }[];
+    /** Per UTC day; day is YYYY-MM-DD. */
+    timeSeries: { day: string; allowed: number; blocked: number }[];
+    filterAttributes: DnsLogFilterAttributes;
 };
 
-export type DnsBlockLogRow = {
+/**
+ * One reported batch entry: how many times a device looked up a domain in one
+ * reporting interval (about a minute), and whether it was allowed or blocked.
+ */
+export type DnsQueryLogRow = {
+    id: number;
+    orgId: string;
+    timestamp: number; // epoch seconds, first query in the batch
     domain: string;
+    action: DnsQueryAction;
     count: number;
-    lastBlocked: number;
     userId: string | null;
-    username: string | null;
+    userEmail: string | null;
     clientId: number | null;
     clientName: string | null;
+    clientNiceId: string | null;
 };
 
-export type QueryDnsBlockLogsResponse = {
-    rows: DnsBlockLogRow[];
+export type QueryDnsQueryLogsResponse = {
+    log: DnsQueryLogRow[];
     pagination: { total: number; limit: number; offset: number };
+    filterAttributes: DnsLogFilterAttributes;
 };
