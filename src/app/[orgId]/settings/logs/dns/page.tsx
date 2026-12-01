@@ -307,7 +307,7 @@ export default function DnsLogsPage() {
                             value: c.id.toString(),
                             label: c.name
                         }))}
-                        label={t("dnsLogsDevice")}
+                        label={t("dnsLogsClient")}
                         selectedValue={filters.clientId}
                         onValueChange={(value) =>
                             handleFilterChange("clientId", value)

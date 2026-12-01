@@ -165,10 +165,10 @@ export function DnsAnalyticsData(props: DnsAnalyticsDataProps) {
                         />
                         <FilterSelect
                             id="clientId"
-                            label={t("dnsLogsDevice")}
+                            label={t("dnsLogsClient")}
                             value={filters.clientId?.toString()}
                             options={clientOptions}
-                            placeholder={t("dnsAnalyticsAllDevices")}
+                            placeholder={t("dnsAnalyticsAllClients")}
                             onValueChange={(v) => setFilter("clientId", v)}
                         />
 
@@ -235,7 +235,7 @@ export function DnsAnalyticsData(props: DnsAnalyticsDataProps) {
                             </InfoSection>
                             <InfoSection>
                                 <InfoSectionTitle>
-                                    {t("dnsAnalyticsDevices")}
+                                    {t("dnsAnalyticsClients")}
                                 </InfoSectionTitle>
                                 <InfoSectionContent>
                                     {formatCount(data?.activeClients)}
