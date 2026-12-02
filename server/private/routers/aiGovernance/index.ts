@@ -11,6 +11,4 @@
  * This file is not licensed under the AGPLv3.
  */
 
-export * from "./aiAppList";
-export * from "./roleAiGovernance";
 export * from "./queryAiGovernanceLogs";

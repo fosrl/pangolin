@@ -11,66 +11,21 @@
  * This file is not licensed under the AGPLv3.
  */
 
-import { createHash } from "crypto";
 import { and, eq, inArray } from "drizzle-orm";
 import {
-    aiAppLists,
     approvals,
-    clients,
     clientSiteResourcesAssociationsCache,
     db,
     Olm,
-    orgs,
-    roleAiAppLists,
-    roleAiGovernance,
     siteResources
 } from "@server/db";
 import { isLicensedOrSubscribed } from "#private/lib/isLicencedOrSubscribed";
 import { tierMatrix, TierFeature } from "@server/lib/billing/tierMatrix";
-import {
-    getBlockPageUrl,
-    getRoleIdsForOlm
-} from "@server/lib/dnsBlocklist/resolve";
-import {
-    buildPolicyApps,
-    collectLists,
-    type AiPolicyApp,
-    type ApprovalDecision
-} from "./policy";
-
-export type {
-    AiPolicyApp,
-    AiPolicyAppAction,
-    AiPolicyGuardrails,
-    AiPolicyRegexRule
-} from "./policy";
-
-export type ResolvedAiPolicy = {
-    /** Changes whenever anything below changes; "" for an empty policy. */
-    version: string;
-    /** In catalog order, which is the order olm tries them in. */
-    apps: AiPolicyApp[];
-    /** Block page olm redirects browsers to, without parameters. */
-    pageUrl: string;
-    /** Whether olm reports governance events for the log. */
-    logEvents: boolean;
-};
-
-export const EMPTY_AI_POLICY: ResolvedAiPolicy = {
-    version: "",
-    apps: [],
-    pageUrl: "",
-    logEvents: false
-};
-
-async function getAiLogRetentionDays(orgId: string): Promise<number> {
-    const [org] = await db
-        .select({ days: orgs.settingsLogRetentionDaysAISessions })
-        .from(orgs)
-        .where(eq(orgs.orgId, orgId))
-        .limit(1);
-    return org?.days ?? 0;
-}
+import type {
+    CollectedLists,
+    RegulatedApp
+} from "@server/lib/aiGovernance/policy";
+import { buildRegulatedApps, type ApprovalDecision } from "./regulate";
 
 /**
  * Gateway URLs of the inference site resources this client can reach, keyed
@@ -151,56 +106,25 @@ async function getApprovalDecisions(
 }
 
 /**
- * Computes the AI app policy an olm enforces from the enabled AI governance
- * settings of its roles. See buildPolicyApps for how lists combine.
+ * What each app on the olm's regulate lists gets: guardrails, gateway routing
+ * and approval state. Empty when the org may not regulate apps.
  */
-export async function resolveAiPolicyForOlm(
-    olm: Olm
-): Promise<ResolvedAiPolicy> {
-    if (!olm.clientId) return EMPTY_AI_POLICY;
+export async function resolveRegulatedApps(
+    olm: Olm,
+    orgId: string,
+    collected: CollectedLists
+): Promise<Map<string, RegulatedApp>> {
+    if (collected.regulated.size === 0 || !olm.clientId) return new Map();
 
-    const [client] = await db
-        .select({ orgId: clients.orgId })
-        .from(clients)
-        .where(eq(clients.clientId, olm.clientId))
-        .limit(1);
-    if (!client) return EMPTY_AI_POLICY;
-    const orgId = client.orgId;
-
-    const licensed = await isLicensedOrSubscribed(
-        orgId,
-        tierMatrix[TierFeature.AiGovernance]
-    );
-    if (!licensed) return EMPTY_AI_POLICY;
-
-    const roleIds = await getRoleIdsForOlm(olm, orgId);
-    if (roleIds.length === 0) return EMPTY_AI_POLICY;
-
-    const rows = await db
-        .select({
-            roleId: roleAiGovernance.roleId,
-            requireApproval: roleAiGovernance.requireApproval,
-            list: aiAppLists
-        })
-        .from(roleAiGovernance)
-        .innerJoin(
-            roleAiAppLists,
-            eq(roleAiAppLists.roleId, roleAiGovernance.roleId)
+    const [licensed, secretsDetection] = await Promise.all([
+        isLicensedOrSubscribed(orgId, tierMatrix[TierFeature.AiGovernance]),
+        isLicensedOrSubscribed(
+            orgId,
+            tierMatrix[TierFeature.AiSecretsDetection]
         )
-        .innerJoin(
-            aiAppLists,
-            eq(aiAppLists.aiAppListId, roleAiAppLists.aiAppListId)
-        )
-        .where(
-            and(
-                inArray(roleAiGovernance.roleId, roleIds),
-                eq(roleAiGovernance.enabled, true),
-                eq(aiAppLists.orgId, orgId)
-            )
-        );
-    if (rows.length === 0) return EMPTY_AI_POLICY;
+    ]);
+    if (!licensed) return new Map();
 
-    const collected = collectLists(rows);
     const [gateways, decisions] = await Promise.all([
         getReachableGateways(olm.clientId, collected.gatewayIds),
         olm.userId
@@ -210,18 +134,65 @@ export async function resolveAiPolicyForOlm(
             : Promise.resolve(new Map<string, ApprovalDecision>())
     ]);
 
-    const apps = buildPolicyApps(collected, gateways, decisions, !!olm.userId);
-    if (apps.length === 0) return EMPTY_AI_POLICY;
+    return buildRegulatedApps(collected, gateways, decisions, !!olm.userId, {
+        secretsDetection
+    });
+}
 
-    const policy = {
-        apps,
-        pageUrl: getBlockPageUrl(orgId),
-        logEvents: (await getAiLogRetentionDays(orgId)) !== 0
-    };
-    const version = createHash("sha256")
-        .update(JSON.stringify(policy))
-        .digest("hex")
-        .slice(0, 16);
+export type RegulateListSettings = {
+    secretsEnabled: boolean;
+    routing: "device" | "gateway";
+    gatewaySiteResourceId: number | null;
+};
 
-    return { version, ...policy };
+/**
+ * Why a regulate list can't be saved with these settings, or null. Checks
+ * the org's license for regulation and secrets detection, and that a gateway
+ * is an inference site resource of the same org.
+ */
+export async function checkRegulateListSettings(
+    orgId: string,
+    settings: RegulateListSettings
+): Promise<string | null> {
+    const licensed = await isLicensedOrSubscribed(
+        orgId,
+        tierMatrix[TierFeature.AiGovernance]
+    );
+    if (!licensed) {
+        return "Regulating AI apps requires a license or subscription";
+    }
+
+    if (settings.secretsEnabled) {
+        const secretsLicensed = await isLicensedOrSubscribed(
+            orgId,
+            tierMatrix[TierFeature.AiSecretsDetection]
+        );
+        if (!secretsLicensed) {
+            return "Secrets detection requires a license or subscription";
+        }
+    }
+
+    if (settings.routing === "gateway") {
+        if (settings.gatewaySiteResourceId == null) {
+            return "Select an AI gateway resource to route through";
+        }
+        const [gateway] = await db
+            .select({ mode: siteResources.mode })
+            .from(siteResources)
+            .where(
+                and(
+                    eq(
+                        siteResources.siteResourceId,
+                        settings.gatewaySiteResourceId
+                    ),
+                    eq(siteResources.orgId, orgId)
+                )
+            )
+            .limit(1);
+        if (!gateway || gateway.mode !== "inference") {
+            return "The gateway must be an AI gateway resource";
+        }
+    }
+
+    return null;
 }

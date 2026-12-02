@@ -73,11 +73,18 @@ export const orgs = pgTable("orgs", {
     settingsLogRetentionDaysSsh: integer("settingsLogRetentionDaysSsh") // where 0 = dont keep logs and -1 = keep forever and 9001 = end of the following year
         .notNull()
         .default(0),
-    settingsLogRetentionDaysDns: integer(
-        "settingsLogRetentionDaysDns"
+    settingsLogRetentionDaysDns: integer("settingsLogRetentionDaysDns") // where 0 = dont keep logs and -1 = keep forever and 9001 = end of the following year
+        .notNull()
+        .default(0),
+    settingsLogRetentionDaysAiGovernance: integer(
+        "settingsLogRetentionDaysAiGovernance"
     ) // where 0 = dont keep logs and -1 = keep forever and 9001 = end of the following year
         .notNull()
         .default(0),
+    // Email the org's admins when a device or AI app approval is requested
+    approvalEmailsEnabled: boolean("approvalEmailsEnabled")
+        .notNull()
+        .default(true),
     sshCaPrivateKey: text("sshCaPrivateKey"), // Encrypted SSH CA private key (PEM format)
     sshCaPublicKey: text("sshCaPublicKey"), // SSH CA public key (OpenSSH format)
     isBillingOrg: boolean("isBillingOrg"),
@@ -896,6 +903,75 @@ export const roleDnsBlocking = pgTable("roleDnsBlocking", {
     enabled: boolean("enabled").notNull().default(false),
     categories: text("categories").notNull().default("[]") // JSON array of category ids
 });
+
+// AI app governance. A list either blocks its apps or regulates them with
+// guardrails, and can send regulated API traffic through an inference
+// (AI gateway) site resource instead of straight to the provider.
+export const aiAppLists = pgTable(
+    "aiAppLists",
+    {
+        aiAppListId: serial("aiAppListId").primaryKey(),
+        orgId: varchar("orgId", { length: 255 })
+            .notNull()
+            .references(() => orgs.orgId, { onDelete: "cascade" }),
+        name: varchar("name", { length: 255 }).notNull(),
+        description: varchar("description", { length: 1000 }),
+        // "block" or "regulate", fixed when the list is created
+        mode: varchar("mode", { length: 16 })
+            .$type<"block" | "regulate">()
+            .notNull(),
+        apps: text("apps").notNull().default("[]"), // JSON array of catalog app ids
+        secretsEnabled: boolean("secretsEnabled").notNull().default(false),
+        secretsAction: varchar("secretsAction", { length: 16 })
+            .$type<"block" | "redact" | "detect">()
+            .notNull()
+            .default("block"),
+        regexRules: text("regexRules").notNull().default("[]"), // JSON array of AiRegexRule
+        routing: varchar("routing", { length: 16 })
+            .$type<"device" | "gateway">()
+            .notNull()
+            .default("device"),
+        gatewaySiteResourceId: integer("gatewaySiteResourceId").references(
+            () => siteResources.siteResourceId,
+            { onDelete: "set null" }
+        ),
+        updatedAt: bigint("updatedAt", { mode: "number" }).notNull() // epoch seconds
+    },
+    (table) => [
+        index("idx_aiAppLists_orgId").on(table.orgId),
+        index("idx_aiAppLists_gateway").on(table.gatewaySiteResourceId)
+    ]
+);
+
+export const roleAiGovernance = pgTable("roleAiGovernance", {
+    roleId: integer("roleId")
+        .primaryKey()
+        .references(() => roles.roleId, { onDelete: "cascade" }),
+    orgId: varchar("orgId", { length: 255 })
+        .notNull()
+        .references(() => orgs.orgId, { onDelete: "cascade" }),
+    enabled: boolean("enabled").notNull().default(false),
+    // Regulated apps need an approved request per user before they work
+    requireApproval: boolean("requireApproval").notNull().default(false)
+});
+
+export const roleAiAppLists = pgTable(
+    "roleAiAppLists",
+    {
+        roleId: integer("roleId")
+            .notNull()
+            .references(() => roles.roleId, { onDelete: "cascade" }),
+        aiAppListId: integer("aiAppListId")
+            .notNull()
+            .references(() => aiAppLists.aiAppListId, {
+                onDelete: "cascade"
+            })
+    },
+    (table) => [
+        primaryKey({ columns: [table.roleId, table.aiAppListId] }),
+        index("idx_roleAiAppLists_list").on(table.aiAppListId)
+    ]
+);
 
 export const userOrgRoles = pgTable(
     "userOrgRoles",
@@ -2367,3 +2443,5 @@ export type ResourcePolicyMtlsCertificate = InferSelectModel<
     typeof resourcePolicyMtlsCertificates
 >;
 export type RoleDnsBlocking = InferSelectModel<typeof roleDnsBlocking>;
+export type AiAppList = InferSelectModel<typeof aiAppLists>;
+export type RoleAiGovernance = InferSelectModel<typeof roleAiGovernance>;

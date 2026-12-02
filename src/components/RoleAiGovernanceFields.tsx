@@ -75,8 +75,11 @@ export function RoleAiGovernanceFields({
 }: RoleAiGovernanceFieldsProps) {
     const t = useTranslations();
     const api = createApiClient(useEnvContext());
+    const { env } = useEnvContext();
     const { isPaidUser } = usePaidStatus();
-    const licensed = isPaidUser(tierMatrix.aiGovernance);
+    // Block lists are free; regulate lists and approvals need a paid plan.
+    const regulateAllowed = isPaidUser(tierMatrix.aiGovernance);
+    const showRegulate = !env.flags.disableEnterpriseFeatures;
 
     const listsQuery = useQuery({
         queryKey: ["ORG", orgId, "AI_APP_LISTS"] as const,
@@ -86,12 +89,12 @@ export function RoleAiGovernanceFields({
                 { signal }
             );
             return res.data.data.lists;
-        },
-        enabled: licensed
+        }
     });
     const lists = listsQuery.data ?? [];
 
-    const fieldsDisabled = disabled || !licensed || !value.enabled;
+    const fieldsDisabled = disabled || !value.enabled;
+    const regulateDisabled = fieldsDisabled || !regulateAllowed;
 
     function addLists(listIds: number[]) {
         const next = new Set(value.listIds);
@@ -109,14 +112,14 @@ export function RoleAiGovernanceFields({
     const appNames = (list: AiAppListSummary) =>
         list.apps.map((id) => getAiApp(id)?.name ?? id).join(", ");
 
-    function renderList(list: AiAppListSummary) {
+    function renderList(list: AiAppListSummary, listDisabled: boolean) {
         return (
             <DnsListCard
                 key={list.aiAppListId}
                 name={list.name}
                 description={list.description || appNames(list)}
                 meta={t("aiAppListAppCount", { count: list.apps.length })}
-                disabled={fieldsDisabled}
+                disabled={listDisabled}
                 action={
                     <Button
                         type="button"
@@ -124,7 +127,7 @@ export function RoleAiGovernanceFields({
                         size="icon"
                         className="size-8 text-muted-foreground hover:text-foreground"
                         aria-label={t("aiGovernanceRemoveList")}
-                        disabled={fieldsDisabled}
+                        disabled={listDisabled}
                         onClick={() => removeList(list.aiAppListId)}
                     >
                         <Trash2 className="size-4" />
@@ -135,6 +138,8 @@ export function RoleAiGovernanceFields({
     }
 
     function section(mode: AiAppListMode) {
+        const sectionDisabled =
+            mode === "block" ? fieldsDisabled : regulateDisabled;
         const selected = lists.filter(
             (l) => l.mode === mode && value.listIds.includes(l.aiAppListId)
         );
@@ -163,8 +168,11 @@ export function RoleAiGovernanceFields({
                             : t("aiGovernanceRegulateListsDescription")}
                     </SettingsSubsectionDescription>
                 </SettingsSubsectionHeader>
+                {mode === "regulate" && (
+                    <PaidFeaturesAlert tiers={tierMatrix.aiGovernance} />
+                )}
                 <div className="space-y-2">
-                    {selected.map(renderList)}
+                    {selected.map((list) => renderList(list, sectionDisabled))}
                     <DnsListPicker
                         buttonText={
                             mode === "block"
@@ -174,7 +182,7 @@ export function RoleAiGovernanceFields({
                         emptyText={t("aiGovernanceNoListsToAdd")}
                         searchPlaceholder={t("aiAppListsSearch")}
                         lists={unselected}
-                        disabled={fieldsDisabled}
+                        disabled={sectionDisabled}
                         onAdd={addLists}
                     />
                 </div>
@@ -184,27 +192,32 @@ export function RoleAiGovernanceFields({
 
     return (
         <div className="space-y-6">
-            {!licensed && <PaidFeaturesAlert tiers={tierMatrix.aiGovernance} />}
             <SwitchInput
                 id="ai-governance-enabled"
                 label={t("aiGovernanceEnabled")}
                 description={t("aiGovernanceEnabledDescription")}
                 checked={value.enabled}
-                disabled={disabled || !licensed}
+                disabled={disabled}
                 onCheckedChange={(enabled) => onChange({ ...value, enabled })}
             />
-            <SwitchInput
-                id="ai-governance-require-approval"
-                label={t("aiGovernanceRequireApproval")}
-                description={t("aiGovernanceRequireApprovalDescription")}
-                checked={value.requireApproval}
-                disabled={fieldsDisabled}
-                onCheckedChange={(requireApproval) =>
-                    onChange({ ...value, requireApproval })
-                }
-            />
             {section("block")}
-            {section("regulate")}
+            {showRegulate && (
+                <>
+                    {section("regulate")}
+                    <SwitchInput
+                        id="ai-governance-require-approval"
+                        label={t("aiGovernanceRequireApproval")}
+                        description={t(
+                            "aiGovernanceRequireApprovalDescription"
+                        )}
+                        checked={value.requireApproval}
+                        disabled={regulateDisabled}
+                        onCheckedChange={(requireApproval) =>
+                            onChange({ ...value, requireApproval })
+                        }
+                    />
+                </>
+            )}
         </div>
     );
 }

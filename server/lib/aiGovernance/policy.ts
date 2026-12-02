@@ -1,29 +1,19 @@
-/*
- * This file is part of a proprietary work.
- *
- * Copyright (c) 2025-2026 Fossorial, Inc.
- * All rights reserved.
- *
- * This file is licensed under the Fossorial Commercial License.
- * You may not use this file except in compliance with the License.
- * Unauthorized use, copying, modification, or distribution is strictly prohibited.
- *
- * This file is not licensed under the AGPLv3.
- */
-
 // Pure policy building for AI app governance, kept apart from the database so
 // it can be tested on its own. resolve.ts loads the inputs.
+//
+// Blocking apps is open source and works in every build. Regulating them
+// (guardrails, gateway routing, approvals) is built by
+// #dynamic/lib/aiGovernance/regulation and handed to assemblePolicyApps.
 
 import {
     AI_APP_CATALOG,
-    strictestAction,
     type AiAppDefinition,
     type AiAppMatcher,
     type AiAppUpstreamRoute,
     type AiGuardrailAction,
     type AiRegexRule
 } from "@app/lib/aiAppCatalog";
-import { parseListApps, parseListRules } from "./lists";
+import { parseListApps } from "./lists";
 
 /**
  * What olm does with an app's requests:
@@ -58,6 +48,9 @@ export type AiPolicyApp = {
     /** Send these provider API requests to the gateway instead. */
     upstream?: { url: string; routes: AiAppUpstreamRoute[] };
 };
+
+/** What the regulation side decided for a regulated app. */
+export type RegulatedApp = Omit<AiPolicyApp, "id" | "name" | "matchers">;
 
 /** The fields of an AI app list the policy depends on. */
 export type PolicyList = {
@@ -131,93 +124,31 @@ export function collectLists(rows: RoleListRow[]): CollectedLists {
     };
 }
 
-/** Merges a rule into the set, keeping the stricter action on duplicates. */
-function addRule(into: Map<string, AiPolicyRegexRule>, rule: AiRegexRule) {
-    const key = `${rule.flags}/${rule.pattern}`;
-    const { template: _template, ...policyRule } = rule;
-    const existing = into.get(key);
-    if (!existing) {
-        into.set(key, policyRule);
-        return;
-    }
-    into.set(key, {
-        ...existing,
-        action: strictestAction(existing.action, rule.action),
-        // An allowed value only exempts a match when every list allows it.
-        allowedValues: existing.allowedValues.filter((v) =>
-            rule.allowedValues.some((o) => o.toLowerCase() === v.toLowerCase())
-        )
-    });
-}
-
-type MergedApp = {
-    secrets: AiGuardrailAction | null;
-    regex: Map<string, AiPolicyRegexRule>;
-    upstream?: { url: string; routes: AiAppUpstreamRoute[] };
-};
-
 function hostsOf(app: AiAppDefinition): string[] {
     return app.matchers.flatMap((m) => m.hosts);
 }
 
-export type ApprovalDecision = "approved" | "denied" | "pending";
-
 /**
  * The apps of an olm's policy, in catalog order. Blocked apps beat regulated
- * ones; an app regulated by several lists gets the union of their guardrails
- * (secrets on if any list turns it on, the strictest action of each rule).
- * Apps on no list are left out, except that apps sharing a host with a
+ * ones. Apps on no list are left out, except that apps sharing a host with a
  * governed app are sent as "allow" so olm can tell their requests apart.
  *
- * @param gateways URL of each gateway site resource the client can reach.
- * @param decisions Latest approval decision per app for the device's user.
- * @param hasUser Whether the device belongs to a user (approvals are per user).
+ * @param regulated What regulation decided for each regulated app. Empty
+ * when the org can't regulate apps.
  */
-export function buildPolicyApps(
-    collected: CollectedLists,
-    gateways: Map<number, string>,
-    decisions: Map<string, ApprovalDecision>,
-    hasUser: boolean
+export function assemblePolicyApps(
+    blocked: Set<string>,
+    regulated: Map<string, RegulatedApp>
 ): AiPolicyApp[] {
-    const { blocked, regulated, needsApproval } = collected;
-
-    const merged = new Map<string, MergedApp>();
-    for (const [appId, lists] of regulated) {
-        if (blocked.has(appId)) continue;
-        const app = AI_APP_CATALOG.find((a) => a.id === appId);
-        const entry: MergedApp = { secrets: null, regex: new Map() };
-        for (const list of lists) {
-            if (list.secretsEnabled) {
-                entry.secrets = entry.secrets
-                    ? strictestAction(entry.secrets, list.secretsAction)
-                    : list.secretsAction;
-            }
-            for (const rule of parseListRules(list.regexRules)) {
-                addRule(entry.regex, rule);
-            }
-            // The first list that routes through a gateway this client can
-            // reach wins. Otherwise the app is governed on the device.
-            if (
-                !entry.upstream &&
-                list.routing === "gateway" &&
-                list.gatewaySiteResourceId != null &&
-                app?.upstreamRoutes?.length
-            ) {
-                const url = gateways.get(list.gatewaySiteResourceId);
-                if (url) entry.upstream = { url, routes: app.upstreamRoutes };
-            }
-        }
-        merged.set(appId, entry);
-    }
-
-    if (blocked.size === 0 && merged.size === 0) return [];
+    const governed = (id: string) => blocked.has(id) || regulated.has(id);
 
     const governedHosts = new Set<string>();
     for (const app of AI_APP_CATALOG) {
-        if (blocked.has(app.id) || merged.has(app.id)) {
+        if (governed(app.id)) {
             for (const host of hostsOf(app)) governedHosts.add(host);
         }
     }
+    if (governedHosts.size === 0) return [];
 
     const apps: AiPolicyApp[] = [];
     for (const app of AI_APP_CATALOG) {
@@ -226,45 +157,14 @@ export function buildPolicyApps(
             apps.push({ ...base, action: "block" });
             continue;
         }
-        const entry = merged.get(app.id);
-        if (!entry) {
-            if (hostsOf(app).some((h) => governedHosts.has(h))) {
-                apps.push({ ...base, action: "allow" });
-            }
+        const entry = regulated.get(app.id);
+        if (entry) {
+            apps.push({ ...base, ...entry });
             continue;
         }
-
-        let action: AiPolicyAppAction = "regulate";
-        if (needsApproval.has(app.id)) {
-            if (!hasUser) {
-                action = "block";
-            } else {
-                const decision = decisions.get(app.id);
-                action =
-                    decision === "approved"
-                        ? "regulate"
-                        : decision === "denied"
-                          ? "denied"
-                          : decision === "pending"
-                            ? "pending"
-                            : "request";
-            }
+        if (hostsOf(app).some((h) => governedHosts.has(h))) {
+            apps.push({ ...base, action: "allow" });
         }
-
-        if (action !== "regulate") {
-            apps.push({ ...base, action });
-            continue;
-        }
-        apps.push({
-            ...base,
-            action,
-            inspectPaths: app.inspectPaths,
-            guardrails: {
-                secrets: entry.secrets ? { action: entry.secrets } : null,
-                regex: [...entry.regex.values()]
-            },
-            ...(entry.upstream ? { upstream: entry.upstream } : {})
-        });
     }
     return apps;
 }

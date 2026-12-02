@@ -56,6 +56,11 @@ const updateOrgBodySchema = z
             .number()
             .min(build === "saas" ? 0 : -1)
             .optional(),
+        settingsLogRetentionDaysAiGovernance: z
+            .number()
+            .min(build === "saas" ? 0 : -1)
+            .optional(),
+        approvalEmailsEnabled: z.boolean().optional(),
         settingsEnableGlobalNewtAutoUpdate: z.boolean().optional()
     })
     .refine((data) => Object.keys(data).length > 0, {
@@ -199,6 +204,15 @@ export async function updateOrg(
             parsedBody.data.settingsLogRetentionDaysDns = undefined;
         }
 
+        // Check AI governance feature (its log)
+        const hasAiGovernanceFeature = await isLicensedOrSubscribed(
+            orgId,
+            tierMatrix[TierFeature.AiGovernance]
+        );
+        if (!hasAiGovernanceFeature) {
+            parsedBody.data.settingsLogRetentionDaysAiGovernance = undefined;
+        }
+
         if (build == "saas") {
             const { tier } = await getOrgTierData(orgId);
 
@@ -305,19 +319,43 @@ export async function updateOrg(
                         )
                     );
                 }
+                if (
+                    parsedBody.data.settingsLogRetentionDaysAiGovernance !==
+                        undefined &&
+                    parsedBody.data.settingsLogRetentionDaysAiGovernance >
+                        maxRetentionDays
+                ) {
+                    return next(
+                        createHttpError(
+                            HttpCode.FORBIDDEN,
+                            `You are not allowed to set log retention days greater than ${maxRetentionDays} with your current subscription`
+                        )
+                    );
+                }
             }
         }
 
         // Devices report DNS queries only while the org keeps them, so turning
         // the DNS log on or off has to reach connected devices.
+        // The same goes for AI governance events.
         let dnsLogWasOn: boolean | null = null;
-        if (parsedBody.data.settingsLogRetentionDaysDns !== undefined) {
+        let aiLogWasOn: boolean | null = null;
+        if (
+            parsedBody.data.settingsLogRetentionDaysDns !== undefined ||
+            parsedBody.data.settingsLogRetentionDaysAiGovernance !== undefined
+        ) {
             const [current] = await db
-                .select({ days: orgs.settingsLogRetentionDaysDns })
+                .select({
+                    dnsDays: orgs.settingsLogRetentionDaysDns,
+                    aiDays: orgs.settingsLogRetentionDaysAiGovernance
+                })
                 .from(orgs)
                 .where(eq(orgs.orgId, orgId))
                 .limit(1);
-            dnsLogWasOn = current ? current.days !== 0 : null;
+            if (current) {
+                dnsLogWasOn = current.dnsDays !== 0;
+                aiLogWasOn = current.aiDays !== 0;
+            }
         }
 
         const updatedOrg = await db
@@ -341,6 +379,9 @@ export async function updateOrg(
                     parsedBody.data.settingsLogRetentionDaysSsh,
                 settingsLogRetentionDaysDns:
                     parsedBody.data.settingsLogRetentionDaysDns,
+                settingsLogRetentionDaysAiGovernance:
+                    parsedBody.data.settingsLogRetentionDaysAiGovernance,
+                approvalEmailsEnabled: parsedBody.data.approvalEmailsEnabled,
                 settingsEnableGlobalNewtAutoUpdate:
                     parsedBody.data.settingsEnableGlobalNewtAutoUpdate
             })
@@ -363,10 +404,15 @@ export async function updateOrg(
         await cache.del(`org_${orgId}_connectionDays`);
         await cache.del(`org_${orgId}_aiSessionsDays`);
         await cache.del(`org_${orgId}_dnsDays`);
+        await cache.del(`org_${orgId}_aiGovernanceDays`);
 
         if (
-            dnsLogWasOn !== null &&
-            dnsLogWasOn !== (updatedOrg[0].settingsLogRetentionDaysDns !== 0)
+            (dnsLogWasOn !== null &&
+                dnsLogWasOn !==
+                    (updatedOrg[0].settingsLogRetentionDaysDns !== 0)) ||
+            (aiLogWasOn !== null &&
+                aiLogWasOn !==
+                    (updatedOrg[0].settingsLogRetentionDaysAiGovernance !== 0))
         ) {
             await pushPoliciesForOrg(orgId);
         }

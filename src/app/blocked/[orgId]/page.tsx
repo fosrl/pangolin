@@ -1,4 +1,5 @@
 import { priv } from "@app/lib/api";
+import BlockedPageRecheck from "@app/components/BlockedPageRecheck";
 import {
     Card,
     CardContent,
@@ -102,6 +103,7 @@ export default async function BlockedPage({
 
     return (
         <div className="min-h-screen flex items-center justify-center p-4">
+            {domain && <BlockedPageRecheck domain={domain} />}
             <Card className="w-full max-w-md">
                 <CardHeader>
                     <CardTitle className="flex items-center gap-2">

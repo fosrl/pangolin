@@ -172,6 +172,17 @@ async function capRetentionDays(
         );
     }
 
+    if (
+        org.settingsLogRetentionDaysAiGovernance !== null &&
+        org.settingsLogRetentionDaysAiGovernance > maxRetentionDays
+    ) {
+        updates.settingsLogRetentionDaysAiGovernance = maxRetentionDays;
+        needsUpdate = true;
+        logger.info(
+            `Capping AI governance log retention from ${org.settingsLogRetentionDaysAiGovernance} to ${maxRetentionDays} days for org ${orgId}`
+        );
+    }
+
     // Apply updates if needed
     if (needsUpdate) {
         await db.update(orgs).set(updates).where(eq(orgs.orgId, orgId));
@@ -328,6 +339,15 @@ async function disableFeature(
 
             case TierFeature.DnsBlocking:
                 await disableDnsBlocking(orgId);
+                break;
+
+            case TierFeature.AiGovernance:
+                await disableAiGovernance(orgId);
+                break;
+
+            case TierFeature.AiSecretsDetection:
+                // The resolver drops secrets detection for an unlicensed org.
+                await pushPoliciesForOrg(orgId);
                 break;
 
             case TierFeature.MaintenancePage:
@@ -565,6 +585,19 @@ async function disableDnsBlocking(orgId: string): Promise<void> {
     await pushPoliciesForOrg(orgId);
 
     logger.info(`Disabled DNS blocking for org ${orgId}`);
+}
+
+// Regulated apps drop out of the policy (block lists keep working, they are
+// free) and devices stop reporting AI governance events.
+async function disableAiGovernance(orgId: string): Promise<void> {
+    await db
+        .update(orgs)
+        .set({ settingsLogRetentionDaysAiGovernance: 0 })
+        .where(eq(orgs.orgId, orgId));
+
+    await pushPoliciesForOrg(orgId);
+
+    logger.info(`Disabled AI app regulation for org ${orgId}`);
 }
 
 async function disableRotateCredentials(orgId: string): Promise<void> {}

@@ -1244,74 +1244,7 @@ authenticated.get(
     dnsBlocking.queryDnsAnalytics
 );
 
-// AI app governance: app lists, per-role settings and the event log
-
-authenticated.get(
-    "/org/:orgId/ai-app-lists",
-    verifyValidLicense,
-    verifyValidSubscription(tierMatrix.aiGovernance),
-    verifyOrgAccess,
-    verifyUserHasAction(ActionsEnum.listAiAppLists),
-    aiGovernance.listAiAppLists
-);
-
-authenticated.get(
-    "/org/:orgId/ai-app-list/:listId",
-    verifyValidLicense,
-    verifyValidSubscription(tierMatrix.aiGovernance),
-    verifyOrgAccess,
-    verifyUserHasAction(ActionsEnum.getAiAppList),
-    aiGovernance.getAiAppList
-);
-
-authenticated.put(
-    "/org/:orgId/ai-app-list",
-    verifyValidLicense,
-    verifyValidSubscription(tierMatrix.aiGovernance),
-    verifyOrgAccess,
-    verifyUserHasAction(ActionsEnum.createAiAppList),
-    logActionAudit(ActionsEnum.createAiAppList),
-    aiGovernance.createAiAppList
-);
-
-authenticated.post(
-    "/org/:orgId/ai-app-list/:listId",
-    verifyValidLicense,
-    verifyValidSubscription(tierMatrix.aiGovernance),
-    verifyOrgAccess,
-    verifyUserHasAction(ActionsEnum.updateAiAppList),
-    logActionAudit(ActionsEnum.updateAiAppList),
-    aiGovernance.updateAiAppList
-);
-
-authenticated.delete(
-    "/org/:orgId/ai-app-list/:listId",
-    verifyValidLicense,
-    verifyValidSubscription(tierMatrix.aiGovernance),
-    verifyOrgAccess,
-    verifyUserHasAction(ActionsEnum.deleteAiAppList),
-    logActionAudit(ActionsEnum.deleteAiAppList),
-    aiGovernance.deleteAiAppList
-);
-
-authenticated.get(
-    "/role/:roleId/ai-governance",
-    verifyRoleAccess,
-    verifyValidLicense,
-    verifyValidSubscription(tierMatrix.aiGovernance),
-    verifyUserHasAction(ActionsEnum.getRoleAiGovernance),
-    aiGovernance.getRoleAiGovernance
-);
-
-authenticated.post(
-    "/role/:roleId/ai-governance",
-    verifyRoleAccess,
-    verifyValidLicense,
-    verifyValidSubscription(tierMatrix.aiGovernance),
-    verifyUserHasAction(ActionsEnum.updateRoleAiGovernance),
-    logActionAudit(ActionsEnum.updateRoleAiGovernance),
-    aiGovernance.updateRoleAiGovernance
-);
+// AI app governance event log (lists and role settings are in the public router)
 
 authenticated.get(
     "/org/:orgId/logs/ai-governance",

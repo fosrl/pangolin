@@ -16,6 +16,8 @@ import logger from "@server/logger";
 import { and, eq, lt } from "drizzle-orm";
 import cache from "#private/lib/cache";
 import { calculateCutoffTimestamp } from "@server/lib/logRetention";
+import { isLicensedOrSubscribed } from "#private/lib/isLicencedOrSubscribed";
+import { tierMatrix, TierFeature } from "@server/lib/billing/tierMatrix";
 
 // Buffered like the DNS query log: olm already aggregates per minute, and
 // rows are written in batches.
@@ -29,8 +31,9 @@ export type AiGovernanceLogRecord = typeof aiGovernanceLog.$inferInsert;
 let buffer: AiGovernanceLogRecord[] = [];
 
 /**
- * Retention in days for an org's AI governance log. It follows the AI session
- * log setting: 0 means do not store, -1 keep forever.
+ * Retention in days for an org's AI governance log: 0 means do not store
+ * (devices don't report events), -1 keep forever. Always 0 for an org
+ * without the AI governance feature.
  */
 export async function getAiGovernanceLogRetentionDays(
     orgId: string
@@ -39,13 +42,19 @@ export async function getAiGovernanceLogRetentionDays(
     const cached = await cache.get<number>(key);
     if (cached !== undefined && cached !== null) return cached;
 
-    const [org] = await db
-        .select({ days: orgs.settingsLogRetentionDaysAISessions })
-        .from(orgs)
-        .where(eq(orgs.orgId, orgId))
-        .limit(1);
-
-    const days = org?.days ?? 0;
+    const licensed = await isLicensedOrSubscribed(
+        orgId,
+        tierMatrix[TierFeature.AiGovernance]
+    );
+    let days = 0;
+    if (licensed) {
+        const [org] = await db
+            .select({ days: orgs.settingsLogRetentionDaysAiGovernance })
+            .from(orgs)
+            .where(eq(orgs.orgId, orgId))
+            .limit(1);
+        days = org?.days ?? 0;
+    }
     await cache.set(key, days, RETENTION_CACHE_SECONDS);
     return days;
 }

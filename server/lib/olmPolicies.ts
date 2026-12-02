@@ -9,7 +9,7 @@ import {
 import { and, eq, inArray } from "drizzle-orm";
 import logger from "@server/logger";
 import { sendBlocklist } from "@server/lib/dnsBlocklist/pushBlocklist";
-import { sendAiPolicy } from "#dynamic/lib/aiGovernance/pushAiPolicy";
+import { sendAiPolicy } from "@server/lib/aiGovernance/pushAiPolicy";
 
 // Role-based policies pushed to olm over the websocket: the DNS blocklist and
 // the AI app governance policy. Each sender resolves what an olm should run,

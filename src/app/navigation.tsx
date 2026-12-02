@@ -276,15 +276,11 @@ export const orgNavSections = (
                 href: "/{orgId}/settings/virtual-api-keys",
                 icon: <KeyRound className="size-4 flex-none" />
             },
-            ...(!env?.flags.disableEnterpriseFeatures
-                ? [
-                      {
-                          title: "sidebarAiAppLists",
-                          href: "/{orgId}/settings/ai-app-lists",
-                          icon: <BotOff className="size-4 flex-none" />
-                      }
-                  ]
-                : [])
+            {
+                title: "sidebarAiAppLists",
+                href: "/{orgId}/settings/ai-app-lists",
+                icon: <BotOff className="size-4 flex-none" />
+            }
         ]
     },
     {
@@ -656,15 +652,11 @@ export const commandBarNavSections = (
                 href: "/{orgId}/settings/virtual-api-keys",
                 icon: <KeyRound className="size-4 flex-none" />
             },
-            ...(!env?.flags.disableEnterpriseFeatures
-                ? [
-                      {
-                          title: "commandAiAppLists",
-                          href: "/{orgId}/settings/ai-app-lists",
-                          icon: <BotOff className="size-4 flex-none" />
-                      }
-                  ]
-                : [])
+            {
+                title: "commandAiAppLists",
+                href: "/{orgId}/settings/ai-app-lists",
+                icon: <BotOff className="size-4 flex-none" />
+            }
         ]
     },
     {

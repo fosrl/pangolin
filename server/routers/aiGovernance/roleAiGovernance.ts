@@ -1,16 +1,3 @@
-/*
- * This file is part of a proprietary work.
- *
- * Copyright (c) 2025-2026 Fossorial, Inc.
- * All rights reserved.
- *
- * This file is licensed under the Fossorial Commercial License.
- * You may not use this file except in compliance with the License.
- * Unauthorized use, copying, modification, or distribution is strictly prohibited.
- *
- * This file is not licensed under the AGPLv3.
- */
-
 import { Request, Response, NextFunction } from "express";
 import { z } from "zod";
 import { db, roleAiAppLists, roleAiGovernance, roles } from "@server/db";
@@ -25,7 +12,7 @@ import { pushPoliciesForRoles } from "@server/lib/olmPolicies";
 import {
     allAiAppListsBelongToOrg,
     setRoleAiAppListIds
-} from "#private/lib/aiGovernance/lists";
+} from "@server/lib/aiGovernance/lists";
 import type {
     GetRoleAiGovernanceResponse,
     UpdateRoleAiGovernanceResponse

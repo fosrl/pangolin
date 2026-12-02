@@ -50,16 +50,14 @@ export default async function RoleLayout({
                   },
                   { title: t("sshTitle"), href: `${base}/ssh` },
                   {
-                      title: t("accessRoleInferenceBudget"),
-                      href: `${base}/ai-budget`
-                  },
-                  {
                       title: t("accessRoleClientSettings"),
                       href: `${base}/client-settings`
-                  },
-                  { title: t("accessRoleAi"), href: `${base}/ai` }
+                  }
               ]
             : []),
+        // AI app blocking is open source; the tab also holds the inference
+        // budget when enterprise features are on.
+        { title: t("accessRoleAi"), href: `${base}/ai` },
         { title: t("accessRoleDnsBlocking"), href: `${base}/dns-blocking` }
     ];
 

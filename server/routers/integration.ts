@@ -8,6 +8,7 @@ import * as target from "./target";
 import * as user from "./user";
 import * as role from "./role";
 import * as dnsBlocking from "./dnsBlocking";
+import * as aiGovernance from "./aiGovernance";
 import * as client from "./client";
 import * as accessToken from "./accessToken";
 import * as apiKeys from "./apiKeys";
@@ -849,6 +850,62 @@ authenticated.post(
     verifyApiKeyHasAction(ActionsEnum.updateRoleDnsBlocking),
     logActionAudit(ActionsEnum.updateRoleDnsBlocking),
     dnsBlocking.updateRoleDnsBlocking
+);
+
+// AI app governance: app lists and per-role settings. Blocking apps is free;
+// regulate lists check the org's license when they are saved.
+
+authenticated.get(
+    "/org/:orgId/ai-app-lists",
+    verifyApiKeyOrgAccess,
+    verifyApiKeyHasAction(ActionsEnum.listAiAppLists),
+    aiGovernance.listAiAppLists
+);
+
+authenticated.get(
+    "/org/:orgId/ai-app-list/:listId",
+    verifyApiKeyOrgAccess,
+    verifyApiKeyHasAction(ActionsEnum.getAiAppList),
+    aiGovernance.getAiAppList
+);
+
+authenticated.put(
+    "/org/:orgId/ai-app-list",
+    verifyApiKeyOrgAccess,
+    verifyApiKeyHasAction(ActionsEnum.createAiAppList),
+    logActionAudit(ActionsEnum.createAiAppList),
+    aiGovernance.createAiAppList
+);
+
+authenticated.post(
+    "/org/:orgId/ai-app-list/:listId",
+    verifyApiKeyOrgAccess,
+    verifyApiKeyHasAction(ActionsEnum.updateAiAppList),
+    logActionAudit(ActionsEnum.updateAiAppList),
+    aiGovernance.updateAiAppList
+);
+
+authenticated.delete(
+    "/org/:orgId/ai-app-list/:listId",
+    verifyApiKeyOrgAccess,
+    verifyApiKeyHasAction(ActionsEnum.deleteAiAppList),
+    logActionAudit(ActionsEnum.deleteAiAppList),
+    aiGovernance.deleteAiAppList
+);
+
+authenticated.get(
+    "/role/:roleId/ai-governance",
+    verifyApiKeyRoleAccess,
+    verifyApiKeyHasAction(ActionsEnum.getRoleAiGovernance),
+    aiGovernance.getRoleAiGovernance
+);
+
+authenticated.post(
+    "/role/:roleId/ai-governance",
+    verifyApiKeyRoleAccess,
+    verifyApiKeyHasAction(ActionsEnum.updateRoleAiGovernance),
+    logActionAudit(ActionsEnum.updateRoleAiGovernance),
+    aiGovernance.updateRoleAiGovernance
 );
 
 authenticated.delete(

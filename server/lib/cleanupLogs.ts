@@ -36,7 +36,9 @@ export function initLogCleanupInterval() {
                     settingsLogRetentionDaysSsh:
                         orgs.settingsLogRetentionDaysSsh,
                     settingsLogRetentionDaysDns:
-                        orgs.settingsLogRetentionDaysDns
+                        orgs.settingsLogRetentionDaysDns,
+                    settingsLogRetentionDaysAiGovernance:
+                        orgs.settingsLogRetentionDaysAiGovernance
                 })
                 .from(orgs)
                 .where(
@@ -47,7 +49,8 @@ export function initLogCleanupInterval() {
                         gt(orgs.settingsLogRetentionDaysConnection, 0),
                         gt(orgs.settingsLogRetentionDaysAISessions, 0),
                         gt(orgs.settingsLogRetentionDaysSsh, 0),
-                        gt(orgs.settingsLogRetentionDaysDns, 0)
+                        gt(orgs.settingsLogRetentionDaysDns, 0),
+                        gt(orgs.settingsLogRetentionDaysAiGovernance, 0)
                     )
                 );
 
@@ -61,7 +64,8 @@ export function initLogCleanupInterval() {
                     settingsLogRetentionDaysConnection,
                     settingsLogRetentionDaysAISessions,
                     settingsLogRetentionDaysSsh,
-                    settingsLogRetentionDaysDns
+                    settingsLogRetentionDaysDns,
+                    settingsLogRetentionDaysAiGovernance
                 } = org;
 
                 if (settingsLogRetentionDaysAction > 0) {
@@ -97,9 +101,12 @@ export function initLogCleanupInterval() {
                         orgId,
                         settingsLogRetentionDaysAISessions
                     );
+                }
+
+                if (settingsLogRetentionDaysAiGovernance > 0) {
                     await cleanUpOldAiGovernanceLogs(
                         orgId,
-                        settingsLogRetentionDaysAISessions
+                        settingsLogRetentionDaysAiGovernance
                     );
                 }
 

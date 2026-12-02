@@ -48,6 +48,9 @@ export type AiAppDefinition = {
      * carry prompts to a model. Everything else the app sends (page loads,
      * sign-in, settings, telemetry) is passed through uninspected, since a
      * rule like the PII template would otherwise break it.
+     *
+     * Empty for apps that can only be blocked: their model endpoints have not
+     * been mapped yet, so a regulate list can't select them.
      */
     inspectPaths: string[];
     /** Set for apps whose provider API traffic can go through the gateway. */
@@ -101,6 +104,20 @@ const CODEX_CLI_ORIGINATORS = "codex-tui|codex_cli_rs|codex_exec|codex_sdk_ts";
 // Electron and native desktop shells put their own product token in the user
 // agent; a plain browser does not.
 const DESKTOP_SHELL_UA = "electron/|\\bclaude/\\d|\\bchatgpt/\\d|codex";
+
+/**
+ * An app that can only be blocked, recognised by its hosts alone. Every
+ * request to them is the app's, whatever sends it (browser, desktop or mobile
+ * app), so no user agent check is needed.
+ */
+function blockOnlyApp(
+    id: string,
+    name: string,
+    category: AiAppCategory,
+    hosts: string[]
+): AiAppDefinition {
+    return { id, name, category, inspectPaths: [], matchers: [{ hosts }] };
+}
 
 export const AI_APP_CATALOG: readonly AiAppDefinition[] = [
     // Coding agents. They talk to provider APIs and are identified by the
@@ -245,6 +262,18 @@ export const AI_APP_CATALOG: readonly AiAppDefinition[] = [
         matchers: [{ hosts: ["cursor.sh", "*.cursor.sh"] }]
     },
 
+    blockOnlyApp("github-copilot", "GitHub Copilot", "desktop", [
+        "api.githubcopilot.com",
+        "*.githubcopilot.com",
+        "copilot-proxy.githubusercontent.com"
+    ]),
+    blockOnlyApp("windsurf", "Windsurf", "desktop", [
+        "windsurf.com",
+        "*.windsurf.com",
+        "codeium.com",
+        "*.codeium.com"
+    ]),
+
     // Browsers. Last, because on the same hosts the desktop shells above are
     // told apart by their user agent.
     {
@@ -272,7 +301,43 @@ export const AI_APP_CATALOG: readonly AiAppDefinition[] = [
                 notUserAgent: DESKTOP_SHELL_UA
             }
         ]
-    }
+    },
+
+    // Chat sites that can only be blocked so far. Each has hosts of its own,
+    // so their place in the catalog doesn't matter.
+    blockOnlyApp("perplexity", "Perplexity", "browser", [
+        "perplexity.ai",
+        "*.perplexity.ai"
+    ]),
+    blockOnlyApp("gemini-web", "Gemini", "browser", [
+        "gemini.google.com",
+        "bard.google.com"
+    ]),
+    blockOnlyApp("google-ai-studio", "Google AI Studio", "browser", [
+        "aistudio.google.com"
+    ]),
+    blockOnlyApp("notebooklm", "NotebookLM", "browser", [
+        "notebooklm.google.com"
+    ]),
+    blockOnlyApp("microsoft-copilot", "Microsoft Copilot", "browser", [
+        "copilot.microsoft.com",
+        "copilot.cloud.microsoft",
+        "sydney.bing.com"
+    ]),
+    blockOnlyApp("deepseek", "DeepSeek", "browser", [
+        "deepseek.com",
+        "*.deepseek.com"
+    ]),
+    blockOnlyApp("grok", "Grok", "browser", ["grok.com", "*.grok.com"]),
+    blockOnlyApp("le-chat", "Le Chat (Mistral)", "browser", [
+        "chat.mistral.ai"
+    ]),
+    blockOnlyApp("meta-ai", "Meta AI", "browser", ["meta.ai", "*.meta.ai"]),
+    blockOnlyApp("poe", "Poe", "browser", ["poe.com", "*.poe.com"]),
+    blockOnlyApp("character-ai", "Character.AI", "browser", [
+        "character.ai",
+        "*.character.ai"
+    ])
 ];
 
 export const AI_APP_IDS = AI_APP_CATALOG.map((app) => app.id);
@@ -289,6 +354,11 @@ export function getAiApp(id: string): AiAppDefinition | undefined {
 
 export function isAiAppId(id: string): boolean {
     return AI_APP_CATALOG.some((app) => app.id === id);
+}
+
+/** Whether a regulate list can select the app (see inspectPaths). */
+export function aiAppSupportsRegulation(id: string): boolean {
+    return (getAiApp(id)?.inspectPaths.length ?? 0) > 0;
 }
 
 export function aiAppSupportsUpstream(id: string): boolean {

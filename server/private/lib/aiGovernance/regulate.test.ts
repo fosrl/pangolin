@@ -19,12 +19,12 @@ import {
     type AiRegexRule
 } from "@app/lib/aiAppCatalog";
 import {
-    buildPolicyApps,
+    assemblePolicyApps,
     collectLists,
-    type ApprovalDecision,
     type PolicyList,
     type RoleListRow
-} from "./policy";
+} from "@server/lib/aiGovernance/policy";
+import { buildRegulatedApps, type ApprovalDecision } from "./regulate";
 
 let nextId = 1;
 
@@ -68,13 +68,19 @@ function build(
         gateways?: Map<number, string>;
         decisions?: Map<string, ApprovalDecision>;
         hasUser?: boolean;
+        secretsDetection?: boolean;
     } = {}
 ) {
-    return buildPolicyApps(
-        collectLists(rows),
-        opts.gateways ?? new Map(),
-        opts.decisions ?? new Map(),
-        opts.hasUser ?? true
+    const collected = collectLists(rows);
+    return assemblePolicyApps(
+        collected.blocked,
+        buildRegulatedApps(
+            collected,
+            opts.gateways ?? new Map(),
+            opts.decisions ?? new Map(),
+            opts.hasUser ?? true,
+            { secretsDetection: opts.secretsDetection ?? true }
+        )
     );
 }
 
@@ -367,5 +373,31 @@ describe("AI policy", () => {
         }
         assert.ok(!matches("codex_vscode/0.173.0", "codex_vscode"));
         assert.ok(!matches("Mozilla/5.0", ""));
+    });
+});
+
+describe("AI policy licensing", () => {
+    test("secrets detection is left out without the secrets feature", () => {
+        const apps = build(
+            [
+                row(
+                    list({
+                        apps: ["claude-code"],
+                        secretsEnabled: true,
+                        regexRules: JSON.stringify([rule({})])
+                    })
+                )
+            ],
+            { secretsDetection: false }
+        );
+        const claude = app(apps, "claude-code");
+        assert.equal(claude?.action, "regulate");
+        assert.equal(claude?.guardrails?.secrets, null);
+        assert.equal(claude?.guardrails?.regex.length, 1);
+    });
+
+    test("block-only apps on a regulate list are not regulated", () => {
+        const apps = build([row(list({ apps: ["perplexity"] }))]);
+        assert.deepEqual(apps, []);
     });
 });

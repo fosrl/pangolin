@@ -791,75 +791,6 @@ export const dnsQueryLogLists = pgTable(
     ]
 );
 
-// AI app governance. A list either blocks its apps or regulates them with
-// guardrails, and can send regulated API traffic through an inference
-// (AI gateway) site resource instead of straight to the provider.
-export const aiAppLists = pgTable(
-    "aiAppLists",
-    {
-        aiAppListId: serial("aiAppListId").primaryKey(),
-        orgId: varchar("orgId", { length: 255 })
-            .notNull()
-            .references(() => orgs.orgId, { onDelete: "cascade" }),
-        name: varchar("name", { length: 255 }).notNull(),
-        description: varchar("description", { length: 1000 }),
-        // "block" or "regulate", fixed when the list is created
-        mode: varchar("mode", { length: 16 })
-            .$type<"block" | "regulate">()
-            .notNull(),
-        apps: text("apps").notNull().default("[]"), // JSON array of catalog app ids
-        secretsEnabled: boolean("secretsEnabled").notNull().default(false),
-        secretsAction: varchar("secretsAction", { length: 16 })
-            .$type<"block" | "redact" | "detect">()
-            .notNull()
-            .default("block"),
-        regexRules: text("regexRules").notNull().default("[]"), // JSON array of AiRegexRule
-        routing: varchar("routing", { length: 16 })
-            .$type<"device" | "gateway">()
-            .notNull()
-            .default("device"),
-        gatewaySiteResourceId: integer("gatewaySiteResourceId").references(
-            () => siteResources.siteResourceId,
-            { onDelete: "set null" }
-        ),
-        updatedAt: bigint("updatedAt", { mode: "number" }).notNull() // epoch seconds
-    },
-    (table) => [
-        index("idx_aiAppLists_orgId").on(table.orgId),
-        index("idx_aiAppLists_gateway").on(table.gatewaySiteResourceId)
-    ]
-);
-
-export const roleAiGovernance = pgTable("roleAiGovernance", {
-    roleId: integer("roleId")
-        .primaryKey()
-        .references(() => roles.roleId, { onDelete: "cascade" }),
-    orgId: varchar("orgId", { length: 255 })
-        .notNull()
-        .references(() => orgs.orgId, { onDelete: "cascade" }),
-    enabled: boolean("enabled").notNull().default(false),
-    // Regulated apps need an approved request per user before they work
-    requireApproval: boolean("requireApproval").notNull().default(false)
-});
-
-export const roleAiAppLists = pgTable(
-    "roleAiAppLists",
-    {
-        roleId: integer("roleId")
-            .notNull()
-            .references(() => roles.roleId, { onDelete: "cascade" }),
-        aiAppListId: integer("aiAppListId")
-            .notNull()
-            .references(() => aiAppLists.aiAppListId, {
-                onDelete: "cascade"
-            })
-    },
-    (table) => [
-        primaryKey({ columns: [table.roleId, table.aiAppListId] }),
-        index("idx_roleAiAppLists_list").on(table.aiAppListId)
-    ]
-);
-
 // AI app governance events reported by olm, aggregated per client, app,
 // action and reporting batch. Only rule names are stored, never matched text.
 // clientId and userId are not foreign keys because this table can live in a
@@ -1158,6 +1089,4 @@ export type DnsBlockPageSettings = InferSelectModel<
 >;
 export type DnsQueryLog = InferSelectModel<typeof dnsQueryLog>;
 export type DnsQueryLogList = InferSelectModel<typeof dnsQueryLogLists>;
-export type AiAppList = InferSelectModel<typeof aiAppLists>;
-export type RoleAiGovernance = InferSelectModel<typeof roleAiGovernance>;
 export type AiGovernanceLog = InferSelectModel<typeof aiGovernanceLog>;

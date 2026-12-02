@@ -1,16 +1,3 @@
-/*
- * This file is part of a proprietary work.
- *
- * Copyright (c) 2025-2026 Fossorial, Inc.
- * All rights reserved.
- *
- * This file is licensed under the Fossorial Commercial License.
- * You may not use this file except in compliance with the License.
- * Unauthorized use, copying, modification, or distribution is strictly prohibited.
- *
- * This file is not licensed under the AGPLv3.
- */
-
 import { Request, Response, NextFunction } from "express";
 import { z } from "zod";
 import {
@@ -29,7 +16,11 @@ import { fromError } from "zod-validation-error";
 import { OpenAPITags, registry } from "@server/openApi";
 import { and, asc, count, eq, inArray } from "drizzle-orm";
 import { pushPoliciesForRoles } from "@server/lib/olmPolicies";
-import { AI_GUARDRAIL_ACTIONS } from "@app/lib/aiAppCatalog";
+import {
+    AI_GUARDRAIL_ACTIONS,
+    aiAppSupportsRegulation
+} from "@app/lib/aiAppCatalog";
+import { checkRegulateListSettings } from "#dynamic/lib/aiGovernance/regulation";
 import {
     aiAppIdsSchema,
     aiRegexRuleSchema,
@@ -37,7 +28,7 @@ import {
     MAX_AI_REGEX_RULES,
     parseListApps,
     parseListRules
-} from "#private/lib/aiGovernance/lists";
+} from "@server/lib/aiGovernance/lists";
 import {
     AI_APP_LIST_MODES,
     AI_APP_LIST_ROUTINGS,
@@ -86,8 +77,9 @@ function badRequest(error: z.ZodError) {
 }
 
 /**
- * The stored values for a list's settings. A gateway must be an inference
- * site resource of the same org; an error message is returned otherwise.
+ * The stored values for a list's settings, or an error message. Block lists
+ * are free; a regulate list needs the org to be able to regulate apps (see
+ * #dynamic/lib/aiGovernance/regulation, which also checks the gateway).
  */
 async function toColumns(
     orgId: string,
@@ -101,31 +93,32 @@ async function toColumns(
     const routing = regulate ? (settings.routing ?? "device") : "device";
     const gatewaySiteResourceId =
         routing === "gateway" ? (settings.gatewaySiteResourceId ?? null) : null;
+    const secretsEnabled = regulate
+        ? (settings.secretsEnabled ?? false)
+        : false;
 
-    if (routing === "gateway") {
-        if (gatewaySiteResourceId == null) {
-            return { error: "Select an AI gateway resource to route through" };
+    if (regulate) {
+        const blockOnly = settings.apps.filter(
+            (id) => !aiAppSupportsRegulation(id)
+        );
+        if (blockOnly.length > 0) {
+            return {
+                error: `These apps can only be blocked: ${blockOnly.join(", ")}`
+            };
         }
-        const [gateway] = await db
-            .select({ mode: siteResources.mode })
-            .from(siteResources)
-            .where(
-                and(
-                    eq(siteResources.siteResourceId, gatewaySiteResourceId),
-                    eq(siteResources.orgId, orgId)
-                )
-            )
-            .limit(1);
-        if (!gateway || gateway.mode !== "inference") {
-            return { error: "The gateway must be an AI gateway resource" };
-        }
+        const error = await checkRegulateListSettings(orgId, {
+            secretsEnabled,
+            routing,
+            gatewaySiteResourceId
+        });
+        if (error) return { error };
     }
 
     return {
         name: settings.name,
         description: settings.description ?? null,
         apps: JSON.stringify(settings.apps),
-        secretsEnabled: regulate ? (settings.secretsEnabled ?? false) : false,
+        secretsEnabled,
         secretsAction: settings.secretsAction ?? "block",
         regexRules: JSON.stringify(regulate ? (settings.regexRules ?? []) : []),
         routing,
@@ -322,7 +315,7 @@ registry.registerPath({
     method: "put",
     path: "/org/{orgId}/ai-app-list",
     description:
-        "Create an AI app list. mode (block or regulate) can't be changed later. Guardrails and routing only apply to regulate lists.",
+        "Create an AI app list. mode (block or regulate) can't be changed later. Guardrails and routing only apply to regulate lists. Regulate lists need a license or subscription, and some apps can only be blocked.",
     tags: [OpenAPITags.Org],
     request: {
         params: orgParamsSchema,

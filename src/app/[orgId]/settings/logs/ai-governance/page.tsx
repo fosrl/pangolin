@@ -308,7 +308,7 @@ export default function AiGovernanceLogsPage() {
 
             <PaidFeaturesAlert tiers={tierMatrix.aiGovernance} />
 
-            {org.org.settingsLogRetentionDaysAISessions === 0 && (
+            {org.org.settingsLogRetentionDaysAiGovernance === 0 && (
                 <LogRetentionWarning
                     orgId={orgId as string}
                     logTypeLabel={t("aiGovernanceLogsTitle")}

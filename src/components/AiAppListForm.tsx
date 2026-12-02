@@ -45,6 +45,7 @@ import {
     AI_PII_TEMPLATE,
     AI_REDACTION_STRATEGIES,
     AI_REGEX_FLAGS,
+    aiAppSupportsRegulation,
     aiAppSupportsUpstream,
     aiRegexPatternError,
     type AiRegexRule
@@ -124,10 +125,14 @@ function fromRuleValues(rule: RuleValues): AiRegexRule {
 export default function AiAppListForm({ orgId, list }: AiAppListFormProps) {
     const t = useTranslations();
     const router = useRouter();
-    const api = createApiClient(useEnvContext());
+    const { env } = useEnvContext();
+    const api = createApiClient({ env });
     const { isPaidUser } = usePaidStatus();
     const [loading, setLoading] = useState(false);
-    const disabled = !isPaidUser(tierMatrix.aiGovernance);
+    // Block lists are free. Regulating apps, and secrets detection within
+    // that, need a paid plan.
+    const regulateAllowed = isPaidUser(tierMatrix.aiGovernance);
+    const secretsAllowed = isPaidUser(tierMatrix.aiSecretsDetection);
 
     const { data: gateways = [] } = useQuery({
         queryKey: ["ORG", orgId, "INFERENCE_SITE_RESOURCES"],
@@ -188,6 +193,16 @@ export default function AiAppListForm({ orgId, list }: AiAppListFormProps) {
                             message: t("aiAppListAppsRequired")
                         });
                     }
+                    if (
+                        values.mode === "regulate" &&
+                        values.apps.some((id) => !aiAppSupportsRegulation(id))
+                    ) {
+                        ctx.addIssue({
+                            code: "custom",
+                            path: ["apps"],
+                            message: t("aiAppListBlockOnlyAppsSelected")
+                        });
+                    }
                     values.regexRules.forEach((rule, index) => {
                         if (aiRegexPatternError(rule.pattern)) {
                             ctx.addIssue({
@@ -219,9 +234,13 @@ export default function AiAppListForm({ orgId, list }: AiAppListFormProps) {
         defaultValues: {
             name: list?.name ?? "",
             description: list?.description ?? "",
-            mode: list?.mode ?? "regulate",
+            mode:
+                list?.mode ??
+                (regulateAllowed && !env.flags.disableEnterpriseFeatures
+                    ? "regulate"
+                    : "block"),
             apps: list?.apps ?? [],
-            secretsEnabled: list?.secretsEnabled ?? true,
+            secretsEnabled: list?.secretsEnabled ?? secretsAllowed,
             secretsAction: list?.secretsAction ?? "block",
             regexRules: (list?.regexRules ?? []).map(toRuleValues),
             routing: list?.routing ?? "device",
@@ -235,6 +254,8 @@ export default function AiAppListForm({ orgId, list }: AiAppListFormProps) {
     const routing = form.watch("routing");
     const selectedApps = form.watch("apps");
     const regulate = mode === "regulate";
+    // An unpaid org can still open a regulate list, read only.
+    const disabled = regulate && !regulateAllowed;
 
     async function onSubmit(values: FormValues) {
         setLoading(true);
@@ -243,7 +264,7 @@ export default function AiAppListForm({ orgId, list }: AiAppListFormProps) {
                 name: values.name,
                 description: values.description || null,
                 apps: values.apps,
-                secretsEnabled: values.secretsEnabled,
+                secretsEnabled: values.secretsEnabled && secretsAllowed,
                 secretsAction: values.secretsAction,
                 regexRules: values.regexRules.map(fromRuleValues),
                 routing: values.routing,
@@ -286,12 +307,16 @@ export default function AiAppListForm({ orgId, list }: AiAppListFormProps) {
     }
 
     const modeOptions = [
-        {
-            id: "regulate" as const,
-            title: t("aiAppListModeRegulate"),
-            description: t("aiAppListModeRegulateDescription"),
-            disabled: !!list && list.mode !== "regulate"
-        },
+        ...(env.flags.disableEnterpriseFeatures && !list
+            ? []
+            : [
+                  {
+                      id: "regulate" as const,
+                      title: t("aiAppListModeRegulate"),
+                      description: t("aiAppListModeRegulateDescription"),
+                      disabled: !!list && list.mode !== "regulate"
+                  }
+              ]),
         {
             id: "block" as const,
             title: t("aiAppListModeBlock"),
@@ -377,7 +402,9 @@ export default function AiAppListForm({ orgId, list }: AiAppListFormProps) {
         <Form {...form}>
             <form id={FORM_ID} onSubmit={form.handleSubmit(onSubmit)}>
                 <SettingsContainer>
-                    <PaidFeaturesAlert tiers={tierMatrix.aiGovernance} />
+                    {regulate && (
+                        <PaidFeaturesAlert tiers={tierMatrix.aiGovernance} />
+                    )}
 
                     <SettingsSection>
                         <SettingsSectionHeader>
@@ -446,9 +473,31 @@ export default function AiAppListForm({ orgId, list }: AiAppListFormProps) {
                                                         idPrefix="ai-app-list-mode"
                                                         value={field.value}
                                                         options={modeOptions}
-                                                        onChange={
-                                                            field.onChange
-                                                        }
+                                                        onChange={(
+                                                            value: AiAppListMode
+                                                        ) => {
+                                                            field.onChange(
+                                                                value
+                                                            );
+                                                            // Block-only apps
+                                                            // can't be
+                                                            // regulated.
+                                                            if (
+                                                                value ===
+                                                                "regulate"
+                                                            ) {
+                                                                form.setValue(
+                                                                    "apps",
+                                                                    form
+                                                                        .getValues(
+                                                                            "apps"
+                                                                        )
+                                                                        .filter(
+                                                                            aiAppSupportsRegulation
+                                                                        )
+                                                                );
+                                                            }
+                                                        }}
                                                         cols={2}
                                                     />
                                                     <FormDescription>
@@ -498,37 +547,54 @@ export default function AiAppListForm({ orgId, list }: AiAppListFormProps) {
                                                             (app) =>
                                                                 app.category ===
                                                                 category
-                                                        ).map((app) => (
-                                                            <CheckboxWithLabel
-                                                                key={app.id}
-                                                                id={`ai-app-${app.id}`}
-                                                                label={app.name}
-                                                                disabled={
-                                                                    disabled
-                                                                }
-                                                                checked={field.value.includes(
+                                                        ).map((app) => {
+                                                            const blockOnly =
+                                                                regulate &&
+                                                                !aiAppSupportsRegulation(
                                                                     app.id
-                                                                )}
-                                                                onCheckedChange={(
-                                                                    checked
-                                                                ) =>
-                                                                    field.onChange(
-                                                                        checked
-                                                                            ? [
-                                                                                  ...field.value,
-                                                                                  app.id
-                                                                              ]
-                                                                            : field.value.filter(
-                                                                                  (
-                                                                                      id
-                                                                                  ) =>
-                                                                                      id !==
-                                                                                      app.id
+                                                                );
+                                                            return (
+                                                                <CheckboxWithLabel
+                                                                    key={app.id}
+                                                                    id={`ai-app-${app.id}`}
+                                                                    label={
+                                                                        blockOnly
+                                                                            ? t(
+                                                                                  "aiAppBlockOnlyLabel",
+                                                                                  {
+                                                                                      app: app.name
+                                                                                  }
                                                                               )
-                                                                    )
-                                                                }
-                                                            />
-                                                        ))}
+                                                                            : app.name
+                                                                    }
+                                                                    disabled={
+                                                                        disabled ||
+                                                                        blockOnly
+                                                                    }
+                                                                    checked={field.value.includes(
+                                                                        app.id
+                                                                    )}
+                                                                    onCheckedChange={(
+                                                                        checked
+                                                                    ) =>
+                                                                        field.onChange(
+                                                                            checked
+                                                                                ? [
+                                                                                      ...field.value,
+                                                                                      app.id
+                                                                                  ]
+                                                                                : field.value.filter(
+                                                                                      (
+                                                                                          id
+                                                                                      ) =>
+                                                                                          id !==
+                                                                                          app.id
+                                                                                  )
+                                                                        )
+                                                                    }
+                                                                />
+                                                            );
+                                                        })}
                                                     </div>
                                                 )
                                             )}
@@ -569,13 +635,15 @@ export default function AiAppListForm({ orgId, list }: AiAppListFormProps) {
                                                                     "aiSecretsDetectionDescription"
                                                                 )}
                                                                 checked={
-                                                                    field.value
+                                                                    field.value &&
+                                                                    secretsAllowed
                                                                 }
                                                                 onCheckedChange={
                                                                     field.onChange
                                                                 }
                                                                 disabled={
-                                                                    disabled
+                                                                    disabled ||
+                                                                    !secretsAllowed
                                                                 }
                                                             />
                                                         </FormControl>
@@ -583,27 +651,37 @@ export default function AiAppListForm({ orgId, list }: AiAppListFormProps) {
                                                 )}
                                             />
                                         </SettingsFormCell>
-                                        {form.watch("secretsEnabled") && (
-                                            <SettingsFormCell span="half">
-                                                <FormField
-                                                    control={form.control}
-                                                    name="secretsAction"
-                                                    render={({ field }) => (
-                                                        <FormItem>
-                                                            <FormLabel>
-                                                                {t(
-                                                                    "aiGuardrailAction"
-                                                                )}
-                                                            </FormLabel>
-                                                            {actionSelect(
-                                                                field.value,
-                                                                field.onChange
-                                                            )}
-                                                        </FormItem>
-                                                    )}
+                                        {regulateAllowed && !secretsAllowed && (
+                                            <SettingsFormCell span="full">
+                                                <PaidFeaturesAlert
+                                                    tiers={
+                                                        tierMatrix.aiSecretsDetection
+                                                    }
                                                 />
                                             </SettingsFormCell>
                                         )}
+                                        {form.watch("secretsEnabled") &&
+                                            secretsAllowed && (
+                                                <SettingsFormCell span="half">
+                                                    <FormField
+                                                        control={form.control}
+                                                        name="secretsAction"
+                                                        render={({ field }) => (
+                                                            <FormItem>
+                                                                <FormLabel>
+                                                                    {t(
+                                                                        "aiGuardrailAction"
+                                                                    )}
+                                                                </FormLabel>
+                                                                {actionSelect(
+                                                                    field.value,
+                                                                    field.onChange
+                                                                )}
+                                                            </FormItem>
+                                                        )}
+                                                    />
+                                                </SettingsFormCell>
+                                            )}
                                     </SettingsFormGrid>
                                 </SettingsSectionForm>
 

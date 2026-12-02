@@ -10,6 +10,7 @@ import * as user from "./user";
 import * as auth from "./auth";
 import * as role from "./role";
 import * as dnsBlocking from "./dnsBlocking";
+import * as aiGovernance from "./aiGovernance";
 import * as client from "./client";
 import * as siteResource from "./siteResource";
 import * as supporterKey from "./supporterKey";
@@ -927,6 +928,62 @@ authenticated.post(
     verifyUserHasAction(ActionsEnum.updateRoleDnsBlocking),
     logActionAudit(ActionsEnum.updateRoleDnsBlocking),
     dnsBlocking.updateRoleDnsBlocking
+);
+
+// AI app governance: app lists and per-role settings. Blocking apps is free;
+// regulate lists check the org's license when they are saved.
+
+authenticated.get(
+    "/org/:orgId/ai-app-lists",
+    verifyOrgAccess,
+    verifyUserHasAction(ActionsEnum.listAiAppLists),
+    aiGovernance.listAiAppLists
+);
+
+authenticated.get(
+    "/org/:orgId/ai-app-list/:listId",
+    verifyOrgAccess,
+    verifyUserHasAction(ActionsEnum.getAiAppList),
+    aiGovernance.getAiAppList
+);
+
+authenticated.put(
+    "/org/:orgId/ai-app-list",
+    verifyOrgAccess,
+    verifyUserHasAction(ActionsEnum.createAiAppList),
+    logActionAudit(ActionsEnum.createAiAppList),
+    aiGovernance.createAiAppList
+);
+
+authenticated.post(
+    "/org/:orgId/ai-app-list/:listId",
+    verifyOrgAccess,
+    verifyUserHasAction(ActionsEnum.updateAiAppList),
+    logActionAudit(ActionsEnum.updateAiAppList),
+    aiGovernance.updateAiAppList
+);
+
+authenticated.delete(
+    "/org/:orgId/ai-app-list/:listId",
+    verifyOrgAccess,
+    verifyUserHasAction(ActionsEnum.deleteAiAppList),
+    logActionAudit(ActionsEnum.deleteAiAppList),
+    aiGovernance.deleteAiAppList
+);
+
+authenticated.get(
+    "/role/:roleId/ai-governance",
+    verifyRoleAccess,
+    verifyUserHasAction(ActionsEnum.getRoleAiGovernance),
+    aiGovernance.getRoleAiGovernance
+);
+
+authenticated.post(
+    "/role/:roleId/ai-governance",
+    verifyRoleAccess,
+    verifyUserHasAction(ActionsEnum.updateRoleAiGovernance),
+    logActionAudit(ActionsEnum.updateRoleAiGovernance),
+    aiGovernance.updateRoleAiGovernance
 );
 
 authenticated.get(

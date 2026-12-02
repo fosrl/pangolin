@@ -17,7 +17,8 @@ import { and, eq } from "drizzle-orm";
 import logger from "@server/logger";
 import { isAiAppId } from "@app/lib/aiAppCatalog";
 import { pushPoliciesForUser } from "@server/lib/olmPolicies";
-import { resolveAiPolicyForOlm } from "#private/lib/aiGovernance/resolve";
+import { resolveAiPolicyForOlm } from "@server/lib/aiGovernance/resolve";
+import { notifyApprovalRequested } from "#private/lib/approvals/notifyApprovalRequested";
 
 /**
  * olm/ai/approval/request: {appId}. Sent the first time a user opens a
@@ -56,7 +57,7 @@ export const handleAiApprovalRequestMessage: MessageHandler = async (
     }
 
     const userId = olm.userId;
-    await db.transaction(async (trx) => {
+    const created = await db.transaction(async (trx) => {
         const [existing] = await trx
             .select({ approvalId: approvals.approvalId })
             .from(approvals)
@@ -70,7 +71,7 @@ export const handleAiApprovalRequestMessage: MessageHandler = async (
                 )
             )
             .limit(1);
-        if (existing) return;
+        if (existing) return false;
 
         // Not tied to the device: the approval covers all of the user's
         // devices and should outlive this one.
@@ -83,7 +84,17 @@ export const handleAiApprovalRequestMessage: MessageHandler = async (
             aiAppId: appId,
             decision: "pending"
         });
+        return true;
     });
+
+    if (created) {
+        notifyApprovalRequested({
+            type: "ai_app",
+            orgId,
+            userId,
+            aiAppId: appId
+        });
+    }
 
     await pushPoliciesForUser(orgId, userId);
 };
