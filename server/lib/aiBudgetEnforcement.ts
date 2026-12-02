@@ -55,6 +55,7 @@ function applicableBudgetsCacheKey(ctx: BudgetScopeContext): string {
         ctx.resourceId ?? "",
         ctx.siteResourceId ?? "",
         roleKey,
+        ctx.requestUserId ?? "",
         ctx.virtualApiKeyId ?? ""
     ].join(":");
 }
@@ -97,10 +98,12 @@ export type BudgetScopeContext = {
 /**
  * Every budget that could apply to this request: the provider itself, any
  * model on that provider whose (possibly wildcarded) modelKey matches the
- * requested model, the target resource/site-resource, and any role the
- * requesting user holds in the org. Cached for BUDGET_CACHE_REFRESH_MS since
+ * requested model, the target resource/site-resource, the requesting user,
+ * any role (group) the requesting user holds in the org, the virtual API key
+ * used, and any org-wide budget. Cached for BUDGET_CACHE_REFRESH_MS since
  * budget/model config changes are rare and a request-scoped org/provider/
- * model/resource/role combination repeats constantly under real traffic.
+ * model/resource/user/role combination repeats constantly under real
+ * traffic.
  */
 export async function resolveApplicableBudgets(
     ctx: BudgetScopeContext
@@ -151,11 +154,26 @@ async function fetchApplicableBudgets(
     if (ctx.roleIds.length > 0) {
         scopeConditions.push(inArray(aiBudgets.roleId, ctx.roleIds));
     }
+    if (ctx.requestUserId != null) {
+        scopeConditions.push(eq(aiBudgets.userId, ctx.requestUserId));
+    }
     if (ctx.virtualApiKeyId != null) {
         scopeConditions.push(
             eq(aiBudgets.virtualApiKeyId, ctx.virtualApiKeyId)
         );
     }
+    // An unscoped budget is org-wide: it applies to every request in the org.
+    scopeConditions.push(
+        and(
+            isNull(aiBudgets.providerId),
+            isNull(aiBudgets.modelId),
+            isNull(aiBudgets.resourceId),
+            isNull(aiBudgets.siteResourceId),
+            isNull(aiBudgets.roleId),
+            isNull(aiBudgets.userId),
+            isNull(aiBudgets.virtualApiKeyId)
+        )!
+    );
 
     return db
         .select()
@@ -286,6 +304,17 @@ export async function sumUsageForBudget(
         );
     }
 
+    if (budget.userId != null) {
+        return sumUsageAmount(
+            and(
+                eq(aiUsageRecords.orgId, ctx.orgId),
+                eq(aiUsageRecords.userId, budget.userId),
+                gte(aiUsageRecords.createdAt, start)
+            )!,
+            budget.unit
+        );
+    }
+
     if (budget.virtualApiKeyId != null) {
         return sumUsageAmount(
             and(
@@ -297,7 +326,14 @@ export async function sumUsageForBudget(
         );
     }
 
-    return 0;
+    // No scope set, so the budget covers all usage in the org.
+    return sumUsageAmount(
+        and(
+            eq(aiUsageRecords.orgId, ctx.orgId),
+            gte(aiUsageRecords.createdAt, start)
+        )!,
+        budget.unit
+    );
 }
 
 /**

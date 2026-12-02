@@ -1921,6 +1921,9 @@ export const aiBudgets = pgTable(
         roleId: integer("roleId").references(() => roles.roleId, {
             onDelete: "cascade"
         }),
+        userId: varchar("userId").references(() => users.userId, {
+            onDelete: "cascade"
+        }),
         virtualApiKeyId: varchar("virtualApiKeyId").references(
             () => virtualApiKeys.virtualApiKeyId,
             { onDelete: "cascade" }
@@ -1956,6 +1959,7 @@ export const aiBudgets = pgTable(
             t.period
         ),
         unique("ai_budget_role_uniq").on(t.roleId, t.unit, t.period),
+        unique("ai_budget_user_uniq").on(t.userId, t.unit, t.period),
         unique("ai_budget_virtual_api_key_uniq").on(
             t.virtualApiKeyId,
             t.unit,

@@ -6,6 +6,7 @@ export type AiBudgetScopeType =
     | "resource"
     | "siteResource"
     | "role"
+    | "user"
     | "virtualApiKey";
 
 export type AiBudgetScope = {
@@ -19,6 +20,7 @@ export type AiBudgetScopeBodyField =
     | "resourceId"
     | "siteResourceId"
     | "roleId"
+    | "userId"
     | "virtualApiKeyId";
 
 const scopeConfig: Record<
@@ -47,6 +49,10 @@ const scopeConfig: Record<
     role: {
         listPath: (id) => `/role/${id}/ai-budgets`,
         bodyField: "roleId"
+    },
+    user: {
+        listPath: (id) => `/user/${id}/ai-budgets`,
+        bodyField: "userId"
     },
     virtualApiKey: {
         listPath: (id) => `/virtual-api-key/${id}/ai-budgets`,

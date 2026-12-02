@@ -10,6 +10,8 @@ import {
     aiUsageRecords,
     db,
     logsDb,
+    userOrgs,
+    users,
     type AiBudget
 } from "@server/db";
 import {
@@ -19,8 +21,8 @@ import {
     sumUsageForBudget,
     type BudgetScopeContext
 } from "@server/lib/aiBudgetEnforcement";
-import { count, eq } from "drizzle-orm";
-import { createTestOrg, deleteTestOrg } from "@test/db";
+import { and, count, eq, gte, sql } from "drizzle-orm";
+import { createTestOrg, deleteTestOrg, testId } from "@test/db";
 
 const HOUR_SEC = 60 * 60;
 const DAY_SEC = 24 * HOUR_SEC;
@@ -31,6 +33,7 @@ const nowSec = Math.floor(now / 1000);
 let orgId: string;
 const providers: Record<string, number> = {};
 const models: Record<string, number> = {};
+const testUserIds: string[] = [];
 
 async function createProvider(niceId: string): Promise<number> {
     const [provider] = await db
@@ -65,8 +68,14 @@ async function createModel(
     return model.modelId;
 }
 
+type BudgetScope =
+    | { providerId: number }
+    | { modelId: number }
+    | { userId: string }
+    | Record<string, never>;
+
 async function createBudget(
-    scope: { providerId: number } | { modelId: number },
+    scope: BudgetScope,
     period: AiBudget["period"],
     unit: AiBudget["unit"],
     amount: number,
@@ -88,6 +97,20 @@ async function createBudget(
     return budget;
 }
 
+async function createTestUser(label: string): Promise<string> {
+    const userId = testId(`user-${label}`);
+    await db.insert(users).values({
+        userId,
+        username: userId,
+        email: `${userId}@example.com`,
+        type: "internal",
+        dateCreated: new Date().toISOString()
+    });
+    await db.insert(userOrgs).values({ userId, orgId });
+    testUserIds.push(userId);
+    return userId;
+}
+
 // Omitting ageSec leaves createdAt to recordUsage's own default, so the test
 // covers the timestamp unit the production write path really stores.
 function use(
@@ -95,14 +118,15 @@ function use(
     requestedModel: string,
     costUsd: number | null,
     tokens: number,
-    ageSec?: number
+    ageSec?: number,
+    userId: string | null = null
 ): Promise<void> {
     return recordUsage({
         orgId,
         providerId,
         resourceId: null,
         siteResourceId: null,
-        userId: null,
+        userId,
         virtualApiKeyId: null,
         requestedModel,
         usage: {
@@ -118,7 +142,10 @@ function use(
     });
 }
 
-function ctxFor(providerId: number): BudgetScopeContext {
+function ctxFor(
+    providerId: number,
+    requestUserId: string | null = null
+): BudgetScopeContext {
     return {
         orgId,
         providerId,
@@ -126,7 +153,7 @@ function ctxFor(providerId: number): BudgetScopeContext {
         resourceId: null,
         siteResourceId: null,
         roleIds: [],
-        requestUserId: null,
+        requestUserId,
         virtualApiKeyId: null
     };
 }
@@ -173,6 +200,9 @@ after(async () => {
     // On Postgres the logs database can be separate, so the org cascade
     // won't reach these rows.
     await logsDb.delete(aiUsageRecords).where(eq(aiUsageRecords.orgId, orgId));
+    for (const userId of testUserIds) {
+        await db.delete(users).where(eq(users.userId, userId));
+    }
     await deleteTestOrg(orgId);
 });
 
@@ -286,4 +316,105 @@ test("a window includes its cutoff and excludes the second before it", async () 
         await sumUsageForBudget(budget, ctxFor(providers.boundary), now),
         1
     );
+});
+
+test("user budgets only sum that user's usage", async () => {
+    const provider = await createProvider("user-budgets");
+    const alice = await createTestUser("alice");
+    const bob = await createTestUser("bob");
+
+    await use(provider, "gpt-4o", 5, 500, undefined, alice);
+    await use(provider, "gpt-4o", 1, 100, undefined, bob);
+    await shutdownUsageRecorder();
+
+    const sum = async (
+        userId: string,
+        unit: AiBudget["unit"],
+        period: AiBudget["period"]
+    ) =>
+        sumUsageForBudget(
+            await createBudget({ userId }, period, unit, 1),
+            ctxFor(provider, userId),
+            now
+        );
+
+    assert.equal(await sum(alice, "usd", "daily"), 5);
+    assert.equal(await sum(alice, "tokens", "daily"), 500);
+    assert.equal(await sum(bob, "usd", "daily"), 1);
+    assert.equal(await sum(bob, "tokens", "daily"), 100);
+});
+
+test("checkBudgets applies user budgets to the requesting user only", async () => {
+    const provider = await createProvider("user-budget-check");
+    const alice = await createTestUser("check-alice");
+    const bob = await createTestUser("check-bob");
+
+    await use(provider, "gpt-4o", 5, 500, undefined, alice);
+    await use(provider, "gpt-4o", 1, 100, undefined, bob);
+    await shutdownUsageRecorder();
+
+    const aliceBudget = await createBudget(
+        { userId: alice },
+        "daily",
+        "usd",
+        4
+    );
+    const bobBudget = await createBudget({ userId: bob }, "daily", "usd", 4);
+
+    const asAlice = await checkBudgets(ctxFor(provider, alice));
+    assert.equal(asAlice.blocked, true, "alice is over her own budget");
+    assert.equal(asAlice.blockingBudget?.budgetId, aliceBudget.budgetId);
+    assert.deepEqual(
+        asAlice.budgets.map((b) => b.budgetId),
+        [aliceBudget.budgetId],
+        "only alice's budget may apply to alice's request"
+    );
+
+    const asBob = await checkBudgets(ctxFor(provider, bob));
+    assert.equal(asBob.blocked, false, "bob is under his own budget");
+    assert.deepEqual(
+        asBob.budgets.map((b) => b.budgetId),
+        [bobBudget.budgetId],
+        "only bob's budget may apply to bob's request"
+    );
+
+    const anonymous = await checkBudgets(ctxFor(provider));
+    assert.deepEqual(
+        anonymous.budgets,
+        [],
+        "a request with no user must not pick up another user's budget"
+    );
+});
+
+test("an unscoped budget applies to the whole org", async () => {
+    const provider = await createProvider("org-wide");
+
+    const orgWide = await createBudget({}, "daily", "usd", 1);
+
+    const orgWideUsage = await sumUsageForBudget(
+        orgWide,
+        ctxFor(provider),
+        now
+    );
+
+    // Ground truth, summed straight from the usage table: an org-wide budget
+    // covers every provider in the org, not just the request's provider.
+    const startSec = Math.floor((now - DAY_SEC * 1000) / 1000);
+    const [row] = await logsDb
+        .select({
+            total: sql<number>`coalesce(sum(${aiUsageRecords.costUsd}), 0)`
+        })
+        .from(aiUsageRecords)
+        .where(
+            and(
+                eq(aiUsageRecords.orgId, orgId),
+                gte(aiUsageRecords.createdAt, startSec)
+            )
+        );
+    assert.equal(orgWideUsage, Number(row.total));
+    assert.ok(orgWideUsage > 0, "the fixture must have org usage to cover");
+
+    const check = await checkBudgets(ctxFor(provider));
+    assert.equal(check.blocked, true, "the org-wide budget is exceeded");
+    assert.equal(check.blockingBudget?.budgetId, orgWide.budgetId);
 });

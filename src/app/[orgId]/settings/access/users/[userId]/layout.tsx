@@ -45,6 +45,10 @@ export default async function UserLayoutProps(props: UserLayoutProps) {
         {
             title: t("general"),
             href: "/{orgId}/settings/access/users/{userId}/general"
+        },
+        {
+            title: t("accessUserInferenceBudget"),
+            href: "/{orgId}/settings/access/users/{userId}/ai-budget"
         }
     ];
 

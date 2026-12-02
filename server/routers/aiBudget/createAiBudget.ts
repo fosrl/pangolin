@@ -8,6 +8,7 @@ import {
     resources,
     roles,
     siteResources,
+    userOrgs,
     virtualApiKeys
 } from "@server/db";
 import response from "@server/lib/response";
@@ -36,6 +37,7 @@ const bodySchema = z
         resourceId: z.coerce.number().int().positive().optional(),
         siteResourceId: z.coerce.number().int().positive().optional(),
         roleId: z.coerce.number().int().positive().optional(),
+        userId: z.string().nonempty().optional(),
         virtualApiKeyId: z.string().nonempty().optional(),
         amount: z.number().positive(),
         unit: aiBudgetUnitSchema,
@@ -100,6 +102,7 @@ export async function createAiBudget(
             resourceId,
             siteResourceId,
             roleId,
+            userId,
             virtualApiKeyId,
             amount,
             unit,
@@ -192,6 +195,24 @@ export async function createAiBudget(
             }
         }
 
+        if (userId !== undefined) {
+            const [membership] = await db
+                .select({ userId: userOrgs.userId })
+                .from(userOrgs)
+                .where(
+                    and(eq(userOrgs.userId, userId), eq(userOrgs.orgId, orgId))
+                )
+                .limit(1);
+            if (!membership) {
+                return next(
+                    createHttpError(
+                        HttpCode.NOT_FOUND,
+                        `User with ID ${userId} not found in this organization`
+                    )
+                );
+            }
+        }
+
         if (virtualApiKeyId !== undefined) {
             const [key] = await db
                 .select({ orgId: virtualApiKeys.orgId })
@@ -219,17 +240,20 @@ export async function createAiBudget(
                       ? eq(aiBudgets.siteResourceId, siteResourceId)
                       : roleId !== undefined
                         ? eq(aiBudgets.roleId, roleId)
-                        : virtualApiKeyId !== undefined
-                          ? eq(aiBudgets.virtualApiKeyId, virtualApiKeyId)
-                          : and(
-                                eq(aiBudgets.orgId, orgId),
-                                isNull(aiBudgets.providerId),
-                                isNull(aiBudgets.modelId),
-                                isNull(aiBudgets.resourceId),
-                                isNull(aiBudgets.siteResourceId),
-                                isNull(aiBudgets.roleId),
-                                isNull(aiBudgets.virtualApiKeyId)
-                            );
+                        : userId !== undefined
+                          ? eq(aiBudgets.userId, userId)
+                          : virtualApiKeyId !== undefined
+                            ? eq(aiBudgets.virtualApiKeyId, virtualApiKeyId)
+                            : and(
+                                  eq(aiBudgets.orgId, orgId),
+                                  isNull(aiBudgets.providerId),
+                                  isNull(aiBudgets.modelId),
+                                  isNull(aiBudgets.resourceId),
+                                  isNull(aiBudgets.siteResourceId),
+                                  isNull(aiBudgets.roleId),
+                                  isNull(aiBudgets.userId),
+                                  isNull(aiBudgets.virtualApiKeyId)
+                              );
 
         const [existing] = await db
             .select({ budgetId: aiBudgets.budgetId })
@@ -261,6 +285,7 @@ export async function createAiBudget(
                 resourceId: resourceId ?? null,
                 siteResourceId: siteResourceId ?? null,
                 roleId: roleId ?? null,
+                userId: userId ?? null,
                 virtualApiKeyId: virtualApiKeyId ?? null,
                 amount,
                 unit,

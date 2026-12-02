@@ -943,6 +943,8 @@
     "accessRoleSshAccessDescription": "Configure whether members of this role can SSH into resources and what privileges they have",
     "accessRoleInferenceBudget": "AI Budget",
     "accessRoleInferenceBudgetDescription": "Configure how members of this role restrict AI usage based on spending or token limits",
+    "accessUserInferenceBudget": "AI Budget",
+    "accessUserInferenceBudgetDescription": "Configure how much this user can spend or how many tokens they can use across every AI provider",
     "accessRoleApprovals": "Approvals",
     "accessRoleApprovalsDescription": "Require administrative approval for certain actions by members of this role.",
     "accessRoleClientSettings": "Client Settings",
