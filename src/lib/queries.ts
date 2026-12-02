@@ -1,3 +1,4 @@
+import type { QueryAiGovernanceLogsResponse } from "@server/routers/aiGovernance/types";
 import {
     getAiBudgetScopeListPath,
     type AiBudgetScope
@@ -1339,6 +1340,17 @@ export const dnsLogsFiltersSchema = dnsAnalyticsFiltersSchema.extend({
 
 export type DnsLogFilters = z.output<typeof dnsLogsFiltersSchema>;
 
+export type AiGovernanceLogFilters = {
+    timeStart?: string;
+    timeEnd?: string;
+    page: number;
+    pageSize: number;
+    appId?: string;
+    action?: string;
+    userId?: string;
+    clientId?: number;
+};
+
 export const httpLogsFiltersSchema = z.object({
     timeStart: z
         .string()
@@ -1711,6 +1723,30 @@ export const logQueries = {
                 const res = await meta!.api.get<
                     AxiosResponse<QueryDnsQueryLogsResponse>
                 >(`/org/${orgId}/logs/dns`, {
+                    params: {
+                        ...rest,
+                        limit: pageSize,
+                        offset: page * pageSize
+                    },
+                    signal
+                });
+                return res.data.data;
+            }
+        }),
+    aiGovernance: ({
+        orgId,
+        filters
+    }: {
+        orgId: string;
+        filters: AiGovernanceLogFilters;
+    }) =>
+        queryOptions({
+            queryKey: ["AI_GOVERNANCE_LOGS", orgId, filters] as const,
+            queryFn: async ({ signal, meta }) => {
+                const { page, pageSize, ...rest } = filters;
+                const res = await meta!.api.get<
+                    AxiosResponse<QueryAiGovernanceLogsResponse>
+                >(`/org/${orgId}/logs/ai-governance`, {
                     params: {
                         ...rest,
                         limit: pageSize,
@@ -2167,7 +2203,8 @@ export const approvalFiltersSchema = z.object({
     approvalState: z
         .enum(["pending", "approved", "denied", "all"])
         .default("pending")
-        .catch("pending")
+        .catch("pending"),
+    type: z.enum(["user_device", "ai_app", "all"]).default("all").catch("all")
 });
 
 export type ApprovalItem = {
@@ -2176,7 +2213,9 @@ export type ApprovalItem = {
     clientId: number | null;
     niceId: string | null;
     decision: "pending" | "approved" | "denied";
-    type: "user_device";
+    type: "user_device" | "ai_app";
+    // Catalog id of the app, for "ai_app" approvals
+    aiAppId: string | null;
     user: {
         name: string | null;
         userId: string;
@@ -2208,6 +2247,9 @@ export const approvalQueries = {
 
                 if (filters.approvalState) {
                     sp.set("approvalState", filters.approvalState);
+                }
+                if (filters.type && filters.type !== "all") {
+                    sp.set("type", filters.type);
                 }
                 if (pageParam) {
                     sp.set("cursorPending", pageParam.cursorPending.toString());

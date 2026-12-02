@@ -5,6 +5,7 @@ import {
     AppWindow,
     BellRing,
     Bot,
+    BotOff,
     Boxes,
     Building2,
     Building2Icon,
@@ -274,7 +275,16 @@ export const orgNavSections = (
                 title: "sidebarVirtualApiKeys",
                 href: "/{orgId}/settings/virtual-api-keys",
                 icon: <KeyRound className="size-4 flex-none" />
-            }
+            },
+            ...(!env?.flags.disableEnterpriseFeatures
+                ? [
+                      {
+                          title: "sidebarAiAppLists",
+                          href: "/{orgId}/settings/ai-app-lists",
+                          icon: <BotOff className="size-4 flex-none" />
+                      }
+                  ]
+                : [])
         ]
     },
     {
@@ -351,6 +361,11 @@ export const orgNavSections = (
                                   title: "sidebarLogsDns",
                                   href: "/{orgId}/settings/logs/dns",
                                   icon: <Radar className="size-4 flex-none" />
+                              },
+                              {
+                                  title: "sidebarLogsAiGovernance",
+                                  href: "/{orgId}/settings/logs/ai-governance",
+                                  icon: <BotOff className="size-4 flex-none" />
                               },
                               {
                                   title: "sidebarLogsStreaming",
@@ -640,7 +655,16 @@ export const commandBarNavSections = (
                 title: "commandVirtualApiKeys",
                 href: "/{orgId}/settings/virtual-api-keys",
                 icon: <KeyRound className="size-4 flex-none" />
-            }
+            },
+            ...(!env?.flags.disableEnterpriseFeatures
+                ? [
+                      {
+                          title: "commandAiAppLists",
+                          href: "/{orgId}/settings/ai-app-lists",
+                          icon: <BotOff className="size-4 flex-none" />
+                      }
+                  ]
+                : [])
         ]
     },
     {
@@ -706,6 +730,11 @@ export const commandBarNavSections = (
                           title: "commandLogsDns",
                           href: "/{orgId}/settings/logs/dns",
                           icon: <Radar className="size-4 flex-none" />
+                      },
+                      {
+                          title: "commandLogsAiGovernance",
+                          href: "/{orgId}/settings/logs/ai-governance",
+                          icon: <BotOff className="size-4 flex-none" />
                       },
                       {
                           title: "commandLogsStreaming",

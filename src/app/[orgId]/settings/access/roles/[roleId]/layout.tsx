@@ -56,7 +56,8 @@ export default async function RoleLayout({
                   {
                       title: t("accessRoleClientSettings"),
                       href: `${base}/client-settings`
-                  }
+                  },
+                  { title: t("accessRoleAi"), href: `${base}/ai` }
               ]
             : []),
         { title: t("accessRoleDnsBlocking"), href: `${base}/dns-blocking` }

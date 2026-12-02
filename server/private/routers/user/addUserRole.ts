@@ -29,7 +29,7 @@ import {
     isOrgRebuildRateLimited
 } from "@server/lib/rebuildClientAssociations";
 import { AddUserRoleResponse } from "@server/routers/user/types";
-import { pushBlocklistForUser } from "@server/lib/dnsBlocklist";
+import { pushPoliciesForUser } from "@server/lib/dnsBlocklist";
 
 const addUserRoleParamsSchema = z.strictObject({
     userId: z.string(),
@@ -171,7 +171,7 @@ export async function addUserRole(
         }
 
         // The user's devices pick up the new blocklist right away.
-        pushBlocklistForUser(role.orgId, userId);
+        pushPoliciesForUser(role.orgId, userId);
 
         return response<AddUserRoleResponse>(res, {
             data: newUserRole ?? { userId, orgId: role.orgId, roleId },

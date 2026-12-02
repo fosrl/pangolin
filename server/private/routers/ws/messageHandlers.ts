@@ -17,6 +17,8 @@ import {
 } from "#private/routers/remoteExitNode";
 import { MessageHandler } from "@server/routers/ws";
 import { handleDnsQueryLogMessage } from "#private/routers/olm/handleDnsQueryLogMessage";
+import { handleAiEventLogMessage } from "#private/routers/olm/handleAiEventLogMessage";
+import { handleAiApprovalRequestMessage } from "#private/routers/olm/handleAiApprovalRequestMessage";
 import {
     handleConnectionLogMessage,
     handleSshSessionLogMessage
@@ -27,5 +29,7 @@ export const messageHandlers: Record<string, MessageHandler> = {
     "remoteExitNode/ping": handleRemoteExitNodePingMessage,
     "newt/access-log": handleConnectionLogMessage,
     "newt/ssh-session-log": handleSshSessionLogMessage,
-    "olm/dns/querylog": handleDnsQueryLogMessage
+    "olm/dns/querylog": handleDnsQueryLogMessage,
+    "olm/ai/eventlog": handleAiEventLogMessage,
+    "olm/ai/approval/request": handleAiApprovalRequestMessage
 };

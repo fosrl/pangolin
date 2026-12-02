@@ -26,7 +26,7 @@ import {
     rebuildClientAssociationsFromClient,
     isOrgRebuildRateLimited
 } from "@server/lib/rebuildClientAssociations";
-import { pushBlocklistForClient } from "@server/lib/dnsBlocklist";
+import { pushPoliciesForClient } from "@server/lib/dnsBlocklist";
 
 const removeClientRoleParamsSchema = z.strictObject({
     clientId: z.coerce.number().int().positive(),
@@ -134,7 +134,7 @@ export async function removeClientRole(
         });
 
         // The client's device picks up the new blocklist right away.
-        void pushBlocklistForClient(clientId);
+        void pushPoliciesForClient(clientId);
 
         return response(res, {
             data: { clientId, orgId: role.orgId, roleId },

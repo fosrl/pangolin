@@ -22,7 +22,7 @@ import { fromError } from "zod-validation-error";
 import { OpenAPITags, registry } from "@server/openApi";
 import { and, asc, eq } from "drizzle-orm";
 import { listDomains, parseList } from "@server/lib/dnsBlocklist/parse";
-import { pushBlocklistForRoles } from "@server/lib/dnsBlocklist";
+import { pushPoliciesForRoles } from "@server/lib/dnsBlocklist";
 import { assertSafeOutboundUrl } from "@server/lib/outboundUrlGuard";
 import {
     loadRemoteList,
@@ -496,7 +496,7 @@ export async function updateDnsBlockList(
 
         if (devicesAffected) {
             // Connected devices of every role using this list get the change.
-            await pushBlocklistForRoles(
+            await pushPoliciesForRoles(
                 orgId,
                 await getRoleIdsUsingList(listId)
             );
@@ -626,7 +626,7 @@ export async function deleteDnsBlockList(
             );
         }
 
-        await pushBlocklistForRoles(orgId, roleIds);
+        await pushPoliciesForRoles(orgId, roleIds);
 
         return response<null>(res, {
             data: null,

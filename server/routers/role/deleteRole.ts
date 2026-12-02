@@ -15,8 +15,8 @@ import {
     NullDataSchema
 } from "@server/lib/openapi/createApiResponseSchema";
 import {
-    pushBlocklistForRoles,
-    pushBlocklistForClient
+    pushPoliciesForRoles,
+    pushPoliciesForClient
 } from "@server/lib/dnsBlocklist";
 
 const deleteRoleSchema = z.strictObject({
@@ -210,9 +210,9 @@ export async function deleteRole(
 
         // Users who had the deleted role now hold the replacement role, and
         // machine clients lost it, so their devices need new blocklists.
-        pushBlocklistForRoles(role[0].orgId, [newRoleId]);
+        pushPoliciesForRoles(role[0].orgId, [newRoleId]);
         for (const client of clientsToRebuild) {
-            pushBlocklistForClient(client.clientId);
+            pushPoliciesForClient(client.clientId);
         }
 
         return response(res, {

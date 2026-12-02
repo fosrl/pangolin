@@ -40,6 +40,7 @@ import * as policy from "#private/routers/policy";
 import * as customDnsRecord from "#private/routers/customDnsRecord";
 import * as roleClientSettings from "#private/routers/roleClientSettings";
 import * as dnsBlocking from "#private/routers/dnsBlocking";
+import * as aiGovernance from "#private/routers/aiGovernance";
 import {
     verifyOrgAccess,
     verifyDomainAccess,
@@ -1241,4 +1242,93 @@ authenticated.get(
     verifyOrgAccess,
     verifyUserHasAction(ActionsEnum.viewLogs),
     dnsBlocking.queryDnsAnalytics
+);
+
+// AI app governance: app lists, per-role settings and the event log
+
+authenticated.get(
+    "/org/:orgId/ai-app-lists",
+    verifyValidLicense,
+    verifyValidSubscription(tierMatrix.aiGovernance),
+    verifyOrgAccess,
+    verifyUserHasAction(ActionsEnum.listAiAppLists),
+    aiGovernance.listAiAppLists
+);
+
+authenticated.get(
+    "/org/:orgId/ai-app-list/:listId",
+    verifyValidLicense,
+    verifyValidSubscription(tierMatrix.aiGovernance),
+    verifyOrgAccess,
+    verifyUserHasAction(ActionsEnum.getAiAppList),
+    aiGovernance.getAiAppList
+);
+
+authenticated.put(
+    "/org/:orgId/ai-app-list",
+    verifyValidLicense,
+    verifyValidSubscription(tierMatrix.aiGovernance),
+    verifyOrgAccess,
+    verifyUserHasAction(ActionsEnum.createAiAppList),
+    logActionAudit(ActionsEnum.createAiAppList),
+    aiGovernance.createAiAppList
+);
+
+authenticated.post(
+    "/org/:orgId/ai-app-list/:listId",
+    verifyValidLicense,
+    verifyValidSubscription(tierMatrix.aiGovernance),
+    verifyOrgAccess,
+    verifyUserHasAction(ActionsEnum.updateAiAppList),
+    logActionAudit(ActionsEnum.updateAiAppList),
+    aiGovernance.updateAiAppList
+);
+
+authenticated.delete(
+    "/org/:orgId/ai-app-list/:listId",
+    verifyValidLicense,
+    verifyValidSubscription(tierMatrix.aiGovernance),
+    verifyOrgAccess,
+    verifyUserHasAction(ActionsEnum.deleteAiAppList),
+    logActionAudit(ActionsEnum.deleteAiAppList),
+    aiGovernance.deleteAiAppList
+);
+
+authenticated.get(
+    "/role/:roleId/ai-governance",
+    verifyRoleAccess,
+    verifyValidLicense,
+    verifyValidSubscription(tierMatrix.aiGovernance),
+    verifyUserHasAction(ActionsEnum.getRoleAiGovernance),
+    aiGovernance.getRoleAiGovernance
+);
+
+authenticated.post(
+    "/role/:roleId/ai-governance",
+    verifyRoleAccess,
+    verifyValidLicense,
+    verifyValidSubscription(tierMatrix.aiGovernance),
+    verifyUserHasAction(ActionsEnum.updateRoleAiGovernance),
+    logActionAudit(ActionsEnum.updateRoleAiGovernance),
+    aiGovernance.updateRoleAiGovernance
+);
+
+authenticated.get(
+    "/org/:orgId/logs/ai-governance",
+    verifyValidLicense,
+    verifyValidSubscription(tierMatrix.aiGovernance),
+    verifyOrgAccess,
+    verifyUserHasAction(ActionsEnum.viewLogs),
+    aiGovernance.queryAiGovernanceLogs
+);
+
+authenticated.get(
+    "/org/:orgId/logs/ai-governance/export",
+    verifyValidLicense,
+    verifyValidSubscription(tierMatrix.aiGovernance),
+    verifyValidSubscription(tierMatrix.logExport),
+    verifyOrgAccess,
+    verifyUserHasAction(ActionsEnum.exportLogs),
+    logActionAudit(ActionsEnum.exportLogs),
+    aiGovernance.exportAiGovernanceLogs
 );

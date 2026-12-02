@@ -7,6 +7,7 @@ import {
 } from "@app/components/ui/card";
 import { fillBlockPageText, parseBlockedDomain } from "@app/lib/dnsBlockPage";
 import type { LoadDnsBlockPageResponse } from "@server/routers/dnsBlocking/types";
+import { getAiApp } from "@app/lib/aiAppCatalog";
 import type { AxiosResponse } from "axios";
 import { ShieldBan } from "lucide-react";
 import type { Metadata } from "next";
@@ -21,7 +22,12 @@ export const metadata: Metadata = {
 
 type BlockedPageProps = {
     params: Promise<{ orgId: string }>;
-    searchParams: Promise<{ domain?: string | string[] }>;
+    searchParams: Promise<{
+        domain?: string | string[];
+        // Set by olm for governed AI apps
+        app?: string | string[];
+        reason?: string | string[];
+    }>;
 };
 
 // Where the Pangolin client sends a browser that opened a blocked site. Public:
@@ -31,8 +37,21 @@ export default async function BlockedPage({
     searchParams
 }: BlockedPageProps) {
     const { orgId } = await params;
-    const { domain: domainParam } = await searchParams;
+    const {
+        domain: domainParam,
+        app: appParam,
+        reason: reasonParam
+    } = await searchParams;
     const t = await getTranslations();
+
+    // Only catalog ids and known reasons are shown, never raw query text.
+    const aiApp = typeof appParam === "string" ? getAiApp(appParam) : undefined;
+    const aiReason =
+        reasonParam === "pending" ||
+        reasonParam === "denied" ||
+        reasonParam === "guardrail"
+            ? reasonParam
+            : "blocked";
 
     let page: LoadDnsBlockPageResponse | null = null;
     try {
@@ -50,12 +69,33 @@ export default async function BlockedPage({
         orgName: page?.orgName ?? t("dnsBlockPageUnknownOrg")
     };
 
-    const title = page?.title
-        ? fillBlockPageText(page.title, vars)
-        : t("dnsBlockPageDefaultTitle");
-    const message = page?.message
-        ? fillBlockPageText(page.message, vars)
-        : t("dnsBlockPageDefaultMessage", vars);
+    const aiVars = { app: aiApp?.name ?? "", orgName: vars.orgName };
+    const aiMessage = () => {
+        switch (aiReason) {
+            case "pending":
+                return t("aiBlockPagePendingMessage", aiVars);
+            case "denied":
+                return t("aiBlockPageDeniedMessage", aiVars);
+            case "guardrail":
+                return t("aiBlockPageGuardrailMessage", aiVars);
+            default:
+                return t("aiBlockPageBlockedMessage", aiVars);
+        }
+    };
+
+    // AI apps get their own wording; the admin's text is written for sites.
+    const title = aiApp
+        ? aiReason === "pending"
+            ? t("aiBlockPagePendingTitle", aiVars)
+            : t("aiBlockPageBlockedTitle", aiVars)
+        : page?.title
+          ? fillBlockPageText(page.title, vars)
+          : t("dnsBlockPageDefaultTitle");
+    const message = aiApp
+        ? aiMessage()
+        : page?.message
+          ? fillBlockPageText(page.message, vars)
+          : t("dnsBlockPageDefaultMessage", vars);
     const contact = page?.contact
         ? fillBlockPageText(page.contact, vars)
         : null;

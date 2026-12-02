@@ -7,6 +7,7 @@ import {
     cleanUpOldSshSessionLogs
 } from "#dynamic/routers/newt";
 import { cleanUpOldDnsQueryLogs } from "#dynamic/lib/dnsBlocklist/logs";
+import { cleanUpOldAiGovernanceLogs } from "#dynamic/lib/aiGovernance/logs";
 import { cleanUpOldLogs as cleanUpOldAiSessionLogs } from "@server/routers/aiGateway/logAiSession";
 import { gt, or } from "drizzle-orm";
 import { cleanUpOldFingerprintSnapshots } from "@server/routers/olm/fingerprintingUtils";
@@ -93,6 +94,10 @@ export function initLogCleanupInterval() {
 
                 if (settingsLogRetentionDaysAISessions > 0) {
                     await cleanUpOldAiSessionLogs(
+                        orgId,
+                        settingsLogRetentionDaysAISessions
+                    );
+                    await cleanUpOldAiGovernanceLogs(
                         orgId,
                         settingsLogRetentionDaysAISessions
                     );

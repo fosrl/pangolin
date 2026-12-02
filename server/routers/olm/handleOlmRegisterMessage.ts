@@ -30,7 +30,7 @@ import {
 import { getUniqueSubnetForExitNode } from "@server/lib/exitNodes";
 import { addPeer, deletePeer } from "../gerbil/peers";
 import { formatEndpoint } from "@server/lib/ip";
-import { sendDnsBlocklistToOlm } from "@server/lib/dnsBlocklist";
+import { sendPoliciesToOlm } from "@server/lib/dnsBlocklist";
 
 const HOLEPUNCH_STALE_CHAIN_THRESHOLD = 18;
 const HOLEPUNCH_STALE_CHAIN_TTL_SECONDS = 1800;
@@ -508,7 +508,7 @@ export const handleOlmRegisterMessage: MessageHandler = async (context) => {
     // olm was loaded when the websocket connected, before the version update
     // above, so after a client upgrade its version is stale. Use the version the
     // client just reported for the support check.
-    void sendDnsBlocklistToOlm(olmVersion ? { ...olm, version: olmVersion } : olm);
+    void sendPoliciesToOlm(olmVersion ? { ...olm, version: olmVersion } : olm);
 
     // NOTE: its important that the client here is the old client and the public key is the new key
     await waitForClientRebuildIdle(olm.clientId);
@@ -538,7 +538,10 @@ export const handleOlmRegisterMessage: MessageHandler = async (context) => {
                         ? {
                               aliases: exitNodeAliases,
                               connect: exitNodeAliases.length > 0, // we do not need to connect to the exit node if we do not have inference resources and right now all site resources on the exit node have an alias
-                              endpoint: formatEndpoint(exitNode.endpoint, exitNode.listenPort),
+                              endpoint: formatEndpoint(
+                                  exitNode.endpoint,
+                                  exitNode.listenPort
+                              ),
                               publicKey: exitNode.publicKey,
                               serverIP: exitNode.address.split("/")[0],
                               tunnelIP: `${clientSubnet.split("/")[0]}/${exitNode.address.split("/")[1]}` // we need to use the exit node's subnet mask here because the client will be using the exit node's subnet mask for its routing table so we can address it

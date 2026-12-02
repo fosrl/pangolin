@@ -16,7 +16,7 @@ import { cache } from "#dynamic/lib/cache";
 import { isLicensedOrSubscribed } from "#dynamic/lib/isLicencedOrSubscribed";
 import { TierFeature, tierMatrix } from "@server/lib/billing/tierMatrix";
 import { getOrgTierData } from "#dynamic/lib/billing";
-import { pushBlocklistForOrg } from "@server/lib/dnsBlocklist";
+import { pushPoliciesForOrg } from "@server/lib/dnsBlocklist";
 
 const updateOrgParamsSchema = z.strictObject({
     orgId: z.string()
@@ -368,7 +368,7 @@ export async function updateOrg(
             dnsLogWasOn !== null &&
             dnsLogWasOn !== (updatedOrg[0].settingsLogRetentionDaysDns !== 0)
         ) {
-            await pushBlocklistForOrg(orgId);
+            await pushPoliciesForOrg(orgId);
         }
 
         // sshCaPrivateKey is encrypted, but it should never leave the server

@@ -429,8 +429,11 @@ export const approvals = sqliteTable("approvals", {
         .default("pending")
         .notNull(),
     type: text("type")
-        .$type<"user_device" /*| 'proxy' // for later */>()
-        .notNull()
+        .$type<"user_device" | "ai_app" /*| 'proxy' // for later */>()
+        .notNull(),
+    // Catalog id of the AI app (server/lib/aiApps/catalog.ts) for "ai_app"
+    // approvals, which are per user and app rather than per device.
+    aiAppId: text("aiAppId")
 });
 
 export const bannedEmails = sqliteTable("bannedEmails", {
@@ -795,6 +798,109 @@ export const dnsQueryLogLists = sqliteTable(
     ]
 );
 
+// AI app governance. A list either blocks its apps or regulates them with
+// guardrails, and can send regulated API traffic through an inference
+// (AI gateway) site resource instead of straight to the provider.
+export const aiAppLists = sqliteTable(
+    "aiAppLists",
+    {
+        aiAppListId: integer("aiAppListId").primaryKey({
+            autoIncrement: true
+        }),
+        orgId: text("orgId")
+            .notNull()
+            .references(() => orgs.orgId, { onDelete: "cascade" }),
+        name: text("name").notNull(),
+        description: text("description"),
+        // "block" or "regulate", fixed when the list is created
+        mode: text("mode").$type<"block" | "regulate">().notNull(),
+        apps: text("apps").notNull().default("[]"), // JSON array of catalog app ids
+        secretsEnabled: integer("secretsEnabled", { mode: "boolean" })
+            .notNull()
+            .default(false),
+        secretsAction: text("secretsAction")
+            .$type<"block" | "redact" | "detect">()
+            .notNull()
+            .default("block"),
+        regexRules: text("regexRules").notNull().default("[]"), // JSON array of AiRegexRule
+        routing: text("routing")
+            .$type<"device" | "gateway">()
+            .notNull()
+            .default("device"),
+        gatewaySiteResourceId: integer("gatewaySiteResourceId").references(
+            () => siteResources.siteResourceId,
+            { onDelete: "set null" }
+        ),
+        updatedAt: integer("updatedAt").notNull() // epoch seconds
+    },
+    (table) => [
+        index("idx_aiAppLists_orgId").on(table.orgId),
+        index("idx_aiAppLists_gateway").on(table.gatewaySiteResourceId)
+    ]
+);
+
+export const roleAiGovernance = sqliteTable("roleAiGovernance", {
+    roleId: integer("roleId")
+        .primaryKey()
+        .references(() => roles.roleId, { onDelete: "cascade" }),
+    orgId: text("orgId")
+        .notNull()
+        .references(() => orgs.orgId, { onDelete: "cascade" }),
+    enabled: integer("enabled", { mode: "boolean" }).notNull().default(false),
+    // Regulated apps need an approved request per user before they work
+    requireApproval: integer("requireApproval", { mode: "boolean" })
+        .notNull()
+        .default(false)
+});
+
+export const roleAiAppLists = sqliteTable(
+    "roleAiAppLists",
+    {
+        roleId: integer("roleId")
+            .notNull()
+            .references(() => roles.roleId, { onDelete: "cascade" }),
+        aiAppListId: integer("aiAppListId")
+            .notNull()
+            .references(() => aiAppLists.aiAppListId, {
+                onDelete: "cascade"
+            })
+    },
+    (table) => [
+        primaryKey({ columns: [table.roleId, table.aiAppListId] }),
+        index("idx_roleAiAppLists_list").on(table.aiAppListId)
+    ]
+);
+
+// AI app governance events reported by olm, aggregated per client, app,
+// action and reporting batch. Only rule names are stored, never matched text.
+// clientId and userId are not foreign keys because this table can live in a
+// separate logs database.
+export const aiGovernanceLog = sqliteTable(
+    "aiGovernanceLog",
+    {
+        id: integer("id").primaryKey({ autoIncrement: true }),
+        orgId: text("orgId")
+            .notNull()
+            .references(() => orgs.orgId, { onDelete: "cascade" }),
+        clientId: integer("clientId"),
+        userId: text("userId"),
+        appId: text("appId").notNull(),
+        // "allowed" | "blocked" | "redacted" | "detected" | "pending" | "upstream"
+        action: text("action").notNull(),
+        rules: text("rules"), // JSON array of rule names that matched
+        host: text("host"),
+        count: integer("count").notNull(),
+        timestamp: integer("timestamp").notNull() // epoch seconds, first seen in the batch
+    },
+    (table) => [
+        index("idx_aiGovernanceLog_timestamp").on(table.timestamp),
+        index("idx_aiGovernanceLog_org_timestamp").on(
+            table.orgId,
+            table.timestamp
+        )
+    ]
+);
+
 export const trialNotifications = sqliteTable("trialNotifications", {
     notificationId: integer("notificationId").primaryKey({
         autoIncrement: true
@@ -1062,3 +1168,6 @@ export type DnsBlockPageSettings = InferSelectModel<
 >;
 export type DnsQueryLog = InferSelectModel<typeof dnsQueryLog>;
 export type DnsQueryLogList = InferSelectModel<typeof dnsQueryLogLists>;
+export type AiAppList = InferSelectModel<typeof aiAppLists>;
+export type RoleAiGovernance = InferSelectModel<typeof roleAiGovernance>;
+export type AiGovernanceLog = InferSelectModel<typeof aiGovernanceLog>;

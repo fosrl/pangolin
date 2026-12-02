@@ -30,7 +30,7 @@ import {
 } from "@server/lib/outboundUrlGuard";
 import { outboundHostBlockReason } from "@server/lib/outboundAddress";
 import { listDomains, parseList } from "@server/lib/dnsBlocklist/parse";
-import { pushBlocklistForRoles } from "@server/lib/dnsBlocklist";
+import { pushPoliciesForRoles } from "@server/lib/dnsBlocklist";
 import {
     DNS_BLOCK_LIST_MAX_DOMAINS,
     DNS_REMOTE_LIST_MAX_BYTES,
@@ -341,7 +341,7 @@ export async function refreshRemoteList(
 
         if (changed) {
             const roleIds = await getRoleIdsUsingList(listId);
-            await pushBlocklistForRoles(list.orgId, roleIds);
+            await pushPoliciesForRoles(list.orgId, roleIds);
             logger.info(
                 `Refreshed DNS list ${listId}: ${parsed!.count} domains`
             );

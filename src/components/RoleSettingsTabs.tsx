@@ -19,6 +19,12 @@ import {
     saveRoleDnsBlocking
 } from "@app/components/RoleDnsBlockingFields";
 import {
+    defaultRoleAiGovernance,
+    RoleAiGovernanceDescription,
+    RoleAiGovernanceFields,
+    saveRoleAiGovernance
+} from "@app/components/RoleAiGovernanceFields";
+import {
     RoleApprovalFields,
     roleApprovalsSchema,
     RoleClientSettingsDescription,
@@ -46,6 +52,7 @@ import type { UpdateRoleBody, UpdateRoleResponse } from "@server/routers/role";
 import type { ListAiBudgetsByScopeResponse } from "@server/routers/aiBudget/types";
 import type { RoleClientSettingsValues } from "@server/routers/role/types";
 import type { RoleDnsBlockingValues } from "@server/routers/dnsBlocking/types";
+import type { RoleAiGovernanceValues } from "@server/routers/aiGovernance/types";
 import type { ListAllSiteResourcesByOrgResponse } from "@server/routers/siteResource";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type { AxiosResponse } from "axios";
@@ -479,6 +486,75 @@ export function RoleDnsBlockingSettings({
                     value={values}
                     onChange={setValues}
                     disabled={dnsBlockingQuery.isLoading}
+                />
+            </SettingsFormCell>
+        </RoleFormSection>
+    );
+}
+
+export function RoleAiGovernanceSettings({
+    initialValues
+}: {
+    initialValues?: RoleAiGovernanceValues;
+}) {
+    const t = useTranslations();
+    const api = useRoleApi();
+    const queryClient = useQueryClient();
+    const { role } = useRoleContext();
+    const [loading, startTransition] = useTransition();
+
+    const queryKey = ["ROLE", role.roleId, "AI_GOVERNANCE"] as const;
+
+    const aiQuery = useQuery({
+        queryKey,
+        queryFn: async ({ signal }) => {
+            const res = await api.get<AxiosResponse<RoleAiGovernanceValues>>(
+                `/role/${role.roleId}/ai-governance`,
+                { signal }
+            );
+            return res.data.data;
+        },
+        initialData: initialValues
+    });
+
+    const [values, setValues] = useState<RoleAiGovernanceValues>(
+        initialValues ?? defaultRoleAiGovernance
+    );
+
+    useEffect(() => {
+        if (aiQuery.data) setValues(aiQuery.data);
+    }, [aiQuery.data]);
+
+    function onSave() {
+        startTransition(async () => {
+            try {
+                await saveRoleAiGovernance(api, role.roleId, values);
+                await queryClient.invalidateQueries({ queryKey });
+                toastUpdated(t);
+            } catch (e) {
+                toastUpdateError(t, e);
+            }
+        });
+    }
+
+    return (
+        <RoleFormSection
+            title={t("accessRoleAi")}
+            description={<RoleAiGovernanceDescription orgId={role.orgId} />}
+            footer={
+                <SaveButton
+                    loading={loading}
+                    disabled={aiQuery.isLoading}
+                    onClick={onSave}
+                />
+            }
+        >
+            <SettingsFormCell span="full">
+                <RoleAiGovernanceFields
+                    orgId={role.orgId}
+                    value={values}
+                    onChange={setValues}
+                    disabled={aiQuery.isLoading}
                 />
             </SettingsFormCell>
         </RoleFormSection>

@@ -36,6 +36,7 @@ import { sendToExitNode } from "#dynamic/lib/exitNodes";
 import { sendToClientsBatch } from "#dynamic/routers/ws";
 import { canCompress } from "@server/lib/clientVersionChecks";
 import logger from "@server/logger";
+import { pushPoliciesForClients } from "@server/lib/olmPolicies";
 import {
     diffRemoteSubnetsForUpdate,
     generateAliasConfig,
@@ -1179,6 +1180,11 @@ async function syncClientExitNodeConnections(
     if (uniqueClientIds.length === 0) {
         return;
     }
+
+    // Access to an AI gateway (inference) resource decides whether governed
+    // AI traffic is sent through it, so the AI policy may change too. The
+    // push is debounced, so it reads the state after this rebuild.
+    void pushPoliciesForClients(uniqueClientIds);
 
     // Only clients with an exit node assigned can be told to connect/disconnect.
     const clientsData = await trx

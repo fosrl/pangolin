@@ -170,3 +170,19 @@ export function supportsDnsAllowList(
         return false;
     }
 }
+
+// Whether this olm client understands olm/ai/policy (AI app governance) and
+// sends olm/ai/eventlog and olm/ai/approval/request. Bump the version floor
+// here to match whatever release first ships the olm-side support.
+// OLM
+export function supportsAiGovernance(
+    clientVersion: string | null | undefined
+): boolean {
+    try {
+        if (!clientVersion) return false;
+        if (!semver.valid(clientVersion)) return false;
+        return semver.gte(clientVersion, "1.11.0");
+    } catch {
+        return false;
+    }
+}

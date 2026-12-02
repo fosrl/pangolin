@@ -38,7 +38,7 @@ import {
 } from "@server/db";
 import { and, eq, inArray, isNull } from "drizzle-orm";
 import { clearIdpSessionGrants } from "#private/auth/sessions/idpRevalidation";
-import { pushBlocklistForOrg } from "@server/lib/dnsBlocklist";
+import { pushPoliciesForOrg } from "@server/lib/dnsBlocklist";
 
 /**
  * Get the maximum allowed retention days for a given tier
@@ -562,7 +562,7 @@ async function disableDnsBlocking(orgId: string): Promise<void> {
 
     // Connected clients stop blocking once their lists are recomputed
     // (the resolver returns nothing for an unlicensed org).
-    await pushBlocklistForOrg(orgId);
+    await pushPoliciesForOrg(orgId);
 
     logger.info(`Disabled DNS blocking for org ${orgId}`);
 }
