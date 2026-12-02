@@ -8,6 +8,7 @@ import {
     resources,
     roles,
     siteResources,
+    userOrgs,
     virtualApiKeys
 } from "@server/db";
 import response from "@server/lib/response";
@@ -35,6 +36,7 @@ const bodySchema = z.strictObject({
     resourceId: z.coerce.number().int().positive().nullable().optional(),
     siteResourceId: z.coerce.number().int().positive().nullable().optional(),
     roleId: z.coerce.number().int().positive().nullable().optional(),
+    userId: z.string().nonempty().nullable().optional(),
     virtualApiKeyId: z.string().nonempty().nullable().optional(),
     amount: z.number().positive().optional(),
     unit: aiBudgetUnitSchema.optional(),
@@ -130,6 +132,8 @@ export async function updateAiBudget(
                 : existing.siteResourceId;
         const nextRoleId =
             body.roleId !== undefined ? body.roleId : existing.roleId;
+        const nextUserId =
+            body.userId !== undefined ? body.userId : existing.userId;
         const nextVirtualApiKeyId =
             body.virtualApiKeyId !== undefined
                 ? body.virtualApiKeyId
@@ -145,6 +149,7 @@ export async function updateAiBudget(
                 resourceId: z.number().nullable().optional(),
                 siteResourceId: z.number().nullable().optional(),
                 roleId: z.number().nullable().optional(),
+                userId: z.string().nullable().optional(),
                 virtualApiKeyId: z.string().nullable().optional()
             })
             .superRefine((data, ctx) => refineBudgetScopeFields(data, ctx))
@@ -154,6 +159,7 @@ export async function updateAiBudget(
                 resourceId: nextResourceId,
                 siteResourceId: nextSiteResourceId,
                 roleId: nextRoleId,
+                userId: nextUserId,
                 virtualApiKeyId: nextVirtualApiKeyId
             });
 
@@ -253,6 +259,27 @@ export async function updateAiBudget(
             }
         }
 
+        if (body.userId !== undefined && body.userId !== null) {
+            const [membership] = await db
+                .select({ userId: userOrgs.userId })
+                .from(userOrgs)
+                .where(
+                    and(
+                        eq(userOrgs.userId, body.userId),
+                        eq(userOrgs.orgId, orgId)
+                    )
+                )
+                .limit(1);
+            if (!membership) {
+                return next(
+                    createHttpError(
+                        HttpCode.NOT_FOUND,
+                        `User with ID ${body.userId} not found in this organization`
+                    )
+                );
+            }
+        }
+
         if (
             body.virtualApiKeyId !== undefined &&
             body.virtualApiKeyId !== null
@@ -288,20 +315,20 @@ export async function updateAiBudget(
                       ? eq(aiBudgets.siteResourceId, nextSiteResourceId)
                       : nextRoleId !== null
                         ? eq(aiBudgets.roleId, nextRoleId)
-                        : nextVirtualApiKeyId !== null
-                          ? eq(
-                                aiBudgets.virtualApiKeyId,
-                                nextVirtualApiKeyId
-                            )
-                          : and(
-                                eq(aiBudgets.orgId, orgId),
-                                isNull(aiBudgets.providerId),
-                                isNull(aiBudgets.modelId),
-                                isNull(aiBudgets.resourceId),
-                                isNull(aiBudgets.siteResourceId),
-                                isNull(aiBudgets.roleId),
-                                isNull(aiBudgets.virtualApiKeyId)
-                            );
+                        : nextUserId !== null
+                          ? eq(aiBudgets.userId, nextUserId)
+                          : nextVirtualApiKeyId !== null
+                            ? eq(aiBudgets.virtualApiKeyId, nextVirtualApiKeyId)
+                            : and(
+                                  eq(aiBudgets.orgId, orgId),
+                                  isNull(aiBudgets.providerId),
+                                  isNull(aiBudgets.modelId),
+                                  isNull(aiBudgets.resourceId),
+                                  isNull(aiBudgets.siteResourceId),
+                                  isNull(aiBudgets.roleId),
+                                  isNull(aiBudgets.userId),
+                                  isNull(aiBudgets.virtualApiKeyId)
+                              );
 
         const [conflict] = await db
             .select({ budgetId: aiBudgets.budgetId })
@@ -342,6 +369,9 @@ export async function updateAiBudget(
         }
         if (body.roleId !== undefined) {
             updateData.roleId = body.roleId;
+        }
+        if (body.userId !== undefined) {
+            updateData.userId = body.userId;
         }
         if (body.virtualApiKeyId !== undefined) {
             updateData.virtualApiKeyId = body.virtualApiKeyId;

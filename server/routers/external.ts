@@ -2111,6 +2111,13 @@ authenticated.get(
 );
 
 authenticated.get(
+    "/user/:userId/ai-budgets",
+    verifyUserAccess,
+    verifyUserHasAction(ActionsEnum.listAiBudgets),
+    aiBudget.listAiBudgetsForUser
+);
+
+authenticated.get(
     "/virtual-api-key/:virtualApiKeyId/ai-budgets",
     verifyVirtualApiKeyAccess,
     verifyUserHasAction(ActionsEnum.listAiBudgets),
