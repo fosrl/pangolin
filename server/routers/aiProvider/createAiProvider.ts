@@ -40,6 +40,7 @@ const bodySchema = z
         authType: aiAuthTypeSchema.optional(),
         routingMode: aiRoutingModeSchema.optional(),
         capabilities: aiCapabilitiesSchema.optional(),
+        discoverModels: z.boolean().optional(),
         headers: aiProviderHeadersSchema,
         skipTlsVerification: z.boolean().optional(),
         enabled: z.boolean().optional()
@@ -105,6 +106,7 @@ export async function createAiProvider(
             authType,
             routingMode,
             capabilities,
+            discoverModels,
             headers,
             skipTlsVerification,
             enabled
@@ -149,6 +151,11 @@ export async function createAiProvider(
                 authType: resolved.authType,
                 routingMode: resolved.routingMode,
                 capabilities: serializeCapabilities(resolvedCapabilities),
+                // Discovery reads the upstream over HTTP, which target routing
+                // does not have.
+                discoverModels:
+                    (discoverModels ?? false) &&
+                    resolved.routingMode !== "target",
                 headers: serializeAiProviderHeaders(headers, key),
                 skipTlsVerification: skipTlsVerification ?? false,
                 enabled: enabled ?? true,

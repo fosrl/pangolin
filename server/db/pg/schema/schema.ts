@@ -1863,6 +1863,9 @@ export const aiProviders = pgTable(
             .notNull()
             .default("url"),
         capabilities: text("capabilities").notNull().default("[]"),
+        // Ask the provider's own /v1/models for its model list. Only useful
+        // for providers with no catalog of their own (custom endpoints).
+        discoverModels: boolean("discoverModels").notNull().default(false),
         headers: text("headers"), // JSON array of { name, value }
         skipTlsVerification: boolean("skipTlsVerification")
             .notNull()

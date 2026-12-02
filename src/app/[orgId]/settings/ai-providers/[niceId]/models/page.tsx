@@ -2,6 +2,8 @@
 
 import {
     SettingsContainer,
+    SettingsFormCell,
+    SettingsFormGrid,
     SettingsSection,
     SettingsSectionBody,
     SettingsSectionDescription,
@@ -16,13 +18,17 @@ import {
     type ModelListType
 } from "@app/components/AiProviderModelListEditor";
 import { AiProviderModelsLists } from "@app/components/AiProviderModelsLists";
+import { SwitchInput } from "@app/components/SwitchInput";
 import { Button } from "@app/components/ui/button";
 import { useAiProviderContext } from "@app/hooks/useAiProviderContext";
 import { useEnvContext } from "@app/hooks/useEnvContext";
 import { toast } from "@app/hooks/useToast";
 import { createApiClient, formatAxiosError } from "@app/lib/api";
 import { aiProviderQueries } from "@app/lib/queries";
-import type { CreateOrEditAiModelResponse } from "@server/routers/aiProvider/types";
+import type {
+    CreateOrEditAiModelResponse,
+    CreateOrEditAiProviderResponse
+} from "@server/routers/aiProvider/types";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type { AxiosResponse } from "axios";
 import { useTranslations } from "next-intl";
@@ -46,12 +52,15 @@ function toListItem(
 }
 
 export default function AiProviderModelsPage() {
-    const { provider } = useAiProviderContext();
+    const { provider, updateProvider } = useAiProviderContext();
     const { env } = useEnvContext();
     const api = createApiClient({ env });
     const queryClient = useQueryClient();
     const t = useTranslations();
     const [saveLoading, setSaveLoading] = useState(false);
+    const [discoverModels, setDiscoverModels] = useState(
+        provider.discoverModels
+    );
     const [allowItems, setAllowItems] = useState<AiProviderModelListItem[]>([]);
     const [blockItems, setBlockItems] = useState<AiProviderModelListItem[]>([]);
 
@@ -200,6 +209,20 @@ export default function AiProviderModelsPage() {
                 })
             );
 
+            if (discoverModels !== provider.discoverModels) {
+                const res = await api.post<
+                    AxiosResponse<CreateOrEditAiProviderResponse>
+                >(`/ai-provider/${provider.providerId}`, { discoverModels });
+                updateProvider(res.data.data.provider);
+                // The suggestions come from the provider, so they have to be
+                // re-fetched now that discovery is on.
+                await queryClient.invalidateQueries(
+                    aiProviderQueries.catalogModels({
+                        providerId: provider.providerId
+                    })
+                );
+            }
+
             toast({
                 title: t("success"),
                 description: t("aiProviderModelsUpdated")
@@ -232,6 +255,23 @@ export default function AiProviderModelsPage() {
 
                 <SettingsSectionBody>
                     <SettingsSectionForm>
+                        <SettingsFormGrid>
+                            <SettingsFormCell span="full">
+                                <SwitchInput
+                                    id="edit-discover-models"
+                                    label={t("aiProviderDiscoverModels")}
+                                    description={t(
+                                        "aiProviderDiscoverModelsDescription"
+                                    )}
+                                    checked={discoverModels}
+                                    onCheckedChange={setDiscoverModels}
+                                    disabled={
+                                        saveLoading ||
+                                        provider.routingMode === "target"
+                                    }
+                                />
+                            </SettingsFormCell>
+                        </SettingsFormGrid>
                         <AiProviderModelsLists
                             orgId={provider.orgId}
                             allowItems={allowItems}
