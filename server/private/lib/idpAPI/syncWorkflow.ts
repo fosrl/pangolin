@@ -160,8 +160,7 @@ type IdpToSync = {
  *   IdPs whose sync is off (the API integration must be on), to preview it.
  * - `draft`: dry run only, previews unsaved settings. `idp` replaces the saved
  *   rows of `idpId` (see `applyIdpDraft`), `policy` is applied over the saved
- *   policy of `orgId` (org IdPs). The token cache isn't used, so draft
- *   credentials never leak into the real sync.
+ *   policy of `orgId` (org IdPs).
  */
 export async function runIdpDirectorySync({
     dryRun = false,
@@ -202,10 +201,7 @@ export async function runIdpDirectorySync({
 
     const results: IdpOrgSyncResult[] = [];
     for (const data of idpsToSync) {
-        const provider = getIDPAPIProvider(
-            data,
-            draft ? { tokenCache: false } : undefined
-        );
+        const provider = getIDPAPIProvider(data);
         if (!provider) {
             continue;
         }

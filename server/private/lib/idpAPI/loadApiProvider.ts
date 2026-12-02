@@ -68,7 +68,7 @@ export async function loadApiIdp(
     return data;
 }
 
-/** The API provider of `loadApiIdp`. A draft provider never uses the token cache. */
+/** The API provider of `loadApiIdp`. */
 export async function loadApiProvider(
     idpId: number,
     draft?: Partial<IdpSyncDraft>
@@ -78,10 +78,7 @@ export async function loadApiProvider(
         return data;
     }
 
-    const provider = getIDPAPIProvider(
-        data,
-        draft ? { tokenCache: false } : undefined
-    );
+    const provider = getIDPAPIProvider(data);
     if (!provider) {
         return createHttpError(
             HttpCode.BAD_REQUEST,

@@ -23,8 +23,6 @@ import type {
 import type { IDPAPIProviderIdp } from "./types";
 
 import { createSign } from "node:crypto";
-import cache from "@server/lib/cache";
-import { idpApiTokenCacheKey } from "@server/lib/idp/apiTokenCache";
 import logger from "@server/logger";
 import { decryptIDPAPIConfig } from "./config";
 import z from "zod";
@@ -198,7 +196,7 @@ export class GoogleDirectorySyncProvider extends IDPAPIProvider {
         const apiConfig = this.#getAPIConfig(idpRes);
         const customer = apiConfig.customerId ?? "my_customer";
 
-        // 1. get access token (and cache)
+        // 1. get access token
         const token = await this.#getToken(idpRes, apiConfig);
 
         // 2. get users & groups
@@ -346,9 +344,7 @@ export class GoogleDirectorySyncProvider extends IDPAPIProvider {
 
         return runApiIntegrationTest({
             getToken: () =>
-                this.#getToken(this.idp, this.#getAPIConfig(this.idp), {
-                    skipCache: true
-                }),
+                this.#getToken(this.idp, this.#getAPIConfig(this.idp)),
             readUsers: async (token) => {
                 const body = await readOrThrow(
                     `${this.#googleAPIBaseUrl}/users?${searchParams("users(id)")}`,
@@ -375,23 +371,15 @@ export class GoogleDirectorySyncProvider extends IDPAPIProvider {
         });
     }
 
+    /**
+     * Gets a new access token on every call. Not cached: a per-node cache would
+     * keep serving an old one after the IdP's credentials change.
+     */
     async #getToken(
         idpRes: IDPAPIProviderIdp,
-        apiConfig: GoogleIDPAPIConfig,
-        { skipCache = false }: { skipCache?: boolean } = {}
+        apiConfig: GoogleIDPAPIConfig
     ): Promise<string> {
-        const cacheKey = idpApiTokenCacheKey("google", idpRes.idp.idpId);
-        const cached =
-            skipCache || this.options.tokenCache === false
-                ? null
-                : await cache.get<string>(cacheKey);
-
-        if (cached) {
-            logger.debug("Returning cached access token");
-            return cached;
-        }
-
-        logger.debug("Fetching fresh access token");
+        logger.debug("Fetching access token");
         const key = apiConfig.serviceAccountKey;
 
         const now = Math.floor(Date.now() / 1000);
@@ -436,16 +424,8 @@ export class GoogleDirectorySyncProvider extends IDPAPIProvider {
 
         try {
             const tokenResponse = tokenBodySchema.parse(body);
-            if (this.options.tokenCache !== false) {
-                await cache.set(
-                    cacheKey,
-                    tokenResponse.access_token,
-                    tokenResponse.expires_in - 30 // keep the response 30 seconds less than the token to make sure to always have a fresh token
-                );
-            }
-
             logger.debug(
-                `Got new access token (expires in: ${tokenResponse.expires_in}s)`
+                `Got access token (expires in: ${tokenResponse.expires_in}s)`
             );
 
             return tokenResponse.access_token;

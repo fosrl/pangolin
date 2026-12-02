@@ -17,11 +17,7 @@ import {
 } from "@app/lib/idpApiConfig";
 import { AzureDirectorySyncProvider } from "./azure";
 import { GoogleDirectorySyncProvider } from "./google";
-import type {
-    IDPAPIProvider,
-    IDPAPIProviderIdp,
-    IDPAPIProviderOptions
-} from "./types";
+import type { IDPAPIProvider, IDPAPIProviderIdp } from "./types";
 
 /** The provider class of each variant in `API_INTEGRATION_VARIANTS`. */
 export const idpAPIProviderClasses = {
@@ -29,20 +25,16 @@ export const idpAPIProviderClasses = {
     google: GoogleDirectorySyncProvider
 } satisfies Record<
     APIIntegrationVariant,
-    new (
-        idp: IDPAPIProviderIdp,
-        options?: IDPAPIProviderOptions
-    ) => IDPAPIProvider
+    new (idp: IDPAPIProviderIdp) => IDPAPIProvider
 >;
 
 /** The API provider for this IdP, `null` when its variant has no API integration. */
 export function getIDPAPIProvider(
-    idp: IDPAPIProviderIdp,
-    options?: IDPAPIProviderOptions
+    idp: IDPAPIProviderIdp
 ): IDPAPIProvider | null {
     const variant = idp.idpOidcConfig.variant;
     if (!supportsApiIntegration(variant)) {
         return null;
     }
-    return new idpAPIProviderClasses[variant](idp, options);
+    return new idpAPIProviderClasses[variant](idp);
 }

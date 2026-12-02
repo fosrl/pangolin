@@ -11,8 +11,6 @@
  * This file is not licensed under the AGPLv3.
  */
 
-import cache from "@server/lib/cache";
-import { idpApiTokenCacheKey } from "@server/lib/idp/apiTokenCache";
 import config from "@server/lib/config";
 import { decrypt } from "@server/lib/crypto";
 import logger from "@server/logger";
@@ -210,7 +208,7 @@ export class AzureDirectorySyncProvider extends IDPAPIProvider {
         // 0. fetch idp and check that it is valid
         const idpRes = this.idp;
 
-        // 1. get access token (and cache)
+        // 1. get access token
         const token = await this.#getToken(idpRes);
 
         // 2. get users & groups
@@ -368,7 +366,7 @@ export class AzureDirectorySyncProvider extends IDPAPIProvider {
         };
 
         return runApiIntegrationTest({
-            getToken: () => this.#getToken(this.idp, { skipCache: true }),
+            getToken: () => this.#getToken(this.idp),
             readUsers: async (token) => {
                 const body = await readOrThrow(
                     `${this.#microsoftGraphBaseUrl}/users?$top=1&$select=id`,
@@ -423,22 +421,13 @@ export class AzureDirectorySyncProvider extends IDPAPIProvider {
         return hint ? `${message} ${hint}` : message;
     }
 
-    async #getToken(
-        idpRes: IDPAPIProviderIdp,
-        { skipCache = false }: { skipCache?: boolean } = {}
-    ): Promise<string> {
-        const cacheKey = idpApiTokenCacheKey("azure", idpRes.idp.idpId);
-        const cached =
-            skipCache || this.options.tokenCache === false
-                ? null
-                : await cache.get<string>(cacheKey);
-
-        if (cached) {
-            logger.debug("Returning cached access token");
-            return cached;
-        }
-
-        logger.debug("Fetching fresh access token");
+    /**
+     * Gets a new access token on every call. Not cached: a token keeps the
+     * permissions it was issued with, and a per-node cache would keep serving
+     * an old one after the IdP's credentials or permissions change.
+     */
+    async #getToken(idpRes: IDPAPIProviderIdp): Promise<string> {
+        logger.debug("Fetching access token");
         const key = config.getRawConfig().server.secret!;
 
         let clientId = "";
@@ -478,16 +467,8 @@ export class AzureDirectorySyncProvider extends IDPAPIProvider {
 
         try {
             const tokenResponse = tokenBodySchema.parse(body);
-            if (this.options.tokenCache !== false) {
-                await cache.set(
-                    cacheKey,
-                    tokenResponse.access_token,
-                    tokenResponse.expires_in - 30 // keep the response 30 seconds less than the token to make sure to always have a fresh token
-                );
-            }
-
             logger.debug(
-                `Got new access token (expires in: ${tokenResponse.expires_in}s)`
+                `Got access token (expires in: ${tokenResponse.expires_in}s)`
             );
 
             return tokenResponse.access_token;
