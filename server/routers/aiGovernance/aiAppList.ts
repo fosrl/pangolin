@@ -23,10 +23,12 @@ import {
 import { checkRegulateListSettings } from "#dynamic/lib/aiGovernance/regulation";
 import {
     aiAppIdsSchema,
+    aiPiiDetectorsSchema,
     aiRegexRuleSchema,
     getRoleIdsUsingAiAppList,
     MAX_AI_REGEX_RULES,
     parseListApps,
+    parseListPii,
     parseListRules
 } from "@server/lib/aiGovernance/lists";
 import {
@@ -57,6 +59,7 @@ const settingsSchema = {
     apps: aiAppIdsSchema,
     secretsEnabled: z.boolean().optional(),
     secretsAction: z.enum(AI_GUARDRAIL_ACTIONS).optional(),
+    piiDetectors: aiPiiDetectorsSchema.optional(),
     regexRules: z.array(aiRegexRuleSchema).max(MAX_AI_REGEX_RULES).optional(),
     routing: z.enum(AI_APP_LIST_ROUTINGS).optional(),
     gatewaySiteResourceId: z.number().int().positive().nullable().optional()
@@ -120,6 +123,9 @@ async function toColumns(
         apps: JSON.stringify(settings.apps),
         secretsEnabled,
         secretsAction: settings.secretsAction ?? "block",
+        piiDetectors: JSON.stringify(
+            regulate ? (settings.piiDetectors ?? []) : []
+        ),
         regexRules: JSON.stringify(regulate ? (settings.regexRules ?? []) : []),
         routing,
         gatewaySiteResourceId
@@ -163,6 +169,7 @@ function toSummary(
         mode: list.mode === "regulate" ? "regulate" : "block",
         apps: parseListApps(list.apps),
         secretsEnabled: list.secretsEnabled,
+        piiDetectorCount: parseListPii(list.piiDetectors).length,
         regexRuleCount: parseListRules(list.regexRules).length,
         routing: list.routing === "gateway" ? "gateway" : "device",
         gatewaySiteResourceId: list.gatewaySiteResourceId,
@@ -180,14 +187,15 @@ async function toDetail(list: AiAppList): Promise<AiAppListDetail> {
         getGatewayNames([list.gatewaySiteResourceId]),
         getRoleCounts([list.aiAppListId])
     ]);
-    const { regexRuleCount: _count, ...summary } = toSummary(
-        list,
-        gatewayNames,
-        roleCounts
-    );
+    const {
+        piiDetectorCount: _pii,
+        regexRuleCount: _count,
+        ...summary
+    } = toSummary(list, gatewayNames, roleCounts);
     return {
         ...summary,
         secretsAction: list.secretsAction,
+        piiDetectors: parseListPii(list.piiDetectors),
         regexRules: parseListRules(list.regexRules)
     };
 }

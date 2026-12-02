@@ -9,11 +9,18 @@ import {
     SettingsSectionDescription,
     SettingsSectionForm,
     SettingsSectionHeader,
-    SettingsSectionTitle
+    SettingsSectionTitle,
+    SettingsSubsectionDescription,
+    SettingsSubsectionHeader,
+    SettingsSubsectionTitle
 } from "@app/components/Settings";
+import {
+    AiGuardrailCredenza,
+    type AiGuardrailValues
+} from "@app/components/AiGuardrailCredenza";
+import { ToggleCardRow } from "@app/components/ToggleCardRow";
 import { PaidFeaturesAlert } from "@app/components/PaidFeaturesAlert";
 import { StrategySelect } from "@app/components/StrategySelect";
-import { SwitchInput } from "@app/components/SwitchInput";
 import { Badge } from "@app/components/ui/badge";
 import { Button } from "@app/components/ui/button";
 import { CheckboxWithLabel } from "@app/components/ui/checkbox";
@@ -34,7 +41,6 @@ import {
     SelectTrigger,
     SelectValue
 } from "@app/components/ui/select";
-import { Textarea } from "@app/components/ui/textarea";
 import { useEnvContext } from "@app/hooks/useEnvContext";
 import { usePaidStatus } from "@app/hooks/usePaidStatus";
 import { toast } from "@app/hooks/useToast";
@@ -42,12 +48,14 @@ import {
     AI_APP_CATALOG,
     AI_APP_CATEGORIES,
     AI_GUARDRAIL_ACTIONS,
-    AI_PII_TEMPLATE,
+    AI_PII_DEFINITIONS,
+    AI_PII_TYPES,
     AI_REDACTION_STRATEGIES,
     AI_REGEX_FLAGS,
     aiAppSupportsRegulation,
     aiAppSupportsUpstream,
-    aiRegexPatternError,
+    type AiGuardrailAction,
+    type AiPiiType,
     type AiRegexRule
 } from "@app/lib/aiAppCatalog";
 import { createApiClient, formatAxiosError } from "@app/lib/api";
@@ -66,7 +74,7 @@ import { Plus, Trash2 } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { useRouter } from "next/navigation";
 import { useMemo, useState } from "react";
-import { useFieldArray, useForm } from "react-hook-form";
+import { useForm } from "react-hook-form";
 import { z } from "zod";
 
 type AiAppListFormProps = {
@@ -77,50 +85,19 @@ type AiAppListFormProps = {
 
 const FORM_ID = "ai-app-list-form";
 
-// "none" stands in for the empty flags value, which a Select can't hold.
-const NO_FLAGS = "none";
-
-type RuleValues = {
-    name: string;
+type PiiValues = {
+    enabled: boolean;
+    action: AiGuardrailAction;
     pattern: string;
-    flags: string;
-    action: (typeof AI_GUARDRAIL_ACTIONS)[number];
-    redactionStrategy: (typeof AI_REDACTION_STRATEGIES)[number];
-    entityType: string;
-    allowedValues: string; // one per line
-    template?: "pii";
+    allowedValues: string[];
 };
 
-function toRuleValues(rule: AiRegexRule): RuleValues {
-    return {
-        name: rule.name,
-        pattern: rule.pattern,
-        flags: rule.flags || NO_FLAGS,
-        action: rule.action,
-        redactionStrategy: rule.redactionStrategy,
-        entityType: rule.entityType,
-        allowedValues: rule.allowedValues.join("\n"),
-        ...(rule.template ? { template: rule.template } : {})
-    };
-}
-
-function fromRuleValues(rule: RuleValues): AiRegexRule {
-    return {
-        name: rule.name,
-        pattern: rule.pattern,
-        flags: (rule.flags === NO_FLAGS
-            ? ""
-            : rule.flags) as AiRegexRule["flags"],
-        action: rule.action,
-        redactionStrategy: rule.redactionStrategy,
-        entityType: rule.entityType,
-        allowedValues: rule.allowedValues
-            .split("\n")
-            .map((v) => v.trim())
-            .filter(Boolean),
-        ...(rule.template ? { template: rule.template } : {})
-    };
-}
+/** What the guardrail modal is editing. */
+type Editing =
+    | { kind: "secrets" }
+    | { kind: "pii"; type: AiPiiType }
+    // index is unset when adding a rule
+    | { kind: "custom"; index?: number };
 
 export default function AiAppListForm({ orgId, list }: AiAppListFormProps) {
     const t = useTranslations();
@@ -160,26 +137,24 @@ export default function AiAppListForm({ orgId, list }: AiAppListFormProps) {
                     apps: z.array(z.string()),
                     secretsEnabled: z.boolean(),
                     secretsAction: z.enum(AI_GUARDRAIL_ACTIONS),
+                    pii: z.record(
+                        z.enum(AI_PII_TYPES),
+                        z.object({
+                            enabled: z.boolean(),
+                            action: z.enum(AI_GUARDRAIL_ACTIONS),
+                            pattern: z.string(),
+                            allowedValues: z.array(z.string())
+                        })
+                    ),
                     regexRules: z.array(
                         z.object({
-                            name: z
-                                .string()
-                                .trim()
-                                .min(1, { message: t("nameRequired") })
-                                .max(255),
+                            name: z.string(),
                             pattern: z.string(),
-                            flags: z.string(),
+                            flags: z.enum(AI_REGEX_FLAGS),
                             action: z.enum(AI_GUARDRAIL_ACTIONS),
                             redactionStrategy: z.enum(AI_REDACTION_STRATEGIES),
-                            entityType: z
-                                .string()
-                                .trim()
-                                .max(64)
-                                .regex(/^[A-Za-z0-9_]*$/, {
-                                    message: t("aiRegexEntityTypeInvalid")
-                                }),
-                            allowedValues: z.string(),
-                            template: z.literal("pii").optional()
+                            entityType: z.string(),
+                            allowedValues: z.array(z.string())
                         })
                     ),
                     routing: z.enum(["device", "gateway"]),
@@ -203,15 +178,6 @@ export default function AiAppListForm({ orgId, list }: AiAppListFormProps) {
                             message: t("aiAppListBlockOnlyAppsSelected")
                         });
                     }
-                    values.regexRules.forEach((rule, index) => {
-                        if (aiRegexPatternError(rule.pattern)) {
-                            ctx.addIssue({
-                                code: "custom",
-                                path: ["regexRules", index, "pattern"],
-                                message: t("aiRegexPatternInvalid")
-                            });
-                        }
-                    });
                     if (
                         values.mode === "regulate" &&
                         values.routing === "gateway" &&
@@ -242,13 +208,35 @@ export default function AiAppListForm({ orgId, list }: AiAppListFormProps) {
             apps: list?.apps ?? [],
             secretsEnabled: list?.secretsEnabled ?? secretsAllowed,
             secretsAction: list?.secretsAction ?? "block",
-            regexRules: (list?.regexRules ?? []).map(toRuleValues),
+            pii: Object.fromEntries(
+                AI_PII_TYPES.map((type) => {
+                    const detector = list?.piiDetectors.find(
+                        (d) => d.type === type
+                    );
+                    return [
+                        type,
+                        {
+                            enabled: !!detector,
+                            action: detector?.action ?? "redact",
+                            pattern:
+                                detector?.pattern ??
+                                AI_PII_DEFINITIONS[type].pattern,
+                            allowedValues: detector?.allowedValues ?? []
+                        }
+                    ];
+                })
+            ) as Record<AiPiiType, PiiValues>,
+            regexRules: list?.regexRules ?? [],
             routing: list?.routing ?? "device",
             gatewaySiteResourceId: list?.gatewaySiteResourceId ?? null
         }
     });
 
-    const rules = useFieldArray({ control: form.control, name: "regexRules" });
+    const [editing, setEditing] = useState<Editing | null>(null);
+    const secretsEnabled = form.watch("secretsEnabled");
+    const secretsAction = form.watch("secretsAction");
+    const pii = form.watch("pii");
+    const regexRules = form.watch("regexRules");
 
     const mode = form.watch("mode");
     const routing = form.watch("routing");
@@ -266,7 +254,21 @@ export default function AiAppListForm({ orgId, list }: AiAppListFormProps) {
                 apps: values.apps,
                 secretsEnabled: values.secretsEnabled && secretsAllowed,
                 secretsAction: values.secretsAction,
-                regexRules: values.regexRules.map(fromRuleValues),
+                piiDetectors: AI_PII_TYPES.filter(
+                    (type) => values.pii[type].enabled
+                ).map((type) => {
+                    const { action, pattern, allowedValues } = values.pii[type];
+                    return {
+                        type,
+                        action,
+                        // Only what differs from the built-in detector.
+                        ...(pattern !== AI_PII_DEFINITIONS[type].pattern
+                            ? { pattern }
+                            : {}),
+                        ...(allowedValues.length > 0 ? { allowedValues } : {})
+                    };
+                }),
+                regexRules: values.regexRules,
                 routing: values.routing,
                 gatewaySiteResourceId:
                     values.routing === "gateway"
@@ -338,20 +340,6 @@ export default function AiAppListForm({ orgId, list }: AiAppListFormProps) {
         }
     ];
 
-    const actionLabel = (action: string) =>
-        action === "block"
-            ? t("aiGuardrailActionBlock")
-            : action === "redact"
-              ? t("aiGuardrailActionRedact")
-              : t("aiGuardrailActionDetect");
-
-    const strategyLabel = (strategy: string) =>
-        strategy === "mask"
-            ? t("aiRedactionStrategyMask")
-            : strategy === "hash"
-              ? t("aiRedactionStrategyHash")
-              : t("aiRedactionStrategyReplace");
-
     const categoryLabel = (category: string) =>
         category === "desktop"
             ? t("aiAppCategoryDesktop")
@@ -359,44 +347,121 @@ export default function AiAppListForm({ orgId, list }: AiAppListFormProps) {
               ? t("aiAppCategoryAgent")
               : t("aiAppCategoryBrowser");
 
-    function addPiiTemplate() {
-        const existing = new Set(
-            form.getValues("regexRules").map((r) => `${r.flags}/${r.pattern}`)
-        );
-        for (const rule of AI_PII_TEMPLATE) {
-            const values = toRuleValues(rule);
-            if (!existing.has(`${values.flags}/${values.pattern}`)) {
-                rules.append(values);
+    const piiLabels: Record<AiPiiType, { label: string; description: string }> =
+        {
+            EMAIL: {
+                label: t("aiPiiEmail"),
+                description: t("aiPiiEmailDescription")
+            },
+            PHONE_NUMBER: {
+                label: t("aiPiiPhone"),
+                description: t("aiPiiPhoneDescription")
+            },
+            US_SSN: {
+                label: t("aiPiiSsn"),
+                description: t("aiPiiSsnDescription")
+            },
+            CREDIT_CARD: {
+                label: t("aiPiiCard"),
+                description: t("aiPiiCardDescription")
+            },
+            IP_ADDRESS: {
+                label: t("aiPiiIp"),
+                description: t("aiPiiIpDescription")
             }
-        }
-    }
+        };
 
-    function addCustomRule() {
-        rules.append({
+    const actionSummary = (action: AiGuardrailAction) =>
+        action === "block"
+            ? t("aiGuardrailSummaryBlock")
+            : action === "redact"
+              ? t("aiGuardrailSummaryRedact")
+              : t("aiGuardrailSummaryDetect");
+
+    const piiSummary = (type: AiPiiType) => {
+        const values = pii[type];
+        const parts = [actionSummary(values.action)];
+        if (values.pattern !== AI_PII_DEFINITIONS[type].pattern) {
+            parts.push(t("aiPiiCustomPattern"));
+        }
+        if (values.allowedValues.length > 0) {
+            parts.push(
+                t("aiPiiAllowedCount", { count: values.allowedValues.length })
+            );
+        }
+        return parts.join(" · ");
+    };
+
+    function credenzaProps(e: Editing) {
+        const blank: AiGuardrailValues = {
             name: "",
-            pattern: "",
-            flags: NO_FLAGS,
             action: "block",
+            pattern: "",
+            flags: "",
             redactionStrategy: "replace",
             entityType: "",
-            allowedValues: ""
-        });
+            allowedValues: []
+        };
+        if (e.kind === "secrets") {
+            return {
+                kind: "secrets" as const,
+                title: t("aiSecretsDetection"),
+                description: t("aiSecretsDetectionDescription"),
+                values: { ...blank, action: secretsAction },
+                onSave: (v: AiGuardrailValues) =>
+                    form.setValue("secretsAction", v.action, {
+                        shouldDirty: true
+                    })
+            };
+        }
+        if (e.kind === "pii") {
+            const current = pii[e.type];
+            return {
+                kind: "pii" as const,
+                title: piiLabels[e.type].label,
+                description: piiLabels[e.type].description,
+                values: {
+                    ...blank,
+                    action: current.action,
+                    pattern: current.pattern,
+                    allowedValues: current.allowedValues
+                },
+                defaultPattern: AI_PII_DEFINITIONS[e.type].pattern,
+                onSave: (v: AiGuardrailValues) =>
+                    form.setValue(
+                        `pii.${e.type}`,
+                        {
+                            enabled: true,
+                            action: v.action,
+                            pattern: v.pattern,
+                            allowedValues: v.allowedValues
+                        },
+                        { shouldDirty: true }
+                    )
+            };
+        }
+        const existing =
+            e.index !== undefined ? regexRules[e.index] : undefined;
+        return {
+            kind: "custom" as const,
+            title: existing ? existing.name : t("aiRegexAddCustom"),
+            description: t("aiRegexRulesCustomDescription"),
+            values: existing ?? blank,
+            onSave: (v: AiGuardrailValues) => {
+                const rule: AiRegexRule = {
+                    ...v,
+                    flags: v.flags as AiRegexRule["flags"]
+                };
+                form.setValue(
+                    "regexRules",
+                    e.index !== undefined
+                        ? regexRules.map((r, i) => (i === e.index ? rule : r))
+                        : [...regexRules, rule],
+                    { shouldDirty: true }
+                );
+            }
+        };
     }
-
-    const actionSelect = (value: string, onChange: (value: string) => void) => (
-        <Select value={value} onValueChange={onChange} disabled={disabled}>
-            <SelectTrigger className="w-full">
-                <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-                {AI_GUARDRAIL_ACTIONS.map((action) => (
-                    <SelectItem key={action} value={action}>
-                        {actionLabel(action)}
-                    </SelectItem>
-                ))}
-            </SelectContent>
-        </Select>
-    );
 
     return (
         <Form {...form}>
@@ -618,397 +683,160 @@ export default function AiAppListForm({ orgId, list }: AiAppListFormProps) {
                             </SettingsSectionHeader>
                             <SettingsSectionBody>
                                 <SettingsSectionForm variant="half">
-                                    <SettingsFormGrid>
-                                        <SettingsFormCell span="full">
-                                            <FormField
-                                                control={form.control}
-                                                name="secretsEnabled"
-                                                render={({ field }) => (
-                                                    <FormItem>
-                                                        <FormControl>
-                                                            <SwitchInput
-                                                                id="secretsEnabled"
-                                                                label={t(
-                                                                    "aiSecretsDetection"
-                                                                )}
-                                                                description={t(
-                                                                    "aiSecretsDetectionDescription"
-                                                                )}
-                                                                checked={
-                                                                    field.value &&
-                                                                    secretsAllowed
-                                                                }
-                                                                onCheckedChange={
-                                                                    field.onChange
-                                                                }
-                                                                disabled={
-                                                                    disabled ||
-                                                                    !secretsAllowed
-                                                                }
-                                                            />
-                                                        </FormControl>
-                                                    </FormItem>
-                                                )}
-                                            />
-                                        </SettingsFormCell>
-                                        {regulateAllowed && !secretsAllowed && (
-                                            <SettingsFormCell span="full">
-                                                <PaidFeaturesAlert
-                                                    tiers={
-                                                        tierMatrix.aiSecretsDetection
-                                                    }
-                                                />
-                                            </SettingsFormCell>
+                                    {regulateAllowed && !secretsAllowed && (
+                                        <PaidFeaturesAlert
+                                            tiers={
+                                                tierMatrix.aiSecretsDetection
+                                            }
+                                        />
+                                    )}
+                                    <ToggleCardRow
+                                        id="secrets"
+                                        title={t("aiSecretsDetection")}
+                                        description={t(
+                                            "aiSecretsDetectionDescription"
                                         )}
-                                        {form.watch("secretsEnabled") &&
-                                            secretsAllowed && (
-                                                <SettingsFormCell span="half">
-                                                    <FormField
-                                                        control={form.control}
-                                                        name="secretsAction"
-                                                        render={({ field }) => (
-                                                            <FormItem>
-                                                                <FormLabel>
-                                                                    {t(
-                                                                        "aiGuardrailAction"
-                                                                    )}
-                                                                </FormLabel>
-                                                                {actionSelect(
-                                                                    field.value,
-                                                                    field.onChange
-                                                                )}
-                                                            </FormItem>
-                                                        )}
-                                                    />
-                                                </SettingsFormCell>
-                                            )}
-                                    </SettingsFormGrid>
-                                </SettingsSectionForm>
+                                        summary={actionSummary(secretsAction)}
+                                        active={
+                                            secretsEnabled && secretsAllowed
+                                        }
+                                        onToggle={(on) =>
+                                            form.setValue(
+                                                "secretsEnabled",
+                                                on,
+                                                {
+                                                    shouldDirty: true
+                                                }
+                                            )
+                                        }
+                                        onConfigure={() =>
+                                            setEditing({ kind: "secrets" })
+                                        }
+                                        disabled={disabled || !secretsAllowed}
+                                    />
 
-                                <div className="mt-8 space-y-4">
-                                    <div className="flex flex-wrap items-center justify-between gap-2">
-                                        <div>
-                                            <p className="text-sm font-semibold">
-                                                {t("aiRegexRules")}
-                                            </p>
-                                            <p className="text-sm text-muted-foreground">
-                                                {t("aiRegexRulesDescription")}
-                                            </p>
-                                        </div>
-                                        <div className="flex gap-2">
-                                            <Button
-                                                type="button"
-                                                variant="outline"
-                                                size="sm"
-                                                onClick={addPiiTemplate}
+                                    <SettingsSubsectionHeader className="pt-4">
+                                        <SettingsSubsectionTitle>
+                                            {t("aiPiiDetection")}
+                                        </SettingsSubsectionTitle>
+                                        <SettingsSubsectionDescription>
+                                            {t("aiPiiDetectionDescription")}
+                                        </SettingsSubsectionDescription>
+                                    </SettingsSubsectionHeader>
+                                    <div className="flex flex-col gap-3">
+                                        {AI_PII_TYPES.map((type) => (
+                                            <ToggleCardRow
+                                                key={type}
+                                                id={`pii-${type}`}
+                                                title={piiLabels[type].label}
+                                                description={
+                                                    piiLabels[type].description
+                                                }
+                                                summary={piiSummary(type)}
+                                                active={pii[type].enabled}
+                                                onToggle={(on) =>
+                                                    form.setValue(
+                                                        `pii.${type}.enabled`,
+                                                        on,
+                                                        { shouldDirty: true }
+                                                    )
+                                                }
+                                                onConfigure={() =>
+                                                    setEditing({
+                                                        kind: "pii",
+                                                        type
+                                                    })
+                                                }
                                                 disabled={disabled}
-                                            >
-                                                <Plus className="mr-2 h-4 w-4" />
-                                                {t("aiRegexAddPii")}
-                                            </Button>
-                                            <Button
-                                                type="button"
-                                                variant="outline"
-                                                size="sm"
-                                                onClick={addCustomRule}
-                                                disabled={disabled}
-                                            >
-                                                <Plus className="mr-2 h-4 w-4" />
-                                                {t("aiRegexAddCustom")}
-                                            </Button>
-                                        </div>
+                                            />
+                                        ))}
                                     </div>
 
-                                    {rules.fields.length === 0 && (
+                                    <SettingsSubsectionHeader>
+                                        <SettingsSubsectionTitle>
+                                            {t("aiRegexRules")}
+                                        </SettingsSubsectionTitle>
+                                        <SettingsSubsectionDescription>
+                                            {t("aiRegexRulesCustomDescription")}
+                                        </SettingsSubsectionDescription>
+                                    </SettingsSubsectionHeader>
+                                    {regexRules.length === 0 ? (
                                         <p className="text-sm text-muted-foreground">
                                             {t("aiRegexRulesEmpty")}
                                         </p>
+                                    ) : (
+                                        <div className="flex flex-col gap-3">
+                                            {regexRules.map((rule, index) => (
+                                                <ToggleCardRow
+                                                    key={`${index}-${rule.pattern}`}
+                                                    id={`regex-${index}`}
+                                                    title={rule.name}
+                                                    description=""
+                                                    summary={`${actionSummary(rule.action)} · ${rule.pattern}`}
+                                                    active
+                                                    onConfigure={() =>
+                                                        setEditing({
+                                                            kind: "custom",
+                                                            index
+                                                        })
+                                                    }
+                                                    disabled={disabled}
+                                                    actions={
+                                                        <Button
+                                                            type="button"
+                                                            variant="ghost"
+                                                            size="sm"
+                                                            className="h-auto p-1"
+                                                            disabled={disabled}
+                                                            onClick={() =>
+                                                                form.setValue(
+                                                                    "regexRules",
+                                                                    regexRules.filter(
+                                                                        (
+                                                                            _,
+                                                                            i
+                                                                        ) =>
+                                                                            i !==
+                                                                            index
+                                                                    ),
+                                                                    {
+                                                                        shouldDirty: true
+                                                                    }
+                                                                )
+                                                            }
+                                                        >
+                                                            <Trash2 className="h-4 w-4" />
+                                                            <span className="sr-only">
+                                                                {t("delete")}
+                                                            </span>
+                                                        </Button>
+                                                    }
+                                                />
+                                            ))}
+                                        </div>
                                     )}
-
-                                    {rules.fields.map((rule, index) => {
-                                        const action = form.watch(
-                                            `regexRules.${index}.action`
-                                        );
-                                        return (
-                                            <div
-                                                key={rule.id}
-                                                className="rounded-lg border p-4 space-y-4"
-                                            >
-                                                <div className="flex items-center justify-between gap-2">
-                                                    <div className="flex items-center gap-2">
-                                                        {rule.template ===
-                                                            "pii" && (
-                                                            <Badge variant="secondary">
-                                                                {t(
-                                                                    "aiRegexPiiBadge"
-                                                                )}
-                                                            </Badge>
-                                                        )}
-                                                    </div>
-                                                    <Button
-                                                        type="button"
-                                                        variant="ghost"
-                                                        size="sm"
-                                                        onClick={() =>
-                                                            rules.remove(index)
-                                                        }
-                                                        disabled={disabled}
-                                                    >
-                                                        <Trash2 className="h-4 w-4" />
-                                                        <span className="sr-only">
-                                                            {t("delete")}
-                                                        </span>
-                                                    </Button>
-                                                </div>
-                                                <div className="grid gap-4 md:grid-cols-2">
-                                                    <FormField
-                                                        control={form.control}
-                                                        name={`regexRules.${index}.name`}
-                                                        render={({ field }) => (
-                                                            <FormItem>
-                                                                <FormLabel>
-                                                                    {t("name")}
-                                                                </FormLabel>
-                                                                <FormControl>
-                                                                    <Input
-                                                                        autoComplete="off"
-                                                                        disabled={
-                                                                            disabled
-                                                                        }
-                                                                        {...field}
-                                                                    />
-                                                                </FormControl>
-                                                                <FormMessage />
-                                                            </FormItem>
-                                                        )}
-                                                    />
-                                                    <FormField
-                                                        control={form.control}
-                                                        name={`regexRules.${index}.entityType`}
-                                                        render={({ field }) => (
-                                                            <FormItem>
-                                                                <FormLabel>
-                                                                    {t(
-                                                                        "aiRegexEntityType"
-                                                                    )}
-                                                                </FormLabel>
-                                                                <FormControl>
-                                                                    <Input
-                                                                        autoComplete="off"
-                                                                        placeholder="REGEX_MATCH"
-                                                                        disabled={
-                                                                            disabled
-                                                                        }
-                                                                        {...field}
-                                                                    />
-                                                                </FormControl>
-                                                                <FormMessage />
-                                                            </FormItem>
-                                                        )}
-                                                    />
-                                                    <div className="md:col-span-2 grid gap-4 md:grid-cols-[1fr_8rem]">
-                                                        <FormField
-                                                            control={
-                                                                form.control
-                                                            }
-                                                            name={`regexRules.${index}.pattern`}
-                                                            render={({
-                                                                field
-                                                            }) => (
-                                                                <FormItem>
-                                                                    <FormLabel>
-                                                                        {t(
-                                                                            "aiRegexPattern"
-                                                                        )}
-                                                                    </FormLabel>
-                                                                    <FormControl>
-                                                                        <Input
-                                                                            autoComplete="off"
-                                                                            spellCheck={
-                                                                                false
-                                                                            }
-                                                                            className="font-mono"
-                                                                            disabled={
-                                                                                disabled
-                                                                            }
-                                                                            {...field}
-                                                                        />
-                                                                    </FormControl>
-                                                                    <FormMessage />
-                                                                </FormItem>
-                                                            )}
-                                                        />
-                                                        <FormField
-                                                            control={
-                                                                form.control
-                                                            }
-                                                            name={`regexRules.${index}.flags`}
-                                                            render={({
-                                                                field
-                                                            }) => (
-                                                                <FormItem>
-                                                                    <FormLabel>
-                                                                        {t(
-                                                                            "aiRegexFlags"
-                                                                        )}
-                                                                    </FormLabel>
-                                                                    <Select
-                                                                        value={
-                                                                            field.value
-                                                                        }
-                                                                        onValueChange={
-                                                                            field.onChange
-                                                                        }
-                                                                        disabled={
-                                                                            disabled
-                                                                        }
-                                                                    >
-                                                                        <SelectTrigger className="w-full">
-                                                                            <SelectValue />
-                                                                        </SelectTrigger>
-                                                                        <SelectContent>
-                                                                            {AI_REGEX_FLAGS.map(
-                                                                                (
-                                                                                    flags
-                                                                                ) => (
-                                                                                    <SelectItem
-                                                                                        key={
-                                                                                            flags ||
-                                                                                            NO_FLAGS
-                                                                                        }
-                                                                                        value={
-                                                                                            flags ||
-                                                                                            NO_FLAGS
-                                                                                        }
-                                                                                    >
-                                                                                        {flags ||
-                                                                                            t(
-                                                                                                "none"
-                                                                                            )}
-                                                                                    </SelectItem>
-                                                                                )
-                                                                            )}
-                                                                        </SelectContent>
-                                                                    </Select>
-                                                                </FormItem>
-                                                            )}
-                                                        />
-                                                    </div>
-                                                    <FormField
-                                                        control={form.control}
-                                                        name={`regexRules.${index}.action`}
-                                                        render={({ field }) => (
-                                                            <FormItem>
-                                                                <FormLabel>
-                                                                    {t(
-                                                                        "aiGuardrailAction"
-                                                                    )}
-                                                                </FormLabel>
-                                                                {actionSelect(
-                                                                    field.value,
-                                                                    field.onChange
-                                                                )}
-                                                            </FormItem>
-                                                        )}
-                                                    />
-                                                    {action === "redact" && (
-                                                        <FormField
-                                                            control={
-                                                                form.control
-                                                            }
-                                                            name={`regexRules.${index}.redactionStrategy`}
-                                                            render={({
-                                                                field
-                                                            }) => (
-                                                                <FormItem>
-                                                                    <FormLabel>
-                                                                        {t(
-                                                                            "aiRedactionStrategy"
-                                                                        )}
-                                                                    </FormLabel>
-                                                                    <Select
-                                                                        value={
-                                                                            field.value
-                                                                        }
-                                                                        onValueChange={
-                                                                            field.onChange
-                                                                        }
-                                                                        disabled={
-                                                                            disabled
-                                                                        }
-                                                                    >
-                                                                        <SelectTrigger className="w-full">
-                                                                            <SelectValue />
-                                                                        </SelectTrigger>
-                                                                        <SelectContent>
-                                                                            {AI_REDACTION_STRATEGIES.map(
-                                                                                (
-                                                                                    s
-                                                                                ) => (
-                                                                                    <SelectItem
-                                                                                        key={
-                                                                                            s
-                                                                                        }
-                                                                                        value={
-                                                                                            s
-                                                                                        }
-                                                                                    >
-                                                                                        {strategyLabel(
-                                                                                            s
-                                                                                        )}
-                                                                                    </SelectItem>
-                                                                                )
-                                                                            )}
-                                                                        </SelectContent>
-                                                                    </Select>
-                                                                </FormItem>
-                                                            )}
-                                                        />
-                                                    )}
-                                                    <div className="md:col-span-2">
-                                                        <FormField
-                                                            control={
-                                                                form.control
-                                                            }
-                                                            name={`regexRules.${index}.allowedValues`}
-                                                            render={({
-                                                                field
-                                                            }) => (
-                                                                <FormItem>
-                                                                    <FormLabel>
-                                                                        {t(
-                                                                            "aiRegexAllowedValues"
-                                                                        )}
-                                                                    </FormLabel>
-                                                                    <FormControl>
-                                                                        <Textarea
-                                                                            rows={
-                                                                                2
-                                                                            }
-                                                                            className="font-mono text-sm"
-                                                                            spellCheck={
-                                                                                false
-                                                                            }
-                                                                            disabled={
-                                                                                disabled
-                                                                            }
-                                                                            {...field}
-                                                                        />
-                                                                    </FormControl>
-                                                                    <FormDescription>
-                                                                        {t(
-                                                                            "aiRegexAllowedValuesDescription"
-                                                                        )}
-                                                                    </FormDescription>
-                                                                </FormItem>
-                                                            )}
-                                                        />
-                                                    </div>
-                                                </div>
-                                            </div>
-                                        );
-                                    })}
-                                </div>
+                                    <Button
+                                        type="button"
+                                        variant="outline"
+                                        size="sm"
+                                        onClick={() =>
+                                            setEditing({ kind: "custom" })
+                                        }
+                                        disabled={disabled}
+                                    >
+                                        <Plus className="h-4 w-4" />
+                                        {t("aiRegexAddCustom")}
+                                    </Button>
+                                </SettingsSectionForm>
+                                {editing && (
+                                    <AiGuardrailCredenza
+                                        open
+                                        onOpenChange={(open) => {
+                                            if (!open) setEditing(null);
+                                        }}
+                                        {...credenzaProps(editing)}
+                                    />
+                                )}
                             </SettingsSectionBody>
                         </SettingsSection>
                     )}

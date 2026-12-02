@@ -3,10 +3,12 @@ import { db, roleAiAppLists, aiAppLists, Transaction } from "@server/db";
 import { and, eq, inArray } from "drizzle-orm";
 import {
     AI_GUARDRAIL_ACTIONS,
+    AI_PII_TYPES,
     AI_REDACTION_STRATEGIES,
     AI_REGEX_FLAGS,
     aiRegexPatternError,
     isAiAppId,
+    type AiPiiDetector,
     type AiRegexRule
 } from "@app/lib/aiAppCatalog";
 
@@ -25,8 +27,7 @@ export const aiRegexRuleSchema = z
             .max(64)
             .regex(/^[A-Za-z0-9_]*$/)
             .default(""),
-        allowedValues: z.array(z.string().max(1000)).max(500).default([]),
-        template: z.literal("pii").optional()
+        allowedValues: z.array(z.string().max(1000)).max(500).default([])
     })
     .superRefine((rule, ctx) => {
         const error = aiRegexPatternError(rule.pattern);
@@ -34,6 +35,33 @@ export const aiRegexRuleSchema = z
             ctx.addIssue({ code: "custom", path: ["pattern"], message: error });
         }
     });
+
+const aiPiiDetectorSchema = z
+    .strictObject({
+        type: z.enum(AI_PII_TYPES),
+        action: z.enum(AI_GUARDRAIL_ACTIONS),
+        pattern: z.string().min(1).max(1000).optional(),
+        allowedValues: z.array(z.string().max(1000)).max(500).optional()
+    })
+    .superRefine((detector, ctx) => {
+        const error =
+            detector.pattern !== undefined &&
+            aiRegexPatternError(detector.pattern);
+        if (error) {
+            ctx.addIssue({ code: "custom", path: ["pattern"], message: error });
+        }
+    });
+
+/** One detector per type; a later entry replaces an earlier one. */
+function uniquePii(detectors: AiPiiDetector[]): AiPiiDetector[] {
+    return [...new Map(detectors.map((d) => [d.type, d])).values()];
+}
+
+/** The built-in PII detectors a list turns on. */
+export const aiPiiDetectorsSchema = z
+    .array(aiPiiDetectorSchema)
+    .max(AI_PII_TYPES.length)
+    .transform(uniquePii);
 
 export const aiAppIdsSchema = z
     .array(z.string().refine(isAiAppId, { message: "Unknown AI app" }))
@@ -69,6 +97,25 @@ export function parseListRules(
             if (result.success) rules.push(result.data as AiRegexRule);
         }
         return rules;
+    } catch {
+        return [];
+    }
+}
+
+/** PII detectors stored on a list, dropping any that no longer validate. */
+export function parseListPii(
+    value: string | null | undefined
+): AiPiiDetector[] {
+    if (!value) return [];
+    try {
+        const parsed = JSON.parse(value);
+        if (!Array.isArray(parsed)) return [];
+        return uniquePii(
+            parsed.flatMap((entry) => {
+                const result = aiPiiDetectorSchema.safeParse(entry);
+                return result.success ? [result.data] : [];
+            })
+        );
     } catch {
         return [];
     }

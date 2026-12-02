@@ -121,6 +121,11 @@ export default function AiAppListsTable({
                 if (list.mode === "block") return "-";
                 const parts: string[] = [];
                 if (list.secretsEnabled) parts.push(t("aiSecretsDetection"));
+                if (list.piiDetectorCount > 0) {
+                    parts.push(
+                        t("aiAppListPiiCount", { count: list.piiDetectorCount })
+                    );
+                }
                 if (list.regexRuleCount > 0) {
                     parts.push(
                         t("aiAppListRuleCount", { count: list.regexRuleCount })

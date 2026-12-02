@@ -926,6 +926,8 @@ export const aiAppLists = pgTable(
             .$type<"block" | "redact" | "detect">()
             .notNull()
             .default("block"),
+        // JSON array of AiPiiDetector: the built-in PII detectors turned on
+        piiDetectors: text("piiDetectors").notNull().default("[]"),
         regexRules: text("regexRules").notNull().default("[]"), // JSON array of AiRegexRule
         routing: varchar("routing", { length: 16 })
             .$type<"device" | "gateway">()

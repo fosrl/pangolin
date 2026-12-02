@@ -16,12 +16,14 @@
 
 import {
     AI_APP_CATALOG,
+    AI_PII_DEFINITIONS,
     strictestAction,
     type AiAppUpstreamRoute,
     type AiGuardrailAction,
+    type AiPiiDetector,
     type AiRegexRule
 } from "@app/lib/aiAppCatalog";
-import { parseListRules } from "@server/lib/aiGovernance/lists";
+import { parseListPii, parseListRules } from "@server/lib/aiGovernance/lists";
 import type {
     AiPolicyAppAction,
     AiPolicyRegexRule,
@@ -30,12 +32,14 @@ import type {
 } from "@server/lib/aiGovernance/policy";
 
 /** Merges a rule into the set, keeping the stricter action on duplicates. */
-function addRule(into: Map<string, AiPolicyRegexRule>, rule: AiRegexRule) {
+function addRule(
+    into: Map<string, AiPolicyRegexRule>,
+    rule: AiPolicyRegexRule
+) {
     const key = `${rule.flags}/${rule.pattern}`;
-    const { template: _template, ...policyRule } = rule;
     const existing = into.get(key);
     if (!existing) {
-        into.set(key, policyRule);
+        into.set(key, rule);
         return;
     }
     into.set(key, {
@@ -46,6 +50,22 @@ function addRule(into: Map<string, AiPolicyRegexRule>, rule: AiRegexRule) {
             rule.allowedValues.some((o) => o.toLowerCase() === v.toLowerCase())
         )
     });
+}
+
+/** The regex rule olm runs for a built-in PII detector. */
+function piiRule(detector: AiPiiDetector): AiPolicyRegexRule {
+    const { name, pattern, flags, validate } =
+        AI_PII_DEFINITIONS[detector.type];
+    return {
+        name,
+        pattern: detector.pattern ?? pattern,
+        flags,
+        action: detector.action,
+        redactionStrategy: "replace",
+        entityType: detector.type,
+        allowedValues: detector.allowedValues ?? [],
+        ...(validate ? { validate } : {})
+    };
 }
 
 export type ApprovalDecision = "approved" | "denied" | "pending";
@@ -103,7 +123,8 @@ export function buildRegulatedApps(
         }
 
         let secrets: AiGuardrailAction | null = null;
-        const regex = new Map<string, AiPolicyRegexRule>();
+        const pii: AiPolicyRegexRule[] = [];
+        const custom: AiRegexRule[] = [];
         let upstream: { url: string; routes: AiAppUpstreamRoute[] } | null =
             null;
         for (const list of lists) {
@@ -112,9 +133,8 @@ export function buildRegulatedApps(
                     ? strictestAction(secrets, list.secretsAction)
                     : list.secretsAction;
             }
-            for (const rule of parseListRules(list.regexRules)) {
-                addRule(regex, rule);
-            }
+            pii.push(...parseListPii(list.piiDetectors).map(piiRule));
+            custom.push(...parseListRules(list.regexRules));
             // The first list that routes through a gateway this client can
             // reach wins. Otherwise the app is governed on the device.
             if (
@@ -127,6 +147,12 @@ export function buildRegulatedApps(
                 if (url) upstream = { url, routes: app.upstreamRoutes };
             }
         }
+
+        // Built-in detectors first, so a custom rule with the same pattern
+        // merges into the detector and keeps its validation.
+        const regex = new Map<string, AiPolicyRegexRule>();
+        for (const rule of pii) addRule(regex, rule);
+        for (const rule of custom) addRule(regex, rule);
 
         result.set(app.id, {
             action,

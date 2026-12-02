@@ -1,4 +1,8 @@
-import type { AiGuardrailAction, AiRegexRule } from "@app/lib/aiAppCatalog";
+import type {
+    AiGuardrailAction,
+    AiPiiDetector,
+    AiRegexRule
+} from "@app/lib/aiAppCatalog";
 
 export type AiAppListMode = "block" | "regulate";
 export const AI_APP_LIST_MODES = ["block", "regulate"] as const;
@@ -13,6 +17,7 @@ export type AiAppListSummary = {
     mode: AiAppListMode;
     apps: string[];
     secretsEnabled: boolean;
+    piiDetectorCount: number;
     regexRuleCount: number;
     routing: AiAppListRouting;
     gatewaySiteResourceId: number | null;
@@ -21,8 +26,12 @@ export type AiAppListSummary = {
     updatedAt: number;
 };
 
-export type AiAppListDetail = Omit<AiAppListSummary, "regexRuleCount"> & {
+export type AiAppListDetail = Omit<
+    AiAppListSummary,
+    "piiDetectorCount" | "regexRuleCount"
+> & {
     secretsAction: AiGuardrailAction;
+    piiDetectors: AiPiiDetector[];
     regexRules: AiRegexRule[];
 };
 

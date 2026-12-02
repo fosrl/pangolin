@@ -29,7 +29,10 @@ import { parseListApps } from "./lists";
 export type AiPolicyAppAction =
     "allow" | "block" | "regulate" | "request" | "pending" | "denied";
 
-export type AiPolicyRegexRule = Omit<AiRegexRule, "template">;
+export type AiPolicyRegexRule = AiRegexRule & {
+    /** Extra check on each match (see AiPiiDefinition.validate). */
+    validate?: "card";
+};
 
 export type AiPolicyGuardrails = {
     /** Secrets detection, when any list regulating the app turns it on. */
@@ -59,6 +62,7 @@ export type PolicyList = {
     apps: string;
     secretsEnabled: boolean;
     secretsAction: AiGuardrailAction;
+    piiDetectors: string;
     regexRules: string;
     routing: string;
     gatewaySiteResourceId: number | null;

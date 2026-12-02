@@ -14,7 +14,7 @@
 import { describe, test } from "node:test";
 import assert from "node:assert/strict";
 import {
-    AI_PII_TEMPLATE,
+    AI_PII_DEFINITIONS,
     getAiApp,
     type AiRegexRule
 } from "@app/lib/aiAppCatalog";
@@ -37,6 +37,7 @@ function list(
         mode: "regulate",
         secretsEnabled: false,
         secretsAction: "block",
+        piiDetectors: "[]",
         regexRules: "[]",
         routing: "device",
         gatewaySiteResourceId: null,
@@ -195,18 +196,89 @@ describe("AI policy", () => {
         assert.deepEqual(rules[0].allowedValues, ["b@x.com"]);
     });
 
-    test("template markers are not sent to olm", () => {
+    test("PII detectors are sent as rules, merged across lists", () => {
         const apps = build([
             row(
                 list({
                     apps: ["claude-code"],
-                    regexRules: JSON.stringify(AI_PII_TEMPLATE)
+                    piiDetectors: JSON.stringify([
+                        { type: "EMAIL", action: "redact" },
+                        { type: "CREDIT_CARD", action: "detect" }
+                    ])
+                })
+            ),
+            row(
+                list({
+                    apps: ["claude-code"],
+                    piiDetectors: JSON.stringify([
+                        { type: "EMAIL", action: "block" },
+                        { type: "NOT_A_TYPE", action: "block" }
+                    ]),
+                    // Same pattern as the email detector: merged into it.
+                    regexRules: JSON.stringify([
+                        rule({
+                            name: "mine",
+                            pattern: AI_PII_DEFINITIONS.EMAIL.pattern,
+                            flags: AI_PII_DEFINITIONS.EMAIL.flags,
+                            action: "detect"
+                        })
+                    ])
                 })
             )
         ]);
         const rules = app(apps, "claude-code")?.guardrails?.regex ?? [];
-        assert.equal(rules.length, AI_PII_TEMPLATE.length);
-        assert.ok(rules.every((r) => !("template" in r)));
+        assert.deepEqual(
+            rules.map((r) => [r.entityType, r.action, r.validate]),
+            [
+                ["EMAIL", "block", undefined],
+                ["CREDIT_CARD", "detect", "card"]
+            ]
+        );
+        assert.equal(rules[1].pattern, AI_PII_DEFINITIONS.CREDIT_CARD.pattern);
+    });
+
+    test("a PII detector can use its own pattern and allowed values", () => {
+        const apps = build([
+            row(
+                list({
+                    apps: ["claude-code"],
+                    piiDetectors: JSON.stringify([
+                        {
+                            type: "CREDIT_CARD",
+                            action: "block",
+                            pattern: "\\b\\d{16}\\b",
+                            allowedValues: ["4111111111111111"]
+                        },
+                        // Lookarounds aren't RE2, so this detector is dropped.
+                        { type: "EMAIL", action: "block", pattern: "(?=x)" }
+                    ])
+                })
+            )
+        ]);
+        const rules = app(apps, "claude-code")?.guardrails?.regex ?? [];
+        assert.equal(rules.length, 1);
+        assert.equal(rules[0].pattern, "\\b\\d{16}\\b");
+        assert.deepEqual(rules[0].allowedValues, ["4111111111111111"]);
+        // Still a card detector, so olm still checks Luhn.
+        assert.equal(rules[0].validate, "card");
+    });
+
+    test("Antigravity's CLI and desktop app are told apart", () => {
+        const matches = (id: string, ua: string) =>
+            (getAiApp(id)?.matchers ?? []).some(
+                (m) =>
+                    m.userAgent !== undefined &&
+                    new RegExp(m.userAgent, "i").test(ua)
+            );
+        // Seen from agy 1.5.22.
+        const cli =
+            "antigravity/cli/1.5.22 (aidev_client; os_type=linux; arch=amd64)";
+        assert.ok(matches("antigravity-cli", cli));
+        assert.ok(!matches("antigravity-desktop", cli));
+        // Not seen yet: the desktop app is assumed to send this shape.
+        const desktop = "antigravity/1.11.5 linux/amd64";
+        assert.ok(matches("antigravity-desktop", desktop));
+        assert.ok(!matches("antigravity-cli", desktop));
     });
 
     test("gateway routing applies only when the client can reach it", () => {

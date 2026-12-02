@@ -189,7 +189,7 @@ export const AI_APP_CATALOG: readonly AiAppDefinition[] = [
                     "cloudcode-pa.googleapis.com",
                     "daily-cloudcode-pa.googleapis.com"
                 ],
-                userAgent: "antigravity[-_ ]?cli"
+                userAgent: "antigravity[-_ /]?cli\\b"
             }
         ]
     },
@@ -222,7 +222,10 @@ export const AI_APP_CATALOG: readonly AiAppDefinition[] = [
                     "cloudcode-pa.googleapis.com",
                     "daily-cloudcode-pa.googleapis.com"
                 ],
-                userAgent: "antigravity"
+                // The desktop app sends "antigravity/<version>". Requiring the
+                // digit keeps the CLI's "antigravity/cli/<version>" out, even
+                // in a policy that leaves the CLI out.
+                userAgent: "\\bantigravity/\\d"
             }
         ]
     },
@@ -397,52 +400,83 @@ export type AiRegexRule = {
     entityType: string;
     /** Whole matches equal to one of these (case-insensitive) are ignored. */
     allowedValues: string[];
-    /** "pii" for rules added from the PII Detection template. */
-    template?: "pii";
 };
 
-/** Rules added by the PII Detection template. Same patterns Bifrost uses. */
-export const AI_PII_TEMPLATE: readonly AiRegexRule[] = [
-    {
+export const AI_PII_TYPES = [
+    "EMAIL",
+    "PHONE_NUMBER",
+    "US_SSN",
+    "CREDIT_CARD",
+    "IP_ADDRESS"
+] as const;
+
+export type AiPiiType = (typeof AI_PII_TYPES)[number];
+
+/** A built-in PII detector a list turns on, with what to do on a match. */
+export type AiPiiDetector = {
+    type: AiPiiType;
+    action: AiGuardrailAction;
+    /** Replaces the detector's pattern; unset uses AI_PII_DEFINITIONS. */
+    pattern?: string;
+    /** Whole matches (case-insensitive) that are let through. */
+    allowedValues?: string[];
+};
+
+export type AiPiiDefinition = {
+    type: AiPiiType;
+    /** Rule name in the policy, the event log and block messages. */
+    name: string;
+    pattern: string;
+    flags: AiRegexFlags;
+    /**
+     * Extra check olm runs on each match. "card" keeps only numbers that
+     * start like a card network's and pass the Luhn checksum.
+     */
+    validate?: "card";
+};
+
+/**
+ * The built-in PII detectors. Lists store only which are on and their action;
+ * the patterns live here and are sent to olm as regex rules, so they can be
+ * improved without a client release.
+ */
+export const AI_PII_DEFINITIONS: Record<AiPiiType, AiPiiDefinition> = {
+    EMAIL: {
+        type: "EMAIL",
         name: "Email address",
-        entityType: "EMAIL",
         flags: "i",
         pattern: "\\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\\.[A-Z]{2,}\\b"
     },
-    {
+    PHONE_NUMBER: {
+        type: "PHONE_NUMBER",
         name: "US phone number",
-        entityType: "PHONE_NUMBER",
         flags: "",
         pattern:
             "\\b(?:\\+?1[-.\\s]?)?(?:\\(?\\d{3}\\)?[-.\\s]?)\\d{3}[-.\\s]?\\d{4}\\b"
     },
-    {
+    US_SSN: {
+        type: "US_SSN",
         name: "US Social Security Number",
-        entityType: "US_SSN",
         flags: "",
         pattern: "\\b\\d{3}-\\d{2}-\\d{4}\\b"
     },
-    {
-        name: "Credit card-like number",
-        entityType: "CREDIT_CARD",
+    CREDIT_CARD: {
+        type: "CREDIT_CARD",
+        name: "Credit card number",
         flags: "",
-        pattern: "\\b(?:\\d[ -]?){13,19}\\b"
+        // Separators only between digits, so a redaction keeps the space
+        // after the number.
+        pattern: "\\b\\d(?:[ -]?\\d){12,18}\\b",
+        validate: "card"
     },
-    {
+    IP_ADDRESS: {
+        type: "IP_ADDRESS",
         name: "IPv4 address",
-        entityType: "IP_ADDRESS",
         flags: "",
         pattern:
             "\\b(?:25[0-5]|2[0-4]\\d|1\\d\\d|[1-9]?\\d)(?:\\.(?:25[0-5]|2[0-4]\\d|1\\d\\d|[1-9]?\\d)){3}\\b"
     }
-].map((rule) => ({
-    ...rule,
-    flags: rule.flags as AiRegexFlags,
-    action: "redact" as const,
-    redactionStrategy: "replace" as const,
-    allowedValues: [],
-    template: "pii" as const
-}));
+};
 
 const ACTION_RANK: Record<AiGuardrailAction, number> = {
     detect: 0,
