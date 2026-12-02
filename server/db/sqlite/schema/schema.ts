@@ -1972,6 +1972,9 @@ export const aiBudgets = sqliteTable(
         roleId: integer("roleId").references(() => roles.roleId, {
             onDelete: "cascade"
         }),
+        userId: text("userId").references(() => users.userId, {
+            onDelete: "cascade"
+        }),
         virtualApiKeyId: text("virtualApiKeyId").references(
             () => virtualApiKeys.virtualApiKeyId,
             { onDelete: "cascade" }
@@ -2009,6 +2012,7 @@ export const aiBudgets = sqliteTable(
             t.period
         ),
         unique("ai_budget_role_uniq").on(t.roleId, t.unit, t.period),
+        unique("ai_budget_user_uniq").on(t.userId, t.unit, t.period),
         unique("ai_budget_virtual_api_key_uniq").on(
             t.virtualApiKeyId,
             t.unit,
