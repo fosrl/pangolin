@@ -1,6 +1,7 @@
 "use client";
 
 import ConfirmDeleteDialog from "@app/components/ConfirmDeleteDialog";
+import CreateIdpCredenza from "@app/components/idp/CreateIdpCredenza";
 import {
     Credenza,
     CredenzaBody,
@@ -44,7 +45,7 @@ import { useQuery } from "@tanstack/react-query";
 import { ArrowRight, ArrowUpDown, MoreHorizontal } from "lucide-react";
 import { useTranslations } from "next-intl";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { useMemo, useState } from "react";
 import { useDebounce } from "use-debounce";
 
@@ -144,6 +145,10 @@ export default function IdpTable({ idps, orgId }: Props) {
     // Set when delete is clicked on an IdP other orgs still use.
     const [sharedDeleteIdp, setSharedDeleteIdp] = useState<IdpRow | null>(null);
     const [importDialogOpen, setImportDialogOpen] = useState(false);
+    // `?create=1` (the old create page and the command palette) opens the dialog
+    const [createOpen, setCreateOpen] = useState(
+        useSearchParams().get("create") === "1"
+    );
     const [importSearchQuery, setImportSearchQuery] = useState("");
     const [importSubmitting, setImportSubmitting] = useState(false);
     const [debouncedImportSearch] = useDebounce(importSearchQuery, 150);
@@ -560,6 +565,12 @@ export default function IdpTable({ idps, orgId }: Props) {
                 </CredenzaContent>
             </Credenza>
 
+            <CreateIdpCredenza
+                orgId={orgId}
+                open={createOpen}
+                setOpen={setCreateOpen}
+            />
+
             <IdpDataTable
                 columns={columns}
                 data={idps}
@@ -568,7 +579,7 @@ export default function IdpTable({ idps, orgId }: Props) {
                     {
                         label: t("idpAddActionCreateNew"),
                         onSelect: () => {
-                            router.push(`/${orgId}/settings/idp/create`);
+                            setCreateOpen(true);
                         }
                     },
                     {

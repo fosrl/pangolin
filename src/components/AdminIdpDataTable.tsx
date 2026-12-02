@@ -2,7 +2,6 @@
 
 import { ColumnDef } from "@tanstack/react-table";
 import { DataTable } from "@app/components/ui/data-table";
-import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 
 interface DataTableProps<TData, TValue> {
@@ -10,15 +9,16 @@ interface DataTableProps<TData, TValue> {
     data: TData[];
     onRefresh?: () => void;
     isRefreshing?: boolean;
+    onAdd: () => void;
 }
 
 export function IdpDataTable<TData, TValue>({
     columns,
     data,
     onRefresh,
-    isRefreshing
+    isRefreshing,
+    onAdd
 }: DataTableProps<TData, TValue>) {
-    const router = useRouter();
     const t = useTranslations();
 
     return (
@@ -30,9 +30,7 @@ export function IdpDataTable<TData, TValue>({
             searchPlaceholder={t("idpSearch")}
             searchColumn="name"
             addButtonText={t("idpAdd")}
-            onAdd={() => {
-                router.push("/admin/idp/create");
-            }}
+            onAdd={onAdd}
             onRefresh={onRefresh}
             isRefreshing={isRefreshing}
             enableColumnVisibility={true}

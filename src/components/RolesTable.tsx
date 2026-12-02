@@ -94,7 +94,8 @@ export default function UsersTable({
         {
             accessorKey: "description",
             friendlyName: t("description"),
-            header: () => <span className="p-3">{t("description")}</span>
+            header: () => <span className="p-3">{t("description")}</span>,
+            cell: ({ row }) => row.original.description?.trim() || "-"
         },
         // {
         //     id: "actions",
