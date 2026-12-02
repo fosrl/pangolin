@@ -1667,6 +1667,7 @@
     "aiClientConfigDescriptionCodex": "Strumento di coding agente di OpenAI per il terminale.",
     "aiClientConfigDescriptionOpencode": "Agente di coding open source per il terminale.",
     "aiClientConfigDescriptionGemini": "Lo strumento di codifica agentica di Google per il terminale.",
+    "aiClientConfigDescriptionAntigravity": "Google's Antigravity agent for the terminal, replacing Gemini CLI.",
     "aiClientConfigSetup": "Impostazione",
     "aiClientConfigTabCli": "Automatico (CLI)",
     "aiClientConfigTabManual": "Configurazione Manuale",
