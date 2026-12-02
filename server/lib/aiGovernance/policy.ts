@@ -55,7 +55,7 @@ export type AiPolicyApp = {
 /** What the regulation side decided for a regulated app. */
 export type RegulatedApp = Omit<AiPolicyApp, "id" | "name" | "matchers">;
 
-/** The fields of an AI app list the policy depends on. */
+/** The fields of an AI Governance the policy depends on. */
 export type PolicyList = {
     aiAppListId: number;
     mode: string;

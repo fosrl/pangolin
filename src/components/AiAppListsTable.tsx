@@ -1,6 +1,7 @@
 "use client";
 
 import ConfirmDeleteDialog from "@app/components/ConfirmDeleteDialog";
+import CreateAiAppListCredenza from "@app/components/CreateAiAppListCredenza";
 import { Timestamp } from "@app/components/Timestamp";
 import { Badge } from "@app/components/ui/badge";
 import { Button } from "@app/components/ui/button";
@@ -39,8 +40,8 @@ export default function AiAppListsTable({
     const api = createApiClient(useEnvContext());
     const [selected, setSelected] = useState<AiAppListSummary | null>(null);
     const [isDeleteOpen, setIsDeleteOpen] = useState(false);
+    const [isCreateOpen, setIsCreateOpen] = useState(false);
     const [isRefreshing, startRefresh] = useTransition();
-    const [, startNavigation] = useTransition();
 
     async function deleteList(list: AiAppListSummary) {
         try {
@@ -241,6 +242,12 @@ export default function AiAppListsTable({
                 />
             )}
 
+            <CreateAiAppListCredenza
+                orgId={orgId}
+                open={isCreateOpen}
+                setOpen={setIsCreateOpen}
+            />
+
             <DataTable
                 columns={columns}
                 data={lists}
@@ -249,11 +256,7 @@ export default function AiAppListsTable({
                 searchPlaceholder={t("aiAppListsSearch")}
                 searchColumn="name"
                 addButtonText={t("aiAppListAdd")}
-                onAdd={() =>
-                    startNavigation(() =>
-                        router.push(`/${orgId}/settings/ai-app-lists/create`)
-                    )
-                }
+                onAdd={() => setIsCreateOpen(true)}
                 onRefresh={() => startRefresh(() => router.refresh())}
                 isRefreshing={isRefreshing}
                 enableColumnVisibility={true}

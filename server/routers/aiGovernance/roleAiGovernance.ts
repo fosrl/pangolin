@@ -36,7 +36,7 @@ registry.registerPath({
     method: "get",
     path: "/role/{roleId}/ai-governance",
     description:
-        "Get the AI app governance applied to a role's members: whether it is on, whether regulated apps need approval, and the AI app lists it uses.",
+        "Get the AI app governance applied to a role's members: whether it is on, whether regulated apps need approval, and the AI Governances it uses.",
     tags: [OpenAPITags.Role],
     request: { params: roleParamsSchema },
     responses: { 200: { description: "Successful response" } }
@@ -131,7 +131,7 @@ export async function updateRoleAiGovernance(
             return next(
                 createHttpError(
                     HttpCode.BAD_REQUEST,
-                    "One or more AI app lists do not exist in this organization"
+                    "One or more AI Governances do not exist in this organization"
                 )
             );
         }

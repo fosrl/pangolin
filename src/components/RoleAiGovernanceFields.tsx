@@ -42,7 +42,7 @@ export async function saveRoleAiGovernance(
     await api.post(`/role/${roleId}/ai-governance`, values);
 }
 
-/** Section description with a link out to the org's AI app lists. */
+/** Section description with a link out to the org's AI Governances. */
 export function RoleAiGovernanceDescription({ orgId }: { orgId: string }) {
     const t = useTranslations();
     return (

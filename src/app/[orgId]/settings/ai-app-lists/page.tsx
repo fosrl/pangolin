@@ -9,7 +9,7 @@ import type { Metadata } from "next";
 import { getTranslations } from "next-intl/server";
 
 export const metadata: Metadata = {
-    title: "AI App Lists"
+    title: "AI Governances"
 };
 
 export const dynamic = "force-dynamic";

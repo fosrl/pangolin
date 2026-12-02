@@ -57,6 +57,7 @@ export function HorizontalTabs({
             .replace("{clientId}", params.clientId as string)
             .replace("{apiKeyId}", params.apiKeyId as string)
             .replace("{providerId}", params.providerId as string)
+            .replace("{listId}", params.listId as string)
             .replace("{remoteExitNodeId}", params.remoteExitNodeId as string);
     }
 

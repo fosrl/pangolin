@@ -140,7 +140,7 @@ export default async function Layout({ children, params }) {
 Notes:
 
 - `href`s use placeholders (`{orgId}`, `{niceId}`, `{resourceId}`,
-  `{clientId}`, `{userId}`, `{domainId}`, `{apiKeyId}`, `{providerId}`,
+  `{clientId}`, `{userId}`, `{domainId}`, `{apiKeyId}`, `{providerId}`, `{listId}`,
   `{remoteExitNodeId}`) that `HorizontalTabs` fills in from route params. If you
   add a new param name, add it to `hydrateHref` in
   `src/components/HorizontalTabs.tsx`.

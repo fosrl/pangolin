@@ -121,7 +121,7 @@ export function parseListPii(
     }
 }
 
-/** Ids of the AI app lists each of these roles selects. */
+/** Ids of the AI Governances each of these roles selects. */
 export async function getListIdsForRoles(
     roleIds: number[],
     trx: Transaction | typeof db = db

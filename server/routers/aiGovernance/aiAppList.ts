@@ -218,7 +218,7 @@ registry.registerPath({
     method: "get",
     path: "/org/{orgId}/ai-app-lists",
     description:
-        "List the AI app lists (block and regulate) of an organization.",
+        "List the AI Governances (block and regulate) of an organization.",
     tags: [OpenAPITags.Org],
     request: { params: orgParamsSchema },
     responses: { 200: { description: "Successful response" } }
@@ -265,7 +265,7 @@ export async function listAiAppLists(
             },
             success: true,
             error: false,
-            message: "AI app lists retrieved successfully",
+            message: "AI Governances retrieved successfully",
             status: HttpCode.OK
         });
     } catch (error) {
@@ -279,7 +279,7 @@ export async function listAiAppLists(
 registry.registerPath({
     method: "get",
     path: "/org/{orgId}/ai-app-list/{listId}",
-    description: "Get an AI app list, including its guardrail rules.",
+    description: "Get an AI Governance, including its guardrail rules.",
     tags: [OpenAPITags.Org],
     request: { params: listParamsSchema },
     responses: { 200: { description: "Successful response" } }
@@ -300,7 +300,7 @@ export async function getAiAppList(
         const list = await findList(orgId, listId);
         if (!list) {
             return next(
-                createHttpError(HttpCode.NOT_FOUND, "AI app list not found")
+                createHttpError(HttpCode.NOT_FOUND, "AI Governance not found")
             );
         }
 
@@ -308,7 +308,7 @@ export async function getAiAppList(
             data: await toDetail(list),
             success: true,
             error: false,
-            message: "AI app list retrieved successfully",
+            message: "AI Governance retrieved successfully",
             status: HttpCode.OK
         });
     } catch (error) {
@@ -323,7 +323,7 @@ registry.registerPath({
     method: "put",
     path: "/org/{orgId}/ai-app-list",
     description:
-        "Create an AI app list. mode (block or regulate) can't be changed later. Guardrails and routing only apply to regulate lists. Regulate lists need a license or subscription, and some apps can only be blocked.",
+        "Create an AI Governance. mode (block or regulate) can't be changed later. Guardrails and routing only apply to regulate lists. Regulate lists need a license or subscription, and some apps can only be blocked.",
     tags: [OpenAPITags.Org],
     request: {
         params: orgParamsSchema,
@@ -372,7 +372,7 @@ export async function createAiAppList(
             data: await toDetail(list),
             success: true,
             error: false,
-            message: "AI app list created successfully",
+            message: "AI Governance created successfully",
             status: HttpCode.CREATED
         });
     } catch (error) {
@@ -387,7 +387,7 @@ registry.registerPath({
     method: "post",
     path: "/org/{orgId}/ai-app-list/{listId}",
     description:
-        "Update an AI app list. Its mode can't be changed. Guardrails and routing are ignored on block lists.",
+        "Update an AI Governance. Its mode can't be changed. Guardrails and routing are ignored on block lists.",
     tags: [OpenAPITags.Org],
     request: {
         params: listParamsSchema,
@@ -417,7 +417,7 @@ export async function updateAiAppList(
         const existing = await findList(orgId, listId);
         if (!existing) {
             return next(
-                createHttpError(HttpCode.NOT_FOUND, "AI app list not found")
+                createHttpError(HttpCode.NOT_FOUND, "AI Governance not found")
             );
         }
 
@@ -438,7 +438,7 @@ export async function updateAiAppList(
             .returning();
         if (!list) {
             return next(
-                createHttpError(HttpCode.NOT_FOUND, "AI app list not found")
+                createHttpError(HttpCode.NOT_FOUND, "AI Governance not found")
             );
         }
 
@@ -453,7 +453,7 @@ export async function updateAiAppList(
             data: await toDetail(list),
             success: true,
             error: false,
-            message: "AI app list updated successfully",
+            message: "AI Governance updated successfully",
             status: HttpCode.OK
         });
     } catch (error) {
@@ -467,7 +467,7 @@ export async function updateAiAppList(
 registry.registerPath({
     method: "delete",
     path: "/org/{orgId}/ai-app-list/{listId}",
-    description: "Delete an AI app list.",
+    description: "Delete an AI Governance.",
     tags: [OpenAPITags.Org],
     request: { params: listParamsSchema },
     responses: { 200: { description: "Successful response" } }
@@ -500,7 +500,7 @@ export async function deleteAiAppList(
 
         if (deleted.length === 0) {
             return next(
-                createHttpError(HttpCode.NOT_FOUND, "AI app list not found")
+                createHttpError(HttpCode.NOT_FOUND, "AI Governance not found")
             );
         }
 
@@ -510,7 +510,7 @@ export async function deleteAiAppList(
             data: null,
             success: true,
             error: false,
-            message: "AI app list deleted successfully",
+            message: "AI Governance deleted successfully",
             status: HttpCode.OK
         });
     } catch (error) {
