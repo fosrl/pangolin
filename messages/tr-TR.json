@@ -1667,6 +1667,7 @@
     "aiClientConfigDescriptionCodex": "OpenAI'nin terminal için aracılık kodlama aracı.",
     "aiClientConfigDescriptionOpencode": "Açık kaynak terminal kodlama aracı.",
     "aiClientConfigDescriptionGemini": "Google'un terminal için agentik kodlama aracı.",
+    "aiClientConfigDescriptionAntigravity": "Google's Antigravity agent for the terminal, replacing Gemini CLI.",
     "aiClientConfigSetup": "Kurulum",
     "aiClientConfigTabCli": "Otomatik (CLI)",
     "aiClientConfigTabManual": "Manuel Yapılandırma",
