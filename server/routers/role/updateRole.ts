@@ -1,7 +1,8 @@
 import { Request, Response, NextFunction } from "express";
 import { z } from "zod";
 import { db, type Role } from "@server/db";
-import { roleActions, roles } from "@server/db";
+import { idpOrg, roleActions, roles } from "@server/db";
+import { renameRoleInRoleMapping } from "@app/lib/idpRoleMapping";
 import { and, eq } from "drizzle-orm";
 import { ActionsEnum } from "@server/auth/actions";
 import response from "@server/lib/response";
@@ -176,6 +177,17 @@ export async function updateRole(
                 return null;
             }
 
+            // IdP role mappings refer to roles by name: keep them matching
+            const newName = updateData.name;
+            if (typeof newName === "string" && newName !== role[0].name) {
+                await renameRoleInIdpMappings(
+                    trx,
+                    orgId,
+                    role[0].name,
+                    newName
+                );
+            }
+
             if (allowSsh === true) {
                 const existing = await trx
                     .select()
@@ -239,5 +251,52 @@ export async function updateRole(
         return next(
             createHttpError(HttpCode.INTERNAL_SERVER_ERROR, "An error occurred")
         );
+    }
+}
+
+/**
+ * Renames a role in the role mappings of the org's IdPs (org IdPs and global
+ * IdP policies), JIT and sync. Global IdP default mappings apply to every org,
+ * so they keep the name; raw expressions are left as written.
+ */
+async function renameRoleInIdpMappings(
+    trx: Parameters<Parameters<typeof db.transaction>[0]>[0],
+    orgId: string,
+    oldName: string,
+    newName: string
+) {
+    const policies = await trx
+        .select({
+            idpId: idpOrg.idpId,
+            roleMapping: idpOrg.roleMapping,
+            syncRoleMapping: idpOrg.syncRoleMapping
+        })
+        .from(idpOrg)
+        .where(eq(idpOrg.orgId, orgId));
+
+    for (const policy of policies) {
+        const roleMapping = renameRoleInRoleMapping(
+            policy.roleMapping,
+            oldName,
+            newName
+        );
+        const syncRoleMapping = renameRoleInRoleMapping(
+            policy.syncRoleMapping,
+            oldName,
+            newName
+        );
+        if (roleMapping === null && syncRoleMapping === null) {
+            continue;
+        }
+
+        await trx
+            .update(idpOrg)
+            .set({
+                ...(roleMapping !== null ? { roleMapping } : {}),
+                ...(syncRoleMapping !== null ? { syncRoleMapping } : {})
+            })
+            .where(
+                and(eq(idpOrg.idpId, policy.idpId), eq(idpOrg.orgId, orgId))
+            );
     }
 }

@@ -324,3 +324,51 @@ export function extractReturnedRoleNames(expression: string): string[] {
 
     return dedupeNonEmpty(names);
 }
+
+/**
+ * Renames a role in a stored role mapping, so it keeps matching after the role
+ * is renamed. Fixed roles and mapping builder rules are rewritten and
+ * recompiled; raw expressions are left as they are. Returns the new stored
+ * value, or `null` when nothing changed.
+ */
+export function renameRoleInRoleMapping(
+    stored: string | null | undefined,
+    oldName: string,
+    newName: string
+): string | null {
+    if (!stored?.trim() || oldName === newName) {
+        return null;
+    }
+
+    const config = detectRoleMappingConfig(stored);
+    const rename = (names: string[]) =>
+        names.map((name) => (name === oldName ? newName : name));
+
+    let renamed: RoleMappingConfig;
+    if (config.mode === "fixedRoles") {
+        if (!config.fixedRoleNames.includes(oldName)) {
+            return null;
+        }
+        renamed = { ...config, fixedRoleNames: rename(config.fixedRoleNames) };
+    } else if (config.mode === "mappingBuilder") {
+        const rules = config.mappingBuilder.rules;
+        if (!rules.some((rule) => rule.roleNames.includes(oldName))) {
+            return null;
+        }
+        renamed = {
+            ...config,
+            mappingBuilder: {
+                ...config.mappingBuilder,
+                rules: rules.map((rule) => ({
+                    ...rule,
+                    roleNames: rename(rule.roleNames)
+                }))
+            }
+        };
+    } else {
+        return null;
+    }
+
+    const compiled = compileRoleMappingExpression(renamed);
+    return compiled && compiled !== stored.trim() ? compiled : null;
+}
