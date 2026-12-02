@@ -1667,6 +1667,7 @@
     "aiClientConfigDescriptionCodex": "OpenAI 的终端代理编码工具。",
     "aiClientConfigDescriptionOpencode": "开源终端编码代理。",
     "aiClientConfigDescriptionGemini": "Google的终端代理编码工具。",
+    "aiClientConfigDescriptionAntigravity": "Google's Antigravity agent for the terminal, replacing Gemini CLI.",
     "aiClientConfigSetup": "设置",
     "aiClientConfigTabCli": "自动 (CLI)",
     "aiClientConfigTabManual": "手动配置",
