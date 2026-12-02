@@ -1667,6 +1667,7 @@
     "aiClientConfigDescriptionCodex": "OpenAI의 터미널 에이전트 코딩 도구입니다.",
     "aiClientConfigDescriptionOpencode": "오픈 소스 터미널 코딩 에이전트.",
     "aiClientConfigDescriptionGemini": "터미널용 구글의 에이전시 코딩 도구.",
+    "aiClientConfigDescriptionAntigravity": "Google's Antigravity agent for the terminal, replacing Gemini CLI.",
     "aiClientConfigSetup": "설정",
     "aiClientConfigTabCli": "자동 (CLI)",
     "aiClientConfigTabManual": "수동 구성",
