@@ -1739,8 +1739,9 @@ export const userIdpClaims = sqliteTable("userIdpClaims", {
 // Single-use links that let someone else run a test login for an admin
 export const idpTestLinks = sqliteTable("idpTestLinks", {
     linkId: text("linkId").primaryKey(),
-    // sha256 of the token in the link
-    tokenHash: text("tokenHash").notNull().unique(),
+    // encrypted secret of the link (the link's token is `<linkId>_<secret>`),
+    // kept so admins can copy the link again while it's pending
+    secret: text("secret").notNull(),
     idpId: integer("idpId")
         .notNull()
         .references(() => idp.idpId, { onDelete: "cascade" }),

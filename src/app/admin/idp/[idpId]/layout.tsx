@@ -1,5 +1,9 @@
 import { HorizontalTabs, TabItem } from "@app/components/HorizontalTabs";
 import IdpInfoCard from "@app/components/IdpInfoCard";
+import {
+    IdpPaywallBanner,
+    IdpPaywallFieldset
+} from "@app/components/idp/IdpPaywall";
 import SettingsSectionTitle from "@app/components/SettingsSectionTitle";
 import type { IdpDetails } from "@app/contexts/idpContext";
 import { internal } from "@app/lib/api";
@@ -55,8 +59,12 @@ export default async function SettingsLayout(props: SettingsLayoutProps) {
             />
 
             <div className="space-y-4">
+                <IdpPaywallBanner />
                 <IdpInfoCard />
-                <HorizontalTabs items={navItems}>{children}</HorizontalTabs>
+                {/* tabs stay clickable so every paid setting can be seen */}
+                <HorizontalTabs items={navItems}>
+                    <IdpPaywallFieldset>{children}</IdpPaywallFieldset>
+                </HorizontalTabs>
             </div>
         </IdpProvider>
     );

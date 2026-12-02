@@ -11,7 +11,6 @@ import {
     CredenzaTitle
 } from "@app/components/Credenza";
 import { OidcIdpProviderTypeSelect } from "@app/components/idp/OidcIdpProviderTypeSelect";
-import { PaidFeaturesAlert } from "@app/components/PaidFeaturesAlert";
 import { Button } from "@app/components/ui/button";
 import {
     Form,
@@ -24,12 +23,10 @@ import {
 } from "@app/components/ui/form";
 import { Input } from "@app/components/ui/input";
 import { useEnvContext } from "@app/hooks/useEnvContext";
-import { usePaidStatus } from "@app/hooks/usePaidStatus";
 import { toast } from "@app/hooks/useToast";
 import { createApiClient, formatAxiosError } from "@app/lib/api";
 import type { IdpOidcProviderType } from "@app/lib/idp/oidcIdpProviderDefaults";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { tierMatrix } from "@server/lib/billing/tierMatrix";
 import type { AxiosResponse } from "axios";
 import { useTranslations } from "next-intl";
 import { useRouter } from "next/navigation";
@@ -59,9 +56,6 @@ export default function CreateIdpCredenza({
     const router = useRouter();
     const api = createApiClient(useEnvContext());
     const [loading, startTransition] = useTransition();
-    const { isPaidUser } = usePaidStatus();
-    // org IdPs are a paid feature
-    const paywalled = !!orgId && !isPaidUser(tierMatrix.orgOidc);
 
     const schema = z.object({
         name: z.string().min(2, { message: t("nameMin", { len: 2 }) }),
@@ -124,7 +118,6 @@ export default function CreateIdpCredenza({
                     </CredenzaDescription>
                 </CredenzaHeader>
                 <CredenzaBody>
-                    {orgId && <PaidFeaturesAlert tiers={tierMatrix.orgOidc} />}
                     <Form {...form}>
                         <form
                             id={FORM_ID}
@@ -164,7 +157,7 @@ export default function CreateIdpCredenza({
                         type="submit"
                         form={FORM_ID}
                         loading={loading}
-                        disabled={loading || paywalled}
+                        disabled={loading}
                     >
                         {t("idpCreateSubmit")}
                     </Button>

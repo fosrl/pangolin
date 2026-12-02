@@ -124,6 +124,7 @@ export default function IdpMappingPlayground({
                     <Input
                         id={`${id}-org`}
                         className="font-mono"
+                        placeholder={t("idpPlaygroundOrgMappingPlaceholder")}
                         value={orgMapping}
                         onChange={(e) => setOrgMapping(e.target.value)}
                     />
@@ -158,6 +159,7 @@ export default function IdpMappingPlayground({
                 <Input
                     id={`${id}-role`}
                     className="font-mono"
+                    placeholder={t("idpPlaygroundRoleMappingPlaceholder")}
                     value={roleMapping}
                     onChange={(e) => setRoleMapping(e.target.value)}
                 />

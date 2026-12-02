@@ -5,8 +5,7 @@ import {
 import { db, idpTestLinks, users, type IdpTestLink } from "@server/db";
 import config from "@server/lib/config";
 import { decrypt, encrypt } from "@server/lib/crypto";
-import { encodeHexLowerCase } from "@oslojs/encoding";
-import { sha256 } from "@oslojs/crypto/sha2";
+import { timingSafeEqual } from "node:crypto";
 import { and, desc, eq, isNotNull, isNull, lt } from "drizzle-orm";
 import logger from "@server/logger";
 import type { OidcTestResult } from "./previewIdpLogin";
@@ -14,7 +13,11 @@ import type { OidcTestResult } from "./previewIdpLogin";
 /**
  * Single-use links an admin sends to someone so they run a test login: the
  * result (their claims and what the policies would do) goes to the admins of
- * the IdP, not to them. The token is only shown once; we keep its hash.
+ * the IdP, not to them.
+ *
+ * The link's token is `<linkId>_<secret>`. The secret is stored encrypted, not
+ * hashed, so admins can copy a pending link again: a link only runs a dry-run
+ * login whose result goes to the admins, so it grants nothing if it leaks.
  */
 
 /** How long a link can be used after it's created. */
@@ -36,10 +39,32 @@ export type TestLinkSummary = {
     expiresAt: number;
     completedAt: number | null;
     status: TestLinkStatus;
+    /** The link to send, while it's pending (`null` once used or expired). */
+    url: string | null;
 };
 
-function hashToken(token: string): string {
-    return encodeHexLowerCase(sha256(new TextEncoder().encode(token)));
+const TOKEN_SEPARATOR = "_";
+
+function serverSecret(): string {
+    return config.getRawConfig().server.secret!;
+}
+
+/** The public URL of a link, the page the tester opens. */
+export function testLinkUrl(idpId: number, token: string): string {
+    return new URL(
+        `/auth/idp/${idpId}/test/${token}`,
+        config.getRawConfig().app.dashboard_url!
+    ).toString();
+}
+
+function linkToken(link: Pick<IdpTestLink, "linkId" | "secret">): string {
+    return `${link.linkId}${TOKEN_SEPARATOR}${decrypt(link.secret, serverSecret())}`;
+}
+
+function secretsMatch(a: string, b: string): boolean {
+    const x = Buffer.from(a);
+    const y = Buffer.from(b);
+    return x.length === y.length && timingSafeEqual(x, y);
 }
 
 export function testLinkStatus(
@@ -70,14 +95,15 @@ export async function createTestLink({
     createdBy: string;
     label: string | null;
 }): Promise<{ linkId: string; token: string; expiresAt: number }> {
-    const token = generateIdFromEntropySize(25);
+    const secret = generateIdFromEntropySize(25);
     const linkId = generateId(15);
+    const token = `${linkId}${TOKEN_SEPARATOR}${secret}`;
     const now = Date.now();
     const expiresAt = now + TEST_LINK_TTL_MS;
 
     await db.insert(idpTestLinks).values({
         linkId,
-        tokenHash: hashToken(token),
+        secret: encrypt(secret, serverSecret()),
         idpId,
         orgId,
         createdBy,
@@ -93,17 +119,24 @@ export async function findTestLinkByToken(
     idpId: number,
     token: string
 ): Promise<IdpTestLink | null> {
+    const separatorIndex = token.indexOf(TOKEN_SEPARATOR);
+    if (separatorIndex <= 0) {
+        return null;
+    }
+    const linkId = token.slice(0, separatorIndex);
+    const secret = token.slice(separatorIndex + 1);
+
     const [link] = await db
         .select()
         .from(idpTestLinks)
         .where(
-            and(
-                eq(idpTestLinks.tokenHash, hashToken(token)),
-                eq(idpTestLinks.idpId, idpId)
-            )
+            and(eq(idpTestLinks.linkId, linkId), eq(idpTestLinks.idpId, idpId))
         )
         .limit(1);
-    return link ?? null;
+    if (!link || !secretsMatch(decrypt(link.secret, serverSecret()), secret)) {
+        return null;
+    }
+    return link;
 }
 
 export async function getTestLink(linkId: string): Promise<IdpTestLink | null> {
@@ -127,10 +160,7 @@ export async function completeTestLink(
         .update(idpTestLinks)
         .set({
             completedAt: Date.now(),
-            result: encrypt(
-                JSON.stringify(result),
-                config.getRawConfig().server.secret!
-            )
+            result: encrypt(JSON.stringify(result), serverSecret())
         })
         .where(
             and(
@@ -159,16 +189,24 @@ export async function listTestLinks(
         .orderBy(desc(idpTestLinks.createdAt));
 
     const now = Date.now();
-    return rows.map(({ link, creatorName, creatorEmail, creatorUsername }) => ({
-        linkId: link.linkId,
-        label: link.label,
-        createdBy: link.createdBy,
-        createdByName: creatorName ?? creatorEmail ?? creatorUsername ?? null,
-        createdAt: link.createdAt,
-        expiresAt: link.expiresAt,
-        completedAt: link.completedAt,
-        status: testLinkStatus(link, now)
-    }));
+    return rows.map(({ link, creatorName, creatorEmail, creatorUsername }) => {
+        const status = testLinkStatus(link, now);
+        return {
+            linkId: link.linkId,
+            label: link.label,
+            createdBy: link.createdBy,
+            createdByName:
+                creatorName ?? creatorEmail ?? creatorUsername ?? null,
+            createdAt: link.createdAt,
+            expiresAt: link.expiresAt,
+            completedAt: link.completedAt,
+            status,
+            url:
+                status === "pending"
+                    ? testLinkUrl(idpId, linkToken(link))
+                    : null
+        };
+    });
 }
 
 /** The most recently completed link of this IdP and scope, with its result. */
@@ -194,7 +232,7 @@ export async function getLatestCompletedTestLink(
     return {
         link,
         result: JSON.parse(
-            decrypt(link.result, config.getRawConfig().server.secret!)
+            decrypt(link.result, serverSecret())
         ) as OidcTestResult
     };
 }

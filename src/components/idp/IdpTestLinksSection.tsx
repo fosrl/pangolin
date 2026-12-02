@@ -42,7 +42,7 @@ import type {
     ListIdpTestLinksResponse
 } from "@server/routers/idp";
 import { AxiosResponse } from "axios";
-import { ExternalLink } from "lucide-react";
+import { Check, Copy, ExternalLink } from "lucide-react";
 import { useTranslations } from "next-intl";
 import {
     useCallback,
@@ -106,6 +106,7 @@ export default function IdpTestLinksSection({
     const [creating, setCreating] = useState(false);
     const [createdUrl, setCreatedUrl] = useState<string | null>(null);
     const [busyLinkId, setBusyLinkId] = useState<string | null>(null);
+    const [copiedLinkId, setCopiedLinkId] = useState<string | null>(null);
 
     const formSchema = z.object({
         label: z
@@ -241,6 +242,25 @@ export default function IdpTestLinksSection({
         }
     }
 
+    async function copyLink(link: IdpTestLinkListItem) {
+        if (!link.url) {
+            return;
+        }
+        try {
+            await navigator.clipboard.writeText(link.url);
+            setCopiedLinkId(link.linkId);
+            setTimeout(
+                () =>
+                    setCopiedLinkId((current) =>
+                        current === link.linkId ? null : current
+                    ),
+                2000
+            );
+        } catch {
+            // clipboard failures stay silent, like CopyToClipboard
+        }
+    }
+
     async function viewResult(link: IdpTestLinkListItem) {
         setBusyLinkId(link.linkId);
         try {
@@ -355,7 +375,7 @@ export default function IdpTestLinksSection({
                             <TableHeader>
                                 <TableRow>
                                     <TableHead className="px-3">
-                                        {t("idpTestLinkLabel")}
+                                        {t("idpTestLinkLabelColumn")}
                                     </TableHead>
                                     <TableHead className="px-3">
                                         {t("idpTestLinkCreatedBy")}
@@ -412,6 +432,30 @@ export default function IdpTestLinksSection({
                                         </TableCell>
                                         <TableCell className="px-3">
                                             <div className="flex justify-end gap-2">
+                                                {link.url && (
+                                                    <Button
+                                                        variant="outline"
+                                                        size="sm"
+                                                        onClick={() =>
+                                                            copyLink(link)
+                                                        }
+                                                    >
+                                                        {copiedLinkId ===
+                                                        link.linkId ? (
+                                                            <Check className="mr-2 h-4 w-4 text-green-500" />
+                                                        ) : (
+                                                            <Copy className="mr-2 h-4 w-4" />
+                                                        )}
+                                                        {copiedLinkId ===
+                                                        link.linkId
+                                                            ? t(
+                                                                  "idpTestLinkCopied"
+                                                              )
+                                                            : t(
+                                                                  "idpTestLinkCopy"
+                                                              )}
+                                                    </Button>
+                                                )}
                                                 {link.status ===
                                                     "completed" && (
                                                     <Button

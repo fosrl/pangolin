@@ -3,7 +3,6 @@ import {
     isOidcClientConfigured,
     OIDC_CLIENT_NOT_CONFIGURED_MESSAGE
 } from "@server/lib/idp/oidcClientDefaults";
-import config from "@server/lib/config";
 import {
     buildOidcAuthorizationUrl,
     OIDC_STATE_COOKIE_NAME,
@@ -18,6 +17,7 @@ import {
     getLatestCompletedTestLink,
     getScopedTestLink,
     listTestLinks,
+    testLinkUrl,
     testLinkStatus,
     type TestLinkStatus,
     type TestLinkSummary
@@ -63,7 +63,6 @@ export type IdpTestLinkListItem = TestLinkSummary & {
 
 export type CreateIdpTestLinkResponse = {
     linkId: string;
-    /** Only returned here: the token isn't stored. */
     url: string;
     expiresAt: number;
 };
@@ -139,10 +138,7 @@ export async function createIdpTestLink(
             label: body.data.label || null
         });
 
-        const url = new URL(
-            `/auth/idp/${idpId}/test/${token}`,
-            config.getRawConfig().app.dashboard_url!
-        ).toString();
+        const url = testLinkUrl(idpId, token);
 
         return response<CreateIdpTestLinkResponse>(res, {
             data: { linkId, url, expiresAt },

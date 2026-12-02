@@ -96,10 +96,10 @@ unauthenticated.post(
     remoteExitNode.quickStartRemoteExitNode
 );
 
+// no license/plan check: anyone can create an org IdP to see what it offers,
+// but configuring it (update/import) and signing in with it are paid
 authenticated.put(
     "/org/:orgId/idp/oidc",
-    verifyValidLicense,
-    verifyValidSubscription(tierMatrix.orgOidc),
     orgIdp.requireOrgIdentityProviderMode,
     verifyOrgAccess,
     verifyLimits,
@@ -248,9 +248,9 @@ authenticated.delete(
     orgIdp.unassociateOrgIdp
 );
 
+// no license check: an IdP created without the plan must still be viewable
 authenticated.get(
     "/org/:orgId/idp/:idpId",
-    verifyValidLicense,
     verifyOrgAccess,
     verifyIdpAccess,
     verifyUserHasAction(ActionsEnum.getIdp),

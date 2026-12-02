@@ -127,15 +127,11 @@ function OAuthSection() {
     const isOidc = variant === "oidc";
     // a new identifier changes every user's username: confirmed before saving
     const [pending, setPending] = useState<Values | null>(null);
-    // a new IdP has no secret yet (created from just a name and type)
-    const secretRequired = !config?.clientSecret;
-
     const schema = z.object({
         clientId: z.string().min(1, { message: t("idpClientIdRequired") }),
-        // empty keeps the saved secret
-        clientSecret: secretRequired
-            ? z.string().min(1, { message: t("idpClientSecretRequired") })
-            : z.string().optional(),
+        clientSecret: z
+            .string()
+            .min(1, { message: t("idpClientSecretRequired") }),
         tenantId:
             variant === "azure"
                 ? z.string().min(1, { message: t("idpTenantIdRequired") })
@@ -160,7 +156,8 @@ function OAuthSection() {
         resolver: zodResolver(schema),
         defaultValues: {
             clientId: config?.clientId ?? "",
-            clientSecret: "",
+            // the saved secret, masked (a new IdP has none yet)
+            clientSecret: config?.clientSecret ?? "",
             tenantId: azureTenantId(config?.authUrl),
             authUrl: config?.authUrl ?? "",
             tokenUrl: config?.tokenUrl ?? "",
@@ -173,7 +170,9 @@ function OAuthSection() {
 
     async function persist(values: Values) {
         const payload: Record<string, unknown> = { clientId: values.clientId };
-        if (values.clientSecret) payload.clientSecret = values.clientSecret;
+        if (values.clientSecret !== config?.clientSecret) {
+            payload.clientSecret = values.clientSecret;
+        }
         if (variant === "azure") {
             Object.assign(payload, azureUrls(values.tenantId ?? ""));
         } else if (isOidc) {
@@ -186,8 +185,7 @@ function OAuthSection() {
                 scopes: values.scopes
             });
         }
-        // the secret field goes back to "keep the saved one"
-        if (await save(payload)) form.reset({ ...values, clientSecret: "" });
+        if (await save(payload)) form.reset(values);
     }
 
     async function onSubmit(values: Values) {
@@ -243,11 +241,7 @@ function OAuthSection() {
                     name="clientSecret"
                     type="password"
                     label={t("idpClientSecret")}
-                    description={
-                        secretRequired
-                            ? descriptions.clientSecret
-                            : `${descriptions.clientSecret}. ${t("idpClientSecretKeepHint")}`
-                    }
+                    description={descriptions.clientSecret}
                 />
             </SettingsFormCell>
             {isOidc && (
