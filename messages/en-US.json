@@ -2874,6 +2874,8 @@
     "idpAzureClientSecretDescription2": "Azure App Registration Client Secret",
     "idpGoogleDescription": "Google OAuth2/OIDC provider",
     "idpAzureDescription": "Microsoft Azure OAuth2/OIDC provider",
+    "idpGoogleTypeDescription": "Integrates with Google for single sign-on, automatic user provisioning and group-based roles",
+    "idpAzureTypeDescription": "Integrates with Microsoft Entra ID for single sign-on, automatic user provisioning and group-based roles",
     "subnet": "Subnet",
     "utilitySubnet": "Utility Subnet",
     "customDomain": "Custom Domain",

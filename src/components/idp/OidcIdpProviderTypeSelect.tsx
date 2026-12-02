@@ -44,13 +44,13 @@ export function OidcIdpProviderTypeSelect({ value, onTypeChange }: Props) {
                 {
                     id: "google",
                     title: t("idpGoogleTitle"),
-                    description: t("idpGoogleDescription"),
+                    description: t("idpGoogleTypeDescription"),
                     icon: <IdpTypeIcon type="google" size={24} />
                 },
                 {
                     id: "azure",
                     title: t("idpAzureTitle"),
-                    description: t("idpAzureDescription"),
+                    description: t("idpAzureTypeDescription"),
                     icon: <IdpTypeIcon type="azure" size={24} />
                 }
             ];
