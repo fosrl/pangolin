@@ -1667,6 +1667,7 @@
     "aiClientConfigDescriptionCodex": "Agentický kódovací nástroj OpenAI pro terminál.",
     "aiClientConfigDescriptionOpencode": "Open source terminální kódovací agent.",
     "aiClientConfigDescriptionGemini": "Agentický nástroj Google pro kódování v terminálu.",
+    "aiClientConfigDescriptionAntigravity": "Google's Antigravity agent for the terminal, replacing Gemini CLI.",
     "aiClientConfigSetup": "Nastavení",
     "aiClientConfigTabCli": "Automatické (CLI)",
     "aiClientConfigTabManual": "Ruční konfigurace",
