@@ -41,7 +41,9 @@ const bodySchema = z.strictObject({
     sendRequestLogs: z.boolean().optional(),
     sendActionLogs: z.boolean().optional(),
     sendAccessLogs: z.boolean().optional(),
-    sendAISessionLogs: z.boolean().optional()
+    sendAISessionLogs: z.boolean().optional(),
+    sendDnsLogs: z.boolean().optional(),
+    sendSshLogs: z.boolean().optional()
 });
 
 export type UpdateEventStreamingDestinationResponse = z.infer<
@@ -136,7 +138,9 @@ export async function updateEventStreamingDestination(
             sendActionLogs,
             sendConnectionLogs,
             sendRequestLogs,
-            sendAISessionLogs
+            sendAISessionLogs,
+            sendDnsLogs,
+            sendSshLogs
         } = parsedBody.data;
 
         const updateData: Record<string, unknown> = {
@@ -159,6 +163,8 @@ export async function updateEventStreamingDestination(
             updateData.sendRequestLogs = sendRequestLogs;
         if (sendAISessionLogs !== undefined)
             updateData.sendAISessionLogs = sendAISessionLogs;
+        if (sendDnsLogs !== undefined) updateData.sendDnsLogs = sendDnsLogs;
+        if (sendSshLogs !== undefined) updateData.sendSshLogs = sendSshLogs;
 
         await db
             .update(eventStreamingDestinations)

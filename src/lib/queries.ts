@@ -46,6 +46,10 @@ import type {
 } from "@server/routers/domain";
 import type { GetDomainResponse } from "@server/routers/domain/getDomain";
 import type { ListCustomDnsRecordsResponse } from "@server/routers/customDnsRecord/types";
+import type {
+    DnsAnalyticsResponse,
+    QueryDnsQueryLogsResponse
+} from "@server/routers/dnsBlocking/types";
 import { ListHealthChecksResponse } from "@server/routers/healthChecks/types";
 import type { ListOrgLabelsResponse } from "@server/routers/labels/types";
 import type { ListLauncherAiModelsResponse } from "@server/routers/launcher/listLauncherAiModels";
@@ -1308,6 +1312,33 @@ export type AiUsageAnalyticsFilters = z.output<
     typeof aiUsageAnalyticsFiltersSchema
 >;
 
+const isoDateFilter = z
+    .string()
+    .refine((val) => !isNaN(Date.parse(val)), {
+        error: "must be a valid ISO date string"
+    })
+    .optional()
+    .catch(undefined);
+
+export const dnsAnalyticsFiltersSchema = z.object({
+    timeStart: isoDateFilter,
+    timeEnd: isoDateFilter,
+    userId: z.string().optional().catch(undefined),
+    clientId: z.coerce.number().optional().catch(undefined),
+    list: z.string().optional().catch(undefined)
+});
+
+export type DnsAnalyticsFilters = z.output<typeof dnsAnalyticsFiltersSchema>;
+
+export const dnsLogsFiltersSchema = dnsAnalyticsFiltersSchema.extend({
+    page: z.coerce.number().optional().catch(0).default(0),
+    pageSize: z.coerce.number().optional().catch(20).default(20),
+    action: z.enum(["allowed", "blocked"]).optional().catch(undefined),
+    domain: z.string().optional().catch(undefined)
+});
+
+export type DnsLogFilters = z.output<typeof dnsLogsFiltersSchema>;
+
 export const httpLogsFiltersSchema = z.object({
     timeStart: z
         .string()
@@ -1666,6 +1697,47 @@ export const logQueries = {
                     AxiosResponse<QuerySshSessionCommandsResponse>
                 >(`/org/${orgId}/logs/ssh/${sshSessionLogId}/commands`, {
                     params: { limit: 5000 },
+                    signal
+                });
+                return res.data.data;
+            }
+        }),
+
+    dns: ({ orgId, filters }: { orgId: string; filters: DnsLogFilters }) =>
+        queryOptions({
+            queryKey: ["DNS_LOGS", orgId, "ALL", filters] as const,
+            queryFn: async ({ signal, meta }) => {
+                const { page, pageSize, ...rest } = filters;
+                const res = await meta!.api.get<
+                    AxiosResponse<QueryDnsQueryLogsResponse>
+                >(`/org/${orgId}/logs/dns`, {
+                    params: {
+                        ...rest,
+                        limit: pageSize,
+                        offset: page * pageSize
+                    },
+                    signal
+                });
+                return res.data.data;
+            }
+        })
+};
+
+export const dnsAnalyticsQueries = {
+    overview: ({
+        orgId,
+        filters
+    }: {
+        orgId: string;
+        filters: DnsAnalyticsFilters;
+    }) =>
+        queryOptions({
+            queryKey: ["DNS_ANALYTICS", orgId, filters] as const,
+            queryFn: async ({ signal, meta }) => {
+                const res = await meta!.api.get<
+                    AxiosResponse<DnsAnalyticsResponse>
+                >(`/org/${orgId}/logs/dns/analytics`, {
+                    params: filters,
                     signal
                 });
                 return res.data.data;

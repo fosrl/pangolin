@@ -35,7 +35,6 @@ async function query(idpId: number) {
     return res;
 }
 
-<<<<<<< HEAD
 type QueryResult = NonNullable<Awaited<ReturnType<typeof query>>>;
 
 export type GetIdpResponse = Omit<QueryResult, "idp"> & {
@@ -43,13 +42,6 @@ export type GetIdpResponse = Omit<QueryResult, "idp"> & {
         apiConfig: RedactedIDPAPIConfig | null;
     };
 };
-
-type _IdpWithConfigSchemaGetIdpResponseCheck = Assert<
-    Equals<z.infer<typeof IdpWithConfigSchema>, GetIdpResponse>
->;
-=======
-export type GetIdpResponse = z.infer<typeof IdpWithConfigSchema>;
->>>>>>> c39c68b71 (Adjust to pull from db)
 
 registry.registerPath({
     method: "get",

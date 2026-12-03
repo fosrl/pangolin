@@ -2,6 +2,7 @@ import { randomUUID } from "crypto";
 import { InferSelectModel, sql } from "drizzle-orm";
 import {
     bigint,
+    bigserial,
     boolean,
     index,
     integer,
@@ -70,6 +71,11 @@ export const orgs = pgTable("orgs", {
         .notNull()
         .default(0),
     settingsLogRetentionDaysSsh: integer("settingsLogRetentionDaysSsh") // where 0 = dont keep logs and -1 = keep forever and 9001 = end of the following year
+        .notNull()
+        .default(0),
+    settingsLogRetentionDaysDns: integer(
+        "settingsLogRetentionDaysDns"
+    ) // where 0 = dont keep logs and -1 = keep forever and 9001 = end of the following year
         .notNull()
         .default(0),
     sshCaPrivateKey: text("sshCaPrivateKey"), // Encrypted SSH CA private key (PEM format)
@@ -548,6 +554,7 @@ export const siteResources = pgTable(
         enabled: boolean("enabled").notNull().default(true),
         alias: varchar("alias"),
         aliasAddress: varchar("aliasAddress"),
+        cidrAlias: varchar("cidrAlias"), // cidr mode only: a same-size range clients use instead of destination
         tcpPortRangeString: varchar("tcpPortRangeString")
             .notNull()
             .default("*"),
@@ -874,6 +881,21 @@ export const roles = pgTable(
     },
     (t) => [index("idx_roles_orgid").on(t.orgId)]
 );
+
+// Which DNS blocking categories a role turns on for its members. Ads and malware
+// blocking is a community feature; the other categories and custom lists (see
+// privateSchema.ts) need a license.
+export const roleDnsBlocking = pgTable("roleDnsBlocking", {
+    roleId: integer("roleId")
+        .primaryKey()
+        .references(() => roles.roleId, { onDelete: "cascade" }),
+    orgId: varchar("orgId", { length: 255 })
+        .notNull()
+        .references(() => orgs.orgId, { onDelete: "cascade" }),
+    // Off means this role blocks nothing, even if selections are saved below
+    enabled: boolean("enabled").notNull().default(false),
+    categories: text("categories").notNull().default("[]") // JSON array of category ids
+});
 
 export const userOrgRoles = pgTable(
     "userOrgRoles",
@@ -1839,7 +1861,8 @@ export const blueprints = pgTable("blueprints", {
 export const requestAuditLog = pgTable(
     "requestAuditLog",
     {
-        id: serial("id").primaryKey(),
+        // bigint: the SaaS table exhausted the int4 id space (2^31) in Nov 2026
+        id: bigserial("id", { mode: "number" }).primaryKey(),
         timestamp: integer("timestamp").notNull(), // this is EPOCH time in seconds
         orgId: text("orgId").references(() => orgs.orgId, {
             onDelete: "cascade"
@@ -2343,3 +2366,4 @@ export type ResourceMtlsCertificate = InferSelectModel<
 export type ResourcePolicyMtlsCertificate = InferSelectModel<
     typeof resourcePolicyMtlsCertificates
 >;
+export type RoleDnsBlocking = InferSelectModel<typeof roleDnsBlocking>;

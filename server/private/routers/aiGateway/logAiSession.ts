@@ -16,7 +16,7 @@ import type { InferInsertModel } from "drizzle-orm";
 import logger from "@server/logger";
 import { and, eq, lt } from "drizzle-orm";
 import cache from "#private/lib/cache";
-import { calculateCutoffTimestamp } from "@server/lib/cleanupLogs";
+import { calculateCutoffTimestamp } from "@server/lib/logRetention";
 import { sanitizeString } from "@server/lib/sanitize";
 import { compressText } from "@server/lib/textCompression";
 import type { AiCapability } from "@server/lib/aiCapabilities";

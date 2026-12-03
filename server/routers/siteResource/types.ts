@@ -11,6 +11,11 @@ export const SiteResourceSchema = createSelectSchema(siteResources, {
         }),
     aliasAddress: (s) =>
         s.openapi({ description: "Virtual IP address assigned to the alias." }),
+    cidrAlias: (s) =>
+        s.openapi({
+            description:
+                "For cidr mode: a range the same size as the destination that clients can use instead of it. Each address maps to the matching address in the destination."
+        }),
     authDaemonMode: z.enum(["site", "remote", "native"]).nullable().openapi({
         description:
             "Where the SSH auth daemon runs: on the site, on a remote host, or natively on the target. Only used by ssh mode."

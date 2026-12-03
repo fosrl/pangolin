@@ -39,6 +39,7 @@ import * as healthChecks from "#private/routers/healthChecks";
 import * as policy from "#private/routers/policy";
 import * as customDnsRecord from "#private/routers/customDnsRecord";
 import * as roleClientSettings from "#private/routers/roleClientSettings";
+import * as dnsBlocking from "#private/routers/dnsBlocking";
 import {
     verifyOrgAccess,
     verifyDomainAccess,
@@ -1133,4 +1134,111 @@ authenticated.post(
     verifyUserHasAction(ActionsEnum.updateRoleClientSettings),
     logActionAudit(ActionsEnum.updateRoleClientSettings),
     roleClientSettings.updateRoleClientSettings
+);
+
+// DNS blocking: categories, custom lists, per-role selections and the query log
+authenticated.get(
+    "/org/:orgId/dns-block-lists",
+    verifyValidLicense,
+    verifyValidSubscription(tierMatrix.dnsBlocking),
+    verifyOrgAccess,
+    verifyUserHasAction(ActionsEnum.listDnsBlockLists),
+    dnsBlocking.listDnsBlockLists
+);
+
+authenticated.get(
+    "/org/:orgId/dns-block-list/:listId",
+    verifyValidLicense,
+    verifyValidSubscription(tierMatrix.dnsBlocking),
+    verifyOrgAccess,
+    verifyUserHasAction(ActionsEnum.getDnsBlockList),
+    dnsBlocking.getDnsBlockList
+);
+
+authenticated.put(
+    "/org/:orgId/dns-block-list",
+    verifyValidLicense,
+    verifyValidSubscription(tierMatrix.dnsBlocking),
+    verifyOrgAccess,
+    verifyUserHasAction(ActionsEnum.createDnsBlockList),
+    logActionAudit(ActionsEnum.createDnsBlockList),
+    dnsBlocking.createDnsBlockList
+);
+
+authenticated.post(
+    "/org/:orgId/dns-block-list/:listId",
+    verifyValidLicense,
+    verifyValidSubscription(tierMatrix.dnsBlocking),
+    verifyOrgAccess,
+    verifyUserHasAction(ActionsEnum.updateDnsBlockList),
+    logActionAudit(ActionsEnum.updateDnsBlockList),
+    dnsBlocking.updateDnsBlockList
+);
+
+authenticated.post(
+    "/org/:orgId/dns-block-list/:listId/refresh",
+    verifyValidLicense,
+    verifyValidSubscription(tierMatrix.dnsBlocking),
+    verifyOrgAccess,
+    verifyUserHasAction(ActionsEnum.updateDnsBlockList),
+    logActionAudit(ActionsEnum.updateDnsBlockList),
+    dnsBlocking.refreshDnsBlockList
+);
+
+authenticated.delete(
+    "/org/:orgId/dns-block-list/:listId",
+    verifyValidLicense,
+    verifyValidSubscription(tierMatrix.dnsBlocking),
+    verifyOrgAccess,
+    verifyUserHasAction(ActionsEnum.deleteDnsBlockList),
+    logActionAudit(ActionsEnum.deleteDnsBlockList),
+    dnsBlocking.deleteDnsBlockList
+);
+
+authenticated.get(
+    "/org/:orgId/dns-block-page",
+    verifyValidLicense,
+    verifyValidSubscription(tierMatrix.dnsBlocking),
+    verifyOrgAccess,
+    verifyUserHasAction(ActionsEnum.getDnsBlockPage),
+    dnsBlocking.getDnsBlockPage
+);
+
+authenticated.post(
+    "/org/:orgId/dns-block-page",
+    verifyValidLicense,
+    verifyValidSubscription(tierMatrix.dnsBlocking),
+    verifyOrgAccess,
+    verifyUserHasAction(ActionsEnum.updateDnsBlockPage),
+    logActionAudit(ActionsEnum.updateDnsBlockPage),
+    dnsBlocking.updateDnsBlockPage
+);
+
+authenticated.get(
+    "/org/:orgId/logs/dns",
+    verifyValidLicense,
+    verifyValidSubscription(tierMatrix.dnsBlocking),
+    verifyOrgAccess,
+    verifyUserHasAction(ActionsEnum.viewLogs),
+    dnsBlocking.queryDnsQueryLogs
+);
+
+authenticated.get(
+    "/org/:orgId/logs/dns/export",
+    verifyValidLicense,
+    verifyValidSubscription(tierMatrix.dnsBlocking),
+    verifyValidSubscription(tierMatrix.logExport),
+    verifyOrgAccess,
+    verifyUserHasAction(ActionsEnum.exportLogs),
+    logActionAudit(ActionsEnum.exportLogs),
+    dnsBlocking.exportDnsQueryLogs
+);
+
+authenticated.get(
+    "/org/:orgId/logs/dns/analytics",
+    verifyValidLicense,
+    verifyValidSubscription(tierMatrix.dnsBlocking),
+    verifyOrgAccess,
+    verifyUserHasAction(ActionsEnum.viewLogs),
+    dnsBlocking.queryDnsAnalytics
 );

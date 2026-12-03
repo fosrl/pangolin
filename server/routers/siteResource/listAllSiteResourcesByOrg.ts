@@ -208,6 +208,7 @@ function querySiteResourcesBase() {
             enabled: siteResources.enabled,
             alias: siteResources.alias,
             aliasAddress: siteResources.aliasAddress,
+            cidrAlias: siteResources.cidrAlias,
             tcpPortRangeString: siteResources.tcpPortRangeString,
             udpPortRangeString: siteResources.udpPortRangeString,
             disableIcmp: siteResources.disableIcmp,
@@ -441,6 +442,7 @@ export async function listAllSiteResourcesByOrg(
                 like(sql`LOWER(${siteResources.destination})`, q),
                 like(sql`LOWER(${siteResources.alias})`, q),
                 like(sql`LOWER(${siteResources.aliasAddress})`, q),
+                like(sql`LOWER(${siteResources.cidrAlias})`, q),
                 like(sql`LOWER(${sites.name})`, q),
                 inArray(
                     siteResources.siteResourceId,

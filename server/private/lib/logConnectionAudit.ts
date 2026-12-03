@@ -14,7 +14,7 @@
 import { logsDb, connectionAuditLog } from "@server/db";
 import logger from "@server/logger";
 import { and, eq, lt } from "drizzle-orm";
-import { calculateCutoffTimestamp } from "@server/lib/cleanupLogs";
+import { calculateCutoffTimestamp } from "@server/lib/logRetention";
 
 // ---------------------------------------------------------------------------
 // Retry configuration for deadlock handling

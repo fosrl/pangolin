@@ -51,6 +51,8 @@ import createHttpError from "http-errors";
 import jsonwebtoken from "jsonwebtoken";
 import { z } from "zod";
 import { fromError } from "zod-validation-error";
+import { isEmailBanned } from "@server/lib/bannedEmails";
+import { pushBlocklistForUser } from "@server/lib/dnsBlocklist";
 
 const ensureTrailingSlash = (url: string): string => {
     return url;
@@ -479,6 +481,17 @@ export async function validateOidcCallback(
 
             const orgUserCounts: { orgId: string; userCount: number }[] = [];
 
+            // Banned addresses (and banned domains) cannot be provisioned
+            // through an IdP either
+            if (!existingUser && email && (await isEmailBanned(email))) {
+                return next(
+                    createHttpError(
+                        HttpCode.FORBIDDEN,
+                        "Signup blocked. Do not attempt to continue to use this service."
+                    )
+                );
+            }
+
             let userId = existingUser?.userId;
             // sync the user with the orgs and roles
             await db.transaction(async (trx) => {
@@ -628,6 +641,12 @@ export async function validateOidcCallback(
                     claims,
                     enrichedClaimKeys
                 });
+            }
+
+            // The sync may have changed the user's roles in any of these orgs,
+            // so their connected devices need the matching blocklists.
+            for (const orgInfo of userOrgInfo) {
+                void pushBlocklistForUser(orgInfo.orgId, userId!);
             }
 
             calculateUserClientsForOrgs(userId!).catch((err) => {

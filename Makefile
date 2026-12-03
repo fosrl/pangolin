@@ -22,6 +22,18 @@ OCI_ARGS_EE = --build-arg VERSION=$(tag) \
 	--build-arg IMAGE_TITLE="Pangolin EE" \
 	--build-arg IMAGE_DESCRIPTION="Pangolin Enterprise Edition - Identity-aware VPN and proxy for remote access to anything, anywhere"
 
+# Shell function that retries a command with backoff (15s, 30s, 60s, 120s).
+# Docker Hub returns 429 on bursts of registry requests even when logged in,
+# which `imagetools create` triggers by HEADing every child manifest per tag.
+RETRY = retry() { \
+	n=1; delay=15; \
+	until "$$@"; do \
+		if [ $$n -ge 5 ]; then echo "Failed after $$n attempts: $$*" >&2; return 1; fi; \
+		echo "Attempt $$n failed, retrying in $${delay}s..." >&2; \
+		sleep $$delay; n=$$((n + 1)); delay=$$((delay * 2)); \
+	done; \
+};
+
 .PHONY: build-release build-sqlite build-postgresql build-ee-sqlite build-ee-postgresql
 
 build-release: build-sqlite build-postgresql build-ee-sqlite build-ee-postgresql
@@ -72,6 +84,9 @@ build-ee-sqlite:
 		--tag fosrl/pangolin:ee-$(major_tag) \
 		--tag fosrl/pangolin:ee-$(minor_tag) \
 		--tag fosrl/pangolin:ee-$(tag) \
+		--tag fosrl/pangolin:$(major_tag)-ee \
+		--tag fosrl/pangolin:$(minor_tag)-ee \
+		--tag fosrl/pangolin:$(tag)-ee \
 		--push .
 
 build-ee-postgresql:
@@ -88,6 +103,9 @@ build-ee-postgresql:
 		--tag fosrl/pangolin:ee-postgresql-$(major_tag) \
 		--tag fosrl/pangolin:ee-postgresql-$(minor_tag) \
 		--tag fosrl/pangolin:ee-postgresql-$(tag) \
+		--tag fosrl/pangolin:$(major_tag)-ee-postgresql \
+		--tag fosrl/pangolin:$(minor_tag)-ee-postgresql \
+		--tag fosrl/pangolin:$(tag)-ee-postgresql \
 		--push .
 
 build-saas:
@@ -256,10 +274,11 @@ create-manifests:
 		echo "Error: tag is required. Usage: make create-manifests tag=<tag>"; \
 		exit 1; \
 	fi
-	@MAJOR_TAG=$$(echo $(tag) | cut -d. -f1); \
+	@$(RETRY) \
+	MAJOR_TAG=$$(echo $(tag) | cut -d. -f1); \
 	MINOR_TAG=$$(echo $(tag) | cut -d. -f1,2); \
 	echo "Creating multi-arch manifests for sqlite (oss)..." && \
-	docker buildx imagetools create \
+	retry docker buildx imagetools create \
 		--tag fosrl/pangolin:latest \
 		--tag fosrl/pangolin:$$MAJOR_TAG \
 		--tag fosrl/pangolin:$$MINOR_TAG \
@@ -267,7 +286,7 @@ create-manifests:
 		fosrl/pangolin:latest-arm64 \
 		fosrl/pangolin:latest-amd64 && \
 	echo "Creating multi-arch manifests for postgresql (oss)..." && \
-	docker buildx imagetools create \
+	retry docker buildx imagetools create \
 		--tag fosrl/pangolin:postgresql-latest \
 		--tag fosrl/pangolin:postgresql-$$MAJOR_TAG \
 		--tag fosrl/pangolin:postgresql-$$MINOR_TAG \
@@ -275,19 +294,25 @@ create-manifests:
 		fosrl/pangolin:postgresql-latest-arm64 \
 		fosrl/pangolin:postgresql-latest-amd64 && \
 	echo "Creating multi-arch manifests for sqlite (enterprise)..." && \
-	docker buildx imagetools create \
+	retry docker buildx imagetools create \
 		--tag fosrl/pangolin:ee-latest \
 		--tag fosrl/pangolin:ee-$$MAJOR_TAG \
 		--tag fosrl/pangolin:ee-$$MINOR_TAG \
 		--tag fosrl/pangolin:ee-$(tag) \
+		--tag fosrl/pangolin:$$MAJOR_TAG-ee \
+		--tag fosrl/pangolin:$$MINOR_TAG-ee \
+		--tag fosrl/pangolin:$(tag)-ee \
 		fosrl/pangolin:ee-latest-arm64 \
 		fosrl/pangolin:ee-latest-amd64 && \
 	echo "Creating multi-arch manifests for postgresql (enterprise)..." && \
-	docker buildx imagetools create \
+	retry docker buildx imagetools create \
 		--tag fosrl/pangolin:ee-postgresql-latest \
 		--tag fosrl/pangolin:ee-postgresql-$$MAJOR_TAG \
 		--tag fosrl/pangolin:ee-postgresql-$$MINOR_TAG \
 		--tag fosrl/pangolin:ee-postgresql-$(tag) \
+		--tag fosrl/pangolin:$$MAJOR_TAG-ee-postgresql \
+		--tag fosrl/pangolin:$$MINOR_TAG-ee-postgresql \
+		--tag fosrl/pangolin:$(tag)-ee-postgresql \
 		fosrl/pangolin:ee-postgresql-latest-arm64 \
 		fosrl/pangolin:ee-postgresql-latest-amd64 && \
 	echo "All multi-arch manifests created successfully!"
@@ -332,6 +357,7 @@ build-rc:
 		--build-arg IMAGE_DESCRIPTION="Pangolin Enterprise Edition - Identity-aware VPN and proxy for remote access to anything, anywhere" \
 		--platform linux/arm64,linux/amd64 \
 		--tag fosrl/pangolin:ee-$(tag) \
+		--tag fosrl/pangolin:$(tag)-ee \
 		--push . && \
 	docker buildx build \
 		--build-arg BUILD=enterprise \
@@ -344,6 +370,7 @@ build-rc:
 		--build-arg IMAGE_DESCRIPTION="Pangolin Enterprise Edition - Identity-aware VPN and proxy for remote access to anything, anywhere" \
 		--platform linux/arm64,linux/amd64 \
 		--tag fosrl/pangolin:ee-postgresql-$(tag) \
+		--tag fosrl/pangolin:$(tag)-ee-postgresql \
 		--push .
 
 build-rc-arm:
@@ -459,24 +486,27 @@ create-manifests-rc:
 		echo "Error: tag is required. Usage: make create-manifests-rc tag=<tag>"; \
 		exit 1; \
 	fi
-	@echo "Creating multi-arch manifests for RC sqlite (oss)..." && \
-	docker buildx imagetools create \
+	@$(RETRY) \
+	echo "Creating multi-arch manifests for RC sqlite (oss)..." && \
+	retry docker buildx imagetools create \
 		--tag fosrl/pangolin:$(tag) \
 		fosrl/pangolin:$(tag)-arm64 \
 		fosrl/pangolin:$(tag)-amd64 && \
 	echo "Creating multi-arch manifests for RC postgresql (oss)..." && \
-	docker buildx imagetools create \
+	retry docker buildx imagetools create \
 		--tag fosrl/pangolin:postgresql-$(tag) \
 		fosrl/pangolin:postgresql-$(tag)-arm64 \
 		fosrl/pangolin:postgresql-$(tag)-amd64 && \
 	echo "Creating multi-arch manifests for RC sqlite (enterprise)..." && \
-	docker buildx imagetools create \
+	retry docker buildx imagetools create \
 		--tag fosrl/pangolin:ee-$(tag) \
+		--tag fosrl/pangolin:$(tag)-ee \
 		fosrl/pangolin:ee-$(tag)-arm64 \
 		fosrl/pangolin:ee-$(tag)-amd64 && \
 	echo "Creating multi-arch manifests for RC postgresql (enterprise)..." && \
-	docker buildx imagetools create \
+	retry docker buildx imagetools create \
 		--tag fosrl/pangolin:ee-postgresql-$(tag) \
+		--tag fosrl/pangolin:$(tag)-ee-postgresql \
 		fosrl/pangolin:ee-postgresql-$(tag)-arm64 \
 		fosrl/pangolin:ee-postgresql-$(tag)-amd64 && \
 	echo "All RC multi-arch manifests created successfully!"
