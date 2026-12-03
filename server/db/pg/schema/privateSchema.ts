@@ -6,6 +6,7 @@ import {
     boolean,
     integer,
     bigint,
+    bigserial,
     real,
     text,
     index,
@@ -744,7 +745,7 @@ export const roleDnsBlockLists = pgTable(
 export const dnsQueryLog = pgTable(
     "dnsQueryLog",
     {
-        id: serial("id").primaryKey(),
+        id: bigserial("id", { mode: "number" }).primaryKey(),
         orgId: varchar("orgId", { length: 255 })
             .notNull()
             .references(() => orgs.orgId, { onDelete: "cascade" }),
@@ -768,8 +769,8 @@ export const dnsQueryLog = pgTable(
 export const dnsQueryLogLists = pgTable(
     "dnsQueryLogLists",
     {
-        id: serial("id").primaryKey(),
-        dnsQueryLogId: integer("dnsQueryLogId")
+        id: bigserial("id", { mode: "number" }).primaryKey(),
+        dnsQueryLogId: bigint("dnsQueryLogId", { mode: "number" })
             .notNull()
             .references(() => dnsQueryLog.id, { onDelete: "cascade" }),
         orgId: varchar("orgId", { length: 255 }).notNull(),

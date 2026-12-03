@@ -39,7 +39,7 @@ export default async function migration() {
 
         await db.execute(sql`
             CREATE TABLE "dnsQueryLog" (
-                "id" serial PRIMARY KEY NOT NULL,
+                "id" bigserial PRIMARY KEY NOT NULL,
                 "orgId" varchar(255) NOT NULL,
                 "clientId" integer,
                 "userId" varchar(255),
@@ -52,8 +52,8 @@ export default async function migration() {
 
         await db.execute(sql`
             CREATE TABLE "dnsQueryLogLists" (
-                "id" serial PRIMARY KEY NOT NULL,
-                "dnsQueryLogId" integer NOT NULL,
+                "id" bigserial PRIMARY KEY NOT NULL,
+                "dnsQueryLogId" bigint NOT NULL,
                 "orgId" varchar(255) NOT NULL,
                 "listKey" varchar(64) NOT NULL,
                 "timestamp" bigint NOT NULL
@@ -252,5 +252,68 @@ export default async function migration() {
         throw e;
     }
 
+    await migrateRequestAuditLogIdToBigint();
+
     console.log(`${version} migration complete`);
+}
+
+// requestAuditLog.id moves from int4 to bigint (the SaaS table ran out of int4
+// ids). Changing the type rewrites the table and its indexes, which on a large
+// table takes minutes and about twice its size in free disk, so only do it here
+// when the table is small. Larger installs get a warning and run it by hand
+// (see migrationNotes/1.28.0.md). The column keeps working as int4 either way.
+const REQUEST_AUDIT_LOG_AUTO_CONVERT_MAX_BYTES = 1024 * 1024 * 1024; // 1 GiB
+
+async function migrateRequestAuditLogIdToBigint() {
+    const info = await db.execute(sql`
+        SELECT c.data_type AS "dataType",
+               pg_total_relation_size(to_regclass('"requestAuditLog"')) AS "size",
+               pg_get_serial_sequence('"requestAuditLog"', 'id') AS "seq"
+        FROM information_schema.columns c
+        WHERE c.table_schema = current_schema()
+          AND c.table_name = 'requestAuditLog'
+          AND c.column_name = 'id'
+    `);
+    const row = info.rows[0] as
+        | { dataType: string; size: string | null; seq: string | null }
+        | undefined;
+
+    // Table missing (logs live in another database) or already converted
+    if (!row || row.dataType !== "integer") {
+        return;
+    }
+
+    const size = Number(row.size ?? 0);
+    const sizeMb = Math.round(size / (1024 * 1024));
+
+    if (size > REQUEST_AUDIT_LOG_AUTO_CONVERT_MAX_BYTES) {
+        console.warn(
+            `requestAuditLog is ${sizeMb} MB, so its id column was left as integer. ` +
+                `Pangolin works normally like this. To convert it to bigint, follow the ` +
+                `${version} migration notes during a maintenance window.`
+        );
+        return;
+    }
+
+    console.log(`Converting requestAuditLog.id to bigint (${sizeMb} MB)...`);
+    try {
+        await db.execute(sql`BEGIN`);
+        await db.execute(
+            sql`ALTER TABLE "requestAuditLog" ALTER COLUMN "id" SET DATA TYPE bigint;`
+        );
+        if (row.seq) {
+            // pg_get_serial_sequence returns an already quoted name
+            await db.execute(sql.raw(`ALTER SEQUENCE ${row.seq} AS bigint;`));
+        }
+        await db.execute(sql`COMMIT`);
+        console.log("Converted requestAuditLog.id to bigint");
+    } catch (e) {
+        await db.execute(sql`ROLLBACK`);
+        // Not required for this version to run, so don't block startup
+        console.warn(
+            "Unable to convert requestAuditLog.id to bigint; leaving it as integer. " +
+                `See the ${version} migration notes to run it by hand.`
+        );
+        console.warn(e);
+    }
 }
