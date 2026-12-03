@@ -205,7 +205,10 @@ export type IdpGlobalSyncResponse = {
               entries?: IdpSyncEntry[];
               entriesTruncated?: boolean;
           }
-        | { status: "skipped"; reason: "notEntitled" | "noRoleMapping" }
+        | {
+              status: "skipped";
+              reason: "notEntitled" | "noRoleMapping" | "legacyIdentifier";
+          }
         | { status: "failed"; error: string }
     ))[];
 };
@@ -269,6 +272,111 @@ export const globalIdpQueries = {
             refetchOnWindowFocus: false,
             // never show an earlier preview: it may be for other settings
             placeholderData: undefined
+        })
+};
+
+/** What happens to one user in the identifier migration (see `server/private/lib/idpAPI/rekey.ts`). */
+export type IdpIdentifierMigrationUserStatus =
+    "migrate" | "notFound" | "ambiguous" | "duplicate" | "taken";
+
+export type IdpIdentifierMigrationCounts = {
+    total: number;
+    migrate: number;
+    notFound: number;
+    conflicts: number;
+};
+
+export type IdpIdentifierMigrationMembership = {
+    orgId: string;
+    orgName: string;
+    roles: string[];
+};
+
+export type IdpIdentifierMigrationDirectoryPerson = {
+    /** The permanent ID. */
+    id: string;
+    name: string | null;
+    email: string | null;
+    enabled: boolean;
+};
+
+export type IdpIdentifierMigrationRelatedAccount =
+    | {
+          userId: string;
+          username: string;
+          email: string | null;
+          name: string | null;
+          status: IdpIdentifierMigrationUserStatus;
+          memberships: IdpIdentifierMigrationMembership[];
+      }
+    /** Org IdPs: an account outside the org. */
+    | { hidden: true };
+
+export type IdpIdentifierMigrationUser = {
+    userId: string;
+    username: string;
+    email: string | null;
+    name: string | null;
+    status: IdpIdentifierMigrationUserStatus;
+    /** The permanent ID of the person matched (only `migrate` accounts move to it). */
+    newUsername: string | null;
+    match: { by: "primaryEmail" | "alias"; address: string } | null;
+    directoryPeople: IdpIdentifierMigrationDirectoryPerson[];
+    memberships: IdpIdentifierMigrationMembership[];
+    relatedAccounts: IdpIdentifierMigrationRelatedAccount[];
+};
+
+export type IdpIdentifierMigrationPlan =
+    | { status: "notNeeded" }
+    | { status: "directoryError"; message: string }
+    | {
+          status: "needsApiIntegration";
+          currentIdentifierPath: string;
+          newIdentifierPath: string;
+          counts: IdpIdentifierMigrationCounts;
+      }
+    | {
+          status: "ready";
+          currentIdentifierPath: string;
+          newIdentifierPath: string;
+          counts: IdpIdentifierMigrationCounts;
+          users: IdpIdentifierMigrationUser[];
+          truncated: boolean;
+          /** Org IdPs: the accounts outside this org, migrated but only counted. */
+          notListed: IdpIdentifierMigrationNotListed | null;
+      };
+
+export type IdpIdentifierMigrationNotListed = {
+    counts: IdpIdentifierMigrationCounts;
+    otherOrgCount: number;
+};
+
+export type IdpIdentifierMigrationResponse = {
+    dryRun: boolean;
+    result:
+        | IdpIdentifierMigrationPlan
+        | { status: "applied"; counts: IdpIdentifierMigrationCounts };
+};
+
+export const idpIdentifierMigrationQueries = {
+    /** `apiBase`: `/idp/:idpId` or `/org/:orgId/idp/:idpId`. Reads the directory, so never cached. */
+    preview: ({ apiBase }: { apiBase: string }) =>
+        queryOptions({
+            queryKey: ["IDP_IDENTIFIER_MIGRATION", apiBase] as const,
+            queryFn: async ({ signal, meta }) => {
+                const res = await meta!.api.post<
+                    AxiosResponse<IdpIdentifierMigrationResponse>
+                >(
+                    `${apiBase}/identifier-migration`,
+                    { dryRun: true },
+                    { signal }
+                );
+                return res.data.data.result as IdpIdentifierMigrationPlan;
+            },
+            staleTime: 0,
+            gcTime: 0,
+            retry: false,
+            refetchOnWindowFocus: false
         })
 };
 

@@ -38,7 +38,10 @@ import { UserType } from "@server/types/UserTypes";
 import { and, eq, inArray, sql, type InferInsertModel } from "drizzle-orm";
 import jmespath from "jmespath";
 import { getIDPAPIProvider } from "./providers";
-import { API_INTEGRATION_VARIANTS } from "@app/lib/idpApiConfig";
+import {
+    API_INTEGRATION_VARIANTS,
+    usesLegacyIdentifier
+} from "@app/lib/idpApiConfig";
 import type {
     IDPAPIProvider,
     IDPDirectoryFetchResult,
@@ -131,7 +134,9 @@ export type IdpOrgSyncResult = {
               /** The org isn't entitled to the IdP API integration. */
               | "notEntitled"
               /** No sync role mapping for the org (nor an IdP default): nobody is provisioned, nobody is removed. */
-              | "noRoleMapping";
+              | "noRoleMapping"
+              /** A pre-1.28 IdP still identified by email: it must be migrated first (see `syncBlockedByLegacyIdentifier`). */
+              | "legacyIdentifier";
       }
     | { status: "failed"; error: string }
 );
@@ -209,8 +214,26 @@ export async function runIdpDirectorySync({
         // fetched once per IdP, on the first org that needs it, and reused for the others
         let directory: Promise<IDPDirectoryFetchResult> | null = null;
 
+        const legacyIdentifier = usesLegacyIdentifier(
+            data.idpOidcConfig.variant,
+            data.idpOidcConfig.identifierPath
+        );
+        if (legacyIdentifier) {
+            logger.debug(
+                `Directory sync: skipping IdP ${data.idp.idpId}, it still identifies users by email and must be migrated first`
+            );
+        }
+
         for (const target of await getSyncTargets(data, orgId, draft?.policy)) {
             const base = { idpId: data.idp.idpId, orgId: target.orgId };
+            if (legacyIdentifier) {
+                results.push({
+                    ...base,
+                    status: "skipped",
+                    reason: "legacyIdentifier"
+                });
+                continue;
+            }
             try {
                 if (!target.roleMapping) {
                     results.push({

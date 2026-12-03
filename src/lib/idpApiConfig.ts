@@ -22,6 +22,69 @@ export function supportsApiIntegration(
     );
 }
 
+/**
+ * The token claim holding the provider's immutable user ID, which new IdPs use
+ * as the identifier path (`sub` is different for every app in Entra, so Azure
+ * uses `oid`).
+ */
+export function immutableIdentifierPath(variant: APIIntegrationVariant) {
+    return variant === "azure" ? "oid" : "sub";
+}
+
+/**
+ * Google and Azure IdPs created before 1.28 identify users by their email.
+ * Their users can be moved to the immutable ID (see the identifier migration).
+ */
+export function usesLegacyIdentifier(
+    variant: string | null | undefined,
+    identifierPath: string | null | undefined
+): boolean {
+    return (
+        supportsApiIntegration(variant) &&
+        !!identifierPath &&
+        identifierPath !== immutableIdentifierPath(variant)
+    );
+}
+
+/** Refused by the IdP routes and the sync routes, see `syncBlockedByLegacyIdentifier`. */
+export const LEGACY_IDENTIFIER_SYNC_ERROR =
+    "This identity provider still recognizes users by their email address. Migrate it to permanent user IDs before using directory sync.";
+
+/**
+ * Directory sync needs the provider's permanent user ID: matching people by
+ * email, sync can miss accounts stored under another address and create
+ * second ones, which the migration then can't link. Pre-1.28 Google/Azure IdPs
+ * must be migrated first.
+ *
+ * True when a save would leave sync on with an email identifier and either
+ * turns sync on or switches the identifier back to email. A save that changes
+ * neither isn't refused, so other settings still save.
+ */
+export function syncBlockedByLegacyIdentifier({
+    variant,
+    syncEnabled,
+    identifierPath,
+    before
+}: {
+    variant: string | null | undefined;
+    syncEnabled: boolean;
+    identifierPath: string | null | undefined;
+    /** The stored values, for an update. */
+    before?: {
+        syncEnabled: boolean;
+        identifierPath: string | null | undefined;
+    };
+}): boolean {
+    if (!syncEnabled || !usesLegacyIdentifier(variant, identifierPath)) {
+        return false;
+    }
+    return (
+        !before ||
+        !before.syncEnabled ||
+        !usesLegacyIdentifier(variant, before.identifierPath)
+    );
+}
+
 export const googleServiceAccountKeySchema = z.object({
     type: z.literal("service_account"),
     client_email: z.email(),

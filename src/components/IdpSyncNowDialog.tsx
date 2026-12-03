@@ -1,5 +1,7 @@
 "use client";
 
+import Link from "next/link";
+
 import {
     Credenza,
     CredenzaBody,
@@ -26,7 +28,7 @@ import {
 import { useEnvContext } from "@app/hooks/useEnvContext";
 import { toast } from "@app/hooks/useToast";
 import { createApiClient, formatAxiosError } from "@app/lib/api";
-import { AxiosResponse } from "axios";
+import { AxiosError, AxiosResponse } from "axios";
 import { useTranslations } from "next-intl";
 import {
     globalIdpQueries,
@@ -69,6 +71,8 @@ type IdpSyncNowDialogProps = {
      * - `unsavedChanges`: the preview includes unsaved changes.
      */
     applyBlockedReason?: "syncNotSaved" | "unsavedChanges" | null;
+    /** The IdP's API integration settings, linked when the directory can't be read. */
+    integrationHref?: string;
 };
 
 /** The membership changes of one org (`orgName` only for a global IdP). */
@@ -105,7 +109,8 @@ export default function IdpSyncNowDialog({
     lastSyncedAt,
     onSynced,
     draft,
-    applyBlockedReason = null
+    applyBlockedReason = null,
+    integrationHref
 }: IdpSyncNowDialogProps) {
     const t = useTranslations();
     const { env } = useEnvContext();
@@ -215,7 +220,7 @@ export default function IdpSyncNowDialog({
     const globalIssues = globalOrgs.filter(
         (org) =>
             org.status === "failed" ||
-            (org.status === "skipped" && org.reason === "notEntitled")
+            (org.status === "skipped" && org.reason !== "noRoleMapping")
     );
     // nothing to sync without a role mapping, not worth a warning
     const unmappedOrgs = globalOrgs.filter(
@@ -285,6 +290,14 @@ export default function IdpSyncNowDialog({
         }
     }
 
+    const integrationLink = integrationHref ? (
+        <Button variant="outline" size="sm" asChild>
+            <Link href={integrationHref} onClick={() => setOpen(false)}>
+                {t("idpIdentifierMigrationCheckIntegration")}
+            </Link>
+        </Button>
+    ) : null;
+
     return (
         <>
             <Credenza open={open} onOpenChange={onOpenChange}>
@@ -318,13 +331,34 @@ export default function IdpSyncNowDialog({
                             </div>
                         )}
 
-                        {previewError && !loadingPreview && (
-                            <Alert variant="destructive">
-                                <AlertDescription>
-                                    {formatAxiosError(previewError)}
-                                </AlertDescription>
-                            </Alert>
-                        )}
+                        {previewError &&
+                            !loadingPreview &&
+                            // 424: the directory couldn't be read
+                            ((previewError as AxiosError).response?.status ===
+                            424 ? (
+                                <Alert variant="destructive">
+                                    <AlertTitle>
+                                        {t("idpSyncDirectoryErrorTitle")}
+                                    </AlertTitle>
+                                    <AlertDescription className="space-y-3">
+                                        <p>
+                                            {t(
+                                                "idpSyncDirectoryErrorDescription"
+                                            )}
+                                        </p>
+                                        <p className="break-words font-mono text-xs">
+                                            {formatAxiosError(previewError)}
+                                        </p>
+                                        {integrationLink}
+                                    </AlertDescription>
+                                </Alert>
+                            ) : (
+                                <Alert variant="destructive">
+                                    <AlertDescription>
+                                        {formatAxiosError(previewError)}
+                                    </AlertDescription>
+                                </Alert>
+                            ))}
 
                         {counts && (
                             <>
@@ -349,12 +383,26 @@ export default function IdpSyncNowDialog({
                                                         {": "}
                                                         {org.status === "failed"
                                                             ? org.error
-                                                            : t(
-                                                                  "idpSyncOrgNotEntitled"
-                                                              )}
+                                                            : org.status ===
+                                                                    "skipped" &&
+                                                                org.reason ===
+                                                                    "legacyIdentifier"
+                                                              ? t(
+                                                                    "idpSyncLegacyIdentifier"
+                                                                )
+                                                              : t(
+                                                                    "idpSyncOrgNotEntitled"
+                                                                )}
                                                     </li>
                                                 ))}
                                             </ul>
+                                            {globalIssues.some(
+                                                (org) => org.status === "failed"
+                                            ) && (
+                                                <div className="mt-3">
+                                                    {integrationLink}
+                                                </div>
+                                            )}
                                         </AlertDescription>
                                     </Alert>
                                 )}

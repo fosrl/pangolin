@@ -1,5 +1,6 @@
 import { HorizontalTabs, TabItem } from "@app/components/HorizontalTabs";
 import IdpInfoCard from "@app/components/IdpInfoCard";
+import IdpIdentifierMigrationBanner from "@app/components/idp/IdpIdentifierMigrationBanner";
 import {
     IdpPaywallBanner,
     IdpPaywallFieldset
@@ -65,6 +66,7 @@ export default async function SettingsLayout(props: SettingsLayoutProps) {
 
             <div className="space-y-4">
                 <IdpPaywallBanner />
+                <IdpIdentifierMigrationBanner />
                 <IdpInfoCard />
                 {/* tabs stay clickable so every paid setting can be seen */}
                 <HorizontalTabs items={navItems}>

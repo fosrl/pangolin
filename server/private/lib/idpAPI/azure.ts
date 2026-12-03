@@ -17,7 +17,7 @@ import logger from "@server/logger";
 import z from "zod";
 import { fromError } from "zod-validation-error";
 import type { IDPAPIProviderIdp } from "./types";
-import { IDPAPIProvider } from "./types";
+import { IDPAPIProvider, uniqueLowercase } from "./types";
 import { readOrThrow, runApiIntegrationTest } from "./testConnection";
 import type {
     IdpApiTestResult,
@@ -244,6 +244,12 @@ export class AzureDirectorySyncProvider extends IDPAPIProvider {
             }
             directoryUsers[user.id] = {
                 email: email ?? null,
+                emailAliases: uniqueLowercase([
+                    email,
+                    user.mail,
+                    ...(user.otherMails ?? []),
+                    user.userPrincipalName
+                ]),
                 externalId: user.id,
                 enabled: user.accountEnabled ?? true,
                 name: user.displayName ?? null,

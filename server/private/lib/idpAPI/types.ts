@@ -28,6 +28,11 @@ export type IDPDirectoryUser = {
     /** Provider default (the email). Sync computes `users.username` from `identifierPath` on the claims instead. */
     username: string;
     email: string | null;
+    /**
+     * Every address the user is known by (primary email, aliases, UPN...),
+     * lower-cased. Used to find users stored under their email before 1.28.
+     */
+    emailAliases?: string[];
     name: string | null;
     /** False when the account is disabled or suspended in the directory. */
     enabled: boolean;
@@ -84,4 +89,17 @@ export abstract class IDPAPIProvider {
     abstract externalIdFromClaims(
         claims: Record<string, unknown>
     ): string | null;
+}
+
+/** For `IDPDirectoryUser.emailAliases`: the non-empty values, lower-cased, without repeats. */
+export function uniqueLowercase(
+    values: (string | null | undefined)[]
+): string[] {
+    return [
+        ...new Set(
+            values
+                .filter((v): v is string => typeof v === "string" && v !== "")
+                .map((v) => v.toLowerCase())
+        )
+    ];
 }

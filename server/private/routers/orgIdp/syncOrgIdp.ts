@@ -17,6 +17,7 @@ import { db, idp, idpOrg } from "@server/db";
 import response from "@server/lib/response";
 import HttpCode from "@server/types/HttpCode";
 import createHttpError from "http-errors";
+import { LEGACY_IDENTIFIER_SYNC_ERROR } from "@app/lib/idpApiConfig";
 import logger from "@server/logger";
 import { fromError } from "zod-validation-error";
 import { and, eq } from "drizzle-orm";
@@ -177,6 +178,15 @@ export async function syncOrgIdp(
             );
         }
 
+        if (
+            result.status === "skipped" &&
+            result.reason === "legacyIdentifier"
+        ) {
+            return next(
+                createHttpError(HttpCode.CONFLICT, LEGACY_IDENTIFIER_SYNC_ERROR)
+            );
+        }
+
         if (result.status === "skipped") {
             return next(
                 result.reason === "notEntitled"
@@ -192,10 +202,12 @@ export async function syncOrgIdp(
         }
 
         if (result.status === "failed") {
+            // 424, not 502: proxies can replace a 5xx body, and the provider's
+            // message is what tells the admin what to fix
             return next(
                 createHttpError(
-                    HttpCode.BAD_GATEWAY,
-                    `Directory sync failed: ${result.error}`
+                    HttpCode.FAILED_DEPENDENCY,
+                    result.error || "The directory couldn't be read"
                 )
             );
         }

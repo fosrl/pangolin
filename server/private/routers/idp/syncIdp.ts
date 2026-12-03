@@ -61,7 +61,10 @@ export type SyncIdpOrgResult = {
           /** Only for a dry run: some changes aren't in `entries` (the counts still include them). */
           entriesTruncated?: boolean;
       }
-    | { status: "skipped"; reason: "notEntitled" | "noRoleMapping" }
+    | {
+          status: "skipped";
+          reason: "notEntitled" | "noRoleMapping" | "legacyIdentifier";
+      }
     | { status: "failed"; error: string }
 );
 

@@ -33,7 +33,11 @@ import { scopesForSessionRevalidation } from "@server/lib/idp/ensureOfflineAcces
 import { clearIdpSessionGrants } from "#private/auth/sessions/idpRevalidation";
 import { build } from "@server/build";
 import { resolveIDPAPIConfig } from "@server/private/lib/idpAPI/config";
-import { supportsApiIntegration } from "@app/lib/idpApiConfig";
+import {
+    supportsApiIntegration,
+    LEGACY_IDENTIFIER_SYNC_ERROR,
+    syncBlockedByLegacyIdentifier
+} from "@app/lib/idpApiConfig";
 
 const paramsSchema = z
     .object({
@@ -239,7 +243,10 @@ export async function updateOrgOidcIdp(
         const encryptedClientId = clientId ? encrypt(clientId, key) : undefined;
 
         const [existingOidcConfig] = await db
-            .select({ variant: idpOidcConfig.variant })
+            .select({
+                variant: idpOidcConfig.variant,
+                identifierPath: idpOidcConfig.identifierPath
+            })
             .from(idpOidcConfig)
             .where(eq(idpOidcConfig.idpId, idpId));
 
@@ -254,6 +261,26 @@ export async function updateOrgOidcIdp(
         const effectiveDirectorySyncEnabled =
             apiIntegrationSupported &&
             (directorySyncEnabled ?? existingIdp.directorySyncEnabled);
+
+        if (
+            syncBlockedByLegacyIdentifier({
+                variant: existingOidcConfig?.variant,
+                syncEnabled: effectiveDirectorySyncEnabled,
+                identifierPath:
+                    identifierPath || existingOidcConfig?.identifierPath,
+                before: {
+                    syncEnabled: existingIdp.directorySyncEnabled,
+                    identifierPath: existingOidcConfig?.identifierPath
+                }
+            })
+        ) {
+            return next(
+                createHttpError(
+                    HttpCode.BAD_REQUEST,
+                    LEGACY_IDENTIFIER_SYNC_ERROR
+                )
+            );
+        }
 
         if (effectiveDirectorySyncEnabled && !effectiveApiIntegrationEnabled) {
             return next(

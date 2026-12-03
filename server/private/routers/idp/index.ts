@@ -13,3 +13,4 @@
 
 export * from "./syncIdp";
 export * from "./testIdpApiIntegration";
+export * from "./migrateIdpIdentifier";

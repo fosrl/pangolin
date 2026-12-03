@@ -17,7 +17,7 @@ import type { ReactNode } from "react";
  * - Org IdPs (any type) need the org's plan.
  * - Global Google and Entra ID IdPs need a license (always unlocked on saas).
  */
-function useIdpPaywalled(): boolean {
+export function useIdpPaywalled(): boolean {
     const { idp, orgId } = useIdpContext();
     const { isPaidUser, hasEnterpriseLicense } = usePaidStatus();
     if (orgId) {

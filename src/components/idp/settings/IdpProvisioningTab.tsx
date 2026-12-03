@@ -1,8 +1,13 @@
 "use client";
 
+import { useIdpPaywalled } from "@app/components/idp/IdpPaywall";
+
 import IdpLinkedMappingsFields from "@app/components/IdpLinkedMappingsFields";
 import IdpProvisioningMethodFields from "@app/components/IdpProvisioningMethodFields";
 import IdpSyncNowDialog from "@app/components/IdpSyncNowDialog";
+import IdpIdentifierMigrationCredenza from "@app/components/idp/IdpIdentifierMigrationCredenza";
+import { Alert, AlertDescription, AlertTitle } from "@app/components/ui/alert";
+import { usesLegacyIdentifier } from "@app/lib/idpApiConfig";
 import IdpUserProvisioningFields from "@app/components/IdpUserProvisioningFields";
 import type { RoleMappingRoleOption } from "@app/components/RoleMappingConfigFields";
 import {
@@ -47,7 +52,7 @@ import {
 import { tierMatrix } from "@server/lib/billing/tierMatrix";
 import type { ListRolesResponse } from "@server/routers/role";
 import type { AxiosResponse } from "axios";
-import { RefreshCwIcon } from "lucide-react";
+import { RefreshCwIcon, TriangleAlert } from "lucide-react";
 import { useTranslations } from "next-intl";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -125,6 +130,54 @@ function SyncNeedsApiHint() {
                     </Link>
                 )
             })}
+        </>
+    );
+}
+
+/**
+ * Google and Azure IdPs created before 1.28 recognize users by their email.
+ * Sync can't be turned on until they're migrated to permanent IDs: before it,
+ * sync could miss users stored under another of their addresses and create a
+ * second account for them, which the migration then can't link (see
+ * `syncBlockedByLegacyIdentifier`).
+ */
+function SyncLegacyIdentifierWarning() {
+    const t = useTranslations();
+    const { idp, variant } = useIdpContext();
+    const [open, setOpen] = useState(false);
+
+    const paywalled = useIdpPaywalled();
+
+    // like the banner: only once the API integration is on, which sync needs
+    // anyway and the migration reads the directory with
+    if (
+        paywalled ||
+        !idp.idp.apiIntegrationEnabled ||
+        !usesLegacyIdentifier(variant, idp.idpOidcConfig?.identifierPath)
+    ) {
+        return null;
+    }
+
+    return (
+        <>
+            <Alert variant="warning">
+                <TriangleAlert className="size-4" />
+                <AlertTitle>
+                    {t("idpDirectorySyncMigrateFirstTitle")}
+                </AlertTitle>
+                <AlertDescription className="space-y-3">
+                    <p>{t("idpDirectorySyncMigrateFirstDescription")}</p>
+                    <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        onClick={() => setOpen(true)}
+                    >
+                        {t("idpIdentifierMigrationReview")}
+                    </Button>
+                </AlertDescription>
+            </Alert>
+            <IdpIdentifierMigrationCredenza open={open} setOpen={setOpen} />
         </>
     );
 }
@@ -243,7 +296,7 @@ function OrgProvisioning({ orgId }: { orgId: string }) {
     const router = useRouter();
     const { env } = useEnvContext();
     const api = createApiClient({ env });
-    const { idp, variant, apiBase } = useIdpContext();
+    const { idp, variant, apiBase, settingsPath } = useIdpContext();
     const { save, saving } = useSaveIdp();
     const policy = idp.idpOrg;
 
@@ -359,6 +412,11 @@ function OrgProvisioning({ orgId }: { orgId: string }) {
                                 syncAvailable={supportsApiIntegration(variant)}
                                 syncNeedsApiHint={<SyncNeedsApiHint />}
                                 syncPaused={syncPaused}
+                                syncWarning={<SyncLegacyIdentifierWarning />}
+                                syncBlocked={usesLegacyIdentifier(
+                                    variant,
+                                    idp.idpOidcConfig?.identifierPath
+                                )}
                                 syncExtra={
                                     <SyncExtra
                                         available={preview.available}
@@ -399,6 +457,7 @@ function OrgProvisioning({ orgId }: { orgId: string }) {
                 onSynced={() => router.refresh()}
                 draft={preview.draft}
                 applyBlockedReason={preview.blockedReason}
+                integrationHref={`${settingsPath}/integration`}
             />
         </SettingsContainer>
     );
@@ -409,7 +468,7 @@ function GlobalProvisioning() {
     const t = useTranslations();
     const router = useRouter();
     const queryClient = useQueryClient();
-    const { idp, idpId, variant, apiBase } = useIdpContext();
+    const { idp, idpId, variant, apiBase, settingsPath } = useIdpContext();
     const { save, saving } = useSaveIdp();
 
     // the default mappings, used for orgs without a policy (see IdpGlobalPolicies)
@@ -522,6 +581,11 @@ function GlobalProvisioning() {
                                 jitPaywalled={false}
                                 syncNeedsApiHint={<SyncNeedsApiHint />}
                                 syncPaused={syncPaused}
+                                syncWarning={<SyncLegacyIdentifierWarning />}
+                                syncBlocked={usesLegacyIdentifier(
+                                    variant,
+                                    idp.idpOidcConfig?.identifierPath
+                                )}
                                 syncExtra={
                                     <SyncExtra
                                         available={preview.available}
@@ -649,6 +713,7 @@ function GlobalProvisioning() {
                 onSynced={() => router.refresh()}
                 draft={preview.draft}
                 applyBlockedReason={preview.blockedReason}
+                integrationHref={`${settingsPath}/integration`}
             />
         </SettingsContainer>
     );

@@ -31,7 +31,11 @@ import { tierMatrix } from "@server/lib/billing/tierMatrix";
 import { scopesForSessionRevalidation } from "@server/lib/idp/ensureOfflineAccessScope";
 import { build } from "@server/build";
 import { resolveIDPAPIConfig } from "@server/private/lib/idpAPI/config";
-import { supportsApiIntegration } from "@app/lib/idpApiConfig";
+import {
+    supportsApiIntegration,
+    LEGACY_IDENTIFIER_SYNC_ERROR,
+    syncBlockedByLegacyIdentifier
+} from "@app/lib/idpApiConfig";
 import { oidcClientDefaults } from "@server/lib/idp/oidcClientDefaults";
 
 const paramsSchema = z.strictObject({ orgId: z.string().nonempty() });
@@ -189,6 +193,21 @@ export async function createOrgOidcIdp(
             apiIntegrationSupported && !!apiIntegrationEnabled;
         const effectiveDirectorySyncEnabled =
             apiIntegrationSupported && !!directorySyncEnabled;
+
+        if (
+            syncBlockedByLegacyIdentifier({
+                variant,
+                syncEnabled: effectiveDirectorySyncEnabled,
+                identifierPath
+            })
+        ) {
+            return next(
+                createHttpError(
+                    HttpCode.BAD_REQUEST,
+                    LEGACY_IDENTIFIER_SYNC_ERROR
+                )
+            );
+        }
 
         if (effectiveDirectorySyncEnabled && !effectiveApiIntegrationEnabled) {
             return next(

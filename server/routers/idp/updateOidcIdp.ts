@@ -15,7 +15,11 @@ import { encrypt } from "@server/lib/crypto";
 import config from "@server/lib/config";
 import { resolveIDPAPIConfig } from "#dynamic/lib/idpAPI/config";
 import license from "#dynamic/license/license";
-import { supportsApiIntegration } from "@app/lib/idpApiConfig";
+import {
+    supportsApiIntegration,
+    LEGACY_IDENTIFIER_SYNC_ERROR,
+    syncBlockedByLegacyIdentifier
+} from "@app/lib/idpApiConfig";
 import { scopesForSessionRevalidation } from "@server/lib/idp/ensureOfflineAccessScope";
 import { clearIdpSessionGrants } from "#dynamic/auth/sessions/idpRevalidation";
 
@@ -199,7 +203,10 @@ export async function updateOidcIdp(
         const encryptedClientId = clientId ? encrypt(clientId, key) : undefined;
 
         const [existingOidcConfig] = await db
-            .select({ variant: idpOidcConfig.variant })
+            .select({
+                variant: idpOidcConfig.variant,
+                identifierPath: idpOidcConfig.identifierPath
+            })
             .from(idpOidcConfig)
             .where(eq(idpOidcConfig.idpId, idpId));
         const effectiveVariant =
@@ -215,6 +222,26 @@ export async function updateOidcIdp(
         const effectiveDirectorySyncEnabled =
             apiIntegrationSupported &&
             (directorySyncEnabled ?? existingIdp.directorySyncEnabled);
+
+        if (
+            syncBlockedByLegacyIdentifier({
+                variant: effectiveVariant,
+                syncEnabled: effectiveDirectorySyncEnabled,
+                identifierPath:
+                    identifierPath || existingOidcConfig?.identifierPath,
+                before: {
+                    syncEnabled: existingIdp.directorySyncEnabled,
+                    identifierPath: existingOidcConfig?.identifierPath
+                }
+            })
+        ) {
+            return next(
+                createHttpError(
+                    HttpCode.BAD_REQUEST,
+                    LEGACY_IDENTIFIER_SYNC_ERROR
+                )
+            );
+        }
 
         if (effectiveDirectorySyncEnabled && !effectiveApiIntegrationEnabled) {
             return next(

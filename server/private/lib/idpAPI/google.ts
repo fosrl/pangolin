@@ -11,7 +11,7 @@
  * This file is not licensed under the AGPLv3.
  */
 
-import { IDPAPIProvider } from "./types";
+import { IDPAPIProvider, uniqueLowercase } from "./types";
 import { readOrThrow, runApiIntegrationTest } from "./testConnection";
 import type {
     IdpApiTestResult,
@@ -55,6 +55,9 @@ const userBodySchema = z.object({
             z.object({
                 id: z.string(),
                 primaryEmail: z.string(),
+                // old primary addresses stay as aliases after a rename
+                aliases: z.array(z.string()).nullish(),
+                nonEditableAliases: z.array(z.string()).nullish(),
                 name: z.object({ fullName: z.string().nullish() }).nullish(),
                 suspended: z.boolean().nullish(),
                 archived: z.boolean().nullish()
@@ -203,7 +206,7 @@ export class GoogleDirectorySyncProvider extends IDPAPIProvider {
         const usersSearchParams = new URLSearchParams({
             customer,
             maxResults: "500",
-            fields: "nextPageToken,users(id,primaryEmail,name/fullName,suspended,archived)"
+            fields: "nextPageToken,users(id,primaryEmail,aliases,nonEditableAliases,name/fullName,suspended,archived)"
         });
         const groupsSearchParams = new URLSearchParams({
             customer,
@@ -242,6 +245,11 @@ export class GoogleDirectorySyncProvider extends IDPAPIProvider {
         for (const user of users) {
             directoryUsers[user.id] = {
                 email: user.primaryEmail,
+                emailAliases: uniqueLowercase([
+                    user.primaryEmail,
+                    ...(user.aliases ?? []),
+                    ...(user.nonEditableAliases ?? [])
+                ]),
                 externalId: user.id,
                 // archived users can't sign in, same as suspended ones
                 enabled: !user.suspended && !user.archived,

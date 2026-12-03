@@ -146,6 +146,18 @@ authenticated.post(
 );
 
 authenticated.post(
+    "/org/:orgId/idp/:idpId/identifier-migration",
+    verifyValidLicense,
+    verifyValidSubscription(tierMatrix.idpAPIIntegration),
+    orgIdp.requireOrgIdentityProviderMode,
+    verifyOrgAccess,
+    verifyIdpAccess,
+    verifyUserHasAction(ActionsEnum.updateIdp),
+    logActionAudit(ActionsEnum.updateIdp),
+    orgIdp.migrateOrgIdpIdentifier
+);
+
+authenticated.post(
     "/org/:orgId/idp/:idpId/api-integration/test",
     verifyValidLicense,
     verifyValidSubscription(tierMatrix.idpAPIIntegration),
@@ -217,6 +229,13 @@ authenticated.post(
     verifyValidLicense,
     verifyUserIsServerAdmin,
     globalIdp.syncIdp
+);
+
+authenticated.post(
+    "/idp/:idpId/identifier-migration",
+    verifyValidLicense,
+    verifyUserIsServerAdmin,
+    globalIdp.migrateIdpIdentifier
 );
 
 authenticated.post(
