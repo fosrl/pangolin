@@ -14,15 +14,18 @@
 import { Request, Response, NextFunction } from "express";
 import { z } from "zod";
 import { db, idpOidcConfig } from "@server/db";
-import { idp, idpOrg } from "@server/db";
+import { idp, idpOrg, orgs } from "@server/db";
 import response from "@server/lib/response";
 import HttpCode from "@server/types/HttpCode";
 import createHttpError from "http-errors";
-import { eq, sql } from "drizzle-orm";
+import { and, eq, inArray, ne, sql } from "drizzle-orm";
 import logger from "@server/logger";
 import { fromError } from "zod-validation-error";
 import { OpenAPITags, registry } from "@server/openApi";
+import { LimitOffsetPaginationSchema } from "@server/lib/openapi/pagination";
+import { createApiSuccessResponses } from "@server/lib/openapi/createApiResponseSchema";
 import { ListOrgIdpsResponse } from "@server/routers/orgIdp/types";
+import { ListOrgIdpsResponseDataSchema } from "@server/routers/orgIdp/types";
 
 const querySchema = z.strictObject({
     limit: z
@@ -51,7 +54,8 @@ async function query(orgId: string, limit: number, offset: number) {
             name: idp.name,
             type: idp.type,
             variant: idpOidcConfig.variant,
-            tags: idp.tags
+            tags: idp.tags,
+            allowManualProvisioning: idp.allowManualProvisioning
         })
         .from(idpOrg)
         .where(eq(idpOrg.orgId, orgId))
@@ -60,7 +64,44 @@ async function query(orgId: string, limit: number, offset: number) {
         .orderBy(sql`idp.name DESC`)
         .limit(limit)
         .offset(offset);
-    return res;
+
+    // The other orgs each IdP is shared with, so the dashboard can offer
+    // unassociate (shared) or delete (last org), and say which orgs still
+    // use it.
+    const idpIds = res.map((r) => r.idpId);
+    const otherLinks =
+        idpIds.length > 0
+            ? await db
+                  .select({
+                      idpId: idpOrg.idpId,
+                      orgId: orgs.orgId,
+                      orgName: orgs.name
+                  })
+                  .from(idpOrg)
+                  .innerJoin(orgs, eq(orgs.orgId, idpOrg.orgId))
+                  .where(
+                      and(
+                          inArray(idpOrg.idpId, idpIds),
+                          ne(idpOrg.orgId, orgId)
+                      )
+                  )
+                  .orderBy(orgs.name)
+            : [];
+    const othersById = new Map<number, { orgId: string; orgName: string }[]>();
+    for (const link of otherLinks) {
+        const list = othersById.get(link.idpId) ?? [];
+        list.push({ orgId: link.orgId, orgName: link.orgName });
+        othersById.set(link.idpId, list);
+    }
+
+    return res.map((r) => {
+        const sharedWithOrgs = othersById.get(r.idpId) ?? [];
+        return {
+            ...r,
+            orgCount: sharedWithOrgs.length + 1,
+            sharedWithOrgs
+        };
+    });
 }
 
 registry.registerPath({
@@ -72,22 +113,7 @@ registry.registerPath({
         query: querySchema,
         params: paramsSchema
     },
-    responses: {
-        200: {
-            description: "Successful response",
-            content: {
-                "application/json": {
-                    schema: z.object({
-                        data: z.record(z.string(), z.any()).nullable(),
-                        success: z.boolean(),
-                        error: z.boolean(),
-                        message: z.string(),
-                        status: z.number()
-                    })
-                }
-            }
-        }
-    }
+    responses: createApiSuccessResponses(ListOrgIdpsResponseDataSchema)
 });
 
 export async function listOrgIdps(

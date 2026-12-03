@@ -204,3 +204,42 @@ export function PrivateResourceCidrDestinationField({
         />
     );
 }
+
+export function PrivateResourceCidrAliasField({
+    control
+}: {
+    control: Control<any>;
+}) {
+    const t = useTranslations();
+
+    return (
+        <FormField
+            control={control}
+            name="cidrAlias"
+            render={({ field }) => (
+                <FormItem>
+                    <FormLabel>{t("internalResourceCidrAlias")}</FormLabel>
+                    <FormControl>
+                        <Input
+                            {...field}
+                            className="w-full"
+                            placeholder="192.168.100.0/24"
+                            value={field.value ?? ""}
+                            onChange={(e) =>
+                                field.onChange(
+                                    e.target.value === ""
+                                        ? null
+                                        : e.target.value
+                                )
+                            }
+                        />
+                    </FormControl>
+                    <FormMessage />
+                    <FormDescription>
+                        {t("internalResourceCidrAliasDescription")}
+                    </FormDescription>
+                </FormItem>
+            )}
+        />
+    );
+}

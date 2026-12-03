@@ -22,12 +22,38 @@ import { resolveOrgUserIds } from "./findOrgUser";
 import logger from "@server/logger";
 import { defaultRoleAllowedActions } from "@server/routers/role/createRole";
 import { getNextAvailableAliasAddress } from "../ip";
+import { validateCidrAlias } from "../cidrAlias";
 import { createCertificate } from "@server/routers/certificates/createCertificate";
 import { build } from "@server/build";
 import { LimitId } from "../billing";
 import { usageService } from "../billing/usageService";
 import { syncInferenceAiConfig } from "./aiProviders";
 import { syncAiBudgets } from "./aiBudgets";
+
+async function resolveCidrAlias(
+    resourceNiceId: string,
+    resourceData: { mode: string; destination?: string; "cidr-alias"?: string },
+    orgId: string,
+    siteResourceId: number | undefined,
+    trx: Transaction
+): Promise<string | null> {
+    if (resourceData.mode !== "cidr" || !resourceData["cidr-alias"]) {
+        return null;
+    }
+    const result = await validateCidrAlias({
+        orgId,
+        cidrAlias: resourceData["cidr-alias"],
+        destination: resourceData.destination,
+        siteResourceId,
+        trx
+    });
+    if (!result.ok) {
+        throw new Error(
+            `Invalid cidr-alias for private resource ${resourceNiceId} in org ${orgId}: ${result.error}`
+        );
+    }
+    return result.cidrAlias;
+}
 
 async function getDomainForSiteResource(
     siteResourceId: number | undefined,
@@ -265,6 +291,14 @@ export async function updatePrivateResources(
                 ? "0.0.0.0/0"
                 : resourceData.destination;
 
+            const cidrAlias = await resolveCidrAlias(
+                resourceNiceId,
+                resourceData,
+                orgId,
+                existingResource.siteResourceId,
+                trx
+            );
+
             // Update existing resource
             const [updatedResource] = await trx
                 .update(siteResources)
@@ -277,6 +311,7 @@ export async function updatePrivateResources(
                     destinationPort: resourceData["destination-port"],
                     enabled: resourceEnabled,
                     alias: resourceData.alias || null,
+                    cidrAlias,
                     disableIcmp: isGateway
                         ? false // gateway always allows icmp
                         : resourceData["disable-icmp"] ||
@@ -582,6 +617,14 @@ export async function updatePrivateResources(
                 }
             }
 
+            const cidrAlias = await resolveCidrAlias(
+                resourceNiceId,
+                resourceData,
+                orgId,
+                undefined,
+                trx
+            );
+
             let network: typeof networks.$inferSelect | undefined;
             if (!isInference) {
                 [network] = await trx
@@ -610,6 +653,7 @@ export async function updatePrivateResources(
                     enabled: resourceEnabled,
                     alias: resourceData.alias || null,
                     aliasAddress: aliasAddress,
+                    cidrAlias,
                     disableIcmp: isGateway
                         ? false // gateway always allows icmp
                         : resourceData["disable-icmp"] ||

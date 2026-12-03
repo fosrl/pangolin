@@ -44,7 +44,7 @@ const DEFAULT_FORMAT: S3PayloadFormat = "json_array";
  * {prefix}/{logType}/{YYYY}/{MM}/{DD}/{HH}-{mm}-{ss}-{uuid}.{ext}[.gz]
  * ```
  * - `prefix`  – from `config.prefix` (default: empty – key starts at logType)
- * - `logType` – one of "request", "action", "access", "connection"
+ * - `logType` – a LogType from ../types.ts, e.g. "request" or "sshSession"
  * - Date components are derived from the upload time (UTC)
  * - `ext`     – `json` | `ndjson` | `csv`
  * - `.gz`     – appended when `config.gzip` is true

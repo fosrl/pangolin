@@ -492,6 +492,32 @@ export const configSchema = z
                     .prefault({})
             })
             .prefault({}),
+        // Lists behind the built-in DNS blocking categories. Each category is
+        // downloaded from upstream_url the first time a role uses it, kept in
+        // memory and checked for updates in the background.
+        dns_blocklists: z
+            .object({
+                upstream_url: z
+                    .url()
+                    .optional()
+                    .default("https://api.fossorial.io/api/v1/dns-blocklists"),
+                // No default - only used when an operator wants to read the
+                // lists from a local directory instead of upstream_url. The
+                // directory holds a hosts file (ads) and
+                // alternates/<name>/hosts for the other categories.
+                path: z.string().optional(),
+                refresh_interval_min_hours: z
+                    .number()
+                    .positive()
+                    .optional()
+                    .default(6),
+                refresh_interval_max_hours: z
+                    .number()
+                    .positive()
+                    .optional()
+                    .default(12)
+            })
+            .prefault({}),
         // How long a newt site / olm client / remote exit node has to go
         // without a ping before the offline checker marks it offline, and how
         // often the checkers run.

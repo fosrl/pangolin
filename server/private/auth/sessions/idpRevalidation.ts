@@ -267,7 +267,7 @@ async function revalidate(grantId: string): Promise<boolean> {
                 return true;
             }
 
-            logger.info("IdP rejected refresh token, ending sessions", {
+            logger.debug("IdP rejected refresh token, ending sessions", {
                 idpId: grant.idpId,
                 error: err.code,
                 description: err.description

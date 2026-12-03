@@ -504,6 +504,8 @@ export const eventStreamingDestinations = pgTable(
         sendAISessionLogs: boolean("sendAISessionLogs")
             .notNull()
             .default(false),
+        sendDnsLogs: boolean("sendDnsLogs").notNull().default(false),
+        sendSshLogs: boolean("sendSshLogs").notNull().default(false), // SSH sessions and commands
         type: varchar("type", { length: 50 }).notNull(), // e.g. "http", "kafka", etc.
         config: text("config").notNull(), // JSON string with the configuration for the destination
         enabled: boolean("enabled").notNull().default(true),
@@ -523,11 +525,14 @@ export const eventStreamingCursors = pgTable(
             .references(() => eventStreamingDestinations.destinationId, {
                 onDelete: "cascade"
             }),
-        logType: varchar("logType", { length: 50 }).notNull(), // "request" | "action" | "access" | "connection"
+        logType: varchar("logType", { length: 50 }).notNull(), // a LogType from server/private/lib/logStreaming/types.ts
         lastSentId: bigint("lastSentId", { mode: "number" })
             .notNull()
             .default(0),
-        lastSentAt: bigint("lastSentAt", { mode: "number" }) // epoch milliseconds, null if never sent
+        lastSentAt: bigint("lastSentAt", { mode: "number" }), // epoch milliseconds, null if never sent
+        // Second cursor component for log types not streamed in id order
+        // (sshSession: endedLoggedAt of the last sent row), null otherwise
+        lastSentTimestamp: bigint("lastSentTimestamp", { mode: "number" })
     },
     (table) => [
         uniqueIndex("idx_eventStreamingCursors_dest_type").on(
@@ -673,6 +678,116 @@ export const roleClientSettings = pgTable("roleClientSettings", {
     preferLocalRoutes: boolean("preferLocalRoutes")
 });
 
+// DNS blocking. Custom lists are a newline separated set of domains an org
+// defines itself; roles pick lists plus built-in categories.
+export const dnsBlockLists = pgTable(
+    "dnsBlockLists",
+    {
+        dnsBlockListId: serial("dnsBlockListId").primaryKey(),
+        orgId: varchar("orgId", { length: 255 })
+            .notNull()
+            .references(() => orgs.orgId, { onDelete: "cascade" }),
+        name: varchar("name", { length: 255 }).notNull(),
+        description: varchar("description", { length: 1000 }),
+        domains: text("domains").notNull().default(""), // newline separated
+        domainCount: integer("domainCount").notNull().default(0),
+        // Send browsers to the org's block page instead of failing the lookup
+        showBlockPage: boolean("showBlockPage").notNull().default(false),
+        // "block" or "allow", fixed when the list is created. An allow list
+        // overrides every block list on the same device.
+        listType: varchar("listType", { length: 16 })
+            .notNull()
+            .default("block"),
+        // Set for lists fetched from a URL; their domains are replaced on
+        // every refresh and can't be edited.
+        sourceUrl: varchar("sourceUrl", { length: 2048 }),
+        lastFetchedAt: bigint("lastFetchedAt", { mode: "number" }), // epoch seconds
+        lastFetchError: varchar("lastFetchError", { length: 1000 }),
+        etag: varchar("etag", { length: 255 }),
+        skippedLines: integer("skippedLines").notNull().default(0),
+        updatedAt: bigint("updatedAt", { mode: "number" }).notNull() // epoch seconds
+    },
+    (table) => [index("idx_dnsBlockLists_orgId").on(table.orgId)]
+);
+
+// Wording of the page users see when they open a blocked site. No row means the
+// defaults. Text may contain {{domain}} and {{orgName}} placeholders.
+export const dnsBlockPageSettings = pgTable("dnsBlockPageSettings", {
+    orgId: varchar("orgId", { length: 255 })
+        .primaryKey()
+        .references(() => orgs.orgId, { onDelete: "cascade" }),
+    title: varchar("title", { length: 255 }),
+    message: varchar("message", { length: 2000 }),
+    contact: varchar("contact", { length: 1000 })
+});
+
+export const roleDnsBlockLists = pgTable(
+    "roleDnsBlockLists",
+    {
+        roleId: integer("roleId")
+            .notNull()
+            .references(() => roles.roleId, { onDelete: "cascade" }),
+        dnsBlockListId: integer("dnsBlockListId")
+            .notNull()
+            .references(() => dnsBlockLists.dnsBlockListId, {
+                onDelete: "cascade"
+            })
+    },
+    (table) => [
+        primaryKey({ columns: [table.roleId, table.dnsBlockListId] }),
+        index("idx_roleDnsBlockLists_list").on(table.dnsBlockListId)
+    ]
+);
+
+// DNS queries (allowed and blocked) reported by olm, aggregated per client,
+// domain, action and reporting batch. clientId and userId are not foreign keys
+// because this table can live in a separate logs database.
+export const dnsQueryLog = pgTable(
+    "dnsQueryLog",
+    {
+        id: serial("id").primaryKey(),
+        orgId: varchar("orgId", { length: 255 })
+            .notNull()
+            .references(() => orgs.orgId, { onDelete: "cascade" }),
+        clientId: integer("clientId"),
+        userId: varchar("userId", { length: 255 }),
+        domain: varchar("domain", { length: 255 }).notNull(),
+        action: varchar("action", { length: 16 }).notNull(), // "allowed" | "blocked"
+        count: integer("count").notNull(),
+        timestamp: bigint("timestamp", { mode: "number" }).notNull() // epoch seconds, when the domain was first queried in the batch
+    },
+    (table) => [
+        index("idx_dnsQueryLog_timestamp").on(table.timestamp),
+        index("idx_dnsQueryLog_org_timestamp").on(table.orgId, table.timestamp),
+        index("idx_dnsQueryLog_org_domain").on(table.orgId, table.domain)
+    ]
+);
+
+// The lists (built-in categories and the org's custom lists) each logged query
+// matched, so the log can be filtered and summarized by list. listKey is
+// "cat:<category>" or "custom:<dnsBlockListId>".
+export const dnsQueryLogLists = pgTable(
+    "dnsQueryLogLists",
+    {
+        id: serial("id").primaryKey(),
+        dnsQueryLogId: integer("dnsQueryLogId")
+            .notNull()
+            .references(() => dnsQueryLog.id, { onDelete: "cascade" }),
+        orgId: varchar("orgId", { length: 255 }).notNull(),
+        listKey: varchar("listKey", { length: 64 }).notNull(),
+        timestamp: bigint("timestamp", { mode: "number" }).notNull() // copied from dnsQueryLog
+    },
+    (table) => [
+        index("idx_dnsQueryLogLists_log").on(table.dnsQueryLogId),
+        index("idx_dnsQueryLogLists_org_list_timestamp").on(
+            table.orgId,
+            table.listKey,
+            table.timestamp
+        ),
+        index("idx_dnsQueryLogLists_timestamp").on(table.timestamp)
+    ]
+);
+
 export const trialNotifications = pgTable("trialNotifications", {
     notificationId: serial("notificationId").primaryKey(),
     subscriptionId: varchar("subscriptionId", { length: 255 })
@@ -803,12 +918,19 @@ export const sshSessionLog = pgTable(
         certKeyId: varchar("certKeyId"),
         commandCount: integer("commandCount").notNull().default(0),
         startedAt: bigint("startedAt", { mode: "number" }).notNull(), // epoch seconds
-        endedAt: bigint("endedAt", { mode: "number" })
+        endedAt: bigint("endedAt", { mode: "number" }),
+        // Server time (epoch seconds) when endedAt was first recorded; ended
+        // sessions are streamed in this order
+        endedLoggedAt: bigint("endedLoggedAt", { mode: "number" })
     },
     (t) => [
         uniqueIndex("idx_ssh_session_log_site_session").on(
             t.siteId,
             t.sessionId
+        ),
+        index("idx_ssh_session_log_org_ended_logged").on(
+            t.orgId,
+            t.endedLoggedAt
         ),
         index("idx_ssh_session_log_org_started").on(t.orgId, t.startedAt),
         index("idx_ssh_session_log_org_site_resource_started").on(
@@ -928,3 +1050,9 @@ export type ResourceSessionReauth = InferSelectModel<
     typeof resourceSessionReauth
 >;
 export type RoleClientSettings = InferSelectModel<typeof roleClientSettings>;
+export type DnsBlockList = InferSelectModel<typeof dnsBlockLists>;
+export type DnsBlockPageSettings = InferSelectModel<
+    typeof dnsBlockPageSettings
+>;
+export type DnsQueryLog = InferSelectModel<typeof dnsQueryLog>;
+export type DnsQueryLogList = InferSelectModel<typeof dnsQueryLogLists>;

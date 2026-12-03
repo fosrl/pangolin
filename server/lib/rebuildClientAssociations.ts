@@ -37,8 +37,10 @@ import { sendToClientsBatch } from "#dynamic/routers/ws";
 import { canCompress } from "@server/lib/clientVersionChecks";
 import logger from "@server/logger";
 import {
+    diffRemoteSubnetsForUpdate,
     generateAliasConfig,
     generateRemoteSubnets,
+    generateRemoteSubnetsToRemove,
     generateSubnetProxyTargetV2,
     parseEndpoint
 } from "@server/lib/ip";
@@ -1584,11 +1586,11 @@ async function handleSubnetProxyTargetUpdates(
                             )
                         );
 
-                    // Only remove remote subnet if no other resource uses the same destination
-                    const remoteSubnetsToRemove =
+                    // Only remove the destination if no other resource uses the same destination
+                    const remoteSubnetsToRemove = generateRemoteSubnetsToRemove(
+                        siteResource,
                         destinationStillInUse.length > 0
-                            ? []
-                            : generateRemoteSubnets([siteResource]);
+                    );
 
                     peerDataRemovals.push({
                         clientId: client.clientId,
@@ -1829,9 +1831,10 @@ export async function handleMessagingForUpdatedSiteResource(
                         // this might happen twice after the rebuild function but that is okay
                         clientId: client.clientId,
                         siteId,
-                        remoteSubnets: !oldDestinationStillInUseBySite
-                            ? generateRemoteSubnets([existingSiteResource])
-                            : [],
+                        remoteSubnets: generateRemoteSubnetsToRemove(
+                            existingSiteResource,
+                            oldDestinationStillInUseBySite
+                        ),
                         aliases: generateAliasConfig([existingSiteResource])
                     });
                 }
@@ -1950,6 +1953,9 @@ export async function handleMessagingForUpdatedSiteResource(
     const aliasChanged =
         existingSiteResource &&
         existingSiteResource.alias !== updatedSiteResource.alias;
+    const cidrAliasChanged =
+        existingSiteResource &&
+        existingSiteResource.cidrAlias !== updatedSiteResource.cidrAlias;
     const fullDomainChanged =
         existingSiteResource &&
         existingSiteResource.fullDomain !== updatedSiteResource.fullDomain;
@@ -1976,7 +1982,7 @@ export async function handleMessagingForUpdatedSiteResource(
         existingSiteResource.enabled !== updatedSiteResource.enabled;
 
     logger.debug(
-        `handleMessagingForUpdatedSiteResource: change flags destinationChanged=${Boolean(destinationChanged)} destinationPortChanged=${Boolean(destinationPortChanged)} aliasChanged=${Boolean(aliasChanged)} fullDomainChanged=${Boolean(fullDomainChanged)} sslChanged=${Boolean(sslChanged)} portRangesChanged=${Boolean(portRangesChanged)} enabledChanged=${Boolean(enabledChanged)}`
+        `handleMessagingForUpdatedSiteResource: change flags destinationChanged=${Boolean(destinationChanged)} destinationPortChanged=${Boolean(destinationPortChanged)} aliasChanged=${Boolean(aliasChanged)} cidrAliasChanged=${Boolean(cidrAliasChanged)} fullDomainChanged=${Boolean(fullDomainChanged)} sslChanged=${Boolean(sslChanged)} portRangesChanged=${Boolean(portRangesChanged)} enabledChanged=${Boolean(enabledChanged)}`
     );
 
     // if the existingSiteResource is undefined (new resource) we don't need to do anything here, the rebuild above handled it all
@@ -1984,6 +1990,7 @@ export async function handleMessagingForUpdatedSiteResource(
     if (
         destinationChanged ||
         aliasChanged ||
+        cidrAliasChanged ||
         fullDomainChanged ||
         sslChanged ||
         portRangesChanged ||
@@ -1992,6 +1999,7 @@ export async function handleMessagingForUpdatedSiteResource(
     ) {
         const shouldUpdateTargets =
             destinationChanged ||
+            cidrAliasChanged ||
             sslChanged ||
             portRangesChanged ||
             fullDomainChanged ||
@@ -2073,18 +2081,12 @@ export async function handleMessagingForUpdatedSiteResource(
                     clientId: client.clientId,
                     siteId,
                     remoteSubnets:
-                        destinationChanged || enabledChanged
-                            ? {
-                                  oldRemoteSubnets:
-                                      !oldDestinationStillInUseBySite
-                                          ? generateRemoteSubnets([
-                                                existingSiteResource
-                                            ])
-                                          : [],
-                                  newRemoteSubnets: generateRemoteSubnets([
-                                      updatedSiteResource
-                                  ])
-                              }
+                        destinationChanged || cidrAliasChanged || enabledChanged
+                            ? diffRemoteSubnetsForUpdate(
+                                  existingSiteResource,
+                                  updatedSiteResource,
+                                  oldDestinationStillInUseBySite
+                              )
                             : undefined,
                     aliases:
                         aliasChanged || fullDomainChanged || enabledChanged // the full domain is sent down as an alias
@@ -2991,11 +2993,11 @@ async function handleMessagesForClientResources(
                             )
                         );
 
-                    // Only remove remote subnet if no other resource uses the same destination on the same site
-                    const remoteSubnetsToRemove =
+                    // Only remove the destination if no other resource uses the same destination on the same site
+                    const remoteSubnetsToRemove = generateRemoteSubnetsToRemove(
+                        resource,
                         destinationStillInUse.length > 0
-                            ? []
-                            : generateRemoteSubnets([resource]);
+                    );
 
                     // Remove peer data from olm
                     peerDataRemovals.push({
