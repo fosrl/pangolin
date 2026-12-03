@@ -4,6 +4,7 @@ import { createSelectSchema } from "drizzle-zod";
 import { idp, idpOrg } from "@server/db";
 import { LimitOffsetPaginationSchema } from "@server/lib/openapi/pagination";
 import { IdpSchema, IdpWithConfigSchema } from "@server/routers/idp/types";
+import type { GetIdpResponse } from "@server/routers/idp/getIdp";
 
 export type ListUserAdminOrgIdpsEntry = {
     idpId: number;
@@ -37,7 +38,9 @@ export const GetOrgIdpResponseDataSchema = IdpWithConfigSchema.extend({
         description: "Redirect URL to register with the identity provider."
     })
 });
-export type GetOrgIdpResponse = z.infer<typeof GetOrgIdpResponseDataSchema>;
+export type GetOrgIdpResponse = GetIdpResponse & {
+    redirectUrl: string;
+};
 
 const OrgIdpListItemSchema = createSelectSchema(idp, {
     tags: (s) =>

@@ -20,10 +20,10 @@ export type SetUserOrgRolesBody = {
 };
 
 export const UserOrgSchema = createSelectSchema(userOrgs, {
-    autoProvisioned: (s) =>
+    autoManaged: (s) =>
         s.openapi({
             description:
-                "Whether the user was added automatically by an identity provider."
+                "Whether an identity provider manages the user's membership and roles in the organization."
         }),
     isOwner: (s) =>
         s.openapi({ description: "Whether the user owns the organization." }),
@@ -87,12 +87,12 @@ export const OrgUserSchema = createSelectSchema(users, {
                 s.openapi({
                     description: "Whether the user owns the organization."
                 }),
-            autoProvisioned: (s) =>
+            autoManaged: (s) =>
                 s.openapi({
                     description:
-                        "Whether the user was added automatically by an identity provider."
+                        "Whether an identity provider manages the user's membership and roles in the organization."
                 })
-        }).pick({ orgId: true, isOwner: true, autoProvisioned: true }).shape
+        }).pick({ orgId: true, isOwner: true, autoManaged: true }).shape
     )
     .extend({
         userId: z

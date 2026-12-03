@@ -1,6 +1,7 @@
 import { evaluateMappings, normalizeRoleMappingResult } from "./idpMappingEval";
 import { compileRoleMappingExpression } from "./idpRoleMapping";
-import { assertEquals, assertEqualsObj } from "@test/assert";
+import { test } from "node:test";
+import assert from "node:assert/strict";
 
 const claims = {
     email: "jane@example.com",
@@ -8,46 +9,42 @@ const claims = {
     org: "acme"
 };
 
-function testOrgMapping() {
-    console.log("Running org mapping tests...");
-
+test("org mapping", () => {
     const run = (orgMapping: string | null, orgId = "acme") =>
         evaluateMappings({ claims, orgId, orgMapping, roleMapping: null })
             .orgMapping;
 
-    assertEquals(run(null), null, "No org mapping must evaluate to null");
-    assertEquals(
+    assert.equal(run(null), null, "No org mapping must evaluate to null");
+    assert.equal(
         run("contains(groups, 'eng')")?.passed,
         true,
         "An org mapping returning true must pass"
     );
-    assertEquals(
+    assert.equal(
         run("org")?.passed,
         true,
         "An org mapping returning the orgId must pass"
     );
-    assertEquals(
+    assert.equal(
         run("'{{orgId}}'")?.expression,
         "'acme'",
         "{{orgId}} must be replaced"
     );
-    assertEquals(
+    assert.equal(
         run("org", "other")?.passed,
         false,
         "An org mapping returning another org must fail"
     );
     const invalid = run("groups[");
-    assertEquals(invalid?.passed, false, "An invalid org mapping must fail");
-    assertEquals(
+    assert.equal(invalid?.passed, false, "An invalid org mapping must fail");
+    assert.equal(
         typeof invalid?.error,
         "string",
         "An invalid org mapping must return its error instead of throwing"
     );
-}
+});
 
-function testRoleMapping() {
-    console.log("Running role mapping tests...");
-
+test("role mapping", () => {
     const run = (roleMapping: string) =>
         evaluateMappings({
             claims,
@@ -56,19 +53,19 @@ function testRoleMapping() {
             roleMapping
         }).roleMapping;
 
-    assertEqualsObj(run("'Member'")?.roleNames, ["Member"], "String result");
-    assertEqualsObj(
+    assert.deepEqual(run("'Member'")?.roleNames, ["Member"], "String result");
+    assert.deepEqual(
         run("groups")?.roleNames,
         ["admins", "eng"],
         "Array result"
     );
-    assertEqualsObj(run("email == 'x'")?.roleNames, [], "Non-string result");
-    assertEqualsObj(
+    assert.deepEqual(run("email == 'x'")?.roleNames, [], "Non-string result");
+    assert.deepEqual(
         run("groups")?.result,
         ["admins", "eng"],
         "The raw result must be kept"
     );
-    assertEquals(
+    assert.equal(
         typeof run("groups[")?.error,
         "string",
         "An invalid role mapping must return its error instead of throwing"
@@ -83,27 +80,17 @@ function testRoleMapping() {
         },
         rawExpression: ""
     });
-    assertEqualsObj(
+    assert.deepEqual(
         run(builder)?.roleNames,
         ["Admin"],
         "A mapping builder value must be unwrapped before evaluation"
     );
-}
+});
 
-function testNormalize() {
-    console.log("Running normalizeRoleMappingResult tests...");
-    assertEqualsObj(
+test("normalizeRoleMappingResult", () => {
+    assert.deepEqual(
         normalizeRoleMappingResult([" a ", "a", 1, "", "b"]),
         ["a", "b"],
         "Arrays must be trimmed, de-duplicated and keep only strings"
     );
-}
-
-function main() {
-    testOrgMapping();
-    testRoleMapping();
-    testNormalize();
-    console.log("All idp mapping evaluation tests passed");
-}
-
-main();
+});

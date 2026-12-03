@@ -4,7 +4,8 @@ import {
     detectRoleMappingConfig,
     renameRoleInRoleMapping
 } from "./idpRoleMapping";
-import { assertEquals, assertEqualsObj } from "@test/assert";
+import { test } from "node:test";
+import assert from "node:assert/strict";
 
 function builderMapping(rules: { matchValue: string; roleNames: string[] }[]) {
     const config = defaultRoleMappingConfig();
@@ -18,41 +19,37 @@ function builderMapping(rules: { matchValue: string; roleNames: string[] }[]) {
     });
 }
 
-function testFixedRoles() {
-    console.log("Running fixed roles rename tests...");
-
-    assertEquals(
+test("fixed roles rename", () => {
+    assert.equal(
         renameRoleInRoleMapping("'Dev'", "Dev", "Engineer"),
         "'Engineer'",
         "A single fixed role must be renamed"
     );
-    assertEquals(
+    assert.equal(
         renameRoleInRoleMapping("['Member', 'Dev']", "Dev", "Engineer"),
         "['Member', 'Engineer']",
         "A fixed role in a list must be renamed, the others kept"
     );
-    assertEquals(
+    assert.equal(
         renameRoleInRoleMapping("['Member', 'Dev']", "Dev", "Member"),
         "'Member'",
         "Renaming onto a role already in the list must not duplicate it"
     );
-    assertEquals(
+    assert.equal(
         renameRoleInRoleMapping("'Member'", "Dev", "Engineer"),
         null,
         "A mapping without the role must be left alone"
     );
-}
+});
 
-function testMappingBuilder() {
-    console.log("Running mapping builder rename tests...");
-
+test("mapping builder rename", () => {
     const stored = builderMapping([
         { matchValue: "Engineering", roleNames: ["Dev", "Member"] },
         { matchValue: "Admins", roleNames: ["Admin"] }
     ]);
     const renamed = renameRoleInRoleMapping(stored, "Dev", "Engineer");
 
-    assertEquals(
+    assert.equal(
         renamed,
         builderMapping([
             { matchValue: "Engineering", roleNames: ["Engineer", "Member"] },
@@ -60,24 +57,22 @@ function testMappingBuilder() {
         ]),
         "The builder rules and the compiled expression must both be renamed"
     );
-    assertEqualsObj(
+    assert.deepEqual(
         detectRoleMappingConfig(renamed).mappingBuilder.rules.map(
             (rule) => rule.roleNames
         ),
         [["Engineer", "Member"], ["Admin"]],
         "The builder must restore the renamed rules"
     );
-    assertEquals(
+    assert.equal(
         renameRoleInRoleMapping(stored, "Other", "Engineer"),
         null,
         "A builder mapping without the role must be left alone"
     );
-}
+});
 
-function testRawExpression() {
-    console.log("Running raw expression rename tests...");
-
-    assertEquals(
+test("raw expression rename", () => {
+    assert.equal(
         renameRoleInRoleMapping(
             "contains(groups, 'x') && 'Dev' || 'Member'",
             "Dev",
@@ -86,14 +81,9 @@ function testRawExpression() {
         null,
         "Raw expressions must not be rewritten"
     );
-    assertEquals(
+    assert.equal(
         renameRoleInRoleMapping(null, "Dev", "Engineer"),
         null,
         "An empty mapping must be left alone"
     );
-}
-
-testFixedRoles();
-testMappingBuilder();
-testRawExpression();
-console.log("All role mapping rename tests passed");
+});
