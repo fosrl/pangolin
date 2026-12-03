@@ -22,7 +22,7 @@ import {
     users
 } from "@server/db";
 
-import { isLicensedOrSubscribed } from "#dynamic/lib/isLicencedOrSubscribed";
+import { isLicensedOrSubscribed } from "#private/lib/isLicencedOrSubscribed";
 import { durationToMs } from "@app/lib/durationToMs";
 import { generateId } from "@server/auth/sessions/app";
 import { tierMatrix } from "@server/lib/billing/tierMatrix";
@@ -436,7 +436,7 @@ async function syncIdpOrg(
                     - if not create:
                         - check that group names matches:
                             -> create new user in DB
-                
+
                 -> Add user to Org with the correct roles
 
             - if user is not new to pangolin and idp:
@@ -445,13 +445,13 @@ async function syncIdpOrg(
                         -> add user to org with the correct roles
                     - else:
                         -> update user roles in org
-                - if group mapping matches any role: 
+                - if group mapping matches any role:
                     -> update user roles in org
                 - if automatic groups without create still matches groups:
                     -> update user roles in org
                 - else:
                     -> remove user from org
-            
+
             - if user exists in pangolin & IDP but not in remote users:
                 -> remove user from org
                 */
