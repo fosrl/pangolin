@@ -4,7 +4,7 @@ import { z } from "zod";
 // `idp.apiConfig`. Variants missing from `idpAPIConfigSchemas`
 // reuse the OIDC client credentials.
 
-export type IDPAPIVariant = "oidc" | "google" | "azure";
+export type IDPAPIVariant = "oidc" | "google" | "azure" | "okta";
 
 /**
  * The variants with an IdP API integration (JIT group fetch and directory sync).

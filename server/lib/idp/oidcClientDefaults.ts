@@ -2,7 +2,7 @@ import config from "@server/lib/config";
 import { decrypt } from "@server/lib/crypto";
 import type { IdpOidcConfig } from "@server/db";
 
-export type OidcIdpVariant = "oidc" | "google" | "azure";
+export type OidcIdpVariant = "oidc" | "google" | "azure" | "okta";
 
 /**
  * OIDC config for a new IdP whose client isn't set yet (created from just a

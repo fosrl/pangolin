@@ -53,7 +53,10 @@ const bodySchema = z.strictObject({
     allowManualProvisioning: z.boolean().optional(),
     directorySyncEnabled: z.boolean().optional(),
     sessionRevalidation: z.boolean().optional(),
-    variant: z.enum(["oidc", "google", "azure"]).optional().default("oidc"),
+    variant: z
+        .enum(["oidc", "google", "azure", "okta"])
+        .optional()
+        .default("oidc"),
     roleMapping: z.string().optional(),
     orgMapping: z.string().nullish(),
     syncRoleMapping: z.string().nullish(),

@@ -39,7 +39,10 @@ const bodySchema = z.strictObject({
     apiConfig: z.record(z.string(), z.unknown()).optional(),
     sessionRevalidation: z.boolean().optional(),
     tags: z.string().optional(),
-    variant: z.enum(["oidc", "google", "azure"]).optional().default("oidc")
+    variant: z
+        .enum(["oidc", "google", "azure", "okta"])
+        .optional()
+        .default("oidc")
 });
 
 export type CreateIdpResponse = {
