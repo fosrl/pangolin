@@ -52,6 +52,12 @@ export function OidcIdpProviderTypeSelect({ value, onTypeChange }: Props) {
                     title: t("idpAzureTitle"),
                     description: t("idpAzureTypeDescription"),
                     icon: <IdpTypeIcon type="azure" size={24} />
+                },
+                {
+                    id: "okta",
+                    title: t("idpOktaTitle"),
+                    description: t("idpOktaTypeDescription"),
+                    icon: <IdpTypeIcon type="okta" size={24} />
                 }
             ];
         }, [hideTemplates, t]);
