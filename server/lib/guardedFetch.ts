@@ -8,7 +8,7 @@ import {
 } from "@server/lib/outboundUrlGuard";
 import { outboundHostBlockReason } from "@server/lib/outboundAddress";
 
-type UpstreamFetchInit = {
+type GuardedFetchInit = {
     method: string;
     headers: Record<string, string>;
     body?: string;
@@ -21,24 +21,30 @@ const insecureHttpsAgent = new https.Agent({
     keepAlive: true
 });
 
-export function aiGatewayUpstreamFetch(
+const NULL_BODY_STATUSES = new Set([101, 103, 204, 205, 304]);
+
+/**
+ * fetch-like request to a tenant-supplied URL that refuses blocked addresses
+ * at connect time. Redirects are never followed.
+ */
+export function guardedFetch(
     url: string,
-    init: UpstreamFetchInit
+    init: GuardedFetchInit
 ): Promise<Response> {
     const parsed = new URL(url);
-    // Provider URLs are tenant-supplied: never let them reach this host, the
+    // URLs are tenant-supplied: never let them reach this host, the
     // metadata service or (on SaaS) internal networks. The lookup re-checks
     // the address actually connected to, so DNS changes cannot get around it.
     const policy = getOutboundPolicy();
     const hostReason = outboundHostBlockReason(parsed.hostname, policy);
     if (hostReason) {
         return Promise.reject(
-            new OutboundUrlError(`Upstream URL not allowed: ${hostReason}`)
+            new OutboundUrlError(`URL not allowed: ${hostReason}`)
         );
     }
     if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
         return Promise.reject(
-            new OutboundUrlError("Upstream URL must be http or https")
+            new OutboundUrlError("URL must be http or https")
         );
     }
     const isHttps = parsed.protocol === "https:";
@@ -75,14 +81,26 @@ export function aiGatewayUpstreamFetch(
                     }
                 }
 
-                const body = Readable.toWeb(res) as ReadableStream<Uint8Array>;
-                resolve(
-                    new Response(body, {
-                        status: res.statusCode ?? 502,
-                        statusText: res.statusMessage,
-                        headers
-                    })
-                );
+                const status = res.statusCode ?? 502;
+                // The Response constructor throws if these statuses get a body
+                let body: ReadableStream<Uint8Array> | null = null;
+                if (NULL_BODY_STATUSES.has(status)) {
+                    res.resume();
+                } else {
+                    body = Readable.toWeb(res) as ReadableStream<Uint8Array>;
+                }
+                try {
+                    resolve(
+                        new Response(body, {
+                            status,
+                            statusText: res.statusMessage,
+                            headers
+                        })
+                    );
+                } catch (err) {
+                    res.destroy();
+                    reject(err);
+                }
             }
         );
 
