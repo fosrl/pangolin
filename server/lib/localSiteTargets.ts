@@ -23,12 +23,18 @@ function reservedHostnames(internalHostname?: string): string[] {
 /**
  * Returns an error message if a target on a `local` site points at Pangolin
  * itself, the host's loopback interface or a link-local address (such as the
- * cloud metadata service), or null if the target is allowed.
+ * cloud metadata service), or null if the target is allowed. Always null when
+ * `allowInternalTargets` is set (`flags.allow_local_site_internal_targets`).
  */
 export function localSiteTargetError(
     target: string,
-    internalHostname?: string
+    internalHostname?: string,
+    allowInternalTargets?: boolean
 ): string | null {
+    if (allowInternalTargets) {
+        return null;
+    }
+
     const value = target
         .trim()
         .toLowerCase()
