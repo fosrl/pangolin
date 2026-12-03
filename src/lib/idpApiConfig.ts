@@ -39,9 +39,31 @@ export const googleIDPAPIConfigSchema = z.strictObject({
 
 export type GoogleIDPAPIConfig = z.output<typeof googleIDPAPIConfigSchema>;
 
+/**
+ * Okta API service app, authenticated with a client credentials grant signed by
+ * its private key (`private_key_jwt`).
+ */
+export const oktaIDPAPIConfigSchema = z.strictObject({
+    /** Client ID of the API service app (not the OIDC app). */
+    clientId: z.string().nonempty(),
+    /** PEM private key of the key pair registered on the service app. */
+    privateKey: z.string().includes("PRIVATE KEY"),
+    /** `kid` of the public key in Okta, sent in the client assertion header. */
+    keyId: z.string().nonempty().optional()
+});
+
+export type OktaIDPAPIConfig = z.output<typeof oktaIDPAPIConfigSchema>;
+
 export const idpAPIConfigSchemas = {
-    google: googleIDPAPIConfigSchema
+    google: googleIDPAPIConfigSchema,
+    okta: oktaIDPAPIConfigSchema
 } satisfies Partial<Record<IDPAPIVariant, z.ZodType>>;
+
+/** The secret field of each config: omitted on update keeps the stored one, `null` removes it. */
+export const IDP_API_CONFIG_SECRET_KEYS = {
+    google: "serviceAccountKey",
+    okta: "privateKey"
+} as const satisfies Record<keyof typeof idpAPIConfigSchemas, string>;
 
 export function variantRequiresIDPAPIConfig(
     variant: IDPAPIVariant
@@ -54,22 +76,37 @@ export type RedactedIDPAPIConfig = {
     serviceAccountEmail?: string;
     adminEmail?: string;
     customerId?: string;
+    /** Okta: client ID of the API service app, set when a private key is stored. */
+    oktaClientId?: string;
+    oktaKeyId?: string;
 };
 
 export function redactIDPAPIConfig(
     variant: IDPAPIVariant,
     config: unknown
 ): RedactedIDPAPIConfig | null {
-    if (variant === "google") {
-        const parsed = googleIDPAPIConfigSchema.safeParse(config);
-        if (!parsed.success) return null;
-        return {
-            serviceAccountEmail: parsed.data.serviceAccountKey.client_email,
-            adminEmail: parsed.data.adminEmail,
-            customerId: parsed.data.customerId
-        };
+    switch (variant) {
+        case "google": {
+            const parsed = googleIDPAPIConfigSchema.safeParse(config);
+            if (!parsed.success) return null;
+            return {
+                serviceAccountEmail: parsed.data.serviceAccountKey.client_email,
+                adminEmail: parsed.data.adminEmail,
+                customerId: parsed.data.customerId
+            };
+        }
+        case "okta": {
+            const parsed = oktaIDPAPIConfigSchema.safeParse(config);
+            if (!parsed.success) return null;
+            return {
+                oktaClientId: parsed.data.clientId,
+                oktaKeyId: parsed.data.keyId
+            };
+        }
+        default: {
+            return null;
+        }
     }
-    return null;
 }
 
 /** Parse the pasted service account JSON key, returns `null` when invalid. */

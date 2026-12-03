@@ -7,6 +7,11 @@ import {
     refineGoogleDirectorySyncFields
 } from "@app/components/GoogleIDPAPIConfigFields";
 import {
+    buildOktaIDPAPIConfig,
+    oktaIDPAPIConfigFormFields,
+    refineOktaIDPAPIConfigFields
+} from "@app/components/OktaIDPAPIConfigFields";
+import {
     SettingsContainer,
     SettingsSection,
     SettingsSectionBody,
@@ -27,7 +32,7 @@ import { z } from "zod";
 import { useSaveIdp } from "./useSaveIdp";
 
 /**
- * "Integration" tab (google/azure): the API integration, read access to the
+ * "Integration" tab (google/azure/okta): the API integration, read access to the
  * provider's directory for directory sync and groups at sign-in.
  */
 export default function IdpIntegrationTab() {
@@ -36,17 +41,25 @@ export default function IdpIntegrationTab() {
     const { save, saving } = useSaveIdp();
     const configuredServiceAccountEmail =
         idp.idp.apiConfig?.serviceAccountEmail;
+    const configuredOktaClientId = idp.idp.apiConfig?.oktaClientId;
 
     const schema = z
         .object({
             apiIntegrationEnabled: z.boolean(),
-            ...googleDirectorySyncFormFields
+            ...googleDirectorySyncFormFields,
+            ...oktaIDPAPIConfigFormFields
         })
         .superRefine((data, ctx) => {
             if (variant === "google") {
                 refineGoogleDirectorySyncFields(data, ctx, {
                     // the saved key is kept unless it's replaced or removed
                     keyRequired: !configuredServiceAccountEmail,
+                    t
+                });
+            } else if (variant === "okta") {
+                refineOktaIDPAPIConfigFields(data, ctx, {
+                    // the saved key is kept unless it's replaced or removed
+                    keyRequired: !configuredOktaClientId,
                     t
                 });
             }
@@ -59,7 +72,11 @@ export default function IdpIntegrationTab() {
             googleServiceAccountKey: "",
             googleRemoveServiceAccountKey: false,
             googleAdminEmail: idp.idp.apiConfig?.adminEmail ?? "",
-            googleCustomerId: idp.idp.apiConfig?.customerId ?? ""
+            googleCustomerId: idp.idp.apiConfig?.customerId ?? "",
+            oktaClientId: configuredOktaClientId ?? "",
+            oktaPrivateKey: "",
+            oktaRemovePrivateKey: false,
+            oktaKeyId: idp.idp.apiConfig?.oktaKeyId ?? ""
         }
     });
     const apiIntegrationEnabled = useWatch({
@@ -67,15 +84,19 @@ export default function IdpIntegrationTab() {
         name: "apiIntegrationEnabled"
     });
 
-    // the tab is only listed for google/azure, this covers opening its URL
+    // the tab is only listed for google/azure/okta, this covers opening its URL
     if (!supportsApiIntegration(variant)) {
         return null;
     }
 
     function apiConfigOf(values: Values) {
-        return variant === "google"
-            ? { apiConfig: buildGoogleIDPAPIConfig(values) }
-            : {};
+        if (variant === "google") {
+            return { apiConfig: buildGoogleIDPAPIConfig(values) };
+        }
+        if (variant === "okta") {
+            return { apiConfig: buildOktaIDPAPIConfig(values) };
+        }
+        return {};
     }
 
     async function onSubmit(values: Values) {
@@ -92,7 +113,9 @@ export default function IdpIntegrationTab() {
             form.reset({
                 ...values,
                 googleServiceAccountKey: "",
-                googleRemoveServiceAccountKey: false
+                googleRemoveServiceAccountKey: false,
+                oktaPrivateKey: "",
+                oktaRemovePrivateKey: false
             });
         }
     }
@@ -117,7 +140,7 @@ export default function IdpIntegrationTab() {
                                 onSubmit={form.handleSubmit(onSubmit)}
                             >
                                 <ApiIntegrationConfigWidget
-                                    variant={variant as "google" | "azure"}
+                                    variant={variant}
                                     apiIntegrationEnabled={
                                         apiIntegrationEnabled
                                     }
@@ -130,6 +153,9 @@ export default function IdpIntegrationTab() {
                                     }
                                     configuredServiceAccountEmail={
                                         configuredServiceAccountEmail
+                                    }
+                                    configuredOktaClientId={
+                                        configuredOktaClientId
                                     }
                                     testApiBase={apiBase}
                                     // tests the values in this form, saved or not
