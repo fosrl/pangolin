@@ -38,12 +38,12 @@
         "test:integration": "tsx --test --test-concurrency=1 --test-force-exit --import ./test/setup.ts \"server/**/*.itest.ts\""
     },
     "dependencies": {
-        "@asteasolutions/zod-to-openapi": "9.1.0",
-        "@aws-sdk/client-s3": "3.1178.0",
         "@devolutions/iron-remote-desktop": "https://static.pangolin.net/packages/devolutions-iron-remote-desktop-0.0.3.tgz",
         "@devolutions/iron-remote-desktop-rdp": "https://static.pangolin.net/packages/devolutions-iron-remote-desktop-rdp-0.0.4.tgz",
+        "@asteasolutions/zod-to-openapi": "9.1.0",
+        "@aws-sdk/client-s3": "3.1180.0",
         "@headlessui/react": "2.2.10",
-        "@hookform/resolvers": "7.0.9",
+        "@hookform/resolvers": "7.0.10",
         "@monaco-editor/react": "4.7.0",
         "@node-rs/argon2": "2.2.2",
         "@novnc/novnc": "^1.7.0",
@@ -93,7 +93,7 @@
         "drizzle-zod": "0.8.3",
         "express": "5.3.0",
         "express-rate-limit": "8.7.5",
-        "glob": "14.0.6",
+        "glob": "14.0.7",
         "gpt-tokenizer": "^4.1.2",
         "helmet": "8.3.0",
         "http-errors": "2.0.1",
@@ -102,8 +102,8 @@
         "jmespath": "0.16.0",
         "js-yaml": "5.5.0",
         "jsonwebtoken": "9.0.3",
-        "lru-cache": "11.5.3",
-        "lucide-react": "1.81.0",
+        "lru-cache": "11.5.4",
+        "lucide-react": "1.84.0",
         "maxmind": "5.1.0",
         "moment": "2.31.0",
         "next": "16.4.6",
@@ -121,7 +121,7 @@
         "react-easy-sort": "1.8.0",
         "react-hook-form": "7.92.0",
         "react-icons": "5.7.0",
-        "recharts": "3.11.1",
+        "recharts": "3.11.3",
         "reodotdev": "1.1.0",
         "semver": "7.8.6",
         "stripe": "23.2.0",
@@ -135,7 +135,7 @@
         "visionscarto-world-atlas": "1.0.0",
         "winston": "3.19.0",
         "winston-daily-rotate-file": "5.0.0",
-        "ws": "8.23.0",
+        "ws": "8.23.1",
         "yaml": "2.9.1",
         "yargs": "18.2.0",
         "zod": "4.6.7",
@@ -170,9 +170,9 @@
         "drizzle-kit": "0.31.11",
         "esbuild": "0.28.2",
         "esbuild-node-externals": "2.0.0",
-        "eslint": "10.15.0",
+        "eslint": "10.16.0",
         "eslint-config-next": "16.4.6",
-        "postcss": "8.5.33",
+        "postcss": "8.5.34",
         "prettier": "3.10.1",
         "react-email": "6.11.17",
         "tailwindcss": "4.3.5",
@@ -183,6 +183,6 @@
     "overrides": {
         "esbuild": "0.28.2",
         "dompurify": "3.4.0",
-        "postcss": "8.5.33"
+        "postcss": "8.5.34"
     }
 }
