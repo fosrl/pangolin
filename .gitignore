@@ -49,6 +49,7 @@ server/build.ts
 postgres/
 *.mmdb
 scratch/
+.translations/
 tsconfig.json
 hydrateSaas.ts
 CLAUDE.md
