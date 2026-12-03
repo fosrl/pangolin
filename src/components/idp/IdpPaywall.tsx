@@ -29,6 +29,17 @@ export function useIdpPaywalled(): boolean {
     return !(build === "saas" || hasEnterpriseLicense);
 }
 
+/**
+ * The IdP can't use the API integration (directory sync, the identifier
+ * migration): the IdP is locked, or the plan doesn't include the integration.
+ * Same check as the integration's own settings.
+ */
+export function useIdpApiIntegrationPaywalled(): boolean {
+    const paywalled = useIdpPaywalled();
+    const { isPaidUser } = usePaidStatus();
+    return paywalled || !isPaidUser(tierMatrix.idpAPIIntegration);
+}
+
 /** The one paid feature banner of a locked IdP, at the top of its pages. */
 export function IdpPaywallBanner() {
     if (!useIdpPaywalled()) {

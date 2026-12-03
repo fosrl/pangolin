@@ -4125,7 +4125,7 @@
     "redirectSslDescription": "Serve this redirect over HTTPS. Turn off to match requests on plain HTTP.",
     "rulesErrorInvalidMethodDescription": "Select at least one HTTP method.",
     "rulesSelectMethods": "Select methods",
-    "idpTestTab": "Test",
+    "idpTestTab": "Test & Debug",
     "idpTestResultTitle": "Test Result",
     "idpTestResultDescription": "What a real login with this account would do right now. Nothing was changed.",
     "idpTestLoginOutcome": "Login",

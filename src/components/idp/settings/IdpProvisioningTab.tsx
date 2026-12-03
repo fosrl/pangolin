@@ -1,6 +1,6 @@
 "use client";
 
-import { useIdpPaywalled } from "@app/components/idp/IdpPaywall";
+import { useIdpApiIntegrationPaywalled } from "@app/components/idp/IdpPaywall";
 
 import IdpLinkedMappingsFields from "@app/components/IdpLinkedMappingsFields";
 import IdpProvisioningMethodFields from "@app/components/IdpProvisioningMethodFields";
@@ -146,7 +146,7 @@ function SyncLegacyIdentifierWarning() {
     const { idp, variant } = useIdpContext();
     const [open, setOpen] = useState(false);
 
-    const paywalled = useIdpPaywalled();
+    const paywalled = useIdpApiIntegrationPaywalled();
 
     // like the banner: only once the API integration is on, which sync needs
     // anyway and the migration reads the directory with

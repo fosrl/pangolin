@@ -1,7 +1,7 @@
 "use client";
 
 import IdpIdentifierMigrationCredenza from "@app/components/idp/IdpIdentifierMigrationCredenza";
-import { useIdpPaywalled } from "@app/components/idp/IdpPaywall";
+import { useIdpApiIntegrationPaywalled } from "@app/components/idp/IdpPaywall";
 import { Alert, AlertDescription, AlertTitle } from "@app/components/ui/alert";
 import { Button } from "@app/components/ui/button";
 import { useIdpContext } from "@app/hooks/useIdpContext";
@@ -22,7 +22,7 @@ import { useState } from "react";
 export default function IdpIdentifierMigrationBanner() {
     const t = useTranslations();
     const { idp, variant } = useIdpContext();
-    const paywalled = useIdpPaywalled();
+    const paywalled = useIdpApiIntegrationPaywalled();
     const [open, setOpen] = useState(false);
 
     if (
