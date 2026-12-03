@@ -428,6 +428,9 @@ export const configSchema = z
                     .optional()
                     .default(false),
                 disable_local_sites: z.boolean().optional(),
+                // Let local site targets point at Pangolin's own services,
+                // loopback and link-local addresses. Off by default.
+                allow_local_site_internal_targets: z.boolean().optional(),
                 // Refuse private/internal addresses for tenant-supplied outbound
                 // URLs (AI providers, webhooks, log streaming). Defaults to on
                 // for SaaS and off for self-hosted.

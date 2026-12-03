@@ -256,7 +256,8 @@ export async function getTraefikConfig(
             row.siteType === "local" &&
             localSiteTargetError(
                 row.ip ?? "",
-                config.getRawConfig().server.internal_hostname
+                config.getRawConfig().server.internal_hostname,
+                config.getRawConfig().flags?.allow_local_site_internal_targets
             )
         ) {
             logger.debug(

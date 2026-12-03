@@ -41,3 +41,13 @@ test("localSiteTargetError", () => {
         assert.equal(localSiteTargetError(t), null, `${t} is allowed`);
     }
 });
+
+test("localSiteTargetError allows every target with allowInternalTargets", () => {
+    for (const t of ["127.0.0.1", "localhost", "pangolin", "169.254.1.1"]) {
+        assert.equal(
+            localSiteTargetError(t, undefined, true),
+            null,
+            `${t} is allowed`
+        );
+    }
+});

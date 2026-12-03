@@ -250,7 +250,8 @@ export async function updateTarget(
         ) {
             const localTargetError = localSiteTargetError(
                 parsedBody.data.ip ?? target.ip,
-                config.getRawConfig().server.internal_hostname
+                config.getRawConfig().server.internal_hostname,
+                config.getRawConfig().flags?.allow_local_site_internal_targets
             );
             if (localTargetError) {
                 return next(

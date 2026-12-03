@@ -344,7 +344,8 @@ export async function createTarget(
         ) {
             const localTargetError = localSiteTargetError(
                 targetData.ip,
-                config.getRawConfig().server.internal_hostname
+                config.getRawConfig().server.internal_hostname,
+                config.getRawConfig().flags?.allow_local_site_internal_targets
             );
             if (localTargetError) {
                 return next(
