@@ -71,9 +71,7 @@ export const orgs = sqliteTable("orgs", {
     settingsLogRetentionDaysSsh: integer("settingsLogRetentionDaysSsh") // where 0 = dont keep logs and -1 = keep forever and 9001 = end of the following year
         .notNull()
         .default(0),
-    settingsLogRetentionDaysDns: integer(
-        "settingsLogRetentionDaysDns"
-    ) // where 0 = dont keep logs and -1 = keep forever and 9001 = end of the following year
+    settingsLogRetentionDaysDns: integer("settingsLogRetentionDaysDns") // where 0 = dont keep logs and -1 = keep forever and 9001 = end of the following year
         .notNull()
         .default(0),
     sshCaPrivateKey: text("sshCaPrivateKey"), // Encrypted SSH CA private key (PEM format)
@@ -693,45 +691,38 @@ export const userSiteResources = sqliteTable("userSiteResources", {
         .references(() => siteResources.siteResourceId, { onDelete: "cascade" })
 });
 
-export const users = sqliteTable(
-    "user",
-    {
-        userId: text("id").primaryKey(),
-        email: text("email"),
-        username: text("username").notNull(),
-        name: text("name"),
-        type: text("type").notNull(), // "internal", "oidc"
-        idpId: integer("idpId").references(() => idp.idpId, {
-            onDelete: "cascade"
-        }),
-        passwordHash: text("passwordHash"),
-        twoFactorEnabled: integer("twoFactorEnabled", { mode: "boolean" })
-            .notNull()
-            .default(false),
-        twoFactorSetupRequested: integer("twoFactorSetupRequested", {
-            mode: "boolean"
-        }).default(false),
-        twoFactorSecret: text("twoFactorSecret"),
-        emailVerified: integer("emailVerified", { mode: "boolean" })
-            .notNull()
-            .default(false),
-        dateCreated: text("dateCreated").notNull(),
-        termsAcceptedTimestamp: text("termsAcceptedTimestamp"),
-        termsVersion: text("termsVersion"),
-        marketingEmailConsent: integer("marketingEmailConsent", {
-            mode: "boolean"
-        }).default(false),
-        serverAdmin: integer("serverAdmin", { mode: "boolean" })
-            .notNull()
-            .default(false),
-        lastPasswordChange: integer("lastPasswordChange"),
-        locale: text("locale")
-    },
-    (t) => [
-        // IdP users are matched on their username (from `identifierPath`)
-        uniqueIndex("idx_user_idpId_username").on(t.idpId, t.username)
-    ]
-);
+export const users = sqliteTable("user", {
+    userId: text("id").primaryKey(),
+    email: text("email"),
+    username: text("username").notNull(),
+    name: text("name"),
+    type: text("type").notNull(), // "internal", "oidc"
+    idpId: integer("idpId").references(() => idp.idpId, {
+        onDelete: "cascade"
+    }),
+    passwordHash: text("passwordHash"),
+    twoFactorEnabled: integer("twoFactorEnabled", { mode: "boolean" })
+        .notNull()
+        .default(false),
+    twoFactorSetupRequested: integer("twoFactorSetupRequested", {
+        mode: "boolean"
+    }).default(false),
+    twoFactorSecret: text("twoFactorSecret"),
+    emailVerified: integer("emailVerified", { mode: "boolean" })
+        .notNull()
+        .default(false),
+    dateCreated: text("dateCreated").notNull(),
+    termsAcceptedTimestamp: text("termsAcceptedTimestamp"),
+    termsVersion: text("termsVersion"),
+    marketingEmailConsent: integer("marketingEmailConsent", {
+        mode: "boolean"
+    }).default(false),
+    serverAdmin: integer("serverAdmin", { mode: "boolean" })
+        .notNull()
+        .default(false),
+    lastPasswordChange: integer("lastPasswordChange"),
+    locale: text("locale")
+});
 
 export const securityKeys = sqliteTable("webauthnCredentials", {
     credentialId: text("credentialId").primaryKey(),

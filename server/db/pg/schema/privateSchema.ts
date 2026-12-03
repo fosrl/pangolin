@@ -16,7 +16,6 @@ import { InferSelectModel, sql } from "drizzle-orm";
 import {
     domains,
     orgs,
-    targets,
     roles,
     users,
     exitNodes,
