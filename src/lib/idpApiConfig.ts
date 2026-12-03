@@ -10,7 +10,7 @@ export type IDPAPIVariant = "oidc" | "google" | "azure" | "okta";
  * The variants with an IdP API integration (JIT group fetch and directory sync).
  * Adding a provider here also needs its class in `idpAPIProviderClasses` (server).
  */
-export const API_INTEGRATION_VARIANTS = ["google", "azure"] as const;
+export const API_INTEGRATION_VARIANTS = ["google", "azure", "okta"] as const;
 
 export type APIIntegrationVariant = (typeof API_INTEGRATION_VARIANTS)[number];
 
