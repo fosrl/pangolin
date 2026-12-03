@@ -109,12 +109,22 @@ async function toColumns(
                 error: `These apps can only be blocked: ${blockOnly.join(", ")}`
             };
         }
-        const error = await checkRegulateListSettings(orgId, {
-            secretsEnabled,
-            routing,
-            gatewaySiteResourceId
-        });
-        if (error) return { error };
+        // A regulate list with nothing set up uses no paid feature, so an
+        // unlicensed org can create one and see what it can configure.
+        const unconfigured =
+            settings.apps.length === 0 &&
+            !secretsEnabled &&
+            routing === "device" &&
+            (settings.piiDetectors ?? []).length === 0 &&
+            (settings.regexRules ?? []).length === 0;
+        if (!unconfigured) {
+            const error = await checkRegulateListSettings(orgId, {
+                secretsEnabled,
+                routing,
+                gatewaySiteResourceId
+            });
+            if (error) return { error };
+        }
     }
 
     return {

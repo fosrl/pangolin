@@ -49,6 +49,8 @@ type CreateAiAppListCredenzaProps = {
 
 // Creates a list from a name and a type, then opens the new list's pages to
 // pick the apps and configure the rest. The type can't be changed afterwards.
+// An unpaid org can create a regulate list too: its configuration is what
+// needs a plan, and the list pages show it read only.
 export default function CreateAiAppListCredenza({
     orgId,
     open,
@@ -86,9 +88,6 @@ export default function CreateAiAppListCredenza({
     });
 
     const mode = form.watch("mode");
-    // An unpaid org can look at the regulate type but can't create one.
-    const blocked = mode === "regulate" && !regulateAllowed;
-
     const modeOptions = [
         ...(regulateAvailable
             ? [
@@ -205,7 +204,7 @@ export default function CreateAiAppListCredenza({
                         type="submit"
                         form={FORM_ID}
                         loading={loading}
-                        disabled={loading || blocked}
+                        disabled={loading}
                     >
                         {t("aiAppListCreate")}
                     </Button>
