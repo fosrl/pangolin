@@ -34,7 +34,7 @@ test("detectLocale", () => {
         "An unsupported region should fall back to a supported locale for the language"
     );
     assert.equal(
-        detectLocale("ja-JP,zh-TW;q=0.9"),
+        detectLocale("sv-SE,zh-TW;q=0.9"),
         "zh-TW",
         "The next preference should be used when a language is unsupported"
     );
@@ -54,9 +54,14 @@ test("detectLocale", () => {
         "A wildcard should not obscure a supported preference"
     );
     assert.equal(
-        detectLocale("ja-JP"),
+        detectLocale("sv-SE"),
         undefined,
         "An unsupported language should not match"
+    );
+    assert.equal(
+        detectLocale("ja,en-US;q=0.8"),
+        "ja-JP",
+        "A generic Japanese preference should match Japanese"
     );
     assert.equal(
         detectLocale(""),
