@@ -25,7 +25,7 @@ import { Input } from "@app/components/ui/input";
 import { useEnvContext } from "@app/hooks/useEnvContext";
 import { toast } from "@app/hooks/useToast";
 import { createApiClient, formatAxiosError } from "@app/lib/api";
-import type { IdpOidcProviderType } from "@app/lib/idp/oidcIdpProviderDefaults";
+import type { IDPAPIVariant } from "@app/lib/idpApiConfig";
 import { zodResolver } from "@hookform/resolvers/zod";
 import type { AxiosResponse } from "axios";
 import { useTranslations } from "next-intl";
@@ -69,7 +69,7 @@ export default function CreateIdpCredenza({
     const type = useWatch({ control: form.control, name: "type" });
     // stable: the type select resets google/azure when templates are hidden
     const onTypeChange = useCallback(
-        (next: IdpOidcProviderType) => form.setValue("type", next),
+        (next: IDPAPIVariant) => form.setValue("type", next),
         [form]
     );
 
