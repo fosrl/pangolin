@@ -15,15 +15,37 @@
 // Log type identifiers
 // ---------------------------------------------------------------------------
 
-export type LogType = "request" | "action" | "access" | "connection" | "aiSession";
+export type LogType =
+    | "request"
+    | "action"
+    | "access"
+    | "connection"
+    | "aiSession"
+    | "dns"
+    | "sshSession"
+    | "sshCommand";
 
 export const LOG_TYPES: LogType[] = [
     "request",
     "action",
     "access",
     "connection",
-    "aiSession"
+    "aiSession",
+    "dns",
+    "sshSession",
+    "sshCommand"
 ];
+
+/**
+ * Where a destination has got to in one log table. Most tables only ever get
+ * new rows and are streamed in id order, so `timestamp` is null. SSH sessions
+ * are updated until they end and are streamed once ended, ordered by
+ * (endedLoggedAt, id), so `timestamp` holds endedLoggedAt.
+ */
+export interface CursorPosition {
+    id: number;
+    timestamp: number | null;
+}
 
 // ---------------------------------------------------------------------------
 // A normalised event ready to be forwarded to a destination
@@ -153,6 +175,8 @@ export interface StreamingCursor {
     logType: LogType;
     /** The `id` of the last row that was successfully forwarded */
     lastSentId: number;
+    /** See CursorPosition; null for log types streamed in id order */
+    lastSentTimestamp: number | null;
     /** Epoch milliseconds of the last successful send (or null if never sent) */
     lastSentAt: number | null;
 }

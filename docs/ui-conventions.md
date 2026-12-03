@@ -15,7 +15,9 @@ The dashboard is Next.js App Router (`src/app`), with shadcn/Radix primitives in
   - Interpolation: `t("resourceSetting", { resourceName: resource.name })`, with
     `{resourceName}` in the message string.
 - Add new keys **only** to `messages/en-US.json`. **Never** add or edit
-  translations in the other `messages/*.json` files; Crowdin generates them.
+  translations in the other `messages/*.json` files; a separate translation
+  run fills them in (`docs/translations.md`). Until then, missing keys show
+  in English.
 - Before adding a key, search `messages/en-US.json` for an existing one
   (`general`, `name`, `saveSettings`, `learnMore`, `cancel`, `close`,
   `delete`...). Name new keys camelCase with a feature prefix (e.g.

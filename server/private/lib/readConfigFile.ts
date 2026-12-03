@@ -405,8 +405,9 @@ export function readPrivateConfigFile() {
         // console.warn(
         //     `Private configuration file not found at ${privateConfigFilePath1}. Using default configuration.`
         // );
-        // load the default values of the zod schema and return those
-        return privateConfigSchema.parse({});
+        // return an empty environment; the schema defaults are applied when
+        // it is parsed, and deprecated keys are not reported as set
+        return {};
     }
 
     const loadConfig = (configPath: string) => {

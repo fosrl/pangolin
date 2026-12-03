@@ -342,7 +342,8 @@ export async function getTraefikConfig(
             exitNode?.type !== "remoteExitNode" &&
             localSiteTargetError(
                 row.ip ?? "",
-                config.getRawConfig().server.internal_hostname
+                config.getRawConfig().server.internal_hostname,
+                config.getRawConfig().flags?.allow_local_site_internal_targets
             )
         ) {
             logger.debug(

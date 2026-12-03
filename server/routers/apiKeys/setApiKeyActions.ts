@@ -11,6 +11,10 @@ import { eq, and, inArray } from "drizzle-orm";
 import { OpenAPITags, registry } from "@server/openApi";
 import { callerIsOrgAdmin } from "@server/lib/callerIsOrgAdmin";
 import { getUserOrgRoleIds } from "@server/lib/userOrgRoles";
+import {
+    createApiSuccessResponses,
+    EmptyDataSchema
+} from "@server/lib/openapi/createApiResponseSchema";
 
 // Actions a user may hand to an API key: those from their roles in the org
 // and any granted to them directly
@@ -61,7 +65,7 @@ registry.registerPath({
         "Set actions for an API key. This will replace any existing actions.",
     tags: [OpenAPITags.ApiKey],
     request: {
-        params: paramsSchema,
+        params: paramsSchema.extend({ orgId: z.string() }),
         body: {
             content: {
                 "application/json": {
@@ -70,22 +74,7 @@ registry.registerPath({
             }
         }
     },
-    responses: {
-        200: {
-            description: "Successful response",
-            content: {
-                "application/json": {
-                    schema: z.object({
-                        data: z.record(z.string(), z.any()).nullable(),
-                        success: z.boolean(),
-                        error: z.boolean(),
-                        message: z.string(),
-                        status: z.number()
-                    })
-                }
-            }
-        }
-    }
+    responses: createApiSuccessResponses(EmptyDataSchema)
 });
 
 export async function setApiKeyActions(

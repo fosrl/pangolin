@@ -17,6 +17,7 @@ export enum TierFeature {
     SessionDurationPolicies = "sessionDurationPolicies", // handle downgrade by setting to default duration
     PasswordExpirationPolicies = "passwordExpirationPolicies", // handle downgrade by setting to default duration
     AutoProvisioning = "autoProvisioning", // handle downgrade by disabling auto provisioning
+    IdpAPIIntegration = "idpAPIIntegration", // directory sync and JIT group fetching, handle downgrade by skipping both (no data change needed)
     SessionRevalidation = "sessionRevalidation", // handle downgrade by disabling session revalidation
     FullRbac = "fullRbac",
     SiteProvisioningKeys = "siteProvisioningKeys", // handle downgrade by revoking keys if needed
@@ -30,7 +31,8 @@ export enum TierFeature {
     RoleBasedSSHControls = "roleBasedSSHControls",
     CustomDnsRecords = "customDnsRecords", // handle downgrade by disabling custom DNS records
     ResourceSessions = "resourceSessions",
-    ClientSettings = "clientSettings" // handle downgrade by returning no settings (checked when resolving them)
+    ClientSettings = "clientSettings", // handle downgrade by returning no settings (checked when resolving them)
+    DnsBlocking = "dnsBlocking" // handle downgrade by sending clients an empty blocklist and setting log retention to none
 }
 
 export const tierMatrix: Record<TierFeature, Tier[]> = {
@@ -65,6 +67,7 @@ export const tierMatrix: Record<TierFeature, Tier[]> = {
         "enterprise"
     ],
     [TierFeature.AutoProvisioning]: ["tier1", "tier3", "enterprise"],
+    [TierFeature.IdpAPIIntegration]: ["tier1", "tier3", "enterprise"],
     [TierFeature.SessionRevalidation]: ["tier1", "tier3", "enterprise"],
     [TierFeature.FullRbac]: ["tier1", "tier2", "tier3", "enterprise"],
     [TierFeature.SiteProvisioningKeys]: ["tier3", "enterprise"],
@@ -78,5 +81,6 @@ export const tierMatrix: Record<TierFeature, Tier[]> = {
     [TierFeature.RoleBasedSSHControls]: ["tier3", "enterprise"],
     [TierFeature.CustomDnsRecords]: ["tier1", "tier2", "tier3", "enterprise"],
     [TierFeature.ResourceSessions]: ["tier2", "tier3", "enterprise"],
-    [TierFeature.ClientSettings]: ["tier3", "enterprise"]
+    [TierFeature.ClientSettings]: ["tier3", "enterprise"],
+    [TierFeature.DnsBlocking]: ["tier3", "enterprise"]
 };

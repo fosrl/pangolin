@@ -18,12 +18,18 @@ const paramsSchema = z.strictObject({
 
 const bodySchema = z.strictObject({
     roleMapping: z.string().optional(),
-    orgMapping: z.string().optional()
+    orgMapping: z.string().optional(),
+    createMissingRoles: z.boolean().optional(),
+    syncRoleMapping: z.string().nullish(),
+    syncOrgMapping: z.string().nullish(),
+    syncCreateMissingRoles: z.boolean().optional(),
+    mappingsLinked: z.boolean().optional()
 });
 
-export type UpdateIdpOrgPolicyResponse = {};
+export type UpdateIdpOrgPolicyResponse = z.infer<
+    typeof UpdateIdpOrgPolicyResponseDataSchema
+>;
 const UpdateIdpOrgPolicyResponseDataSchema = z.object({});
-
 
 registry.registerPath({
     method: "post",
@@ -45,7 +51,9 @@ registry.registerPath({
             description: "Successful response",
             content: {
                 "application/json": {
-                    schema: createApiResponseSchema(UpdateIdpOrgPolicyResponseDataSchema)
+                    schema: createApiResponseSchema(
+                        UpdateIdpOrgPolicyResponseDataSchema
+                    )
                 }
             }
         }
@@ -79,7 +87,15 @@ export async function updateIdpOrgPolicy(
         }
 
         const { idpId, orgId } = parsedParams.data;
-        const { roleMapping, orgMapping } = parsedBody.data;
+        const {
+            roleMapping,
+            orgMapping,
+            createMissingRoles,
+            syncRoleMapping,
+            syncOrgMapping,
+            syncCreateMissingRoles,
+            mappingsLinked
+        } = parsedBody.data;
 
         if (process.env.IDENTITY_PROVIDER_MODE === "org") {
             return next(
@@ -123,7 +139,12 @@ export async function updateIdpOrgPolicy(
             .update(idpOrg)
             .set({
                 roleMapping,
-                orgMapping
+                orgMapping,
+                createMissingRoles,
+                syncRoleMapping,
+                syncOrgMapping,
+                syncCreateMissingRoles,
+                mappingsLinked
             })
             .where(and(eq(idpOrg.idpId, idpId), eq(idpOrg.orgId, orgId)));
 

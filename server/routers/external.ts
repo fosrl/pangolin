@@ -9,6 +9,7 @@ import * as target from "./target";
 import * as user from "./user";
 import * as auth from "./auth";
 import * as role from "./role";
+import * as dnsBlocking from "./dnsBlocking";
 import * as client from "./client";
 import * as siteResource from "./siteResource";
 import * as supporterKey from "./supporterKey";
@@ -52,7 +53,6 @@ import {
     verifyAiModelAccess,
     verifyAiBudgetAccess,
     verifyVirtualApiKeyAccess,
-    logActionAudit,
     verifyCertificateAccess
 } from "@server/middlewares";
 import { ActionsEnum } from "@server/auth/actions";
@@ -60,6 +60,7 @@ import rateLimit, { ipKeyGenerator } from "express-rate-limit";
 import createHttpError from "http-errors";
 import { build } from "@server/build";
 import { createStore } from "#dynamic/lib/rateLimitStore";
+import { logActionAudit } from "#dynamic/middlewares";
 import { checkRoundTripMessage } from "./ws";
 import * as labels from "@server/routers/labels";
 import * as aiProvider from "@server/routers/aiProvider";
@@ -226,6 +227,22 @@ authenticated.post(
     verifyUserHasAction(ActionsEnum.unarchiveClient),
     logActionAudit(ActionsEnum.unarchiveClient),
     client.unarchiveClient
+);
+
+authenticated.post(
+    "/client/:clientId/disconnect",
+    verifyClientAccess,
+    verifyUserHasAction(ActionsEnum.updateClient),
+    logActionAudit(ActionsEnum.updateClient),
+    client.disconnectClient
+);
+
+authenticated.post(
+    "/client/:clientId/restart",
+    verifyClientAccess,
+    verifyUserHasAction(ActionsEnum.updateClient),
+    logActionAudit(ActionsEnum.updateClient),
+    client.restartClient
 );
 
 authenticated.post(
@@ -891,6 +908,28 @@ authenticated.get(
 );
 
 authenticated.get(
+    "/org/:orgId/dns-block-categories",
+    verifyOrgAccess,
+    verifyUserHasAction(ActionsEnum.getRoleDnsBlocking),
+    dnsBlocking.listDnsBlockCategories
+);
+
+authenticated.get(
+    "/role/:roleId/dns-blocking",
+    verifyRoleAccess,
+    verifyUserHasAction(ActionsEnum.getRoleDnsBlocking),
+    dnsBlocking.getRoleDnsBlocking
+);
+
+authenticated.post(
+    "/role/:roleId/dns-blocking",
+    verifyRoleAccess,
+    verifyUserHasAction(ActionsEnum.updateRoleDnsBlocking),
+    logActionAudit(ActionsEnum.updateRoleDnsBlocking),
+    dnsBlocking.updateRoleDnsBlocking
+);
+
+authenticated.get(
     "/org/:orgId/my-client-settings",
     verifyOrgAccess,
     role.getMyClientSettings
@@ -1254,6 +1293,13 @@ authenticated.post(
 
 authenticated.get("/org/:orgId/user/:userId", verifyOrgAccess, user.getOrgUser);
 authenticated.get("/org/:orgId/user/:userId/check", org.checkOrgUserAccess);
+authenticated.get(
+    "/org/:orgId/user/:userId/login-claims",
+    verifyOrgAccess,
+    verifyUserAccess,
+    verifyUserHasAction(ActionsEnum.updateOrgUser),
+    user.getOrgUserLoginClaims
+);
 
 authenticated.get(
     "/org/:orgId/users",
@@ -1349,6 +1395,32 @@ if (build !== "saas") {
         "/idp/:idpId/oidc",
         verifyUserIsServerAdmin,
         idp.updateOidcIdp
+    );
+
+    authenticated.put(
+        "/idp/:idpId/oidc/test-links",
+        verifyUserIsServerAdmin,
+        idp.createIdpTestLink
+    );
+    authenticated.get(
+        "/idp/:idpId/oidc/test-links",
+        verifyUserIsServerAdmin,
+        idp.listIdpTestLinks
+    );
+    authenticated.get(
+        "/idp/:idpId/oidc/test-results/latest",
+        verifyUserIsServerAdmin,
+        idp.getLatestIdpTestResult
+    );
+    authenticated.get(
+        "/idp/:idpId/oidc/test-links/:linkId",
+        verifyUserIsServerAdmin,
+        idp.getIdpTestLink
+    );
+    authenticated.delete(
+        "/idp/:idpId/oidc/test-links/:linkId",
+        verifyUserIsServerAdmin,
+        idp.deleteIdpTestLink
     );
 
     authenticated.delete("/idp/:idpId", verifyUserIsServerAdmin, idp.deleteIdp);
@@ -1511,6 +1583,21 @@ authenticated.put(
 );
 
 authenticated.post(
+    `/org/:orgId/domain/:domainId/import`,
+    verifyOrgAccess,
+    verifyLimits,
+    verifyUserHasAction(ActionsEnum.createOrgDomain),
+    logActionAudit(ActionsEnum.createOrgDomain),
+    domain.importOrgDomain
+);
+
+authenticated.get(
+    "/user/:userId/admin-org-domains",
+    verifyIsLoggedInUser,
+    domain.listUserAdminOrgDomains
+);
+
+authenticated.post(
     `/org/:orgId/domain/:domainId/restart`,
     verifyOrgAccess,
     verifyDomainAccess,
@@ -1518,6 +1605,15 @@ authenticated.post(
     verifyUserHasAction(ActionsEnum.restartOrgDomain),
     logActionAudit(ActionsEnum.restartOrgDomain),
     domain.restartOrgDomain
+);
+
+authenticated.post(
+    `/org/:orgId/domain/:domainId/unassociate`,
+    verifyOrgAccess,
+    verifyDomainAccess,
+    verifyUserHasAction(ActionsEnum.deleteOrgDomain),
+    logActionAudit(ActionsEnum.deleteOrgDomain),
+    domain.unassociateOrgDomain
 );
 
 authenticated.delete(
@@ -2386,6 +2482,11 @@ authRouter.post("/access-token", resource.authWithAccessToken);
 authRouter.post("/idp/:idpId/oidc/generate-url", idp.generateOidcUrl);
 
 authRouter.post("/idp/:idpId/oidc/validate-callback", idp.validateOidcCallback);
+authRouter.get("/idp/:idpId/oidc/test-link/:token", idp.getIdpTestLinkInfo);
+authRouter.post(
+    "/idp/:idpId/oidc/test-link/:token/generate-url",
+    idp.generateIdpTestLinkUrl
+);
 
 authRouter.put("/set-server-admin", auth.setServerAdmin);
 authRouter.post("/validate-setup-token", auth.validateSetupToken);

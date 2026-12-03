@@ -41,6 +41,7 @@ export async function fetchSiteResourceByNiceId(
         destinationPort: match.destinationPort ?? null,
         alias: match.alias || null,
         aliasAddress: match.aliasAddress || null,
+        cidrAlias: match.cidrAlias || null,
         siteNiceIds: match.siteNiceIds,
         niceId: match.niceId,
         tcpPortRangeString: match.tcpPortRangeString ?? null,

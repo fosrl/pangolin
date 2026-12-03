@@ -93,6 +93,7 @@ export type PrivateResourceRow = {
     destinationPort: number | null;
     alias: string | null;
     aliasAddress: string | null;
+    cidrAlias?: string | null;
     niceId: string;
     enabled: boolean;
     tcpPortRangeString: string | null;
@@ -432,6 +433,15 @@ export default function PrivateResourcesTable({
                 ),
                 cell: ({ row }) => {
                     const resourceRow = row.original;
+                    if (resourceRow.mode === "cidr" && resourceRow.cidrAlias) {
+                        return (
+                            <CopyToClipboard
+                                text={resourceRow.cidrAlias}
+                                isLink={false}
+                                displayText={resourceRow.cidrAlias}
+                            />
+                        );
+                    }
                     if (resourceRow.alias) {
                         return (
                             <CopyToClipboard

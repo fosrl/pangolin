@@ -9,6 +9,13 @@ import Link from "next/link";
 import { useEnvContext } from "@app/hooks/useEnvContext";
 import { Tier } from "@server/types/Tiers";
 import { useParams } from "next/navigation";
+import { createContext, useContext } from "react";
+
+/**
+ * `true` inside an area that is already locked behind one paid feature banner
+ * (e.g. a whole page): the banners inside it are hidden, so only that one shows.
+ */
+export const PaidFeaturesAlertSuppressed = createContext(false);
 
 // const TIER_ORDER: Tier[] = ["tier1", "tier2", "tier3", "enterprise"];
 const TIER_ORDER: Tier[] = ["tier2", "tier3", "enterprise"];
@@ -114,6 +121,7 @@ export function PaidFeaturesAlert({ tiers }: Props) {
         subscriptionTier
     } = usePaidStatus();
     const { env } = useEnvContext();
+    const suppressed = useContext(PaidFeaturesAlertSuppressed);
     const requiredTiersLabel = formatRequiredTiersList(tiers, t);
     const billingHref = orgId
         ? `/${orgId}/settings/billing`
@@ -122,7 +130,7 @@ export function PaidFeaturesAlert({ tiers }: Props) {
     const enterpriseDocsLinkRenderer = getDocsLinkRenderer(ENTERPRISE_DOCS_URL);
     const bookADemoLinkRenderer = getBookADemoLinkRenderer();
 
-    if (env.flags.disableEnterpriseFeatures) {
+    if (env.flags.disableEnterpriseFeatures || suppressed) {
         return null;
     }
 

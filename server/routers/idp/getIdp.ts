@@ -9,8 +9,15 @@ import createHttpError from "http-errors";
 import logger from "@server/logger";
 import { fromError } from "zod-validation-error";
 import { OpenAPITags, registry } from "@server/openApi";
+import { IdpWithConfigSchema } from "@server/routers/idp/types";
+import { createApiSuccessResponses } from "@server/lib/openapi/createApiResponseSchema";
 import config from "@server/lib/config";
 import { decrypt } from "@server/lib/crypto";
+import {
+    redactIDPAPIConfig,
+    type RedactedIDPAPIConfig
+} from "@app/lib/idpApiConfig";
+import { decryptIDPAPIConfig } from "#dynamic/lib/idpAPI/config";
 
 const paramsSchema = z
     .object({
@@ -28,7 +35,13 @@ async function query(idpId: number) {
     return res;
 }
 
-export type GetIdpResponse = NonNullable<Awaited<ReturnType<typeof query>>>;
+type QueryResult = NonNullable<Awaited<ReturnType<typeof query>>>;
+
+export type GetIdpResponse = Omit<QueryResult, "idp"> & {
+    idp: Omit<QueryResult["idp"], "apiConfig"> & {
+        apiConfig: RedactedIDPAPIConfig | null;
+    };
+};
 
 registry.registerPath({
     method: "get",
@@ -38,22 +51,7 @@ registry.registerPath({
     request: {
         params: paramsSchema
     },
-    responses: {
-        200: {
-            description: "Successful response",
-            content: {
-                "application/json": {
-                    schema: z.object({
-                        data: z.record(z.string(), z.any()).nullable(),
-                        success: z.boolean(),
-                        error: z.boolean(),
-                        message: z.string(),
-                        status: z.number()
-                    })
-                }
-            }
-        }
-    }
+    responses: createApiSuccessResponses(IdpWithConfigSchema)
 });
 
 export async function getIdp(
@@ -90,8 +88,22 @@ export async function getIdp(
             idpRes.idpOidcConfig!.clientId = decrypt(clientId, key);
         }
 
+        // never send the stored secrets (e.g. service account private key) back
+        const redactedApiConfig = idpRes.idpOidcConfig
+            ? redactIDPAPIConfig(
+                  idpRes.idpOidcConfig.variant,
+                  decryptIDPAPIConfig(idpRes.idp.apiConfig)
+              )
+            : null;
+
         return response<GetIdpResponse>(res, {
-            data: idpRes,
+            data: {
+                ...idpRes,
+                idp: {
+                    ...idpRes.idp,
+                    apiConfig: redactedApiConfig
+                }
+            },
             success: true,
             error: false,
             message: "Idp retrieved successfully",
@@ -136,7 +148,8 @@ export async function getIdpWithoutSecrets(
         }
 
         return response<GetIdpResponse>(res, {
-            data: idpRes,
+            // the provider API config holds secrets too, and these callers don't need it
+            data: { ...idpRes, idp: { ...idpRes.idp, apiConfig: null } },
             success: true,
             error: false,
             message: "Idp retrieved successfully",

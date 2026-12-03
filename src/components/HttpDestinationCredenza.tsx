@@ -58,6 +58,8 @@ export interface Destination {
     sendConnectionLogs: boolean;
     sendRequestLogs: boolean;
     sendAISessionLogs: boolean;
+    sendDnsLogs: boolean;
+    sendSshLogs: boolean;
     lastError: string | null;
     lastErrorAt: number | null;
     createdAt: number;
@@ -182,6 +184,8 @@ export function HttpDestinationCredenza({
     const [sendConnectionLogs, setSendConnectionLogs] = useState(false);
     const [sendRequestLogs, setSendRequestLogs] = useState(false);
     const [sendAISessionLogs, setSendAISessionLogs] = useState(false);
+    const [sendDnsLogs, setSendDnsLogs] = useState(false);
+    const [sendSshLogs, setSendSshLogs] = useState(false);
 
     useEffect(() => {
         if (open) {
@@ -193,6 +197,8 @@ export function HttpDestinationCredenza({
             setSendConnectionLogs(editing?.sendConnectionLogs ?? false);
             setSendRequestLogs(editing?.sendRequestLogs ?? false);
             setSendAISessionLogs(editing?.sendAISessionLogs ?? false);
+            setSendDnsLogs(editing?.sendDnsLogs ?? false);
+            setSendSshLogs(editing?.sendSshLogs ?? false);
         }
     }, [open, editing]);
 
@@ -230,7 +236,9 @@ export function HttpDestinationCredenza({
                 sendActionLogs,
                 sendConnectionLogs,
                 sendRequestLogs,
-                sendAISessionLogs
+                sendAISessionLogs,
+                sendDnsLogs,
+                sendSshLogs
             };
             if (editing) {
                 await api.post(
@@ -811,6 +819,50 @@ export function HttpDestinationCredenza({
                                             {t(
                                                 "httpDestAISessionLogsDescription"
                                             )}
+                                        </p>
+                                    </div>
+                                </div>
+
+                                <div className="flex items-start gap-3 rounded-md border p-3">
+                                    <Checkbox
+                                        id="log-dns"
+                                        checked={sendDnsLogs}
+                                        onCheckedChange={(v) =>
+                                            setSendDnsLogs(v === true)
+                                        }
+                                        className="mt-0.5"
+                                    />
+                                    <div>
+                                        <label
+                                            htmlFor="log-dns"
+                                            className="text-sm font-medium cursor-pointer"
+                                        >
+                                            {t("httpDestDnsLogsTitle")}
+                                        </label>
+                                        <p className="text-xs text-muted-foreground mt-0.5">
+                                            {t("httpDestDnsLogsDescription")}
+                                        </p>
+                                    </div>
+                                </div>
+
+                                <div className="flex items-start gap-3 rounded-md border p-3">
+                                    <Checkbox
+                                        id="log-ssh"
+                                        checked={sendSshLogs}
+                                        onCheckedChange={(v) =>
+                                            setSendSshLogs(v === true)
+                                        }
+                                        className="mt-0.5"
+                                    />
+                                    <div>
+                                        <label
+                                            htmlFor="log-ssh"
+                                            className="text-sm font-medium cursor-pointer"
+                                        >
+                                            {t("httpDestSshLogsTitle")}
+                                        </label>
+                                        <p className="text-xs text-muted-foreground mt-0.5">
+                                            {t("httpDestSshLogsDescription")}
                                         </p>
                                     </div>
                                 </div>

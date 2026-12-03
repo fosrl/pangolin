@@ -84,12 +84,24 @@ export class AcmeClientManager {
 
         if (fs.existsSync(keyPath)) {
             logger.info("Loading existing account key");
+            // Keys written with the default mode are world-readable (0644
+            // under a 022 umask). A read-only mount keeps its mode.
+            if (fs.statSync(keyPath).mode & 0o077) {
+                try {
+                    fs.chmodSync(keyPath, 0o600);
+                } catch (error) {
+                    logger.warn(
+                        `Could not restrict the permissions of ${keyPath}:`,
+                        error
+                    );
+                }
+            }
             return fs.readFileSync(keyPath, "utf8");
         } else {
             logger.info("Generating new account key");
             const privateKey = await acme.crypto.createPrivateKey();
             const privateKeyString = privateKey.toString();
-            fs.writeFileSync(keyPath, privateKeyString);
+            fs.writeFileSync(keyPath, privateKeyString, { mode: 0o600 });
             return privateKeyString;
         }
     }

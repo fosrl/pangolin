@@ -31,6 +31,7 @@ type SiteResourceInfoInput = {
     fullDomain?: string | null;
     alias?: string | null;
     aliasAddress?: string | null;
+    cidrAlias?: string | null;
     authDaemonMode?: "site" | "remote" | "native" | null;
     tcpPortRangeString?: string | null;
     udpPortRangeString?: string | null;
@@ -114,6 +115,8 @@ export function PrivateResourceInfoSections({
         siteResource.mode !== "http" &&
         siteResource.mode !== "inference" &&
         siteResource.mode !== "gateway";
+    const showCidrAlias =
+        siteResource.mode === "cidr" && !!siteResource.cidrAlias;
     const showDestination =
         !(
             siteResource.mode === "ssh" &&
@@ -137,6 +140,7 @@ export function PrivateResourceInfoSections({
         (showAccess ? 1 : 0) +
         (showDestination ? 1 : 0) +
         (showAlias ? 1 : 0) +
+        (showCidrAlias ? 1 : 0) +
         (showCertificate ? 1 : 0) +
         (showPortRestrictions ? 1 : 0);
 
@@ -181,6 +185,21 @@ export function PrivateResourceInfoSections({
                     </InfoSectionTitle>
                     <InfoSectionContent>
                         {siteResource.alias?.trim() ? siteResource.alias : "-"}
+                    </InfoSectionContent>
+                </InfoSection>
+            ) : null}
+
+            {showCidrAlias ? (
+                <InfoSection>
+                    <InfoSectionTitle>
+                        {t("internalResourceCidrAlias")}
+                    </InfoSectionTitle>
+                    <InfoSectionContent>
+                        <CopyToClipboard
+                            text={siteResource.cidrAlias!}
+                            displayText={siteResource.cidrAlias!}
+                            isLink={false}
+                        />
                     </InfoSectionContent>
                 </InfoSection>
             ) : null}
