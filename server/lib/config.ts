@@ -6,6 +6,10 @@ import { eq } from "drizzle-orm";
 import { configSchema, readConfigFile } from "./readConfigFile";
 import { fromError } from "zod-validation-error";
 import { build } from "@server/build";
+import {
+    BROWSER_GATEWAY_TRUST_ENV,
+    deriveBrowserGatewayTrustToken
+} from "@server/lib/browserGatewayTrust";
 
 export class Config {
     private rawConfig!: z.infer<typeof configSchema>;
@@ -42,6 +46,11 @@ export class Config {
         }
 
         process.env.APP_VERSION = APP_VERSION;
+
+        if (parsedConfig.server.secret) {
+            process.env[BROWSER_GATEWAY_TRUST_ENV] =
+                deriveBrowserGatewayTrustToken(parsedConfig.server.secret);
+        }
 
         process.env.NEXT_PORT = parsedConfig.server.next_port.toString();
         process.env.SERVER_EXTERNAL_PORT =
@@ -88,6 +97,10 @@ export class Config {
             ?.disable_product_help_banners
             ? "true"
             : "false";
+        process.env.FLAGS_DISABLE_LOGIN_ORG_NAMES = parsedConfig.flags
+            ?.disable_login_org_names
+            ? "true"
+            : "false";
 
         process.env.PRODUCT_UPDATES_NOTIFICATION_ENABLED = parsedConfig.app
             .notifications.product_updates
@@ -114,6 +127,11 @@ export class Config {
 
         process.env.FLAGS_DISABLE_VIRTUAL_API_KEYS_UI = parsedConfig.flags
             ?.disable_virtual_api_keys_ui
+            ? "true"
+            : "false";
+
+        process.env.FLAGS_ENABLE_API_CREATE_USER_SESSIONS = parsedConfig.flags
+            ?.enable_api_create_user_sessions
             ? "true"
             : "false";
 

@@ -34,6 +34,8 @@ import m25 from "./scriptsPg/1.24.0";
 import m26 from "./scriptsPg/1.25.0";
 import m27 from "./scriptsPg/1.25.3";
 import m28 from "./scriptsPg/1.26.0";
+import m29 from "./scriptsPg/1.27.0";
+import m30 from "./scriptsPg/1.27.1";
 
 // THIS CANNOT IMPORT ANYTHING FROM THE SERVER
 // EXCEPT FOR THE DATABASE AND THE SCHEMA
@@ -67,7 +69,9 @@ const migrations = [
     { version: "1.24.0", run: m25 },
     { version: "1.25.0", run: m26 },
     { version: "1.25.3", run: m27 },
-    { version: "1.26.0", run: m28 }
+    { version: "1.26.0", run: m28 },
+    { version: "1.27.0", run: m29 },
+    { version: "1.27.1", run: m30 }
     // Add new migrations here as they are created
 ] as {
     version: string;
@@ -96,17 +100,22 @@ export async function runMigrations() {
         console.log("Migrations are disabled. Skipping...");
         return;
     }
+    // determine if the migrations table exists. This stays outside the try below
+    // so that an unreachable database exits non-zero and can be restarted
+    const exists = await db
+        .select()
+        .from(versionMigrations)
+        .limit(1)
+        .execute()
+        .then((res) => res.length > 0)
+        .catch((e) => {
+            // 42P01 (undefined_table) means a fresh database, nothing else does
+            if ((e?.cause?.code ?? e?.code) === "42P01") return false;
+            throw e;
+        });
+
     try {
         const appVersion = APP_VERSION;
-
-        // determine if the migrations table exists
-        const exists = await db
-            .select()
-            .from(versionMigrations)
-            .limit(1)
-            .execute()
-            .then((res) => res.length > 0)
-            .catch(() => false);
 
         if (exists) {
             console.log("Migrations table exists, running scripts...");

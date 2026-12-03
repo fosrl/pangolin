@@ -77,7 +77,7 @@ jobs:
                   fi
 
             - name: Log in to Docker Hub
-              uses: docker/login-action@81c6f93d4bc991e510b342a00b419b3bb4efc5c6 # v4.7.0
+              uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
               with:
                   registry: docker.io
                   username: ${{ secrets.DOCKER_HUB_USERNAME }}
@@ -149,7 +149,7 @@ jobs:
                   fi
 
             - name: Log in to Docker Hub
-              uses: docker/login-action@81c6f93d4bc991e510b342a00b419b3bb4efc5c6 # v4.7.0
+              uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
               with:
                   registry: docker.io
                   username: ${{ secrets.DOCKER_HUB_USERNAME }}
@@ -204,7 +204,7 @@ jobs:
               uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
             - name: Log in to Docker Hub
-              uses: docker/login-action@81c6f93d4bc991e510b342a00b419b3bb4efc5c6 # v4.7.0
+              uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
               with:
                   registry: docker.io
                   username: ${{ secrets.DOCKER_HUB_USERNAME }}
@@ -264,7 +264,7 @@ jobs:
               shell: bash
 
             - name: Install Go
-              uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+              uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
               with:
                   go-version: 1.26
 
@@ -367,6 +367,14 @@ jobs:
                       skopeo copy --all --retry-times 3 \
                         docker://$DOCKERHUB_IMAGE:ee-postgresql-$TAG \
                         docker://$GHCR_IMAGE:ee-postgresql-$TAG
+
+                      # Version-first tags (e.g. 1.2.3-rc.1-ee) so Renovate/Dependabot can parse them
+                      for VARIANT in "ee" "ee-postgresql"; do
+                          echo "Copying ${{ env.DOCKERHUB_IMAGE }}:${TAG}-${VARIANT} -> ${{ env.GHCR_IMAGE }}:${TAG}-${VARIANT}"
+                          skopeo copy --all --retry-times 3 \
+                            docker://$DOCKERHUB_IMAGE:$TAG-$VARIANT \
+                            docker://$GHCR_IMAGE:$TAG-$VARIANT
+                      done
                   else
                       echo "Regular release detected - copying all tags (latest, major, minor, full version)"
 
@@ -401,13 +409,23 @@ jobs:
                             docker://$DOCKERHUB_IMAGE:ee-postgresql-$TAG_SUFFIX \
                             docker://$GHCR_IMAGE:ee-postgresql-$TAG_SUFFIX
                       done
+
+                      # Version-first tags (e.g. 1.2.3-ee) so Renovate/Dependabot can parse them
+                      for TAG_SUFFIX in "$MAJOR_TAG" "$MINOR_TAG" "$TAG"; do
+                          for VARIANT in "ee" "ee-postgresql"; do
+                              echo "Copying ${{ env.DOCKERHUB_IMAGE }}:${TAG_SUFFIX}-${VARIANT} -> ${{ env.GHCR_IMAGE }}:${TAG_SUFFIX}-${VARIANT}"
+                              skopeo copy --all --retry-times 3 \
+                                docker://$DOCKERHUB_IMAGE:$TAG_SUFFIX-$VARIANT \
+                                docker://$GHCR_IMAGE:$TAG_SUFFIX-$VARIANT
+                          done
+                      done
                   fi
 
                   echo "All images copied successfully to GHCR!"
               shell: bash
 
             - name: Login to GitHub Container Registry (for cosign)
-              uses: docker/login-action@81c6f93d4bc991e510b342a00b419b3bb4efc5c6 # v4.7.0
+              uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
               with:
                 registry: ghcr.io
                 username: ${{ github.actor }}
@@ -415,7 +433,7 @@ jobs:
 
             - name: Install cosign
               # cosign is used to sign container images using keyless (OIDC) signing
-              uses: sigstore/cosign-installer@6f9f17788090df1f26f669e9d70d6ae9567deba6 # v4.1.2
+              uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
               with:
                 cosign-release: v3.0.6
 
@@ -442,6 +460,8 @@ jobs:
                           "postgresql-${TAG}"
                           "ee-${TAG}"
                           "ee-postgresql-${TAG}"
+                          "${TAG}-ee"
+                          "${TAG}-ee-postgresql"
                       )
                   else
                       echo "Regular release - signing all tags"
@@ -452,35 +472,48 @@ jobs:
                           "postgresql-latest" "postgresql-$MAJOR_TAG" "postgresql-$MINOR_TAG" "postgresql-$TAG"
                           "ee-latest" "ee-$MAJOR_TAG" "ee-$MINOR_TAG" "ee-$TAG"
                           "ee-postgresql-latest" "ee-postgresql-$MAJOR_TAG" "ee-postgresql-$MINOR_TAG" "ee-postgresql-$TAG"
+                          "$MAJOR_TAG-ee" "$MINOR_TAG-ee" "$TAG-ee"
+                          "$MAJOR_TAG-ee-postgresql" "$MINOR_TAG-ee-postgresql" "$TAG-ee-postgresql"
                       )
                   fi
 
                   FAILED_TAGS=()
                   SUCCESSFUL_TAGS=()
+                  # Many tags share a digest (latest/major/minor/full, old and new naming).
+                  # Sign each digest once; later tags with the same digest are already covered.
+                  declare -A SIGNED_DIGESTS=()
 
                   for IMAGE_TAG in "${IMAGE_TAGS[@]}"; do
                     echo "Processing ${GHCR_IMAGE}:${IMAGE_TAG}"
-                    TAG_FAILED=false
 
-                    (
-                      set -e
-                      DIGEST="$(skopeo inspect --retry-times 3 docker://${GHCR_IMAGE}:${IMAGE_TAG} | jq -r '.Digest')"
-                      REF="${GHCR_IMAGE}@${DIGEST}"
-                      echo "Resolved digest: ${REF}"
+                    if ! DIGEST="$(skopeo inspect --retry-times 3 docker://${GHCR_IMAGE}:${IMAGE_TAG} | jq -r '.Digest')" \
+                        || [ -z "$DIGEST" ] || [ "$DIGEST" = "null" ]; then
+                      echo "⚠️  WARNING: Failed to resolve digest for ${GHCR_IMAGE}:${IMAGE_TAG}"
+                      FAILED_TAGS+=("${GHCR_IMAGE}:${IMAGE_TAG}")
+                      continue
+                    fi
 
-                      echo "==> cosign sign (keyless) --recursive ${REF}"
-                      cosign sign --recursive "${REF}"
-                    ) || TAG_FAILED=true
+                    REF="${GHCR_IMAGE}@${DIGEST}"
+                    echo "Resolved digest: ${REF}"
 
-                    if [ "$TAG_FAILED" = "true" ]; then
+                    if [ -n "${SIGNED_DIGESTS[$DIGEST]:-}" ]; then
+                      echo "✓ ${GHCR_IMAGE}:${IMAGE_TAG} already covered (digest signed via ${SIGNED_DIGESTS[$DIGEST]})"
+                      SUCCESSFUL_TAGS+=("${GHCR_IMAGE}:${IMAGE_TAG}")
+                      continue
+                    fi
+
+                    echo "==> cosign sign (keyless) --recursive ${REF}"
+                    if cosign sign --recursive "${REF}"; then
+                      echo "✓ Successfully signed ${GHCR_IMAGE}:${IMAGE_TAG}"
+                      SIGNED_DIGESTS[$DIGEST]="$IMAGE_TAG"
+                      SUCCESSFUL_TAGS+=("${GHCR_IMAGE}:${IMAGE_TAG}")
+                    else
                       echo "⚠️  WARNING: Failed to sign ${GHCR_IMAGE}:${IMAGE_TAG}"
                       FAILED_TAGS+=("${GHCR_IMAGE}:${IMAGE_TAG}")
-                    else
-                      echo "✓ Successfully signed ${GHCR_IMAGE}:${IMAGE_TAG}"
-                      SUCCESSFUL_TAGS+=("${GHCR_IMAGE}:${IMAGE_TAG}")
                     fi
                   done
 
+                  echo "Unique digests signed: ${#SIGNED_DIGESTS[@]}"
                   echo ""
                   echo "=========================================="
                   echo "Sign Summary"
@@ -499,32 +532,32 @@ jobs:
                   fi
               shell: bash
 
-    post-run:
-        needs: [pre-run, release-arm, release-amd, create-manifest, sign-and-package]
-        if: >-
-            ${{
-                always() &&
-                needs.pre-run.result == 'success' &&
-                (needs.release-arm.result == 'success' || needs.release-arm.result == 'skipped' || needs.release-arm.result == 'failure') &&
-                (needs.release-amd.result == 'success' || needs.release-amd.result == 'skipped' || needs.release-amd.result == 'failure') &&
-                (needs.create-manifest.result == 'success' || needs.create-manifest.result == 'skipped' || needs.create-manifest.result == 'failure') &&
-                (needs.sign-and-package.result == 'success' || needs.sign-and-package.result == 'skipped' || needs.sign-and-package.result == 'failure')
-            }}
-        runs-on: ubuntu-latest
-        permissions: write-all
-        steps:
-            - name: Configure AWS credentials
-              uses: aws-actions/configure-aws-credentials@v6
-              with:
-                  role-to-assume: arn:aws:iam::${{ secrets.AWS_ACCOUNT_ID }}:role/${{ secrets.AWS_ROLE_NAME }}
-                  role-duration-seconds: 3600
-                  aws-region: ${{ secrets.AWS_REGION }}
+    # post-run:
+    #     needs: [pre-run, release-arm, release-amd, create-manifest, sign-and-package]
+    #     if: >-
+    #         ${{
+    #             always() &&
+    #             needs.pre-run.result == 'success' &&
+    #             (needs.release-arm.result == 'success' || needs.release-arm.result == 'skipped' || needs.release-arm.result == 'failure') &&
+    #             (needs.release-amd.result == 'success' || needs.release-amd.result == 'skipped' || needs.release-amd.result == 'failure') &&
+    #             (needs.create-manifest.result == 'success' || needs.create-manifest.result == 'skipped' || needs.create-manifest.result == 'failure') &&
+    #             (needs.sign-and-package.result == 'success' || needs.sign-and-package.result == 'skipped' || needs.sign-and-package.result == 'failure')
+    #         }}
+    #     runs-on: ubuntu-latest
+    #     permissions: write-all
+    #     steps:
+    #         - name: Configure AWS credentials
+    #           uses: aws-actions/configure-aws-credentials@v6
+    #           with:
+    #               role-to-assume: arn:aws:iam::${{ secrets.AWS_ACCOUNT_ID }}:role/${{ secrets.AWS_ROLE_NAME }}
+    #               role-duration-seconds: 3600
+    #               aws-region: ${{ secrets.AWS_REGION }}
 
-            - name: Verify AWS identity
-              run: aws sts get-caller-identity
+    #         - name: Verify AWS identity
+    #           run: aws sts get-caller-identity
 
-            - name: Stop EC2 instances
-              run: |
-                  aws ec2 stop-instances --instance-ids ${{ secrets.EC2_INSTANCE_ID_ARM_RUNNER }}
-                  aws ec2 stop-instances --instance-ids ${{ secrets.EC2_INSTANCE_ID_AMD_RUNNER }}
-                  echo "EC2 instances stopped"
+    #         - name: Stop EC2 instances
+    #           run: |
+    #               aws ec2 stop-instances --instance-ids ${{ secrets.EC2_INSTANCE_ID_ARM_RUNNER }}
+    #               aws ec2 stop-instances --instance-ids ${{ secrets.EC2_INSTANCE_ID_AMD_RUNNER }}
+    #               echo "EC2 instances stopped"

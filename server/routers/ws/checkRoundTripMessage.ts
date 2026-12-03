@@ -1,12 +1,18 @@
 import { Request, Response, NextFunction } from "express";
 import { z } from "zod";
-import { db, roundTripMessageTracker } from "@server/db";
+import {
+    newts,
+    primaryDb,
+    roundTripMessageTracker,
+    sites,
+    userOrgs
+} from "@server/db";
 import response from "@server/lib/response";
 import HttpCode from "@server/types/HttpCode";
 import createHttpError from "http-errors";
 import logger from "@server/logger";
 import { fromError } from "zod-validation-error";
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { OpenAPITags, registry } from "@server/openApi";
 
 const checkRoundTripMessageParamsSchema = z
@@ -65,12 +71,36 @@ export async function checkRoundTripMessage(
 
         const { messageId } = parsedParams.data;
 
-        // Get the round trip message from the tracker
-        const [message] = await db
-            .select()
+        const userId = req.user?.userId;
+        if (!userId) {
+            return next(
+                createHttpError(HttpCode.UNAUTHORIZED, "User not authenticated")
+            );
+        }
+
+        // Only members of the org whose site the message was sent to can read
+        // it. Other orgs get the same 404 as a missing message.
+        // Read from the primary: the completion is written by whichever
+        // Pangolin handled the device's reply, and a lagging replica would keep
+        // reporting it incomplete
+        const [row] = await primaryDb
+            .select({ message: roundTripMessageTracker })
             .from(roundTripMessageTracker)
+            .innerJoin(
+                newts,
+                eq(newts.newtId, roundTripMessageTracker.wsClientId)
+            )
+            .innerJoin(sites, eq(sites.siteId, newts.siteId))
+            .innerJoin(
+                userOrgs,
+                and(
+                    eq(userOrgs.orgId, sites.orgId),
+                    eq(userOrgs.userId, userId)
+                )
+            )
             .where(eq(roundTripMessageTracker.messageId, messageId))
             .limit(1);
+        const message = row?.message;
 
         if (!message) {
             return next(

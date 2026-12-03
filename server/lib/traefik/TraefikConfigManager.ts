@@ -17,6 +17,7 @@ import { sendToExitNode } from "#dynamic/lib/exitNodes";
 import { build } from "@server/build";
 import license from "#dynamic/license/license";
 import { domainsFromHostRule } from "./rule";
+import { isDomainCoveredByWildcard } from "./wildcardCoverage";
 
 // Flat files in the certificates dir; the per-domain directory scan and
 // cleanup only look at directories, so these don't collide with them.
@@ -1361,33 +1362,4 @@ export class TraefikConfigManager {
             domainsCoveredByWildcards
         };
     }
-}
-
-/**
- * Check if a domain is covered by existing wildcard certificates
- */
-export function isDomainCoveredByWildcard(
-    domain: string,
-    lastLocalCertificateState: Map<
-        string,
-        { exists: boolean; wildcard: boolean | null }
-    >
-): boolean {
-    for (const [certDomain, state] of lastLocalCertificateState) {
-        if (state.exists && state.wildcard) {
-            // If stored as example.com but is wildcard, check subdomains
-            if (domain.endsWith("." + certDomain)) {
-                // Check that it's only one level deep (wildcard only covers one level)
-                const prefix = domain.substring(
-                    0,
-                    domain.length - ("." + certDomain).length
-                );
-                // If prefix contains a dot, it's more than one level deep
-                if (!prefix.includes(".")) {
-                    return true;
-                }
-            }
-        }
-    }
-    return false;
 }

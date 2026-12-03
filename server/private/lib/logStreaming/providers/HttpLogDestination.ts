@@ -13,7 +13,11 @@
 
 import logger from "@server/logger";
 import { LogEvent, HttpConfig, PayloadFormat } from "../types";
-import { LogDestinationProvider } from "./LogDestinationProvider";
+import {
+    LogDestinationProvider,
+    PartialDeliveryError
+} from "./LogDestinationProvider";
+import { assertSafeOutboundUrl } from "@server/lib/outboundUrlGuard";
 
 // ---------------------------------------------------------------------------
 // Constants
@@ -21,6 +25,23 @@ import { LogDestinationProvider } from "./LogDestinationProvider";
 
 /** Maximum time (ms) to wait for a single HTTP response. */
 const REQUEST_TIMEOUT_MS = 30_000;
+
+/**
+ * How many times a single request is retried in place after an HTTP 429.
+ * Endpoints such as Discord webhooks rate-limit bursts of requests and say
+ * how long to wait via `Retry-After`; waiting that long and retrying keeps
+ * delivery moving instead of failing the whole poll cycle.
+ */
+const MAX_RATE_LIMIT_RETRIES = 3;
+
+/**
+ * Longest `Retry-After` (ms) honoured in place. Longer waits fail the request
+ * so the manager's back-off handles it without stalling the poll loop.
+ */
+const MAX_RATE_LIMIT_WAIT_MS = 10_000;
+
+/** Wait used when a 429 response carries no usable `Retry-After` header. */
+const DEFAULT_RATE_LIMIT_WAIT_MS = 1_000;
 
 /** Default payload format when none is specified in the config. */
 const DEFAULT_FORMAT: PayloadFormat = "json_array";
@@ -63,10 +84,18 @@ const DEFAULT_FORMAT: PayloadFormat = "json_array";
  *   - `{{event}}`     → the LogType string ("request", "action", etc.)
  *   - `{{timestamp}}` → ISO-8601 UTC datetime string
  *   - `{{data}}`      → raw inline JSON object  (**no surrounding quotes**)
+ *   - `{{<field>}}`   → a single top-level field of the event's data, e.g.
+ *                       `{{orgId}}` or `{{path}}`, rendered as text that is
+ *                       safe inside a JSON string (use it **inside quotes**)
  *
  * Example template:
  * ```
  * { "event": "{{event}}", "ts": "{{timestamp}}", "payload": {{data}} }
+ * ```
+ *
+ * Example for a Discord webhook (which needs strings in embed fields):
+ * ```
+ * { "content": "{{event}} in {{orgId}}", "embeds": [{ "description": "{{path}}" }] }
  * ```
  */
 export class HttpLogDestination implements LogDestinationProvider {
@@ -88,14 +117,20 @@ export class HttpLogDestination implements LogDestinationProvider {
         const format = this.config.format ?? DEFAULT_FORMAT;
 
         if (format === "json_single") {
-            // One HTTP POST per event – send sequentially so a failure on one
-            // event throws and lets the manager retry the whole batch from the
-            // same cursor position.
-            for (const event of events) {
-                await this.postRequest(
-                    this.buildSingleBody(event),
-                    "application/json"
-                );
+            // One HTTP POST per event, sent sequentially. If one fails after
+            // earlier ones were accepted, report how many got through so the
+            // manager can advance its cursor past them instead of resending
+            // them on the next attempt.
+            for (let i = 0; i < events.length; i++) {
+                try {
+                    await this.postRequest(
+                        this.buildSingleBody(events[i]),
+                        "application/json"
+                    );
+                } catch (err) {
+                    if (i === 0) throw err;
+                    throw new PartialDeliveryError(i, err);
+                }
             }
             return;
         }
@@ -121,23 +156,55 @@ export class HttpLogDestination implements LogDestinationProvider {
     ): Promise<void> {
         const headers = this.buildHeaders(contentType);
 
+        // Destination URLs are tenant-supplied: refuse this host, the
+        // metadata service and (on SaaS) internal networks, and never follow
+        // redirects. Checked once per request, not again on rate-limit retries.
+        await assertSafeOutboundUrl(this.config.url);
+
+        for (let attempt = 0; ; attempt++) {
+            const response = await this.fetchOnce(body, headers);
+
+            if (response.status === 429 && attempt < MAX_RATE_LIMIT_RETRIES) {
+                const waitMs = parseRetryAfterMs(
+                    response.headers.get("retry-after")
+                );
+                if (waitMs <= MAX_RATE_LIMIT_WAIT_MS) {
+                    // Drain the body so the connection can be reused
+                    await response.text().catch(() => undefined);
+                    logger.debug(
+                        `HttpLogDestination: "${this.config.url}" rate-limited ` +
+                            `the request, retrying in ${waitMs} ms`
+                    );
+                    await sleep(waitMs);
+                    continue;
+                }
+            }
+
+            await this.assertOk(response);
+            return;
+        }
+    }
+
+    private async fetchOnce(
+        body: string,
+        headers: Record<string, string>
+    ): Promise<Response> {
         const controller = new AbortController();
         const timeoutHandle = setTimeout(
             () => controller.abort(),
             REQUEST_TIMEOUT_MS
         );
 
-        let response: Response;
         try {
-            response = await fetch(this.config.url, {
+            return await fetch(this.config.url, {
                 method: "POST",
                 headers,
                 body,
-                signal: controller.signal
+                signal: controller.signal,
+                redirect: "manual"
             });
         } catch (err: unknown) {
-            const isAbort =
-                err instanceof Error && err.name === "AbortError";
+            const isAbort = err instanceof Error && err.name === "AbortError";
             if (isAbort) {
                 throw new Error(
                     `HttpLogDestination: request to "${this.config.url}" timed out after ${REQUEST_TIMEOUT_MS} ms`
@@ -150,7 +217,9 @@ export class HttpLogDestination implements LogDestinationProvider {
         } finally {
             clearTimeout(timeoutHandle);
         }
+    }
 
+    private async assertOk(response: Response): Promise<void> {
         if (!response.ok) {
             // Try to include a snippet of the response body in the error so
             // operators can diagnose auth or schema rejections.
@@ -261,12 +330,19 @@ export class HttpLogDestination implements LogDestinationProvider {
     /**
      * Render a single event through the body template.
      *
-     * The three placeholder tokens are replaced in a specific order to avoid
-     * accidental double-replacement:
+     * Placeholders are expanded in a single pass, so text inserted for one
+     * placeholder is never expanded again (an event value that happens to
+     * contain `{{event}}` stays literal):
      *
-     *  1. `{{data}}`      → raw JSON (may contain `{{` characters in values)
-     *  2. `{{event}}`     → safe string
-     *  3. `{{timestamp}}` → safe ISO string
+     *  - `{{data}}`      → raw JSON of the whole data object
+     *  - `{{event}}`     → the log type, JSON-string-escaped
+     *  - `{{timestamp}}` → ISO-8601 string, JSON-string-escaped
+     *  - `{{<field>}}`   → a top-level field of `event.data`, see
+     *                      {@link renderDataField}. Placeholders that name no
+     *                      field are left untouched.
+     *
+     * The three fixed names keep their meaning even when the data object has
+     * a field with the same name (request logs have a `timestamp` column).
      *
      * If the rendered string is not valid JSON we fall back to returning it as
      * a plain string so the batch still makes it out and the operator can
@@ -274,18 +350,24 @@ export class HttpLogDestination implements LogDestinationProvider {
      */
     private renderTemplate(template: string, event: LogEvent): unknown {
         const isoTimestamp = epochSecondsToIso(event.timestamp);
-        const dataJson = JSON.stringify(event.data);
 
-        // Replace {{data}} first because its JSON value might legitimately
-        // contain the substrings "{{event}}" or "{{timestamp}}" inside string
-        // fields – those should NOT be re-expanded.
-        const rendered = template
-            .replace(/\{\{data\}\}/g, dataJson)
-            .replace(/\{\{event\}\}/g, escapeJsonString(event.logType))
-            .replace(
-                /\{\{timestamp\}\}/g,
-                escapeJsonString(isoTimestamp)
-            );
+        const rendered = template.replace(
+            /\{\{([A-Za-z_][A-Za-z0-9_]*)\}\}/g,
+            (match, name: string) => {
+                switch (name) {
+                    case "data":
+                        return JSON.stringify(event.data);
+                    case "event":
+                        return escapeJsonString(event.logType);
+                    case "timestamp":
+                        return escapeJsonString(isoTimestamp);
+                }
+                if (!Object.prototype.hasOwnProperty.call(event.data, name)) {
+                    return match;
+                }
+                return renderDataField(event.data[name]);
+            }
+        );
 
         try {
             return JSON.parse(rendered);
@@ -295,7 +377,8 @@ export class HttpLogDestination implements LogDestinationProvider {
                     `event type "${event.logType}" destined for "${this.config.url}". ` +
                     `Sending rendered template as a raw string. ` +
                     `Check your template syntax – specifically that {{data}} is ` +
-                    `NOT wrapped in quotes.`
+                    `NOT wrapped in quotes, and that field placeholders such as ` +
+                    `{{orgId}} ARE wrapped in quotes.`
             );
             return rendered;
         }
@@ -305,6 +388,32 @@ export class HttpLogDestination implements LogDestinationProvider {
 // ---------------------------------------------------------------------------
 // Helpers
 // ---------------------------------------------------------------------------
+
+function sleep(ms: number): Promise<void> {
+    return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+/**
+ * Convert a `Retry-After` header value (delay in seconds, or an HTTP date)
+ * to milliseconds. Returns the default wait when the header is missing or
+ * cannot be parsed.
+ */
+export function parseRetryAfterMs(header: string | null): number {
+    const value = header?.trim();
+    if (!value) return DEFAULT_RATE_LIMIT_WAIT_MS;
+
+    const seconds = Number(value);
+    if (Number.isFinite(seconds)) {
+        return Math.max(0, Math.ceil(seconds * 1000));
+    }
+
+    const date = Date.parse(value);
+    if (!Number.isNaN(date)) {
+        return Math.max(0, date - Date.now());
+    }
+
+    return DEFAULT_RATE_LIMIT_WAIT_MS;
+}
 
 function epochSecondsToIso(epochSeconds: number): string {
     return new Date(epochSeconds * 1000).toISOString();
@@ -319,4 +428,24 @@ function epochSecondsToIso(epochSeconds: number): string {
 function escapeJsonString(value: string): string {
     // JSON.stringify produces `"<escaped>"` – strip the outer quotes.
     return JSON.stringify(value).slice(1, -1);
+}
+
+/**
+ * Render one data field for a `{{<field>}}` placeholder.
+ *
+ * Strings are JSON-escaped so they can sit inside a quoted string in the
+ * template. Numbers and booleans are written as-is, which is valid both inside
+ * and outside quotes. Objects and arrays are serialised to JSON and escaped,
+ * so they also belong inside quotes. `null` and `undefined` become an empty
+ * string: many log columns are nullable, and a leftover `{{field}}` or the word
+ * `null` inside a message is less useful than nothing.
+ */
+export function renderDataField(value: unknown): string {
+    if (value === null || value === undefined) return "";
+    if (typeof value === "string") return escapeJsonString(value);
+    if (typeof value === "number" || typeof value === "boolean") {
+        return String(value);
+    }
+    if (typeof value === "bigint") return value.toString();
+    return escapeJsonString(JSON.stringify(value));
 }
