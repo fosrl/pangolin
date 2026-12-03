@@ -71,6 +71,24 @@ export function supportsTargetsV2(
     }
 }
 
+// Whether this newt client maps a range rewriteTo (a cidr alias) host-for-host
+// onto the destination range. Older clients rewrite every packet to the
+// range's first address, so cidr alias targets are left out for them. Bump
+// the version floor here to match whatever release first ships the newt-side
+// support.
+// NEWT
+export function supportsCidrAlias(
+    clientVersion: string | null | undefined
+): boolean {
+    try {
+        if (!clientVersion) return false;
+        if (!semver.valid(clientVersion)) return false;
+        return semver.gte(clientVersion, "1.21.0");
+    } catch {
+        return false;
+    }
+}
+
 // Whether this newt client understands the sync message sent when its config
 // version falls behind the server's.
 // NEWT

@@ -84,6 +84,7 @@ export default async function ClientResourcesPage(
                 destinationPort: siteResource.destinationPort ?? null,
                 alias: siteResource.alias || null,
                 aliasAddress: siteResource.aliasAddress || null,
+                cidrAlias: siteResource.cidrAlias || null,
                 siteNiceIds: siteResource.siteNiceIds,
                 niceId: siteResource.niceId,
                 enabled: siteResource.enabled,

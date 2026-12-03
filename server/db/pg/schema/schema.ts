@@ -554,6 +554,7 @@ export const siteResources = pgTable(
         enabled: boolean("enabled").notNull().default(true),
         alias: varchar("alias"),
         aliasAddress: varchar("aliasAddress"),
+        cidrAlias: varchar("cidrAlias"), // cidr mode only: a same-size range clients use instead of destination
         tcpPortRangeString: varchar("tcpPortRangeString")
             .notNull()
             .default("*"),
