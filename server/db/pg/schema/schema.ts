@@ -1385,7 +1385,7 @@ export const idpOidcConfig = pgTable("idpOidcConfig", {
         .references(() => idp.idpId, { onDelete: "cascade" }),
     variant: varchar("variant")
         .notNull()
-        .$type<"oidc" | "google" | "azure">()
+        .$type<"oidc" | "google" | "azure" | "okta">()
         .default("oidc"),
     clientId: varchar("clientId").notNull(),
     clientSecret: varchar("clientSecret").notNull(),
