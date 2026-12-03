@@ -1171,6 +1171,7 @@
     "idpSettings": "{idpName} Settings",
     "idpCreateSettingsDescription": "Configure the settings for the identity provider",
     "roleMapping": "Role Mapping",
+    "roleMappingField": "Role Mapping (JMESPath)",
     "orgMapping": "Organization Mapping",
     "orgPoliciesDescription": "Override the default mappings for specific organizations. An organization with a policy uses its own org and role mappings instead of the defaults.",
     "orgPoliciesSearch": "Search organization policies...",
