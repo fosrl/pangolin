@@ -913,7 +913,11 @@ async function handleMessagesForSiteClients(
     const olmRows =
         clientIdsToProcess.length > 0
             ? await trx
-                  .select({ olmId: olms.olmId, clientId: olms.clientId })
+                  .select({
+                      olmId: olms.olmId,
+                      clientId: olms.clientId,
+                      jitModeDisabled: olms.jitModeDisabled
+                  })
                   .from(olms)
                   .where(inArray(olms.clientId, clientIdsToProcess))
             : [];
@@ -921,6 +925,12 @@ async function handleMessagesForSiteClients(
         olmRows
             .filter((r) => r.clientId !== null)
             .map((r) => [r.clientId as number, r.olmId])
+    );
+    // clients whose olm asked for every site instead of JIT mode
+    const jitDisabledClientIds = new Set<number>(
+        olmRows
+            .filter((r) => r.clientId !== null && r.jitModeDisabled)
+            .map((r) => r.clientId as number)
     );
 
     // Batch-fetch the orgs for all clients we need to process so we don't
@@ -985,7 +995,10 @@ async function handleMessagesForSiteClients(
                 continue;
             }
 
-            if (clientSiteCounts[client.clientId] > org.settingsJitModeLimit) {
+            if (
+                clientSiteCounts[client.clientId] > org.settingsJitModeLimit &&
+                !jitDisabledClientIds.has(client.clientId)
+            ) {
                 // skip adding the peer if we have more than 250 sites because we are in jit mode anyway
                 logger.info(
                     `rebuildClientAssociations: Client ${client.clientId} has ${clientSiteCounts[client.clientId]} sites so skipping adding peer to newt and olm because it is likely in jit mode`
@@ -2509,7 +2522,7 @@ async function handleMessagesForClientSites(
 ): Promise<void> {
     // Get the olm for this client
     const [olm] = await trx
-        .select({ olmId: olms.olmId })
+        .select({ olmId: olms.olmId, jitModeDisabled: olms.jitModeDisabled })
         .from(olms)
         .where(eq(olms.clientId, client.clientId))
         .limit(1);
@@ -2649,7 +2662,10 @@ async function handleMessagesForClientSites(
                 continue;
             }
 
-            if (totalSitesOnClient > org.settingsJitModeLimit) {
+            if (
+                totalSitesOnClient > org.settingsJitModeLimit &&
+                !olm.jitModeDisabled
+            ) {
                 // skip adding the site if we have more than 250 because we are in jit mode anyway
                 logger.info(
                     `rebuildClientAssociations: Client ${client.clientId} has ${totalSitesOnClient} sites so skipping adding peer to newt and olm because it is likely in jit mode`

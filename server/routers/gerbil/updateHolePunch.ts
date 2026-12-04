@@ -21,7 +21,7 @@ import { validateNewtSessionToken } from "@server/auth/sessions/newt";
 import { validateOlmSessionToken } from "@server/auth/sessions/olm";
 import { checkExitNodeOrg } from "#dynamic/lib/exitNodes";
 import { updatePeer as updateOlmPeer } from "../olm/peers";
-import { updatePeer as updateNewtPeer } from "../newt/peers";
+import { updatePeersBatch as updateNewtPeersBatch } from "../newt/peers";
 import { formatEndpoint } from "@server/lib/ip";
 
 // Define Zod schema for request validation
@@ -113,12 +113,9 @@ export async function updateHolePunch(
             destinations: destinations
         });
     } catch (error) {
-        if (
-            !(
-                error instanceof Error &&
-                error.message === "Exit node not allowed"
-            )
-        ) {
+        if (!(
+            error instanceof Error && error.message === "Exit node not allowed"
+        )) {
             logger.error(error);
         }
         return next(
@@ -270,7 +267,8 @@ export async function updateAndGenerateEndpointDestinations(
                 handleClientEndpointChange(
                     sitesWithNewtsToUpdate,
                     olm.clientId,
-                    formattedEndpoint
+                    formattedEndpoint,
+                    olm.jitModeDisabled
                 ).catch((error) => {
                     logger.error(
                         `Failed to handle client endpoint change for client ${olm.clientId}: ${error}`
@@ -450,7 +448,8 @@ async function handleSiteEndpointChange(siteId: number, newEndpoint: string) {
 async function handleClientEndpointChange(
     sitesWithNewtsToUpdate: { siteId: number; newtId: string }[],
     clientId: number,
-    newEndpoint: string
+    newEndpoint: string,
+    jitModeDisabled: boolean
 ) {
     // Alert all sites connected to this client that the endpoint has changed (only if NOT relayed and NOT JIT MODE)
     try {
@@ -477,41 +476,30 @@ async function handleClientEndpointChange(
             return;
         }
 
-        if (sitesWithNewtsToUpdate.length > org.settingsJitModeLimit) {
+        if (
+            sitesWithNewtsToUpdate.length > org.settingsJitModeLimit &&
+            !jitModeDisabled
+        ) {
             logger.warn(
                 `Client ${clientId} has ${sitesWithNewtsToUpdate.length} connected sites so the client will be in jit mode anyway, skipping endpoint updates`
             );
             return;
         }
 
-        // Update each non-relayed site with the new client endpoint (in parallel)
-        await Promise.allSettled(
-            sitesWithNewtsToUpdate.map(async ({ siteId, newtId }) => {
-                if (!client.pubKey) {
-                    logger.warn(
-                        `Client ${clientId} has no public key, skipping update for site ${siteId}`
-                    );
-                    return;
-                }
-
-                try {
-                    await updateNewtPeer(
-                        siteId,
-                        client.pubKey,
-                        {
-                            endpoint: newEndpoint
-                        },
-                        newtId
-                    );
-                    logger.debug(
-                        `Updated site ${siteId} with new client ${clientId} endpoint: ${newEndpoint}`
-                    );
-                } catch (error) {
-                    logger.error(
-                        `Failed to update site ${siteId} with new client endpoint: ${error}`
-                    );
-                }
-            })
+        // Update every non-relayed site with the new client endpoint in one
+        // batch. A client with JIT mode disabled can have thousands of sites
+        // here.
+        const publicKey = client.pubKey;
+        await updateNewtPeersBatch(
+            sitesWithNewtsToUpdate.map(({ siteId, newtId }) => ({
+                siteId,
+                newtId,
+                publicKey,
+                peer: { endpoint: newEndpoint }
+            }))
+        );
+        logger.debug(
+            `Updated ${sitesWithNewtsToUpdate.length} site(s) with new client ${clientId} endpoint: ${newEndpoint}`
         );
     } catch (error) {
         logger.error(

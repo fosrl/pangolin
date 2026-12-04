@@ -865,6 +865,11 @@ export const olms = sqliteTable(
         }),
         archived: integer("archived", { mode: "boolean" })
             .notNull()
+            .default(false),
+        // set from the olm's register message: the client asked for every
+        // site at connect time instead of JIT mode
+        jitModeDisabled: integer("jitModeDisabled", { mode: "boolean" })
+            .notNull()
             .default(false)
     },
     (table) => [index("idx_olms_userId").on(table.userId)]

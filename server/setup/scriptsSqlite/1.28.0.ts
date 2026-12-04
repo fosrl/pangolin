@@ -235,6 +235,9 @@ export default async function migration() {
             db.prepare(
                 `ALTER TABLE 'siteResources' ADD 'cidrAlias' text;`
             ).run();
+            db.prepare(
+                `ALTER TABLE 'olms' ADD 'jitModeDisabled' integer DEFAULT false NOT NULL;`
+            ).run();
         })();
 
         console.log("Migrated database");

@@ -174,6 +174,9 @@ export default async function migration() {
         await db.execute(
             sql`ALTER TABLE "siteResources" ADD COLUMN "cidrAlias" varchar;`
         );
+        await db.execute(
+            sql`ALTER TABLE "olms" ADD COLUMN "jitModeDisabled" boolean DEFAULT false NOT NULL;`
+        );
 
         await db.execute(
             sql`ALTER TABLE "dnsBlockLists" ADD CONSTRAINT "dnsBlockLists_orgId_orgs_orgId_fk" FOREIGN KEY ("orgId") REFERENCES "public"."orgs"("orgId") ON DELETE cascade ON UPDATE no action;`
