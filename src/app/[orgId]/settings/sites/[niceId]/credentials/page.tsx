@@ -99,6 +99,10 @@ export default function CredentialsPage() {
             let generatedWgConfig = "";
 
             if (site?.type === "wireguard") {
+                if (!site.exitNodeSubnet) {
+                    throw new Error(t("credentialsRegenerateError"));
+                }
+
                 const generatedKeypair = generateKeypair();
                 generatedPublicKey = generatedKeypair.publicKey;
                 setPublicKey(generatedPublicKey);
@@ -107,7 +111,10 @@ export default function CredentialsPage() {
                     AxiosResponse<PickSiteDefaultsResponse>
                 >(`/org/${orgId}/pick-site-defaults`);
                 if (res && res.status === 200) {
-                    const data = res.data.data;
+                    const data = {
+                        ...res.data.data,
+                        subnet: site.exitNodeSubnet
+                    };
                     setSiteDefaults(data);
 
                     // generate config with the fetched data
@@ -326,10 +333,7 @@ export default function CredentialsPage() {
                                         <CopyTextBox
                                             text={generateObfuscatedWireGuardConfig(
                                                 {
-                                                    subnet:
-                                                        site?.exitNodeSubnet ||
-                                                        siteDefaults?.subnet ||
-                                                        null,
+                                                    subnet: site.exitNodeSubnet,
                                                     address:
                                                         site?.address ||
                                                         siteDefaults?.address ||
