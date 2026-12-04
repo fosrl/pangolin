@@ -4053,6 +4053,7 @@
     "rdpNetworkLevelAuth": "Network Level Authentication (NLA)",
     "rdpNetworkLevelAuthDescription": "Sign in before the session starts (CredSSP). Turn this off for hosts that cannot use NLA, such as Microsoft Entra joined devices, and sign in on the Windows sign-in screen instead.",
     "rdpNetworkLevelAuthDisabledDescription": "The Windows sign-in screen is shown after connecting, so the username and password are optional. The host must allow connections without Network Level Authentication.",
+    "rdpConnectionFailed": "The connection failed.",
     "rdpErrorWrongPassword": "Sign-in failed: the password is incorrect.",
     "rdpErrorLogonFailure": "Sign-in failed: the host rejected the username or password.",
     "rdpErrorLogonFailureNlaHint": "If this host is Microsoft Entra joined without on-premises Active Directory, NLA uses NTLM, which cannot resolve cloud-only accounts. Allow connections without Network Level Authentication on the host and turn off NLA here.",
