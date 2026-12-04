@@ -126,13 +126,12 @@ export const AuthSchema = z.object({
     "sso-enabled": z.boolean().optional().default(false),
     "sso-roles": z
         .array(z.string())
-        .optional()
-        .default([])
         .refine((roles) => !roles.includes("Admin"), {
             error: "Admin role cannot be included in sso-roles"
-        }),
-    "sso-users": z.array(z.string()).optional().default([]),
-    "whitelist-users": z.array(z.email()).optional().default([]),
+        })
+        .optional(),
+    "sso-users": z.array(z.string()).optional(),
+    "whitelist-users": z.array(z.email()).optional(),
     "auto-login-idp": z.int().positive().optional(),
     mtls: MtlsSchema.optional()
 });

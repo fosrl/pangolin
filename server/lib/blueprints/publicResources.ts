@@ -460,7 +460,7 @@ export async function updatePublicResources(
                             ]
                                 ? resourceData.auth["whitelist-users"].length >
                                   0
-                                : false,
+                                : undefined,
                             requestHeaders,
                             responseHeaders,
                             applyRules:
@@ -1897,7 +1897,7 @@ async function syncInlinePolicyAuth(
             idpId: resourceData.auth?.["auto-login-idp"] || null,
             emailWhitelistEnabled: resourceData.auth?.["whitelist-users"]
                 ? resourceData.auth["whitelist-users"].length > 0
-                : false,
+                : undefined,
             applyRules: !!(resourceData.rules && resourceData.rules.length > 0),
             mtlsEnabled: mtls?.enabled
         })
