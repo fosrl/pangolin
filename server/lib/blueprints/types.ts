@@ -131,7 +131,7 @@ export const AuthSchema = z.object({
         })
         .optional(),
     "sso-users": z.array(z.string()).optional(),
-    "whitelist-users": z.array(z.email()).optional().default([]),
+    "whitelist-users": z.array(z.email()).optional(),
     "auto-login-idp": z.int().positive().optional(),
     mtls: MtlsSchema.optional()
 });
