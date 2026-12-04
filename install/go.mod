@@ -3,8 +3,8 @@ module installer
 go 1.26.0
 
 require (
-	github.com/charmbracelet/huh v1.0.0
-	github.com/charmbracelet/lipgloss v1.1.0
+	github.com/charmbracelet/huh v1.0.1
+	github.com/charmbracelet/lipgloss v1.1.1
 	golang.org/x/term v0.48.0
 	gopkg.in/yaml.v3 v3.0.1
 )
