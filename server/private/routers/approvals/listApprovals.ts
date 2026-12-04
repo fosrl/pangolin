@@ -69,21 +69,21 @@ const querySchema = z.strictObject({
         .pipe(z.number().int().positive().optional())
 });
 
-async function queryApprovals({
-    orgId,
-    limit,
-    approvalState,
-    cursorPending,
-    cursorTimestamp,
-    clientId
-}: {
+type ApprovalFilter = {
     orgId: string;
-    limit: number;
     approvalState: z.infer<typeof querySchema>["approvalState"];
-    cursorPending?: number;
-    cursorTimestamp?: number;
     clientId?: number;
-}) {
+};
+
+/**
+ * The filters a request selects approvals with. The page query adds its
+ * cursor to these; the total counts every approval they match.
+ */
+function approvalFilterConditions({
+    orgId,
+    approvalState,
+    clientId
+}: ApprovalFilter) {
     let state: Array<Approval["decision"]> = [];
     switch (approvalState) {
         case "pending":
@@ -107,6 +107,27 @@ async function queryApprovals({
     if (clientId) {
         conditions.push(eq(approvals.clientId, clientId));
     }
+
+    return conditions;
+}
+
+async function queryApprovals({
+    orgId,
+    limit,
+    approvalState,
+    cursorPending,
+    cursorTimestamp,
+    clientId
+}: ApprovalFilter & {
+    limit: number;
+    cursorPending?: number;
+    cursorTimestamp?: number;
+}) {
+    const conditions = approvalFilterConditions({
+        orgId,
+        approvalState,
+        clientId
+    });
 
     const pendingSortKey = sql`CASE ${approvals.decision} WHEN 'pending' THEN 1 ELSE 0 END`;
 
@@ -283,7 +304,16 @@ export async function listApprovals(
 
         const [{ count }] = await db
             .select({ count: sql<number>`count(*)` })
-            .from(approvals);
+            .from(approvals)
+            .where(
+                and(
+                    ...approvalFilterConditions({
+                        orgId: orgId.toString(),
+                        approvalState,
+                        clientId
+                    })
+                )
+            );
 
         return response<ListApprovalsResponse>(res, {
             data: {
