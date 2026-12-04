@@ -19,7 +19,12 @@ import {
 import { pickPort } from "./helpers";
 import { isTargetValid } from "@server/lib/validators";
 import { OpenAPITags, registry } from "@server/openApi";
+import { TargetWithHealthCheckSchema } from "@server/routers/target/types";
+import { createApiSuccessResponses } from "@server/lib/openapi/createApiResponseSchema";
 import { sendBrowserGatewayTargets } from "@server/routers/newt/targets";
+import { localSiteTargetError } from "@server/lib/localSiteTargets";
+import config from "@server/lib/config";
+import { isLocalSiteServedByPangolin } from "@server/lib/localSiteTargetPolicy";
 
 const updateTargetParamsSchema = z.strictObject({
     targetId: z.coerce.number().int().positive()
@@ -71,6 +76,8 @@ const updateTargetBodySchema = z
         error: "At least one field must be provided for update"
     });
 
+export type UpdateTargetResponse = z.infer<typeof TargetWithHealthCheckSchema>;
+
 registry.registerPath({
     method: "post",
     path: "/target/{targetId}",
@@ -86,22 +93,7 @@ registry.registerPath({
             }
         }
     },
-    responses: {
-        200: {
-            description: "Successful response",
-            content: {
-                "application/json": {
-                    schema: z.object({
-                        data: z.record(z.string(), z.any()).nullable(),
-                        success: z.boolean(),
-                        error: z.boolean(),
-                        message: z.string(),
-                        status: z.number()
-                    })
-                }
-            }
-        }
-    }
+    responses: createApiSuccessResponses(TargetWithHealthCheckSchema)
 });
 
 export async function updateTarget(
@@ -237,6 +229,24 @@ export async function updateTarget(
                         : "Site must belong to the resource organization"
                 )
             );
+        }
+
+        // Pangolin's Traefik dials these targets from inside its own network.
+        // Local sites on a remote exit node are dialled by that node instead.
+        if (
+            site.type === "local" &&
+            (await isLocalSiteServedByPangolin(site.exitNodeId))
+        ) {
+            const localTargetError = localSiteTargetError(
+                parsedBody.data.ip ?? target.ip,
+                config.getRawConfig().server.internal_hostname,
+                config.getRawConfig().flags?.allow_local_site_internal_targets
+            );
+            if (localTargetError) {
+                return next(
+                    createHttpError(HttpCode.BAD_REQUEST, localTargetError)
+                );
+            }
         }
 
         const { internalPort, targetIps } = await pickPort(site.siteId!, db);
@@ -466,7 +476,7 @@ export async function updateTarget(
             }
         }
 
-        return response(res, {
+        return response<UpdateTargetResponse>(res, {
             data: {
                 ...updatedTarget,
                 ...updatedHc

@@ -1,12 +1,12 @@
 import { Request, Response, NextFunction } from "express";
 import { z } from "zod";
-import { db, domains, OrgDomains, orgDomains } from "@server/db";
+import { db, domains, orgDomains } from "@server/db";
 import response from "@server/lib/response";
 import HttpCode from "@server/types/HttpCode";
 import createHttpError from "http-errors";
 import logger from "@server/logger";
 import { fromError } from "zod-validation-error";
-import { and, eq } from "drizzle-orm";
+import { and, count, eq, ne } from "drizzle-orm";
 import { usageService } from "@server/lib/billing/usageService";
 import { LimitId } from "@server/lib/billing";
 
@@ -49,20 +49,35 @@ export async function deleteAccountDomain(
                 .innerJoin(domains, eq(orgDomains.domainId, domains.domainId));
 
             if (!existing) {
-                return next(
-                    createHttpError(
-                        HttpCode.NOT_FOUND,
-                        "Domain not found for this account"
-                    )
+                throw createHttpError(
+                    HttpCode.NOT_FOUND,
+                    "Domain not found for this account"
                 );
             }
 
             if (existing.domains.configManaged) {
-                return next(
-                    createHttpError(
-                        HttpCode.BAD_REQUEST,
-                        "Cannot delete a domain that is managed by the config"
+                throw createHttpError(
+                    HttpCode.BAD_REQUEST,
+                    "Cannot delete a domain that is managed by the config"
+                );
+            }
+
+            // A shared domain can only be deleted from the last org using
+            // it. Other orgs have to unassociate it first.
+            const [{ otherOrgCount }] = await trx
+                .select({ otherOrgCount: count() })
+                .from(orgDomains)
+                .where(
+                    and(
+                        eq(orgDomains.domainId, domainId),
+                        ne(orgDomains.orgId, orgId)
                     )
+                );
+
+            if (otherOrgCount > 0) {
+                throw createHttpError(
+                    HttpCode.CONFLICT,
+                    `This domain is shared with ${otherOrgCount} other organization(s). Unassociate it from all other organizations before deleting it.`
                 );
             }
 
@@ -88,6 +103,9 @@ export async function deleteAccountDomain(
             status: HttpCode.OK
         });
     } catch (error) {
+        if (createHttpError.isHttpError(error)) {
+            return next(error);
+        }
         logger.error(error);
         return next(
             createHttpError(HttpCode.INTERNAL_SERVER_ERROR, "An error occurred")

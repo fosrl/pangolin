@@ -24,6 +24,8 @@ import logger from "@server/logger";
 import { subdomainSchema, wildcardSubdomainSchema } from "@server/lib/schemas";
 import config from "@server/lib/config";
 import { OpenAPITags, registry } from "@server/openApi";
+import { ResourceSchema } from "@server/routers/resource/types";
+import { createApiSuccessResponses } from "@server/lib/openapi/createApiResponseSchema";
 import { createCertificate } from "@server/routers/certificates";
 import {
     validateAndConstructDomain,
@@ -45,6 +47,7 @@ import {
     setPublicResourceAiProviders,
     type ResourceAiProviderAttachment
 } from "@server/lib/aiInferenceResource";
+import { checkReservedHost } from "@server/lib/reservedHosts";
 
 const createResourceParamsSchema = z.strictObject({
     orgId: z.string()
@@ -182,7 +185,7 @@ const createRawResourceSchema = z
         }
     );
 
-export type CreateResourceResponse = Resource;
+export type CreateResourceResponse = z.infer<typeof ResourceSchema>;
 
 registry.registerPath({
     method: "put",
@@ -199,22 +202,7 @@ registry.registerPath({
             }
         }
     },
-    responses: {
-        200: {
-            description: "Successful response",
-            content: {
-                "application/json": {
-                    schema: z.object({
-                        data: z.record(z.string(), z.any()).nullable(),
-                        success: z.boolean(),
-                        error: z.boolean(),
-                        message: z.string(),
-                        status: z.number()
-                    })
-                }
-            }
-        }
-    }
+    responses: createApiSuccessResponses(ResourceSchema, 201)
 });
 
 registry.registerPath({
@@ -232,22 +220,7 @@ registry.registerPath({
             }
         }
     },
-    responses: {
-        200: {
-            description: "Successful response",
-            content: {
-                "application/json": {
-                    schema: z.object({
-                        data: z.record(z.string(), z.any()).nullable(),
-                        success: z.boolean(),
-                        error: z.boolean(),
-                        message: z.string(),
-                        status: z.number()
-                    })
-                }
-            }
-        }
-    }
+    responses: createApiSuccessResponses(ResourceSchema, 201)
 });
 
 export async function createResource(
@@ -554,34 +527,14 @@ async function createHttpResource(
         );
     }
 
-    // Prevent creating resource with same domain as dashboard
-    const dashboardUrl = config.getRawConfig().app.dashboard_url;
-    if (dashboardUrl) {
-        const dashboardHost = new URL(dashboardUrl).hostname;
-        if (fullDomain === dashboardHost) {
-            return next(
-                createHttpError(
-                    HttpCode.CONFLICT,
-                    "Resource domain cannot be the same as the dashboard domain"
-                )
-            );
-        }
-    }
-
-    if (build != "oss") {
-        const existingLoginPages = await db
-            .select()
-            .from(loginPage)
-            .where(eq(loginPage.fullDomain, fullDomain));
-
-        if (existingLoginPages.length > 0) {
-            return next(
-                createHttpError(
-                    HttpCode.CONFLICT,
-                    "Login page with that domain already exists"
-                )
-            );
-        }
+    // Dashboard host and login page domains are reserved
+    const reservedHostError = await checkReservedHost(
+        fullDomain,
+        db,
+        matchBaseDomain
+    );
+    if (reservedHostError) {
+        return next(createHttpError(HttpCode.CONFLICT, reservedHostError));
     }
 
     let resource: Resource | undefined;

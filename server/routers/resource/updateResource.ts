@@ -37,6 +37,8 @@ import {
     wildcardSubdomainSchema
 } from "@server/lib/schemas";
 import { registry } from "@server/openApi";
+import { ResourceSchema } from "@server/routers/resource/types";
+import { createApiSuccessResponses } from "@server/lib/openapi/createApiResponseSchema";
 import { OpenAPITags } from "@server/openApi";
 import { createCertificate } from "@server/routers/certificates/createCertificate";
 import {
@@ -55,6 +57,7 @@ import {
     isMtlsEnabled
 } from "@server/lib/mtls";
 import { resourceModeSupportsMtls } from "@server/lib/mtlsModes";
+import { checkReservedHost } from "@server/lib/reservedHosts";
 
 const updateResourceParamsSchema = z.strictObject({
     resourceId: z.coerce.number().int().positive()
@@ -262,7 +265,7 @@ const updateHttpResourceBodySchema = z
         }
     );
 
-export type UpdateResourceResponse = Resource;
+export type UpdateResourceResponse = z.infer<typeof ResourceSchema>;
 
 const updateRawResourceBodySchema = z
     .strictObject({
@@ -310,22 +313,7 @@ registry.registerPath({
             }
         }
     },
-    responses: {
-        200: {
-            description: "Successful response",
-            content: {
-                "application/json": {
-                    schema: z.object({
-                        data: z.record(z.string(), z.any()).nullable(),
-                        success: z.boolean(),
-                        error: z.boolean(),
-                        message: z.string(),
-                        status: z.number()
-                    })
-                }
-            }
-        }
-    }
+    responses: createApiSuccessResponses(ResourceSchema)
 });
 
 registry.registerPath({
@@ -346,22 +334,7 @@ registry.registerPath({
             }
         }
     },
-    responses: {
-        200: {
-            description: "Successful response",
-            content: {
-                "application/json": {
-                    schema: z.object({
-                        data: z.record(z.string(), z.any()).nullable(),
-                        success: z.boolean(),
-                        error: z.boolean(),
-                        message: z.string(),
-                        status: z.number()
-                    })
-                }
-            }
-        }
-    }
+    responses: createApiSuccessResponses(ResourceSchema)
 });
 
 export async function updateResource(
@@ -791,34 +764,16 @@ async function updateHttpResource(
                 );
             }
 
-            // Prevent updating resource with same domain as dashboard
-            const dashboardUrl = config.getRawConfig().app.dashboard_url;
-            if (dashboardUrl) {
-                const dashboardHost = new URL(dashboardUrl).hostname;
-                if (fullDomain === dashboardHost) {
-                    return next(
-                        createHttpError(
-                            HttpCode.CONFLICT,
-                            "Resource domain cannot be the same as the dashboard domain"
-                        )
-                    );
-                }
-            }
-
-            if (build != "oss") {
-                const existingLoginPages = await db
-                    .select()
-                    .from(loginPage)
-                    .where(eq(loginPage.fullDomain, fullDomain));
-
-                if (existingLoginPages.length > 0) {
-                    return next(
-                        createHttpError(
-                            HttpCode.CONFLICT,
-                            "Login page with that domain already exists"
-                        )
-                    );
-                }
+            // Dashboard host and login page domains are reserved
+            const reservedHostError = await checkReservedHost(
+                fullDomain,
+                db,
+                matchBaseDomain
+            );
+            if (reservedHostError) {
+                return next(
+                    createHttpError(HttpCode.CONFLICT, reservedHostError)
+                );
             }
         }
 
@@ -949,7 +904,7 @@ async function updateHttpResource(
             );
         }
 
-        return response(res, {
+        return response<UpdateResourceResponse>(res, {
             data: applyInlinePolicyFields(updatedResource[0], inlinePolicy),
             success: true,
             error: false,
@@ -973,7 +928,7 @@ async function updateHttpResource(
         );
     }
 
-    return response(res, {
+    return response<UpdateResourceResponse>(res, {
         data: updatedResource[0],
         success: true,
         error: false,
@@ -1100,7 +1055,7 @@ async function updateRawResource(
         );
     }
 
-    return response(res, {
+    return response<UpdateResourceResponse>(res, {
         data: updatedResource,
         success: true,
         error: false,

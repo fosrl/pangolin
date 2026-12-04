@@ -17,6 +17,8 @@ import {
     WebhookAlertConfig,
     type AlertEventType
 } from "@server/routers/alertRule/types";
+import { assertSafeOutboundUrl } from "@server/lib/outboundUrlGuard";
+import { guardedFetch } from "@server/lib/guardedFetch";
 
 const REQUEST_TIMEOUT_MS = 15_000;
 const MAX_RETRIES = 3;
@@ -80,6 +82,13 @@ export async function sendAlertWebhook(
 
     const headers = buildHeaders(webhookConfig);
 
+    // Webhook URLs are tenant-supplied: refuse this host, the metadata
+    // service and (on SaaS) internal networks. This check fails fast with a
+    // clear error; guardedFetch checks again on the address it connects to,
+    // so a DNS answer that changes between the two cannot get around it.
+    // guardedFetch never follows redirects.
+    await assertSafeOutboundUrl(url);
+
     let lastError: Error | undefined;
 
     for (let attempt = 1; attempt <= MAX_RETRIES; attempt++) {
@@ -91,7 +100,7 @@ export async function sendAlertWebhook(
 
         let response: Response;
         try {
-            response = await fetch(url, {
+            response = await guardedFetch(url, {
                 method: webhookConfig.method ?? "POST",
                 headers,
                 body: JSON.stringify(body),
@@ -143,6 +152,9 @@ export async function sendAlertWebhook(
             }
             continue;
         }
+
+        // Release the connection; the body of a successful reply is unused
+        await response.body?.cancel().catch(() => {});
 
         logger.debug(
             `Alert webhook sent successfully to "${url}" for event "${context.eventType}" (attempt ${attempt}/${MAX_RETRIES})`

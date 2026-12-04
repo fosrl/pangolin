@@ -1,5 +1,6 @@
 import { extractUsage } from "./aiUsageExtraction";
-import { assertEqualsObj } from "@test/assert";
+import { test } from "node:test";
+import assert from "node:assert/strict";
 
 // Bedrock reports `inputTokens` as the NON-cached input tokens when prompt
 // caching is on; cache reads/writes are separate counters. So `promptTokens`
@@ -7,8 +8,7 @@ import { assertEqualsObj } from "@test/assert";
 
 const headers = new Headers();
 
-function testConverseJsonWithCache() {
-    console.log("Running Bedrock Converse JSON cache usage test...");
+test("Bedrock Converse JSON cache usage", () => {
     const body = JSON.stringify({
         usage: {
             inputTokens: 100,
@@ -18,7 +18,7 @@ function testConverseJsonWithCache() {
             cacheWriteInputTokens: 200
         }
     });
-    assertEqualsObj(
+    assert.deepEqual(
         extractUsage("bedrock_converse", body, false, headers),
         {
             promptTokens: 100,
@@ -30,16 +30,15 @@ function testConverseJsonWithCache() {
         },
         "cache reads must not be subtracted from inputTokens"
     );
-}
+});
 
-function testConverseStreamWithCache() {
-    console.log("Running Bedrock Converse stream cache usage test...");
+test("Bedrock Converse stream cache usage", () => {
     // converse-stream frames the metadata event in binary envelope; the JSON
     // text survives inside it, so it is not valid JSON as a whole.
     const body =
         '\u0000\u0001{"metrics":{"latencyMs":5},"usage":{"cacheReadInputTokens":800,' +
         '"cacheWriteInputTokens":0,"inputTokens":100,"outputTokens":20,"totalTokens":920}}\u0002';
-    assertEqualsObj(
+    assert.deepEqual(
         extractUsage("bedrock_converse", body, true, headers),
         {
             promptTokens: 100,
@@ -51,14 +50,13 @@ function testConverseStreamWithCache() {
         },
         "streamed cache reads must not be subtracted from inputTokens"
     );
-}
+});
 
-function testConverseWithoutCache() {
-    console.log("Running Bedrock Converse no-cache usage test...");
+test("Bedrock Converse no-cache usage", () => {
     const body = JSON.stringify({
         usage: { inputTokens: 50, outputTokens: 7, totalTokens: 57 }
     });
-    assertEqualsObj(
+    assert.deepEqual(
         extractUsage("bedrock_converse", body, false, headers),
         {
             promptTokens: 50,
@@ -70,7 +68,7 @@ function testConverseWithoutCache() {
         },
         "uncached usage is unchanged"
     );
-}
+});
 
 // invoke-with-response-stream wraps each model event as
 // {"bytes":"<base64 of the event JSON>","p":"..."} inside event-stream frames.
@@ -79,8 +77,7 @@ function frame(event: object): string {
     return `\u0000\u0001{"bytes":"${b64}","p":"abc"}\u0002`;
 }
 
-function testInvokeStreamAnthropicChunks() {
-    console.log("Running Bedrock invoke stream (Anthropic chunks) test...");
+test("Bedrock invoke stream (Anthropic chunks)", () => {
     const body = [
         frame({
             type: "message_start",
@@ -96,7 +93,7 @@ function testInvokeStreamAnthropicChunks() {
         frame({ type: "message_delta", usage: { output_tokens: 20 } }),
         frame({ type: "message_stop" })
     ].join("");
-    assertEqualsObj(
+    assert.deepEqual(
         extractUsage("bedrock_model_invoke", body, true, headers),
         {
             promptTokens: 100,
@@ -108,17 +105,16 @@ function testInvokeStreamAnthropicChunks() {
         },
         "usage inside base64 chunks must be read"
     );
-}
+});
 
-function testInvokeStreamInvocationMetrics() {
-    console.log("Running Bedrock invoke stream (invocationMetrics) test...");
+test("Bedrock invoke stream (invocationMetrics)", () => {
     const body = frame({
         "amazon-bedrock-invocationMetrics": {
             inputTokenCount: 100,
             outputTokenCount: 20
         }
     });
-    assertEqualsObj(
+    assert.deepEqual(
         extractUsage("bedrock_model_invoke", body, true, headers),
         {
             promptTokens: 100,
@@ -130,15 +126,14 @@ function testInvokeStreamInvocationMetrics() {
         },
         "invocationMetrics inside base64 chunks must be read"
     );
-}
+});
 
-function testInvokeHeadersStillWin() {
-    console.log("Running Bedrock invoke header usage test...");
+test("Bedrock invoke header usage", () => {
     const h = new Headers({
         "x-amzn-bedrock-input-token-count": "7",
         "x-amzn-bedrock-output-token-count": "3"
     });
-    assertEqualsObj(
+    assert.deepEqual(
         extractUsage("bedrock_model_invoke", "{}", false, h),
         {
             promptTokens: 7,
@@ -150,13 +145,12 @@ function testInvokeHeadersStillWin() {
         },
         "headers keep priority"
     );
-}
+});
 
 // Gemini reports tool-result tokens (Google Search, URL context) in
 // `toolUsePromptTokenCount`, separately from `promptTokenCount`; they are
 // billed as input.
-function testGeminiToolUsePromptTokens() {
-    console.log("Running Gemini tool-use prompt tokens test...");
+test("Gemini tool-use prompt tokens", () => {
     const body = JSON.stringify({
         usageMetadata: {
             promptTokenCount: 100,
@@ -167,7 +161,7 @@ function testGeminiToolUsePromptTokens() {
             totalTokenCount: 160
         }
     });
-    assertEqualsObj(
+    assert.deepEqual(
         extractUsage("gemini_generate_content", body, false, headers),
         {
             promptTokens: 120,
@@ -179,17 +173,16 @@ function testGeminiToolUsePromptTokens() {
         },
         "tool-use prompt tokens are added to promptTokens"
     );
-}
+});
 
 // A Responses API stream that stops early (max_output_tokens) ends with
 // `response.incomplete`, which carries the same `response.usage` as
 // `response.completed`.
-function testOpenAiResponsesIncompleteStream() {
-    console.log("Running OpenAI Responses incomplete stream test...");
+test("OpenAI Responses incomplete stream", () => {
     const body =
         'data: {"type":"response.output_text.delta","delta":"Hi"}\n\n' +
         'data: {"type":"response.incomplete","response":{"status":"incomplete","usage":{"input_tokens":50,"input_tokens_details":{"cached_tokens":10},"output_tokens":30,"output_tokens_details":{"reasoning_tokens":5}}}}\n\n';
-    assertEqualsObj(
+    assert.deepEqual(
         extractUsage("openai_responses", body, true, headers),
         {
             promptTokens: 40,
@@ -201,19 +194,4 @@ function testOpenAiResponsesIncompleteStream() {
         },
         "usage is read from response.incomplete"
     );
-}
-
-try {
-    testConverseJsonWithCache();
-    testConverseStreamWithCache();
-    testConverseWithoutCache();
-    testInvokeStreamAnthropicChunks();
-    testInvokeStreamInvocationMetrics();
-    testInvokeHeadersStillWin();
-    testGeminiToolUsePromptTokens();
-    testOpenAiResponsesIncompleteStream();
-    console.log("All aiUsageExtraction tests passed!");
-} catch (error) {
-    console.error("Test failed:", error);
-    process.exit(1);
-}
+});

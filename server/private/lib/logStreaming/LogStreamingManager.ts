@@ -20,14 +20,32 @@ import {
     actionAuditLog,
     accessAuditLog,
     connectionAuditLog,
-    aiSessionLog
+    aiSessionLog,
+    dnsQueryLog,
+    dnsQueryLogLists,
+    dnsBlockLists,
+    sshSessionLog,
+    sshCommandLog,
+    users,
+    clients
 } from "@server/db";
 import logger from "@server/logger";
-import { and, eq, gt, desc, max, sql } from "drizzle-orm";
+import {
+    and,
+    eq,
+    getTableColumns,
+    gt,
+    inArray,
+    isNotNull,
+    lte,
+    max,
+    or
+} from "drizzle-orm";
 import { decrypt } from "@server/lib/crypto";
 import { decompressText } from "@server/lib/textCompression";
 import config from "@server/lib/config";
 import {
+    CursorPosition,
     LogType,
     LOG_TYPES,
     LogEvent,
@@ -35,7 +53,10 @@ import {
     HttpConfig,
     S3Config
 } from "./types";
-import { LogDestinationProvider } from "./providers/LogDestinationProvider";
+import {
+    LogDestinationProvider,
+    PartialDeliveryError
+} from "./providers/LogDestinationProvider";
 import { HttpLogDestination } from "./providers/HttpLogDestination";
 import { S3LogDestination } from "./providers/S3LogDestination";
 import type { EventStreamingDestination } from "@server/db";
@@ -94,13 +115,22 @@ const BACKOFF_SCHEDULE_MS = [
  */
 const MAX_BACKLOG_DURATION_MS = 24 * 60 * 60_000;
 
+/**
+ * Ended SSH sessions are only streamed once their endedLoggedAt is at least
+ * this old, so a session whose end was being written while a batch was read
+ * (with an endedLoggedAt at or below the cursor) is not skipped.
+ */
+const SSH_SESSION_SETTLE_SECONDS = 60;
+
+type LogRow = Record<string, unknown> & { id: number };
+
 // ---------------------------------------------------------------------------
 // LogStreamingManager
 // ---------------------------------------------------------------------------
 
 /**
- * Orchestrates periodic polling of the four audit-log tables and forwards new
- * records to every enabled event-streaming destination.
+ * Orchestrates periodic polling of the log tables and forwards new records to
+ * every enabled event-streaming destination.
  *
  * ### Design
  * - **Interval-based**: a timer fires every `POLL_INTERVAL_MS`.  On each tick
@@ -158,14 +188,15 @@ export class LogStreamingManager {
         orgId: string
     ): Promise<void> {
         for (const logType of LOG_TYPES) {
-            const currentMaxId = await this.getCurrentMaxId(logType, orgId);
+            const position = await this.getCurrentPosition(logType, orgId);
             try {
                 await db
                     .insert(eventStreamingCursors)
                     .values({
                         destinationId,
                         logType,
-                        lastSentId: currentMaxId,
+                        lastSentId: position.id,
+                        lastSentTimestamp: position.timestamp,
                         lastSentAt: null
                     })
                     .onConflictDoNothing();
@@ -312,16 +343,19 @@ export class LogStreamingManager {
         if (dest.sendAccessLogs) enabledTypes.push("access");
         if (dest.sendConnectionLogs) enabledTypes.push("connection");
         if (dest.sendAISessionLogs) enabledTypes.push("aiSession");
+        if (dest.sendDnsLogs) enabledTypes.push("dns");
+        if (dest.sendSshLogs) enabledTypes.push("sshSession", "sshCommand");
 
         if (enabledTypes.length === 0) return;
 
         let anyFailure = false;
         let firstError: string | null = null;
+        const progress = { advanced: false };
 
         for (const logType of enabledTypes) {
             if (!this.isRunning) break;
             try {
-                await this.processLogType(dest, provider, logType);
+                await this.processLogType(dest, provider, logType, progress);
             } catch (err) {
                 anyFailure = true;
                 if (firstError === null) {
@@ -337,6 +371,14 @@ export class LogStreamingManager {
         }
 
         if (anyFailure) {
+            // If events were still delivered this cycle (e.g. the endpoint
+            // rate-limited part-way through a backlog), the destination is
+            // reachable: restart back-off from the first step instead of
+            // escalating, so draining the backlog does not slow to the
+            // longest delay or hit MAX_BACKLOG_DURATION_MS and get dropped.
+            if (progress.advanced) {
+                this.failures.delete(dest.destinationId);
+            }
             this.recordFailure(dest.destinationId);
             await this.setDestinationError(
                 dest.destinationId,
@@ -372,7 +414,7 @@ export class LogStreamingManager {
 
         for (const logType of LOG_TYPES) {
             try {
-                const currentMaxId = await this.getCurrentMaxId(
+                const current = await this.getCurrentPosition(
                     logType,
                     dest.orgId
                 );
@@ -392,14 +434,12 @@ export class LogStreamingManager {
                     )
                     .limit(1);
 
-                const prevId = cursor[0]?.lastSentId ?? currentMaxId;
-                totalDropped += Math.max(0, currentMaxId - prevId);
+                // Approximate for sshSession, whose rows are not sent in id
+                // order.
+                const prevId = cursor[0]?.lastSentId ?? current.id;
+                totalDropped += Math.max(0, current.id - prevId);
 
-                await this.updateCursor(
-                    dest.destinationId,
-                    logType,
-                    currentMaxId
-                );
+                await this.updateCursor(dest.destinationId, logType, current);
             } catch (err) {
                 logger.error(
                     `LogStreamingManager: failed to advance cursor for ` +
@@ -428,11 +468,15 @@ export class LogStreamingManager {
      * short delay between consecutive requests to the remote endpoint.
      * The loop is capped at `MAX_CATCHUP_BATCHES` to keep the poll cycle
      * bounded.
+     *
+     * Sets `progress.advanced` whenever the cursor moves forward, including
+     * when the call later throws.
      */
     private async processLogType(
         dest: EventStreamingDestination,
         provider: LogDestinationProvider,
-        logType: LogType
+        logType: LogType,
+        progress: { advanced: boolean }
     ): Promise<void> {
         // Ensure a cursor row exists (creates one pointing at the current max
         // id so we do not replay historical logs on first run)
@@ -442,14 +486,14 @@ export class LogStreamingManager {
             dest.orgId
         );
 
-        let lastSentId = cursor.lastSentId;
+        let lastSent = cursor;
         let batchCount = 0;
 
         while (batchCount < MAX_CATCHUP_BATCHES) {
             const rows = await this.fetchLogs(
                 logType,
                 dest.orgId,
-                lastSentId,
+                lastSent,
                 BATCH_SIZE
             );
 
@@ -458,10 +502,29 @@ export class LogStreamingManager {
             const events = rows.map((row) => this.rowToLogEvent(logType, row));
 
             // Throws on failure – caught by the caller which applies back-off
-            await provider.send(events);
+            try {
+                await provider.send(events);
+            } catch (err) {
+                // Some events got through before the failure: move the cursor
+                // past them so the retry does not send them a second time.
+                if (
+                    err instanceof PartialDeliveryError &&
+                    err.deliveredCount > 0
+                ) {
+                    const delivered = Math.min(err.deliveredCount, rows.length);
+                    await this.updateCursor(
+                        dest.destinationId,
+                        logType,
+                        positionOf(logType, rows[delivered - 1])
+                    );
+                    progress.advanced = true;
+                }
+                throw err;
+            }
 
-            lastSentId = rows[rows.length - 1].id;
-            await this.updateCursor(dest.destinationId, logType, lastSentId);
+            lastSent = positionOf(logType, rows[rows.length - 1]);
+            await this.updateCursor(dest.destinationId, logType, lastSent);
+            progress.advanced = true;
 
             batchCount++;
 
@@ -486,11 +549,12 @@ export class LogStreamingManager {
         destinationId: number,
         logType: LogType,
         orgId: string
-    ): Promise<{ lastSentId: number }> {
+    ): Promise<CursorPosition> {
         // Try to read an existing cursor
         const existing = await db
             .select({
-                lastSentId: eventStreamingCursors.lastSentId
+                lastSentId: eventStreamingCursors.lastSentId,
+                lastSentTimestamp: eventStreamingCursors.lastSentTimestamp
             })
             .from(eventStreamingCursors)
             .where(
@@ -502,13 +566,16 @@ export class LogStreamingManager {
             .limit(1);
 
         if (existing.length > 0) {
-            return { lastSentId: existing[0].lastSentId };
+            return {
+                id: existing[0].lastSentId,
+                timestamp: existing[0].lastSentTimestamp
+            };
         }
 
         // No cursor yet – this destination pre-dates the eager initialisation
         // path (initializeCursorsForDestination).  Seed at the current max id
         // so we do not replay historical logs.
-        const initialId = await this.getCurrentMaxId(logType, orgId);
+        const initial = await this.getCurrentPosition(logType, orgId);
 
         // Use onConflictDoNothing in case of a rare race between two poll
         // cycles both hitting this branch simultaneously.
@@ -517,29 +584,31 @@ export class LogStreamingManager {
             .values({
                 destinationId,
                 logType,
-                lastSentId: initialId,
+                lastSentId: initial.id,
+                lastSentTimestamp: initial.timestamp,
                 lastSentAt: null
             })
             .onConflictDoNothing();
 
         logger.debug(
             `LogStreamingManager: lazily initialised cursor for destination ${destinationId} ` +
-                `logType="${logType}" at id=${initialId} ` +
+                `logType="${logType}" at id=${initial.id} ` +
                 `(prefer initializeCursorsForDestination at creation time)`
         );
 
-        return { lastSentId: initialId };
+        return initial;
     }
 
     private async updateCursor(
         destinationId: number,
         logType: LogType,
-        lastSentId: number
+        position: CursorPosition
     ): Promise<void> {
         await db
             .update(eventStreamingCursors)
             .set({
-                lastSentId,
+                lastSentId: position.id,
+                lastSentTimestamp: position.timestamp,
                 lastSentAt: Date.now()
             })
             .where(
@@ -551,11 +620,48 @@ export class LogStreamingManager {
     }
 
     /**
+     * Where a destination starts in the given log table for the org: past
+     * every row there now. For sshSession that is the latest endedLoggedAt
+     * (sessions that end later are sent) together with the max id.
+     */
+    private async getCurrentPosition(
+        logType: LogType,
+        orgId: string
+    ): Promise<CursorPosition> {
+        if (logType === "sshSession") {
+            try {
+                const [row] = await logsDb
+                    .select({
+                        maxId: max(sshSessionLog.id),
+                        maxEnded: max(sshSessionLog.endedLoggedAt)
+                    })
+                    .from(sshSessionLog)
+                    .where(eq(sshSessionLog.orgId, orgId));
+                return {
+                    id: row?.maxId ?? 0,
+                    timestamp: row?.maxEnded ?? 0
+                };
+            } catch (err) {
+                logger.warn(
+                    `LogStreamingManager: could not determine current position for ` +
+                        `logType="${logType}", defaulting to 0`,
+                    err
+                );
+                return { id: 0, timestamp: 0 };
+            }
+        }
+        return {
+            id: await this.getCurrentMaxId(logType, orgId),
+            timestamp: null
+        };
+    }
+
+    /**
      * Returns the current maximum `id` in the given log table for the org.
      * Returns 0 when the table is empty.
      */
     private async getCurrentMaxId(
-        logType: LogType,
+        logType: Exclude<LogType, "sshSession">,
         orgId: string
     ): Promise<number> {
         try {
@@ -595,6 +701,20 @@ export class LogStreamingManager {
                         .where(eq(aiSessionLog.orgId, orgId));
                     return row?.maxId ?? 0;
                 }
+                case "dns": {
+                    const [row] = await logsDb
+                        .select({ maxId: max(dnsQueryLog.id) })
+                        .from(dnsQueryLog)
+                        .where(eq(dnsQueryLog.orgId, orgId));
+                    return row?.maxId ?? 0;
+                }
+                case "sshCommand": {
+                    const [row] = await logsDb
+                        .select({ maxId: max(sshCommandLog.id) })
+                        .from(sshCommandLog)
+                        .where(eq(sshCommandLog.orgId, orgId));
+                    return row?.maxId ?? 0;
+                }
             }
         } catch (err) {
             logger.warn(
@@ -611,15 +731,17 @@ export class LogStreamingManager {
     // -------------------------------------------------------------------------
 
     /**
-     * Fetch up to `limit` log rows with `id > afterId`, ordered by id ASC,
-     * filtered to the given organisation.
+     * Fetch up to `limit` log rows after the cursor, filtered to the given
+     * organisation: rows with `id > after.id` in id order, except sshSession
+     * (see fetchEndedSshSessions).
      */
     private async fetchLogs(
         logType: LogType,
         orgId: string,
-        afterId: number,
+        after: CursorPosition,
         limit: number
-    ): Promise<Array<Record<string, unknown> & { id: number }>> {
+    ): Promise<LogRow[]> {
+        const afterId = after.id;
         switch (logType) {
             case "request":
                 return (await logsDb
@@ -722,7 +844,202 @@ export class LogStreamingManager {
 
                 return rows;
             }
+
+            case "dns":
+                return this.fetchDnsLogs(orgId, afterId, limit);
+
+            case "sshCommand":
+                return this.fetchSshCommands(orgId, afterId, limit);
+
+            case "sshSession":
+                return this.fetchEndedSshSessions(orgId, after, limit);
         }
+    }
+
+    /** DNS query rows, with the user's email and device name added. */
+    private async fetchDnsLogs(
+        orgId: string,
+        afterId: number,
+        limit: number
+    ): Promise<LogRow[]> {
+        const rows = (await logsDb
+            .select()
+            .from(dnsQueryLog)
+            .where(
+                and(eq(dnsQueryLog.orgId, orgId), gt(dnsQueryLog.id, afterId))
+            )
+            .orderBy(dnsQueryLog.id)
+            .limit(limit)) as LogRow[];
+        if (rows.length === 0) return rows;
+
+        // Names live in the main database, which may differ from the logs one.
+        const userIds = [
+            ...new Set(
+                rows
+                    .map((r) => r.userId)
+                    .filter((id): id is string => typeof id === "string")
+            )
+        ];
+        const clientIds = [
+            ...new Set(
+                rows
+                    .map((r) => r.clientId)
+                    .filter((id): id is number => typeof id === "number")
+            )
+        ];
+        const emails = new Map(
+            userIds.length
+                ? (
+                      await db
+                          .select({ id: users.userId, email: users.email })
+                          .from(users)
+                          .where(inArray(users.userId, userIds))
+                  ).map((u) => [u.id, u.email])
+                : []
+        );
+        const clientNames = new Map(
+            clientIds.length
+                ? (
+                      await db
+                          .select({ id: clients.clientId, name: clients.name })
+                          .from(clients)
+                          .where(inArray(clients.clientId, clientIds))
+                  ).map((c) => [c.id, c.name])
+                : []
+        );
+
+        for (const row of rows) {
+            row.userEmail =
+                typeof row.userId === "string"
+                    ? (emails.get(row.userId) ?? null)
+                    : null;
+            row.clientName =
+                typeof row.clientId === "number"
+                    ? (clientNames.get(row.clientId) ?? null)
+                    : null;
+        }
+
+        // Lists each domain was on, by name: the category id for built-in
+        // categories, the list name for custom lists.
+        const tags = await logsDb
+            .select({
+                id: dnsQueryLogLists.dnsQueryLogId,
+                listKey: dnsQueryLogLists.listKey
+            })
+            .from(dnsQueryLogLists)
+            .where(
+                inArray(
+                    dnsQueryLogLists.dnsQueryLogId,
+                    rows.map((r) => r.id as number)
+                )
+            );
+        const customIds = [
+            ...new Set(
+                tags
+                    .filter((t) => t.listKey.startsWith("custom:"))
+                    .map((t) => Number(t.listKey.slice("custom:".length)))
+                    .filter((id) => Number.isInteger(id))
+            )
+        ];
+        const customNames = new Map(
+            customIds.length
+                ? (
+                      await db
+                          .select({
+                              id: dnsBlockLists.dnsBlockListId,
+                              name: dnsBlockLists.name
+                          })
+                          .from(dnsBlockLists)
+                          .where(
+                              inArray(dnsBlockLists.dnsBlockListId, customIds)
+                          )
+                  ).map((l) => [`custom:${l.id}`, l.name])
+                : []
+        );
+        const listsById = new Map<number, string[]>();
+        for (const tag of tags) {
+            const name = tag.listKey.startsWith("cat:")
+                ? tag.listKey.slice("cat:".length)
+                : customNames.get(tag.listKey);
+            if (!name) continue; // a custom list deleted since
+            const names = listsById.get(tag.id) ?? [];
+            names.push(name);
+            listsById.set(tag.id, names);
+        }
+        for (const row of rows) {
+            row.lists = listsById.get(row.id as number) ?? [];
+        }
+        return rows;
+    }
+
+    /**
+     * SSH command rows, each with the session it ran in, so a command event
+     * says who ran it and where without looking up the session.
+     */
+    private async fetchSshCommands(
+        orgId: string,
+        afterId: number,
+        limit: number
+    ): Promise<LogRow[]> {
+        return (await logsDb
+            .select({
+                ...getTableColumns(sshCommandLog),
+                sessionId: sshSessionLog.sessionId,
+                siteId: sshSessionLog.siteId,
+                siteResourceId: sshSessionLog.siteResourceId,
+                resourceId: sshSessionLog.resourceId,
+                clientId: sshSessionLog.clientId,
+                userId: sshSessionLog.userId,
+                transport: sshSessionLog.transport,
+                username: sshSessionLog.username
+            })
+            .from(sshCommandLog)
+            .leftJoin(
+                sshSessionLog,
+                eq(sshSessionLog.id, sshCommandLog.sshSessionLogId)
+            )
+            .where(
+                and(
+                    eq(sshCommandLog.orgId, orgId),
+                    gt(sshCommandLog.id, afterId)
+                )
+            )
+            .orderBy(sshCommandLog.id)
+            .limit(limit)) as LogRow[];
+    }
+
+    /**
+     * SSH sessions that have ended, each sent once. Session rows are updated
+     * until the session ends, so they are ordered by when the server recorded
+     * the end (endedLoggedAt) and then id, rather than by id alone.
+     */
+    private async fetchEndedSshSessions(
+        orgId: string,
+        after: CursorPosition,
+        limit: number
+    ): Promise<LogRow[]> {
+        const afterTs = after.timestamp ?? 0;
+        const settled =
+            Math.floor(Date.now() / 1000) - SSH_SESSION_SETTLE_SECONDS;
+        return (await logsDb
+            .select()
+            .from(sshSessionLog)
+            .where(
+                and(
+                    eq(sshSessionLog.orgId, orgId),
+                    isNotNull(sshSessionLog.endedLoggedAt),
+                    lte(sshSessionLog.endedLoggedAt, settled),
+                    or(
+                        gt(sshSessionLog.endedLoggedAt, afterTs),
+                        and(
+                            eq(sshSessionLog.endedLoggedAt, afterTs),
+                            gt(sshSessionLog.id, after.id)
+                        )
+                    )
+                )
+            )
+            .orderBy(sshSessionLog.endedLoggedAt, sshSessionLog.id)
+            .limit(limit)) as LogRow[];
     }
 
     // -------------------------------------------------------------------------
@@ -739,10 +1056,13 @@ export class LogStreamingManager {
             case "request":
             case "action":
             case "access":
+            case "dns":
+            case "sshCommand":
                 timestamp =
                     typeof row.timestamp === "number" ? row.timestamp : 0;
                 break;
             case "connection":
+            case "sshSession":
                 timestamp =
                     typeof row.startedAt === "number" ? row.startedAt : 0;
                 break;
@@ -889,6 +1209,18 @@ export class LogStreamingManager {
 // ---------------------------------------------------------------------------
 // Helpers
 // ---------------------------------------------------------------------------
+
+/** The cursor position just past `row`. */
+function positionOf(logType: LogType, row: LogRow): CursorPosition {
+    if (logType === "sshSession") {
+        return {
+            id: row.id,
+            timestamp:
+                typeof row.endedLoggedAt === "number" ? row.endedLoggedAt : 0
+        };
+    }
+    return { id: row.id, timestamp: null };
+}
 
 function sleep(ms: number): Promise<void> {
     return new Promise((resolve) => setTimeout(resolve, ms));

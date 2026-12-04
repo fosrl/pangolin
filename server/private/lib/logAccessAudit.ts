@@ -16,7 +16,7 @@ import { getCountryCodeForIp } from "@server/lib/geoip";
 import logger from "@server/logger";
 import { and, eq, lt } from "drizzle-orm";
 import cache from "#private/lib/cache";
-import { calculateCutoffTimestamp } from "@server/lib/cleanupLogs";
+import { calculateCutoffTimestamp } from "@server/lib/logRetention";
 import { stripPortFromHost } from "@server/lib/ip";
 
 async function getAccessDays(orgId: string): Promise<number> {

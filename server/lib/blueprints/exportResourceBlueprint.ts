@@ -662,6 +662,10 @@ export async function buildPrivateResourceBlueprintConfig(
         resourceConfig.alias = siteResource.alias;
     }
 
+    if (mode === "cidr" && siteResource.cidrAlias) {
+        resourceConfig["cidr-alias"] = siteResource.cidrAlias;
+    }
+
     if (mode === "ssh") {
         resourceConfig["auth-daemon"] = stripUndefined({
             pam: siteResource.pamMode ?? undefined,

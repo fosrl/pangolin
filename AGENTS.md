@@ -15,6 +15,8 @@ to the detailed docs so you don't have to search for where things live.
 | DB schema (SQLite + Postgres parity), migrations, encrypting secrets | `docs/database.md` |
 | Dashboard UI conventions (Credenza, banners, tabs, pages vs modals, i18n) | `docs/ui-conventions.md` |
 | Building a CRUD endpoint | `docs/crud-endpoints.md` |
+| Writing and running tests, tests that touch the DB | `docs/testing.md` |
+| Translating `messages/*.json` (scripts, runbook) | `docs/translations.md` |
 
 ## Hard rules
 
@@ -41,13 +43,18 @@ to the detailed docs so you don't have to search for where things live.
 
 ### UI
 - **Translate every user-facing string** with `t("key")` (`useTranslations()` in client components, `await getTranslations()` from `next-intl/server` in server components). Don't hard-code strings in the UI, including toasts, labels, placeholders, descriptions and tab titles.
-- **Never write translations.** Add new keys **only** to `messages/en-US.json`. Never edit the other `messages/*.json` files; Crowdin generates them.
+- **Add new keys only to `messages/en-US.json`.** Never edit the other `messages/*.json` files while doing feature work. They're filled in by a separate translation run with `scripts/translations.mjs` (see `docs/translations.md` and the `translations` skill).
 - Use **Credenza** (`@app/components/Credenza`) for every modal or dialog. Don't use `Dialog`, `Sheet`, `Drawer` or `AlertDialog` directly.
 - For informational or help content on a page, use a **`DismissableBanner`** (`@app/components/DismissableBanner`), not an `Alert`.
 - If an object has more than a handful of settings, give it **pages** (a list page, a create page, and `[id]/<tab>` pages with a `layout.tsx` + `HorizontalTabs`) rather than a modal. Keep Credenzas for small, quick forms and confirmations.
 - Forms use `react-hook-form` with `zodResolver` and a zod schema.
 - Submit buttons use the `loading` prop. Don't change the button text while loading.
 - Prefer `type` over `interface` in TypeScript.
+
+### Tests
+- Use `node:test` and `node:assert/strict` in a `<name>.test.ts` next to the code. No other test framework, no custom assert helpers, no `console.log` progress or `process.exit` in tests.
+- Test the real code. Never paste a copy of the function under test into the test file. If it can't be imported because of an import cycle, move it into a small module with few imports.
+- Tests use the existing dev database and **never create, migrate or delete a database** (no temp dirs with their own `config/`, no child processes running `migrate.ts`). Insert your own rows with `testId()` / `createTestOrg()` from `@test/db`, scope assertions to those rows, and delete them in `after()`. See `docs/testing.md`.
 
 ### API verb convention
 `PUT` = create, `POST` = update. Don't "fix" this.
@@ -57,4 +64,5 @@ to the detailed docs so you don't have to search for where things live.
 - `npm run dev` runs the API server (tsx watch). The Next app is served by the same process.
 - `npx tsc --noEmit` type-checks. The active build and DB driver come from `tsconfig.json` and `server/build.ts` / `server/db/index.ts`, which are gitignored and **generated** by `npm run set:{oss,enterprise,saas}` and `npm run set:{sqlite,pg}`. Switch builds with those scripts instead of editing the files by hand. Type-check under both `set:oss` and `set:enterprise` when you touch `#dynamic` code.
 - `npm run format` / `npm run format:check` run Prettier (4-space indent).
-- `npm test` runs the tests.
+- `npm run translations:status` / `translations:extract` / `translations:apply` / `translations:validate` drive a translation run (`docs/translations.md`). `npm run translations:check` checks en-US.json against the code.
+- `npm test` runs the tests (needs `npm run dev:setup` done first). `npm run test:file -- <path>` runs one file. `npm run test:integration` runs the `*.itest.ts` tests that need Redis (see `docs/testing.md`).

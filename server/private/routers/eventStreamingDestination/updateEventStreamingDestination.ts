@@ -41,21 +41,23 @@ const bodySchema = z.strictObject({
     sendRequestLogs: z.boolean().optional(),
     sendActionLogs: z.boolean().optional(),
     sendAccessLogs: z.boolean().optional(),
-    sendAISessionLogs: z.boolean().optional()
+    sendAISessionLogs: z.boolean().optional(),
+    sendDnsLogs: z.boolean().optional(),
+    sendSshLogs: z.boolean().optional()
 });
 
-export type UpdateEventStreamingDestinationResponse = {
-    destinationId: number;
-};
+export type UpdateEventStreamingDestinationResponse = z.infer<
+    typeof UpdateEventStreamingDestinationResponseDataSchema
+>;
 const UpdateEventStreamingDestinationResponseDataSchema = z.object({
     destinationId: z.number()
 });
 
-
 registry.registerPath({
     method: "post",
     path: "/org/{orgId}/event-streaming-destination/{destinationId}",
-    description: "Update an event streaming destination for a specific organization.",
+    description:
+        "Update an event streaming destination for a specific organization.",
     tags: [OpenAPITags.EventStreamingDestination],
     request: {
         params: paramsSchema,
@@ -72,7 +74,9 @@ registry.registerPath({
             description: "Successful response",
             content: {
                 "application/json": {
-                    schema: createApiResponseSchema(UpdateEventStreamingDestinationResponseDataSchema)
+                    schema: createApiResponseSchema(
+                        UpdateEventStreamingDestinationResponseDataSchema
+                    )
                 }
             }
         }
@@ -126,7 +130,18 @@ export async function updateEventStreamingDestination(
             );
         }
 
-        const { type, config: configToUpdate, enabled, sendAccessLogs, sendActionLogs, sendConnectionLogs, sendRequestLogs, sendAISessionLogs } = parsedBody.data;
+        const {
+            type,
+            config: configToUpdate,
+            enabled,
+            sendAccessLogs,
+            sendActionLogs,
+            sendConnectionLogs,
+            sendRequestLogs,
+            sendAISessionLogs,
+            sendDnsLogs,
+            sendSshLogs
+        } = parsedBody.data;
 
         const updateData: Record<string, unknown> = {
             updatedAt: Date.now()
@@ -138,11 +153,18 @@ export async function updateEventStreamingDestination(
             updateData.config = encrypt(configToUpdate, key);
         }
         if (enabled !== undefined) updateData.enabled = enabled;
-        if (sendAccessLogs !== undefined) updateData.sendAccessLogs = sendAccessLogs;
-        if (sendActionLogs !== undefined) updateData.sendActionLogs = sendActionLogs;
-        if (sendConnectionLogs !== undefined) updateData.sendConnectionLogs = sendConnectionLogs;
-        if (sendRequestLogs !== undefined) updateData.sendRequestLogs = sendRequestLogs;
-        if (sendAISessionLogs !== undefined) updateData.sendAISessionLogs = sendAISessionLogs;
+        if (sendAccessLogs !== undefined)
+            updateData.sendAccessLogs = sendAccessLogs;
+        if (sendActionLogs !== undefined)
+            updateData.sendActionLogs = sendActionLogs;
+        if (sendConnectionLogs !== undefined)
+            updateData.sendConnectionLogs = sendConnectionLogs;
+        if (sendRequestLogs !== undefined)
+            updateData.sendRequestLogs = sendRequestLogs;
+        if (sendAISessionLogs !== undefined)
+            updateData.sendAISessionLogs = sendAISessionLogs;
+        if (sendDnsLogs !== undefined) updateData.sendDnsLogs = sendDnsLogs;
+        if (sendSshLogs !== undefined) updateData.sendSshLogs = sendSshLogs;
 
         await db
             .update(eventStreamingDestinations)
@@ -153,7 +175,6 @@ export async function updateEventStreamingDestination(
                     eq(eventStreamingDestinations.orgId, orgId)
                 )
             );
-
 
         return response<UpdateEventStreamingDestinationResponse>(res, {
             data: {

@@ -58,7 +58,8 @@ import {
 } from "./rule";
 import { buildSiteResourceAliasCertPlaceholders } from "./siteResourceAlias";
 import { TargetWithSite } from "./types";
-import { encodePath, sanitize, validatePathRewriteConfig } from "./utils";
+import { sanitize, targetMapKey, validatePathRewriteConfig } from "./utils";
+import { localSiteTargetError } from "@server/lib/localSiteTargets";
 
 const redirectHttpsMiddlewareName = "redirect-to-https";
 const badgerMiddlewareName = "badger";
@@ -188,22 +189,18 @@ export async function getTraefikConfig(
         }
         const resourceId = row.resourceId;
         const resourceName = sanitize(row.resourceName) || "";
-        const targetPath = encodePath(row.path); // Use encodePath to avoid collisions (e.g. "/a/b" vs "/a-b")
         const pathMatchType = row.pathMatchType || "";
         const rewritePath = row.rewritePath || "";
         const rewritePathType = row.rewritePathType || "";
         const priority = row.priority ?? 100;
 
-        // Create a unique key combining resourceId, path config, and rewrite config
-        const pathKey = [
-            targetPath,
+        const mapKey = targetMapKey(
+            resourceId,
+            row.path,
             pathMatchType,
             rewritePath,
             rewritePathType
-        ]
-            .filter(Boolean)
-            .join("-");
-        const mapKey = [resourceId, pathKey].filter(Boolean).join("-");
+        );
         const key = sanitize(mapKey);
 
         if (!resourcesMap.has(mapKey)) {
@@ -251,6 +248,22 @@ export async function getTraefikConfig(
                 domainCertResolver: row.domainCertResolver,
                 preferWildcardCert: row.preferWildcardCert
             });
+        }
+
+        // Existing local-site targets that point at Pangolin itself are not
+        // served, even if they were created before validation existed.
+        if (
+            row.siteType === "local" &&
+            localSiteTargetError(
+                row.ip ?? "",
+                config.getRawConfig().server.internal_hostname,
+                config.getRawConfig().flags?.allow_local_site_internal_targets
+            )
+        ) {
+            logger.debug(
+                `Skipping local site target ${row.targetId} on resource ${row.resourceId}: points at a reserved address`
+            );
+            return;
         }
 
         resourcesMap.get(mapKey).targets.push({

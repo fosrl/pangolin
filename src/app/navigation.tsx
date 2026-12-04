@@ -15,6 +15,7 @@ import {
     CreditCard,
     Fingerprint,
     Globe,
+    Radar,
     KeyRound,
     Laptop,
     LayoutGrid,
@@ -41,7 +42,8 @@ import {
     UserCog,
     Users,
     Waypoints,
-    MonitorSmartphone
+    MonitorSmartphone,
+    ShieldBan
 } from "lucide-react";
 
 export type SidebarNavSection = {
@@ -190,6 +192,15 @@ export const orgNavSections = (
                 href: "/{orgId}/settings/redirects",
                 icon: <Repeat className="size-4 flex-none" />
             },
+            ...(!env?.flags.disableEnterpriseFeatures
+                ? [
+                      {
+                          title: "sidebarDnsBlocking",
+                          href: "/{orgId}/settings/dns-lists",
+                          icon: <ShieldBan className="size-4 flex-none" />
+                      }
+                  ]
+                : []),
             ...(env?.flags.usePangolinDns
                 ? [
                       {
@@ -282,7 +293,18 @@ export const orgNavSections = (
                         title: "sidebarLogsAiUsage",
                         href: "/{orgId}/settings/logs/ai-usage",
                         icon: <Coins className="size-4 flex-none" />
-                    }
+                    },
+                    ...(!env?.flags.disableEnterpriseFeatures
+                        ? [
+                              {
+                                  title: "sidebarDnsAnalytics",
+                                  href: "/{orgId}/settings/logs/dns-analytics",
+                                  icon: (
+                                      <ShieldBan className="size-4 flex-none" />
+                                  )
+                              }
+                          ]
+                        : [])
                 ]
             },
             {
@@ -324,6 +346,11 @@ export const orgNavSections = (
                                   icon: (
                                       <SquareTerminal className="size-4 flex-none" />
                                   )
+                              },
+                              {
+                                  title: "sidebarLogsDns",
+                                  href: "/{orgId}/settings/logs/dns",
+                                  icon: <Radar className="size-4 flex-none" />
                               },
                               {
                                   title: "sidebarLogsStreaming",
@@ -539,6 +566,15 @@ export const commandBarNavSections = (
                 href: "/{orgId}/settings/redirects",
                 icon: <Repeat className="size-4 flex-none" />
             },
+            ...(!env?.flags.disableEnterpriseFeatures
+                ? [
+                      {
+                          title: "commandDnsBlocking",
+                          href: "/{orgId}/settings/dns-lists",
+                          icon: <ShieldBan className="size-4 flex-none" />
+                      }
+                  ]
+                : []),
             ...(env?.flags.usePangolinDns
                 ? [
                       {
@@ -619,7 +655,16 @@ export const commandBarNavSections = (
                 title: "commandLogsAiUsage",
                 href: "/{orgId}/settings/logs/ai-usage",
                 icon: <Coins className="size-4 flex-none" />
-            }
+            },
+            ...(!env?.flags.disableEnterpriseFeatures
+                ? [
+                      {
+                          title: "commandDnsAnalytics",
+                          href: "/{orgId}/settings/logs/dns-analytics",
+                          icon: <ShieldBan className="size-4 flex-none" />
+                      }
+                  ]
+                : [])
         ]
     },
     {
@@ -656,6 +701,11 @@ export const commandBarNavSections = (
                           title: "commandLogsSsh",
                           href: "/{orgId}/settings/logs/ssh",
                           icon: <SquareTerminal className="size-4 flex-none" />
+                      },
+                      {
+                          title: "commandLogsDns",
+                          href: "/{orgId}/settings/logs/dns",
+                          icon: <Radar className="size-4 flex-none" />
                       },
                       {
                           title: "commandLogsStreaming",

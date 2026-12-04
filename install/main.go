@@ -56,6 +56,7 @@ type Config struct {
 	EnableBotDetection        bool
 	EnableMaxMind             bool
 	Secret                    string
+	TraefikConfigToken        string
 	IsEnterprise              bool
     IsPostgreSQL              bool
 	IsPostgreSQLPass          string
@@ -111,6 +112,7 @@ func main() {
 		loadVersions(&config)
 		config.DoCrowdsecInstall = false
 		config.Secret = generateRandomSecretKey()
+		config.TraefikConfigToken = generateRandomSecretKey()
 
 		fmt.Println("\n=== Generating Configuration Files ===")
 
@@ -637,10 +639,21 @@ func createConfigFiles(config Config) error {
 			return fmt.Errorf("failed to create parent directory for %s: %v", path, err)
 		}
 
-		// Create output file
-		outFile, err := os.Create(path)
+		// Create output file. config.yml holds server.secret and any
+		// SMTP/database credentials (privateConfig.yml the Redis password), so keep
+		// them owner-only.
+		mode := os.FileMode(0644)
+		if path == "config/config.yml" || path == "config/privateConfig.yml" {
+			mode = 0600
+		}
+		outFile, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, mode)
 		if err != nil {
 			return fmt.Errorf("failed to create %s: %v", path, err)
+		}
+		// OpenFile does not change the mode of a file that already exists.
+		if err := outFile.Chmod(mode); err != nil {
+			outFile.Close()
+			return fmt.Errorf("failed to set permissions on %s: %v", path, err)
 		}
 		defer func() {
 			if cerr := outFile.Close(); cerr != nil && err == nil {

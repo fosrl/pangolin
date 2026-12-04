@@ -1,4 +1,6 @@
 import express from "express";
+import { jsonBodyParser } from "@server/lib/jsonBodyParser";
+import { initRequestAuthStateMiddleware } from "@server/middlewares/initRequestAuthState";
 import cors from "cors";
 import cookieParser from "cookie-parser";
 import config from "@server/lib/config";
@@ -28,6 +30,7 @@ const externalPort = config.getRawConfig().server.external_port;
 
 export function createApiServer() {
     const apiServer = express();
+    apiServer.use(initRequestAuthStateMiddleware);
     const prefix = `/api/v1`;
 
     const trustProxy = config.getRawConfig().server.trust_proxy;
@@ -74,7 +77,7 @@ export function createApiServer() {
 
     apiServer.use(stripDuplicateSesions);
     apiServer.use(cookieParser());
-    apiServer.use(express.json());
+    apiServer.use(jsonBodyParser());
 
     // Add request timeout middleware
     apiServer.use(requestTimeoutMiddleware(60000)); // 60 second timeout

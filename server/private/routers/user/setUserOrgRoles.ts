@@ -21,10 +21,13 @@ import HttpCode from "@server/types/HttpCode";
 import createHttpError from "http-errors";
 import logger from "@server/logger";
 import { fromError } from "zod-validation-error";
+import { callerIsOrgAdmin } from "@server/lib/callerIsOrgAdmin";
+import { getUserOrgRoleIds } from "@server/lib/userOrgRoles";
 import {
     rebuildClientAssociationsFromClient,
     isOrgRebuildRateLimited
 } from "@server/lib/rebuildClientAssociations";
+import { pushBlocklistForUser } from "@server/lib/dnsBlocklist";
 
 const setUserOrgRolesParamsSchema = z.strictObject({
     orgId: z.string(),
@@ -118,6 +121,21 @@ export async function setUserOrgRoles(
             );
         }
 
+        // Adding an administrator role the user does not already have needs
+        // an administrator
+        const currentRoleIds = await getUserOrgRoleIds(userId, orgId);
+        const addsAdminRole = orgRoles.some(
+            (r) => r.isAdmin === true && !currentRoleIds.includes(r.roleId)
+        );
+        if (addsAdminRole && !(await callerIsOrgAdmin(req, orgId))) {
+            return next(
+                createHttpError(
+                    HttpCode.FORBIDDEN,
+                    "Only an administrator can assign an administrator role"
+                )
+            );
+        }
+
         if (existingUser.isOwner) {
             const hasAdminRole = orgRoles.some((r) => r.isAdmin === true);
             if (!hasAdminRole) {
@@ -168,6 +186,9 @@ export async function setUserOrgRoles(
                 );
             });
         }
+
+        // The user's devices pick up the new blocklist right away.
+        void pushBlocklistForUser(orgId, userId);
 
         return response(res, {
             data: { userId, orgId, roleIds: uniqueRoleIds },

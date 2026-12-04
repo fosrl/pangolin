@@ -104,9 +104,7 @@ const PUBLIC_DNS_SERVERS: { provider: string; address: string }[] = [
     { provider: "Quad9", address: "9.9.9.9" },
     { provider: "Quad9", address: "149.112.112.112" },
     { provider: "OpenDNS", address: "208.67.222.222" },
-    { provider: "OpenDNS", address: "208.67.220.220" },
-    { provider: "AdGuard", address: "94.140.14.14" },
-    { provider: "AdGuard", address: "94.140.15.15" }
+    { provider: "OpenDNS", address: "208.67.220.220" }
 ];
 
 function publicDnsLabel(address: string): string | undefined {

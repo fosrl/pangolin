@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { Button } from "@app/components/ui/button";
 import {
     Popover,
@@ -46,15 +46,40 @@ export function ColumnFilterButton({
     allowArbitraryValues
 }: ColumnFilterButtonProps) {
     const [open, setOpen] = useState(false);
+    const [searchQuery, setSearchQuery] = useState("");
 
-    const selectedOption = options.find(
-        (option) => option.value === selectedValue
-    );
+    function close() {
+        setOpen(false);
+        setSearchQuery("");
+    }
+
+    // With allowArbitraryValues, what is typed can be picked even when it is
+    // not one of the options, and a selected value need not be one either.
+    const visibleOptions = useMemo<FilterOption[]>(() => {
+        const typed = searchQuery.trim();
+        if (
+            !allowArbitraryValues ||
+            typed.length === 0 ||
+            options.some((option) => option.value === typed)
+        ) {
+            return options;
+        }
+        return [...options, { value: typed, label: typed }];
+    }, [options, allowArbitraryValues, searchQuery]);
+
+    const selectedOption =
+        options.find((option) => option.value === selectedValue) ??
+        (allowArbitraryValues && selectedValue
+            ? { value: selectedValue, label: selectedValue }
+            : undefined);
 
     const t = useTranslations();
 
     return (
-        <Popover open={open} onOpenChange={setOpen}>
+        <Popover
+            open={open}
+            onOpenChange={(next) => (next ? setOpen(true) : close())}
+        >
             <PopoverTrigger asChild>
                 <Button
                     variant="ghost"
@@ -84,7 +109,11 @@ export function ColumnFilterButton({
                 align="start"
             >
                 <Command>
-                    <CommandInput placeholder={searchPlaceholder} />
+                    <CommandInput
+                        placeholder={searchPlaceholder}
+                        value={searchQuery}
+                        onValueChange={setSearchQuery}
+                    />
                     <CommandList>
                         <CommandEmpty>{emptyMessage}</CommandEmpty>
                         <CommandGroup>
@@ -93,14 +122,14 @@ export function ColumnFilterButton({
                                 <CommandItem
                                     onSelect={() => {
                                         onValueChange(undefined);
-                                        setOpen(false);
+                                        close();
                                     }}
                                     className="text-muted-foreground"
                                 >
                                     {t("accessFilterClear")}
                                 </CommandItem>
                             )}
-                            {options.map((option) => (
+                            {visibleOptions.map((option) => (
                                 <CommandItem
                                     key={option.value}
                                     value={option.value}
@@ -110,7 +139,7 @@ export function ColumnFilterButton({
                                                 ? undefined
                                                 : option.value
                                         );
-                                        setOpen(false);
+                                        close();
                                     }}
                                     className="break-all"
                                 >

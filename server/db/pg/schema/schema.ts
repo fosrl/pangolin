@@ -2,6 +2,7 @@ import { randomUUID } from "crypto";
 import { InferSelectModel, sql } from "drizzle-orm";
 import {
     bigint,
+    bigserial,
     boolean,
     index,
     integer,
@@ -70,6 +71,9 @@ export const orgs = pgTable("orgs", {
         .notNull()
         .default(0),
     settingsLogRetentionDaysSsh: integer("settingsLogRetentionDaysSsh") // where 0 = dont keep logs and -1 = keep forever and 9001 = end of the following year
+        .notNull()
+        .default(0),
+    settingsLogRetentionDaysDns: integer("settingsLogRetentionDaysDns") // where 0 = dont keep logs and -1 = keep forever and 9001 = end of the following year
         .notNull()
         .default(0),
     sshCaPrivateKey: text("sshCaPrivateKey"), // Encrypted SSH CA private key (PEM format)
@@ -553,6 +557,7 @@ export const siteResources = pgTable(
         enabled: boolean("enabled").notNull().default(true),
         alias: varchar("alias"),
         aliasAddress: varchar("aliasAddress"),
+        cidrAlias: varchar("cidrAlias"), // cidr mode only: a same-size range clients use instead of destination
         tcpPortRangeString: varchar("tcpPortRangeString")
             .notNull()
             .default("*"),
@@ -814,7 +819,7 @@ export const userOrgs = pgTable(
             })
             .notNull(),
         isOwner: boolean("isOwner").notNull().default(false),
-        autoProvisioned: boolean("autoProvisioned").default(false),
+        autoManaged: boolean("autoManaged").default(false),
         pamUsername: varchar("pamUsername") // cleaned username for ssh and such
     },
     (t) => [
@@ -869,6 +874,21 @@ export const roles = pgTable(
     },
     (t) => [index("idx_roles_orgid").on(t.orgId)]
 );
+
+// Which DNS blocking categories a role turns on for its members. Ads and malware
+// blocking is a community feature; the other categories and custom lists (see
+// privateSchema.ts) need a license.
+export const roleDnsBlocking = pgTable("roleDnsBlocking", {
+    roleId: integer("roleId")
+        .primaryKey()
+        .references(() => roles.roleId, { onDelete: "cascade" }),
+    orgId: varchar("orgId", { length: 255 })
+        .notNull()
+        .references(() => orgs.orgId, { onDelete: "cascade" }),
+    // Off means this role blocks nothing, even if selections are saved below
+    enabled: boolean("enabled").notNull().default(false),
+    categories: text("categories").notNull().default("[]") // JSON array of category ids
+});
 
 export const userOrgRoles = pgTable(
     "userOrgRoles",
@@ -1318,14 +1338,49 @@ export const supporterKey = pgTable("supporterKey", {
 export const idp = pgTable("idp", {
     idpId: serial("idpId").primaryKey(),
     name: varchar("name").notNull(),
-    type: varchar("type").notNull(),
+    type: varchar("type").notNull().$type<"oidc" | "google" | "azure">(),
     defaultRoleMapping: varchar("defaultRoleMapping"),
     defaultOrgMapping: varchar("defaultOrgMapping"),
+    // Create the roles returned by `defaultRoleMapping` that don't exist in the org
+    defaultCreateMissingRoles: boolean("defaultCreateMissingRoles")
+        .notNull()
+        .default(false),
+    // Directory sync defaults, used for orgs without a sync mapping of their own
+    defaultSyncRoleMapping: varchar("defaultSyncRoleMapping"),
+    defaultSyncOrgMapping: varchar("defaultSyncOrgMapping"),
+    defaultSyncCreateMissingRoles: boolean("defaultSyncCreateMissingRoles")
+        .notNull()
+        .default(false),
+    // true = the UI edits one set of default mappings, saved to both JIT and sync
+    defaultMappingsLinked: boolean("defaultMappingsLinked")
+        .notNull()
+        .default(true),
+    // Just in time provisioning, at login
     autoProvision: boolean("autoProvision").notNull().default(false),
     sessionRevalidation: boolean("sessionRevalidation")
         .notNull()
         .default(false),
-    tags: text("tags")
+    storeLoginClaims: boolean("storeLoginClaims").notNull().default(false),
+    // When false, admins can't pre-provision users for this IdP
+    allowManualProvisioning: boolean("allowManualProvisioning")
+        .notNull()
+        .default(true),
+    tags: text("tags"),
+    // Unlocks provider API features (JIT enrichment, directory sync)
+    apiIntegrationEnabled: boolean("apiIntegrationEnabled")
+        .notNull()
+        .default(false),
+    // Background sync, requires `apiIntegrationEnabled`
+    directorySyncEnabled: boolean("directorySyncEnabled")
+        .notNull()
+        .default(false),
+    // Global IdPs: remove auto-managed members missing from the directory
+    directorySyncDeletions: boolean("directorySyncDeletions")
+        .notNull()
+        .default(true),
+    // Provider-defined JSON, encrypted (e.g. Google service account key + admin email).
+    // Null = the provider reuses the OIDC client credentials (Azure).
+    apiConfig: text("apiConfig")
 });
 
 export const idpOidcConfig = pgTable("idpOidcConfig", {
@@ -1333,15 +1388,56 @@ export const idpOidcConfig = pgTable("idpOidcConfig", {
     idpId: integer("idpId")
         .notNull()
         .references(() => idp.idpId, { onDelete: "cascade" }),
-    variant: varchar("variant").notNull().default("oidc"),
+    variant: varchar("variant")
+        .notNull()
+        .$type<"oidc" | "google" | "azure">()
+        .default("oidc"),
     clientId: varchar("clientId").notNull(),
     clientSecret: varchar("clientSecret").notNull(),
     authUrl: varchar("authUrl").notNull(),
     tokenUrl: varchar("tokenUrl").notNull(),
-    identifierPath: varchar("identifierPath").notNull(),
+    identifierPath: varchar("identifierPath").notNull(), // gives `users.username`, should be an immutable ID (oid/sub)
     emailPath: varchar("emailPath"),
     namePath: varchar("namePath"),
     scopes: varchar("scopes").notNull()
+});
+
+// Claims of a user's last OIDC login, when the IdP has `storeLoginClaims` on
+export const userIdpClaims = pgTable("userIdpClaims", {
+    userId: varchar("userId")
+        .primaryKey()
+        .references(() => users.userId, { onDelete: "cascade" }),
+    idpId: integer("idpId")
+        .notNull()
+        .references(() => idp.idpId, { onDelete: "cascade" }),
+    // encrypted JSON: { claims, enrichedClaimKeys }
+    claims: text("claims").notNull(),
+    capturedAt: bigint("capturedAt", { mode: "number" }).notNull()
+});
+
+// Single-use links that let someone else run a test login for an admin
+export const idpTestLinks = pgTable("idpTestLinks", {
+    linkId: varchar("linkId").primaryKey(),
+    // encrypted secret of the link (the link's token is `<linkId>_<secret>`),
+    // kept so admins can copy the link again while it's pending
+    secret: text("secret").notNull(),
+    idpId: integer("idpId")
+        .notNull()
+        .references(() => idp.idpId, { onDelete: "cascade" }),
+    // set when created from an org's settings: only this org is evaluated
+    orgId: varchar("orgId").references(() => orgs.orgId, {
+        onDelete: "cascade"
+    }),
+    createdBy: varchar("createdBy").references(() => users.userId, {
+        onDelete: "set null"
+    }),
+    // who the link is for, shown to admins
+    label: varchar("label"),
+    createdAt: bigint("createdAt", { mode: "number" }).notNull(),
+    expiresAt: bigint("expiresAt", { mode: "number" }).notNull(),
+    completedAt: bigint("completedAt", { mode: "number" }),
+    // encrypted JSON of the test result
+    result: text("result")
 });
 
 export const licenseKey = pgTable("licenseKey", {
@@ -1437,9 +1533,25 @@ export const idpOrg = pgTable("idpOrg", {
     orgId: varchar("orgId")
         .notNull()
         .references(() => orgs.orgId, { onDelete: "cascade" }),
+    // JIT mappings
     roleMapping: varchar("roleMapping"),
     orgMapping: varchar("orgMapping"),
-    autoProvision: boolean("autoProvision").notNull().default(false)
+    autoProvision: boolean("autoProvision").notNull().default(false),
+    // Create the roles returned by the role mapping that don't exist in the org
+    createMissingRoles: boolean("createMissingRoles").notNull().default(false),
+    // Directory sync mappings
+    syncRoleMapping: varchar("syncRoleMapping"),
+    syncOrgMapping: varchar("syncOrgMapping"),
+    syncCreateMissingRoles: boolean("syncCreateMissingRoles")
+        .notNull()
+        .default(false),
+    // When true, the UI edits JIT and sync mappings as one
+    mappingsLinked: boolean("mappingsLinked").notNull().default(true),
+    directorySyncDeletions: boolean("directorySyncDeletions")
+        .notNull()
+        .default(true),
+    // Last directory sync applied to this org (ms since epoch), dry runs excluded
+    lastSyncedAt: bigint("lastSyncedAt", { mode: "number" })
 });
 
 export const clients = pgTable(
@@ -1742,7 +1854,8 @@ export const blueprints = pgTable("blueprints", {
 export const requestAuditLog = pgTable(
     "requestAuditLog",
     {
-        id: serial("id").primaryKey(),
+        // bigint: the SaaS table exhausted the int4 id space (2^31) in Nov 2026
+        id: bigserial("id", { mode: "number" }).primaryKey(),
         timestamp: integer("timestamp").notNull(), // this is EPOCH time in seconds
         orgId: text("orgId").references(() => orgs.orgId, {
             onDelete: "cascade"
@@ -2207,6 +2320,8 @@ export type SetupToken = InferSelectModel<typeof setupTokens>;
 export type HostMeta = InferSelectModel<typeof hostMeta>;
 export type TargetHealthCheck = InferSelectModel<typeof targetHealthCheck>;
 export type IdpOidcConfig = InferSelectModel<typeof idpOidcConfig>;
+export type UserIdpClaims = InferSelectModel<typeof userIdpClaims>;
+export type IdpTestLink = InferSelectModel<typeof idpTestLinks>;
 export type IdpGrant = InferSelectModel<typeof idpGrants>;
 export type Blueprint = InferSelectModel<typeof blueprints>;
 export type LicenseKey = InferSelectModel<typeof licenseKey>;
@@ -2244,3 +2359,4 @@ export type ResourceMtlsCertificate = InferSelectModel<
 export type ResourcePolicyMtlsCertificate = InferSelectModel<
     typeof resourcePolicyMtlsCertificates
 >;
+export type RoleDnsBlocking = InferSelectModel<typeof roleDnsBlocking>;

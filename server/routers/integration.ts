@@ -7,6 +7,7 @@ import * as domain from "./domain";
 import * as target from "./target";
 import * as user from "./user";
 import * as role from "./role";
+import * as dnsBlocking from "./dnsBlocking";
 import * as client from "./client";
 import * as accessToken from "./accessToken";
 import * as apiKeys from "./apiKeys";
@@ -544,6 +545,15 @@ authenticated.put(
 );
 
 authenticated.post(
+    "/org/:orgId/domain/:domainId/import",
+    verifyApiKeyIsRoot, // org keys can't belong to both the source and target org
+    verifyLimits,
+    verifyApiKeyHasAction(ActionsEnum.createOrgDomain),
+    logActionAudit(ActionsEnum.createOrgDomain),
+    domain.importOrgDomain
+);
+
+authenticated.post(
     "/org/:orgId/domain/:domainId",
     verifyApiKeyOrgAccess,
     verifyApiKeyDomainAccess,
@@ -558,6 +568,15 @@ authenticated.patch(
     verifyApiKeyDomainAccess,
     verifyApiKeyHasAction(ActionsEnum.updateOrgDomain),
     domain.updateOrgDomain
+);
+
+authenticated.post(
+    "/org/:orgId/domain/:domainId/unassociate",
+    verifyApiKeyOrgAccess,
+    verifyApiKeyDomainAccess,
+    verifyApiKeyHasAction(ActionsEnum.deleteOrgDomain),
+    logActionAudit(ActionsEnum.deleteOrgDomain),
+    domain.unassociateOrgDomain
 );
 
 authenticated.delete(
@@ -808,6 +827,28 @@ authenticated.get(
     verifyApiKeyOrgAccess,
     verifyApiKeyHasAction(ActionsEnum.listRoles),
     role.listRoles
+);
+
+authenticated.get(
+    "/org/:orgId/dns-block-categories",
+    verifyApiKeyOrgAccess,
+    verifyApiKeyHasAction(ActionsEnum.getRoleDnsBlocking),
+    dnsBlocking.listDnsBlockCategories
+);
+
+authenticated.get(
+    "/role/:roleId/dns-blocking",
+    verifyApiKeyRoleAccess,
+    verifyApiKeyHasAction(ActionsEnum.getRoleDnsBlocking),
+    dnsBlocking.getRoleDnsBlocking
+);
+
+authenticated.post(
+    "/role/:roleId/dns-blocking",
+    verifyApiKeyRoleAccess,
+    verifyApiKeyHasAction(ActionsEnum.updateRoleDnsBlocking),
+    logActionAudit(ActionsEnum.updateRoleDnsBlocking),
+    dnsBlocking.updateRoleDnsBlocking
 );
 
 authenticated.delete(
@@ -1303,7 +1344,10 @@ authenticated.get(
     user.adminGetUser
 );
 
-if (build !== "saas" && config.getRawConfig().flags?.enable_api_create_user_sessions) {
+if (
+    build !== "saas" &&
+    config.getRawConfig().flags?.enable_api_create_user_sessions
+) {
     authenticated.post(
         "/user/:userId/session",
         verifyApiKeyIsRoot,
@@ -1532,6 +1576,22 @@ authenticated.post(
     verifyApiKeyHasAction(ActionsEnum.unarchiveClient),
     logActionAudit(ActionsEnum.unarchiveClient),
     client.unarchiveClient
+);
+
+authenticated.post(
+    "/client/:clientId/disconnect",
+    verifyApiKeyClientAccess,
+    verifyApiKeyHasAction(ActionsEnum.updateClient),
+    logActionAudit(ActionsEnum.updateClient),
+    client.disconnectClient
+);
+
+authenticated.post(
+    "/client/:clientId/restart",
+    verifyApiKeyClientAccess,
+    verifyApiKeyHasAction(ActionsEnum.updateClient),
+    logActionAudit(ActionsEnum.updateClient),
+    client.restartClient
 );
 
 authenticated.post(

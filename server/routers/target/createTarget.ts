@@ -27,6 +27,8 @@ import { eq } from "drizzle-orm";
 import { pickPort } from "./helpers";
 import { isTargetValid } from "@server/lib/validators";
 import { OpenAPITags, registry } from "@server/openApi";
+import { TargetWithHealthCheckSchema } from "@server/routers/target/types";
+import { createApiSuccessResponses } from "@server/lib/openapi/createApiResponseSchema";
 import {
     fireHealthCheckHealthyAlert,
     fireHealthCheckUnhealthyAlert,
@@ -36,6 +38,8 @@ import { encrypt } from "@server/lib/crypto";
 import { generateId } from "@server/auth/sessions/app";
 import config from "@server/lib/config";
 import { sendBrowserGatewayTargets } from "@server/routers/newt/targets";
+import { localSiteTargetError } from "@server/lib/localSiteTargets";
+import { isLocalSiteServedByPangolin } from "@server/lib/localSiteTargetPolicy";
 
 const resourceTargetParamsSchema = z.strictObject({
     resourceId: z.coerce.number().int().positive()
@@ -104,7 +108,7 @@ const createTargetSchema = z
         }
     });
 
-export type CreateTargetResponse = Target & TargetHealthCheck;
+export type CreateTargetResponse = z.infer<typeof TargetWithHealthCheckSchema>;
 
 registry.registerPath({
     method: "put",
@@ -121,22 +125,7 @@ registry.registerPath({
             }
         }
     },
-    responses: {
-        200: {
-            description: "Successful response",
-            content: {
-                "application/json": {
-                    schema: z.object({
-                        data: z.record(z.string(), z.any()).nullable(),
-                        success: z.boolean(),
-                        error: z.boolean(),
-                        message: z.string(),
-                        status: z.number()
-                    })
-                }
-            }
-        }
-    }
+    responses: createApiSuccessResponses(TargetWithHealthCheckSchema, 201)
 });
 
 registry.registerPath({
@@ -154,22 +143,7 @@ registry.registerPath({
             }
         }
     },
-    responses: {
-        200: {
-            description: "Successful response",
-            content: {
-                "application/json": {
-                    schema: z.object({
-                        data: z.record(z.string(), z.any()).nullable(),
-                        success: z.boolean(),
-                        error: z.boolean(),
-                        message: z.string(),
-                        status: z.number()
-                    })
-                }
-            }
-        }
-    }
+    responses: createApiSuccessResponses(TargetWithHealthCheckSchema, 201)
 });
 
 registry.registerPath({
@@ -187,22 +161,7 @@ registry.registerPath({
             }
         }
     },
-    responses: {
-        200: {
-            description: "Successful response",
-            content: {
-                "application/json": {
-                    schema: z.object({
-                        data: z.record(z.string(), z.any()).nullable(),
-                        success: z.boolean(),
-                        error: z.boolean(),
-                        message: z.string(),
-                        status: z.number()
-                    })
-                }
-            }
-        }
-    }
+    responses: createApiSuccessResponses(TargetWithHealthCheckSchema, 201)
 });
 
 export async function createTarget(
@@ -332,6 +291,24 @@ export async function createTarget(
                         : "Site must belong to the resource organization"
                 )
             );
+        }
+
+        // Pangolin's Traefik dials these targets from inside its own network.
+        // Local sites on a remote exit node are dialled by that node instead.
+        if (
+            site.type === "local" &&
+            (await isLocalSiteServedByPangolin(site.exitNodeId))
+        ) {
+            const localTargetError = localSiteTargetError(
+                targetData.ip,
+                config.getRawConfig().server.internal_hostname,
+                config.getRawConfig().flags?.allow_local_site_internal_targets
+            );
+            if (localTargetError) {
+                return next(
+                    createHttpError(HttpCode.BAD_REQUEST, localTargetError)
+                );
+            }
         }
 
         const resourceId = resource?.resourceId ?? null;

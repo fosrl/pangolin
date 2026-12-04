@@ -53,6 +53,7 @@ import { PrivateResourceSshFields } from "@app/components/PrivateResourceSshFiel
 import { PrivateResourcePortRanges } from "@app/components/PrivateResourcePortRanges";
 import {
     PrivateResourceAliasField,
+    PrivateResourceCidrAliasField,
     PrivateResourceCidrDestinationField,
     PrivateResourceHostDestinationFields
 } from "@app/components/PrivateResourceDestinationFields";
@@ -98,6 +99,7 @@ export default function CreatePrivateResourcePage() {
             mode: "host",
             destination: "",
             alias: null,
+            cidrAlias: null,
             destinationPort: null,
             scheme: "http",
             ssl: true,
@@ -547,6 +549,13 @@ export default function CreatePrivateResourcePage() {
                                                     form.control
                                                 )}
                                                 labelPrefix="create"
+                                            />
+                                        </SettingsFormCell>
+                                        <SettingsFormCell span="half">
+                                            <PrivateResourceCidrAliasField
+                                                control={asAnyControl(
+                                                    form.control
+                                                )}
                                             />
                                         </SettingsFormCell>
                                         <SettingsFormCell span="full">

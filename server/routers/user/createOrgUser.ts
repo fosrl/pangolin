@@ -6,6 +6,7 @@ import HttpCode from "@server/types/HttpCode";
 import createHttpError from "http-errors";
 import logger from "@server/logger";
 import { fromError } from "zod-validation-error";
+import { callerIsOrgAdmin } from "@server/lib/callerIsOrgAdmin";
 import { OpenAPITags, registry } from "@server/openApi";
 import { db, orgs, primaryDb } from "@server/db";
 import { and, eq, inArray } from "drizzle-orm";
@@ -55,7 +56,9 @@ const bodySchema = z
         ]
     }));
 
-export type CreateOrgUserResponse = {};
+export type CreateOrgUserResponse = z.infer<
+    typeof CreateOrgUserResponseDataSchema
+>;
 const CreateOrgUserResponseDataSchema = z.object({});
 
 registry.registerPath({
@@ -198,7 +201,7 @@ export async function createOrgUser(
             }
 
             const orgRoles = await db
-                .select({ roleId: roles.roleId })
+                .select({ roleId: roles.roleId, isAdmin: roles.isAdmin })
                 .from(roles)
                 .where(
                     and(
@@ -212,6 +215,18 @@ export async function createOrgUser(
                     createHttpError(
                         HttpCode.BAD_REQUEST,
                         "Invalid role ID or role does not belong to this organization"
+                    )
+                );
+            }
+
+            if (
+                orgRoles.some((r) => r.isAdmin) &&
+                !(await callerIsOrgAdmin(req, orgId))
+            ) {
+                return next(
+                    createHttpError(
+                        HttpCode.FORBIDDEN,
+                        "Only an administrator can assign an administrator role"
                     )
                 );
             }
@@ -271,6 +286,15 @@ export async function createOrgUser(
                 );
             }
 
+            if (!idpRes.idp.allowManualProvisioning) {
+                return next(
+                    createHttpError(
+                        HttpCode.BAD_REQUEST,
+                        "This identity provider doesn't allow adding users manually"
+                    )
+                );
+            }
+
             let userIdForClients: string | undefined;
             await db.transaction(async (trx) => {
                 const [existingUser] = await trx
@@ -310,7 +334,7 @@ export async function createOrgUser(
                         {
                             orgId,
                             userId: existingUser.userId,
-                            autoProvisioned: false
+                            autoManaged: false
                         },
                         uniqueRoleIds,
                         trx
@@ -337,7 +361,7 @@ export async function createOrgUser(
                         {
                             orgId,
                             userId: newUser.userId,
-                            autoProvisioned: false
+                            autoManaged: false
                         },
                         uniqueRoleIds,
                         trx

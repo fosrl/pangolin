@@ -35,6 +35,7 @@ async function query(limit: number, offset: number) {
             variant: idpOidcConfig.variant,
             orgCount: sql<number>`count(${idpOrg.orgId})`,
             autoProvision: idp.autoProvision,
+            allowManualProvisioning: idp.allowManualProvisioning,
             tags: idp.tags
         })
         .from(idp)
@@ -46,14 +47,7 @@ async function query(limit: number, offset: number) {
     return res;
 }
 
-export type ListIdpsResponse = {
-    idps: Awaited<ReturnType<typeof query>>;
-    pagination: {
-        total: number;
-        limit: number;
-        offset: number;
-    };
-};
+export type ListIdpsResponse = z.infer<typeof ListIdpsResponseDataSchema>;
 
 const ListIdpsResponseDataSchema = z.object({
     idps: z.array(
@@ -64,6 +58,7 @@ const ListIdpsResponseDataSchema = z.object({
             variant: z.string().nullable(),
             orgCount: z.number(),
             autoProvision: z.boolean().nullable(),
+            allowManualProvisioning: z.boolean(),
             tags: z.string().nullable()
         })
     ),
