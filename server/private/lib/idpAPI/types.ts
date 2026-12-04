@@ -80,6 +80,16 @@ export abstract class IDPAPIProvider {
     abstract toClaims(user: IDPDirectoryUser): object;
 
     /**
+     * The directory user known by `email` (primary address or an alias), for
+     * adding a user manually without their permanent ID. `null` when no user
+     * has that address. Throws when the address matches several users. The
+     * returned user has no `groups`.
+     */
+    abstract findDirectoryUserByEmail(
+        email: string
+    ): Promise<IDPDirectoryUser | null>;
+
+    /**
      * Checks the saved credentials: a fresh access token (never the cached one),
      * then reading one user and one group, the permissions sync needs.
      */

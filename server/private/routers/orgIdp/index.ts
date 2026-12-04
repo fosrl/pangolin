@@ -23,3 +23,4 @@ export * from "./requireOrgIdentityProviderMode";
 export * from "./syncOrgIdp";
 export * from "./testOrgIdpApiIntegration";
 export * from "./migrateOrgIdpIdentifier";
+export * from "./lookupOrgIdpDirectoryUser";

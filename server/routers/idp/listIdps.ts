@@ -36,12 +36,14 @@ async function query(limit: number, offset: number) {
             orgCount: sql<number>`count(${idpOrg.orgId})`,
             autoProvision: idp.autoProvision,
             allowManualProvisioning: idp.allowManualProvisioning,
+            apiIntegrationEnabled: idp.apiIntegrationEnabled,
+            identifierPath: idpOidcConfig.identifierPath,
             tags: idp.tags
         })
         .from(idp)
         .leftJoin(idpOrg, sql`${idp.idpId} = ${idpOrg.idpId}`)
         .leftJoin(idpOidcConfig, eq(idpOidcConfig.idpId, idp.idpId))
-        .groupBy(idp.idpId, idpOidcConfig.variant)
+        .groupBy(idp.idpId, idpOidcConfig.variant, idpOidcConfig.identifierPath)
         .limit(limit)
         .offset(offset);
     return res;
@@ -59,6 +61,8 @@ const ListIdpsResponseDataSchema = z.object({
             orgCount: z.number(),
             autoProvision: z.boolean().nullable(),
             allowManualProvisioning: z.boolean(),
+            apiIntegrationEnabled: z.boolean(),
+            identifierPath: z.string().nullable(),
             tags: z.string().nullable()
         })
     ),

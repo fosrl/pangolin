@@ -59,10 +59,14 @@ import {
     SettingsSectionHeader,
     SettingsSectionTitle
 } from "@app/components/Settings";
+import { usesLegacyIdentifier } from "@app/lib/idpApiConfig";
+import IdpUserIdentityFields, {
+    type IdpUserIdentifierMode
+} from "@app/components/IdpUserIdentityFields";
 
 type UserType = "internal" | "oidc";
 
-interface UserOption {
+type UserOption = {
     id: string;
     title: string;
     description: string;
@@ -70,6 +74,18 @@ interface UserOption {
     icon?: React.ReactNode;
     idpId?: number;
     variant?: string | null;
+    apiIntegrationEnabled?: boolean;
+    identifierPath?: string | null;
+};
+
+function googleAzureIdentifierMode(
+    option: UserOption | undefined
+): IdpUserIdentifierMode {
+    if (usesLegacyIdentifier(option?.variant, option?.identifierPath)) {
+        return "legacy";
+    }
+    // the API integration isn't part of the open-source build
+    return option?.apiIntegrationEnabled && build !== "oss" ? "lookup" : "id";
 }
 
 export default function Page() {
@@ -121,11 +137,35 @@ export default function Page() {
         roles: roleTagsFieldSchema
     });
 
-    const googleAzureFormSchema = z.object({
-        email: z.email({ message: t("emailInvalid") }),
-        name: z.string().optional(),
-        roles: roleTagsFieldSchema
-    });
+    const googleAzureFormSchema = z
+        .object({
+            identifierMode: z.enum(["legacy", "id", "lookup"]),
+            userId: z.string().trim().optional(),
+            email: z
+                .email({ message: t("emailInvalid") })
+                .optional()
+                .or(z.literal("")),
+            name: z.string().optional(),
+            roles: roleTagsFieldSchema
+        })
+        .superRefine((values, ctx) => {
+            if (values.identifierMode === "legacy" && !values.email) {
+                ctx.addIssue({
+                    code: "custom",
+                    path: ["email"],
+                    message: t("emailInvalid")
+                });
+            } else if (values.identifierMode !== "legacy" && !values.userId) {
+                ctx.addIssue({
+                    code: "custom",
+                    path: ["userId"],
+                    message:
+                        values.identifierMode === "lookup"
+                            ? t("idpUserIdOrLookupRequired")
+                            : t("idpUserIdRequired")
+                });
+            }
+        });
 
     const genericOidcFormSchema = z.object({
         username: z.string().min(1, { message: t("usernameRequired") }),
@@ -244,6 +284,8 @@ export default function Page() {
     const googleAzureForm = useForm({
         resolver: zodResolver(googleAzureFormSchema),
         defaultValues: {
+            identifierMode: "id" as IdpUserIdentifierMode,
+            userId: "",
             email: "",
             name: "",
             roles: [] as { id: string; text: string }[]
@@ -261,7 +303,6 @@ export default function Page() {
     });
 
     const prevSelectedOptionRef = useRef(selectedOption);
-
 
     // Build user options when IDPs are loaded
     useEffect(() => {
@@ -283,7 +324,9 @@ export default function Page() {
                 disabled: false,
                 icon: getIdpIcon(idp.variant),
                 idpId: idp.idpId,
-                variant: idp.variant
+                variant: idp.variant,
+                apiIntegrationEnabled: idp.apiIntegrationEnabled,
+                identifierPath: idp.identifierPath
             });
         });
 
@@ -361,7 +404,12 @@ export default function Page() {
 
         const res = await api
             .put(`/org/${orgId}/user`, {
-                username: values.email,
+                // legacy IdPs identify users by email, otherwise the
+                // permanent ID (typed, or filled in by the directory lookup)
+                username:
+                    values.identifierMode === "legacy"
+                        ? values.email
+                        : values.userId,
                 email: values.email || undefined,
                 name: values.name,
                 type: "oidc",
@@ -450,10 +498,23 @@ export default function Page() {
             setIsInviteDialogOpen(false);
             setExpiresInDays(1);
         } else {
-            googleAzureForm.reset();
+            googleAzureForm.reset({
+                identifierMode: googleAzureIdentifierMode(
+                    userOptions.find((opt) => opt.id === value)
+                ),
+                userId: "",
+                email: "",
+                name: "",
+                roles: []
+            });
             genericOidcForm.reset();
         }
     }
+
+    const selectedUserOption = userOptions.find(
+        (opt) => opt.id === selectedOption
+    );
+    const googleAzureMode = googleAzureIdentifierMode(selectedUserOption);
 
     return (
         <>
@@ -661,25 +722,28 @@ export default function Page() {
                                                     className="space-y-4"
                                                     id="create-user-form"
                                                 >
-                                                    <FormField
-                                                        control={
-                                                            googleAzureForm.control
-                                                        }
-                                                        name="email"
-                                                        render={({ field }) => (
-                                                            <FormItem>
-                                                                <FormLabel>
-                                                                    {t("email")}
-                                                                </FormLabel>
-                                                                <FormControl>
-                                                                    <Input
-                                                                        {...field}
-                                                                    />
-                                                                </FormControl>
-                                                                <FormMessage />
-                                                            </FormItem>
-                                                        )}
-                                                    />
+                                                    {selectedUserOption?.idpId && (
+                                                        <IdpUserIdentityFields
+                                                            key={
+                                                                selectedUserOption.idpId
+                                                            }
+                                                            form={
+                                                                googleAzureForm
+                                                            }
+                                                            mode={
+                                                                googleAzureMode
+                                                            }
+                                                            variant={
+                                                                selectedUserOption.variant
+                                                            }
+                                                            orgId={
+                                                                orgId as string
+                                                            }
+                                                            idpId={
+                                                                selectedUserOption.idpId
+                                                            }
+                                                        />
+                                                    )}
 
                                                     <FormField
                                                         control={

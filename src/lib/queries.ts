@@ -659,6 +659,8 @@ export const orgQueries = {
                             type: string;
                             variant: string | null;
                             allowManualProvisioning?: boolean;
+                            apiIntegrationEnabled?: boolean;
+                            identifierPath?: string | null;
                         }[];
                     }>
                 >(

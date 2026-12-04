@@ -203,6 +203,103 @@ export class AzureDirectorySyncProvider extends IDPAPIProvider {
         return tenantId;
     }
 
+    #toDirectoryUser(user: MicrosoftGraphUser): IDPDirectoryUser {
+        let email = user.mail ?? user.otherMails?.[0];
+
+        if (!email && user.userPrincipalName) {
+            // uPn is formatted with `#EXT#<something>` at the end, we remove that
+            const extSuffixRegex = /(\#EXT\#.*$)/;
+            const uPnWithoutEXT = user.userPrincipalName.replaceAll(
+                extSuffixRegex,
+                ""
+            );
+
+            // split uPn with `_` (Entra `_` replaces `@`)
+            let splitted = uPnWithoutEXT.split("_");
+            if (splitted.length === 2) {
+                email = splitted.join("@");
+            }
+        }
+
+        // kept without an email rather than dropped: a dropped user would look
+        // like they left the directory and lose their memberships
+        if (!email) {
+            logger.debug(
+                `Directory sync: Entra user ${user.userPrincipalName} (id: ${user.id}) for IdP ${this.idp.idp.idpId} has no email in \`mail\`, \`otherMails\` or \`userPrincipalName\``
+            );
+        }
+        return {
+            email: email ?? null,
+            emailAliases: uniqueLowercase([
+                email,
+                user.mail,
+                ...(user.otherMails ?? []),
+                user.userPrincipalName
+            ]),
+            externalId: user.id,
+            enabled: user.accountEnabled ?? true,
+            name: user.displayName ?? null,
+            username: email ?? user.userPrincipalName ?? user.id,
+            groups: []
+        };
+    }
+
+    async findDirectoryUserByEmail(
+        email: string
+    ): Promise<IDPDirectoryUser | null> {
+        const idpId = this.idp.idp.idpId;
+        const token = await this.#getToken(this.idp);
+
+        // OData string literal: single quotes are doubled
+        const value = email.replaceAll("'", "''");
+        // `otherMails/any` needs an advanced query (`ConsistencyLevel` + `$count`)
+        const sp = new URLSearchParams({
+            $filter: `mail eq '${value}' or userPrincipalName eq '${value}' or otherMails/any(m:m eq '${value}') or proxyAddresses/any(p:p eq 'smtp:${value}')`,
+            $select:
+                "id,displayName,mail,userPrincipalName,accountEnabled,otherMails",
+            $count: "true",
+            $top: "2"
+        });
+        const res = await fetch(
+            `${this.#microsoftGraphBaseUrl}/users?${sp.toString()}`,
+            {
+                headers: {
+                    Authorization: `Bearer ${token}`,
+                    ConsistencyLevel: "eventual"
+                }
+            }
+        );
+
+        const body: any = await res.json().catch(() => ({}));
+        if (!res.ok) {
+            const reason =
+                body.error?.message ??
+                body.error?.code ??
+                res.statusText ??
+                "no error details in response";
+            throw new Error(
+                `IdP API: Entra user lookup for IdP ${idpId} failed (HTTP ${res.status}): ${reason}`
+            );
+        }
+
+        let found: MicrosoftGraphUser[];
+        try {
+            found = userBodySchema.parse(body).value;
+        } catch (e) {
+            throw new Error(
+                `IdP API: unexpected Entra user lookup response for IdP ${idpId}: ${fromError(e).toString()}`,
+                { cause: e }
+            );
+        }
+
+        if (found.length > 1) {
+            throw new Error(
+                `Several users in the directory have the email ${email}`
+            );
+        }
+        return found[0] ? this.#toDirectoryUser(found[0]) : null;
+    }
+
     async fetchAllDirectoryUsers(): Promise<IDPDirectoryFetchResult> {
         const directoryUsers: Record<string, IDPDirectoryUser> = {};
         // 0. fetch idp and check that it is valid
@@ -218,44 +315,7 @@ export class AzureDirectorySyncProvider extends IDPAPIProvider {
         ]);
 
         for (const user of userResponse.users) {
-            let email = user.mail ?? user.otherMails?.[0];
-
-            if (!email && user.userPrincipalName) {
-                // uPn is formatted with `#EXT#<something>` at the end, we remove that
-                const extSuffixRegex = /(\#EXT\#.*$)/;
-                const uPnWithoutEXT = user.userPrincipalName.replaceAll(
-                    extSuffixRegex,
-                    ""
-                );
-
-                // split uPn with `_` (Entra `_` replaces `@`)
-                let splitted = uPnWithoutEXT.split("_");
-                if (splitted.length === 2) {
-                    email = splitted.join("@");
-                }
-            }
-
-            // kept without an email rather than dropped: a dropped user would look
-            // like they left the directory and lose their memberships
-            if (!email) {
-                logger.debug(
-                    `Directory sync: Entra user ${user.userPrincipalName} (id: ${user.id}) for IdP ${idpRes.idp.idpId} has no email in \`mail\`, \`otherMails\` or \`userPrincipalName\``
-                );
-            }
-            directoryUsers[user.id] = {
-                email: email ?? null,
-                emailAliases: uniqueLowercase([
-                    email,
-                    user.mail,
-                    ...(user.otherMails ?? []),
-                    user.userPrincipalName
-                ]),
-                externalId: user.id,
-                enabled: user.accountEnabled ?? true,
-                name: user.displayName ?? null,
-                username: email ?? user.userPrincipalName ?? user.id,
-                groups: []
-            };
+            directoryUsers[user.id] = this.#toDirectoryUser(user);
         }
 
         // 3. build the group tree, merging the repeated entries of large groups
