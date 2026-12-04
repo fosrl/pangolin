@@ -1,7 +1,7 @@
 name: pangolin
 services:
   pangolin:
-    image: docker.io/fosrl/pangolin:{{if .IsEnterprise}}ee-{{end}}{{if .IsPostgreSQL}}postgresql-{{end}}{{.PangolinVersion}}
+    image: docker.io/fosrl/pangolin:{{.PangolinVersion}}{{if .IsEnterprise}}-ee{{end}}{{if .IsPostgreSQL}}-postgresql{{end}}
     container_name: pangolin
     restart: unless-stopped
     deploy:
