@@ -1,5 +1,6 @@
 "use client";
 
+import LearnMoreLink from "@app/components/LearnMoreLink";
 import {
     InfoSection,
     InfoSectionContent,
@@ -146,7 +147,8 @@ export default function IdpUserIdentityFields<
                             : t("idpUserIdGoogleDescription")}{" "}
                         {mode === "lookup"
                             ? t("idpUserIdLookupDescription")
-                            : t("idpUserIdNoLookupDescription")}
+                            : t("idpUserIdNoLookupDescription")}{" "}
+                        <LearnMoreLink href="/manage/identity-providers/manual-provisioning#add-a-user" />
                     </p>
                     <FormMessage />
                 </FormItem>

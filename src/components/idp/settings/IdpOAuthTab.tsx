@@ -1,5 +1,6 @@
 "use client";
 
+import LearnMoreLink from "@app/components/LearnMoreLink";
 import IdpIdentifierChangeDialog from "@app/components/IdpIdentifierChangeDialog";
 import IdpSessionRevalidationDescription from "@app/components/IdpSessionRevalidationDescription";
 import { PaidFeaturesAlert } from "@app/components/PaidFeaturesAlert";
@@ -274,7 +275,16 @@ function OAuthSection() {
                     {t("idpConnectionClientTitle")}
                 </SettingsSectionTitle>
                 <SettingsSectionDescription>
-                    {descriptions.section}
+                    {descriptions.section}{" "}
+                    <LearnMoreLink
+                        href={`/manage/identity-providers/${
+                            variant === "google"
+                                ? "google"
+                                : variant === "azure"
+                                  ? "azure"
+                                  : "openid-connect"
+                        }`}
+                    />
                 </SettingsSectionDescription>
             </SettingsSectionHeader>
             <SettingsSectionBody>
@@ -306,7 +316,8 @@ function OAuthSection() {
                                                 {t("idpToken")}
                                             </SettingsSubsectionTitle>
                                             <SettingsSubsectionDescription>
-                                                {t("idpTokenDescription")}
+                                                {t("idpTokenDescription")}{" "}
+                                                <LearnMoreLink href="/manage/identity-providers/openid-connect#token-configuration" />
                                             </SettingsSubsectionDescription>
                                         </SettingsSubsectionHeader>
                                         <SettingsFormGrid>

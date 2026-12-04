@@ -1,5 +1,6 @@
 "use client";
 
+import LearnMoreLink from "@app/components/LearnMoreLink";
 import ApiIntegrationConfigWidget from "@app/components/ApiIntegrationConfigWidget";
 import {
     buildGoogleIDPAPIConfig,
@@ -129,7 +130,10 @@ export default function IdpIntegrationTab() {
                         {t("idpApiIntegration")}
                     </SettingsSectionTitle>
                     <SettingsSectionDescription>
-                        {t("idpApiIntegrationDescription")}
+                        {t("idpApiIntegrationDescription")}{" "}
+                        <LearnMoreLink
+                            href={`/manage/identity-providers/${variant === "azure" ? "azure" : "google"}#set-up-the-api-integration`}
+                        />
                     </SettingsSectionDescription>
                 </SettingsSectionHeader>
                 <SettingsSectionBody>
