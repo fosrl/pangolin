@@ -17,8 +17,7 @@ export const AI_CLIENT_NAMES: Record<AiClientId, string> = {
 
 /** Auth as supplied by callers: the real key isn't fetched yet. */
 export type AiClientAuthInput =
-    | { mode: "keyed"; getKeyText: () => Promise<string> }
-    | { mode: "keyless" };
+    { mode: "keyed"; getKeyText: () => Promise<string> } | { mode: "keyless" };
 
 /** Auth once the real key (if any) has been resolved. */
 export type AiClientAuth = { mode: "keyed"; key: string } | { mode: "keyless" };
@@ -30,6 +29,16 @@ export type AiConfigBlock = {
     displayText: string;
     /** True when the snippet includes example values the user must replace. */
     hasPlaceholders?: boolean;
+};
+
+/**
+ * A model the resource serves, as the launcher reports it. `capabilities` are
+ * those of the model's provider and say which client API reaches the model.
+ */
+export type AiClientModel = {
+    id: string;
+    name: string;
+    capabilities: readonly string[];
 };
 
 export type AiClientPresetId = "default" | "bedrock" | "vertex" | "kimi";
@@ -290,11 +299,61 @@ function buildCodexGuide(
     };
 }
 
+/**
+ * OpenCode providers that point at the gateway, in order of preference. A
+ * model goes to the first one its provider's capabilities can serve.
+ */
+const OPENCODE_GATEWAY_PROVIDERS = [
+    {
+        id: "pangolin",
+        name: "Pangolin AI Gateway",
+        npm: "@ai-sdk/openai-compatible",
+        capability: "openai_chat"
+    },
+    {
+        id: "pangolin-anthropic",
+        name: "Pangolin AI Gateway (Anthropic)",
+        npm: "@ai-sdk/anthropic",
+        capability: "anthropic_messages"
+    }
+] as const;
+
+type OpencodeGatewayProvider = (typeof OPENCODE_GATEWAY_PROVIDERS)[number];
+
+function groupOpencodeModels(
+    models: readonly AiClientModel[]
+): { provider: OpencodeGatewayProvider; models: AiClientModel[] }[] {
+    const groups = OPENCODE_GATEWAY_PROVIDERS.map((provider) => ({
+        provider,
+        models: [] as AiClientModel[]
+    }));
+    for (const model of models) {
+        const group = groups.find((g) =>
+            model.capabilities.includes(g.provider.capability)
+        );
+        if (group && !group.models.some((m) => m.id === model.id)) {
+            group.models.push(model);
+        }
+    }
+    return groups.filter((g) => g.models.length > 0);
+}
+
 function buildOpencodeGuide(
     endpoint: string,
     auth: AiClientAuth,
-    resourceNiceId?: string
+    resourceNiceId?: string,
+    models?: readonly AiClientModel[]
 ): AiClientGuide {
+    const groups = models ? groupOpencodeModels(models) : [];
+    if (groups.length > 0) {
+        return buildOpencodeResourceGuide(
+            endpoint,
+            auth,
+            resourceNiceId,
+            groups
+        );
+    }
+
     const config = block(
         "opencode-config",
         "opencode.json",
@@ -361,6 +420,82 @@ function buildOpencodeGuide(
                 // refuses to start a provider with no key at all ("OpenAI API
                 // key is missing"), so it gets the inert placeholder instead.
                 blocks: [config, authFile, moreProviders]
+            }
+        ]
+    };
+}
+
+/**
+ * OpenCode config for a resource whose models are known: the gateway gets its
+ * own providers listing exactly the models the resource allows, instead of
+ * overriding OpenCode's built-in providers and inheriting their catalogs.
+ */
+function buildOpencodeResourceGuide(
+    endpoint: string,
+    auth: AiClientAuth,
+    resourceNiceId: string | undefined,
+    groups: { provider: OpencodeGatewayProvider; models: AiClientModel[] }[]
+): AiClientGuide {
+    const provider: Record<string, unknown> = {};
+    for (const group of groups) {
+        provider[group.provider.id] = {
+            npm: group.provider.npm,
+            name: group.provider.name,
+            options: { baseURL: `${endpoint}/v1` },
+            models: Object.fromEntries(
+                group.models.map((m) => [m.id, { name: m.name || m.id }])
+            )
+        };
+    }
+
+    const config = block(
+        "opencode-config",
+        "opencode.json",
+        () =>
+            JSON.stringify(
+                { $schema: "https://opencode.ai/config.json", provider },
+                null,
+                4
+            ),
+        auth
+    );
+
+    const authFile = block(
+        "opencode-auth",
+        "auth.json",
+        (key) =>
+            JSON.stringify(
+                Object.fromEntries(
+                    groups.map((g) => [g.provider.id, { type: "api", key }])
+                ),
+                null,
+                4
+            ),
+        auth
+    );
+
+    const modelsNote = block(
+        "opencode-resource-models",
+        "Models",
+        () =>
+            "The providers above list only the models this resource allows. " +
+            "If the resource's models change, copy this configuration again.",
+        auth,
+        "steps"
+    );
+
+    return {
+        id: "opencode",
+        name: AI_CLIENT_NAMES.opencode,
+        cli: buildCli("opencode", auth, resourceNiceId),
+        presets: [
+            {
+                id: "default",
+                label: "Default",
+                relation: "steps",
+                // auth.json is written even for keyless resources: OpenCode
+                // refuses to start a provider with no key at all.
+                blocks: [config, authFile, modelsNote]
             }
         ]
     };
@@ -457,7 +592,8 @@ const GUIDE_BUILDERS: Record<
     (
         endpoint: string,
         auth: AiClientAuth,
-        resourceNiceId?: string
+        resourceNiceId?: string,
+        models?: readonly AiClientModel[]
     ) => AiClientGuide
 > = {
     claude: buildClaudeGuide,
@@ -471,7 +607,12 @@ export function buildAiClientGuide(
     clientId: AiClientId,
     endpoint: string,
     auth: AiClientAuth,
-    resourceNiceId?: string
+    resourceNiceId?: string,
+    /**
+     * The models the resource allows, when known. Clients whose config can
+     * list models (OpenCode) then offer exactly these.
+     */
+    models?: readonly AiClientModel[]
 ): AiClientGuide {
-    return GUIDE_BUILDERS[clientId](endpoint, auth, resourceNiceId);
+    return GUIDE_BUILDERS[clientId](endpoint, auth, resourceNiceId, models);
 }
