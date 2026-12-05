@@ -577,8 +577,8 @@ func collectUserInput() Config {
 }
 
 func createConfigFiles(config Config) error {
-	if err := os.MkdirAll("config", 0755); err != nil {
-		return fmt.Errorf("failed to create config directory: %v", err)
+	if err := ensurePrivateConfigDir("config"); err != nil {
+		return fmt.Errorf("failed to create or protect config directory: %v", err)
 	}
 	if err := os.MkdirAll("config/letsencrypt", 0755); err != nil {
 		return fmt.Errorf("failed to create letsencrypt directory: %v", err)
