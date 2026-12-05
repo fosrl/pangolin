@@ -2045,6 +2045,11 @@ export const aiProviders = sqliteTable(
             .notNull()
             .default("url"),
         capabilities: text("capabilities").notNull().default("[]"),
+        // Ask the provider's own /v1/models for its model list. Only useful
+        // for providers with no catalog of their own (custom endpoints).
+        discoverModels: integer("discoverModels", { mode: "boolean" })
+            .notNull()
+            .default(false),
         headers: text("headers"), // JSON array of { name, value }
         skipTlsVerification: integer("skipTlsVerification", { mode: "boolean" })
             .notNull()
