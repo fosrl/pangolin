@@ -76,9 +76,15 @@ export class OktaDirectorySyncProvider extends IDPAPIProvider {
         return runApiIntegrationTest({
             getToken: () =>
                 this.#getToken(this.idp, this.#getAPIConfig(this.idp)),
-            readUsers: async (token) => undefined,
-            readGroups: async (token) => undefined,
-            readUserGroups: async (token, userId) => undefined
+            readUsers: async (token) => {
+                throw new Error("Not implemented yet");
+            },
+            readGroups: async (token) => {
+                throw new Error("Not implemented yet");
+            },
+            readUserGroups: async (token, userId) => {
+                throw new Error("Not implemented yet");
+            }
         });
     }
 
