@@ -61,7 +61,17 @@ import {
     roles,
     resourceAccessToken
 } from "@server/db";
-import { eq, and, inArray, isNotNull, isNull, ne, or, sql } from "drizzle-orm";
+import {
+    eq,
+    and,
+    gt,
+    inArray,
+    isNotNull,
+    isNull,
+    ne,
+    or,
+    sql
+} from "drizzle-orm";
 import { resourceHostCondition } from "@server/db/queries/verifySessionQueries";
 import { pickResourceForHost } from "@server/lib/traefik/rule";
 import { alias } from "@server/db";
@@ -505,6 +515,13 @@ hybridRouter.get(
                         eq(certificates.status, "valid"),
                         isNotNull(certificates.certFile),
                         isNotNull(certificates.keyFile),
+                        or(
+                            isNull(certificates.expiresAt),
+                            gt(
+                                certificates.expiresAt,
+                                Math.floor(Date.now() / 1000)
+                            )
+                        ),
                         inArray(certificates.domain, candidateDomains)
                     )
                 );
