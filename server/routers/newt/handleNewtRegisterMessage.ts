@@ -14,6 +14,7 @@ import { getUniqueSubnetForExitNode } from "@server/lib/exitNodes";
 import { fetchContainers } from "./dockerSocket";
 import { buildTargetConfigurationForNewtClient } from "./buildConfiguration";
 import { canCompress } from "@server/lib/clientVersionChecks";
+import { getNewtVersionUpdate } from "@server/lib/agentVersions";
 import { NewtErrorCodes, sendNewtError } from "./error";
 import { formatEndpoint } from "@server/lib/ip";
 
@@ -44,6 +45,23 @@ export const handleNewtRegisterMessage: MessageHandler = async (context) => {
         backwardsCompatible,
         chainId
     } = message.data;
+
+    // Record the reported version before any early return: newt sends it on
+    // the backwards compatible register too, and the full register can stop
+    // early (no exit node, no subnet), which left the dashboard showing the
+    // version from an older connection.
+    const versionUpdate = getNewtVersionUpdate(newt, {
+        newtVersion,
+        agent,
+        agentVersion
+    });
+    if (versionUpdate) {
+        await db
+            .update(newts)
+            .set(versionUpdate)
+            .where(eq(newts.newtId, newt.newtId));
+    }
+
     if (!publicKey) {
         logger.warn("Public key not provided");
         return;
@@ -178,25 +196,6 @@ export const handleNewtRegisterMessage: MessageHandler = async (context) => {
         });
     } catch (error) {
         logger.error(`Failed to add peer to exit node: ${error}`);
-    }
-
-    if (
-        newtVersion !== newt.version ||
-        agent !== newt.agent ||
-        agentVersion !== newt.agentVersion
-    ) {
-        // update the newt version in the database
-        await db
-            .update(newts)
-            .set({
-                version: newtVersion as string,
-                agent: agent,
-                agentVersion:
-                    !agentVersion && agent == "newt"
-                        ? newtVersion
-                        : agentVersion
-            })
-            .where(eq(newts.newtId, newt.newtId));
     }
 
     let remoteExitNodeId: string | undefined;

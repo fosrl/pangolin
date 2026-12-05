@@ -20,6 +20,7 @@ import { OlmErrorCodes, sendOlmError } from "./error";
 import { handleFingerprintInsertion } from "./fingerprintingUtils";
 import { build } from "@server/build";
 import { canCompress } from "@server/lib/clientVersionChecks";
+import { getOlmVersionUpdate } from "@server/lib/agentVersions";
 import cache from "#dynamic/lib/cache"; // not using regional here because we need this in the register message handler before we know where the client is
 import { waitForClientRebuildIdle } from "@server/lib/rebuildClientAssociations";
 import {
@@ -71,6 +72,21 @@ export const handleOlmRegisterMessage: MessageHandler = async (context) => {
     // Olms that predate the flag never send it, so they keep JIT mode.
     const jitModeDisabled = disableJit === true;
 
+    // Record the reported version before any early return: olm sends it on
+    // the backwards compatible register too, so the dashboard shows the
+    // version of the client that is connected now.
+    const versionUpdate = getOlmVersionUpdate(olm, {
+        olmVersion,
+        olmAgent,
+        agentVersion
+    });
+    if (versionUpdate) {
+        await db
+            .update(olms)
+            .set(versionUpdate)
+            .where(eq(olms.olmId, olm.olmId));
+    }
+
     if (backwardsCompatible) {
         logger.debug(
             "[handleOlmRegisterMessage] Backwards compatible mode detected - not sending connect message and waiting for ping response."
@@ -99,26 +115,10 @@ export const handleOlmRegisterMessage: MessageHandler = async (context) => {
         await handleFingerprintInsertion(olm, fingerprint, postures);
     }
 
-    // Olm clients that predate agentVersion report the version of the app
-    // embedding olm (Pangolin Windows, the CLI, ...) in olmVersion, so it
-    // doubles as the agent version. Newer clients report the olm library
-    // version in olmVersion and the app version in agentVersion.
-    const reportedAgentVersion =
-        agentVersion === undefined ? olmVersion : agentVersion;
-
-    if (
-        (olmVersion && olm.version !== olmVersion) ||
-        (olmAgent && olm.agent !== olmAgent) ||
-        (reportedAgentVersion && olm.agentVersion !== reportedAgentVersion) ||
-        olm.jitModeDisabled !== jitModeDisabled ||
-        olm.archived
-    ) {
+    if (olm.jitModeDisabled !== jitModeDisabled || olm.archived) {
         await db
             .update(olms)
             .set({
-                version: olmVersion,
-                agent: olmAgent,
-                agentVersion: reportedAgentVersion,
                 jitModeDisabled,
                 archived: false
             })
