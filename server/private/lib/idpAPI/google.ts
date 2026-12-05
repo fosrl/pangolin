@@ -11,36 +11,32 @@
  * This file is not licensed under the AGPLv3.
  */
 
-import { IDPAPIProvider } from "./types";
 import { readOrThrow, runApiIntegrationTest } from "./testConnection";
 import type {
+    IDPAPIProviderIdp,
     IdpApiTestResult,
-    DirectoryFetchContext,
     IDPDirectoryFetchResult,
     IDPDirectoryUser,
     IDPGroup
 } from "./types";
-import type { IDPAPIProviderIdp } from "./types";
+import { IDPAPIProvider } from "./types";
 
-import { createSign } from "node:crypto";
-import logger from "@server/logger";
-import { decryptIDPAPIConfig } from "./config";
-import z from "zod";
+import { b64url } from "@app/lib/b64url";
 import {
     googleIDPAPIConfigSchema,
     type GoogleIDPAPIConfig
 } from "@app/lib/idpApiConfig";
+import logger from "@server/logger";
+import { createSign } from "node:crypto";
+import z from "zod";
 import { fromError } from "zod-validation-error";
+import { decryptIDPAPIConfig } from "./config";
 
 const SCOPES = [
     "https://www.googleapis.com/auth/admin.directory.user.readonly",
     "https://www.googleapis.com/auth/admin.directory.group.readonly",
     "https://www.googleapis.com/auth/admin.directory.group.member.readonly"
 ].join(" ");
-
-function b64url(input: string | Buffer) {
-    return Buffer.from(input).toString("base64url");
-}
 
 const tokenBodySchema = z.object({
     expires_in: z.int(),
