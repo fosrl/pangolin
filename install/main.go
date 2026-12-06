@@ -639,11 +639,17 @@ func createConfigFiles(config Config) error {
 			return fmt.Errorf("failed to create parent directory for %s: %v", path, err)
 		}
 
-		// Create output file. config.yml holds server.secret and any
-		// SMTP/database credentials (privateConfig.yml the Redis password), so keep
-		// them owner-only.
-		mode := os.FileMode(0644)
-		if path == "config/config.yml" || path == "config/privateConfig.yml" {
+		// Create output file. The secret files hold server.secret, the SMTP,
+		// database and Redis credentials and the Traefik config token, and
+		// dynamic_config.yml gets the CrowdSec bouncer key if CrowdSec is added
+		// later, so keep them owner-only. Other files keep os.Create's default
+		// mode, so the umask still applies to them.
+		secret := path == "config/config.yml" ||
+			path == "config/privateConfig.yml" ||
+			path == "config/traefik/traefik_config.yml" ||
+			path == "config/traefik/dynamic_config.yml"
+		mode := os.FileMode(0666)
+		if secret {
 			mode = 0600
 		}
 		outFile, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, mode)
@@ -651,9 +657,11 @@ func createConfigFiles(config Config) error {
 			return fmt.Errorf("failed to create %s: %v", path, err)
 		}
 		// OpenFile does not change the mode of a file that already exists.
-		if err := outFile.Chmod(mode); err != nil {
-			outFile.Close()
-			return fmt.Errorf("failed to set permissions on %s: %v", path, err)
+		if secret {
+			if err := outFile.Chmod(mode); err != nil {
+				outFile.Close()
+				return fmt.Errorf("failed to set permissions on %s: %v", path, err)
+			}
 		}
 		defer func() {
 			if cerr := outFile.Close(); cerr != nil && err == nil {
