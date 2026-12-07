@@ -1,3 +1,4 @@
+import { isSafeRegex } from "@server/lib/safeRegex";
 import logger from "@server/logger";
 import config from "@server/lib/config";
 import { applyMtlsConfig } from "@server/lib/traefik/mtls";
@@ -104,15 +105,15 @@ export function buildRedirectConfig(params: {
             config_output.http.routers = {};
         }
 
-        if (redirect.matchPath && redirect.pathMatchType === "regex") {
-            try {
-                new RegExp(redirect.matchPath);
-            } catch {
-                logger.debug(
-                    `Invalid regex pattern in redirect ${redirect.redirectId} match path: ${redirect.matchPath}`
-                );
-                continue;
-            }
+        if (
+            redirect.matchPath &&
+            redirect.pathMatchType === "regex" &&
+            !isSafeRegex(redirect.matchPath)
+        ) {
+            logger.debug(
+                `Invalid regex pattern in redirect ${redirect.redirectId} match path: ${redirect.matchPath}`
+            );
+            continue;
         }
 
         const rule = appendPathMatch(
