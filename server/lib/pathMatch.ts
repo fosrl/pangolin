@@ -3,7 +3,7 @@
 // only ever backtracks to the most recent `*`, so it runs in
 // O(pattern * text) worst case. Compiling to a `.*` regex instead
 // backtracks catastrophically on patterns like `*a*a*a*a*b`.
-function matchSegmentGlob(pattern: string, text: string): boolean {
+export function matchSegmentGlob(pattern: string, text: string): boolean {
     let p = 0;
     let t = 0;
     let starP = -1;

@@ -1660,7 +1660,10 @@ export const olms = pgTable(
             // optionally tied to a user and in this case delete when the user deletes
             onDelete: "cascade"
         }),
-        archived: boolean("archived").notNull().default(false)
+        archived: boolean("archived").notNull().default(false),
+        // set from the olm's register message: the client asked for every
+        // site at connect time instead of JIT mode
+        jitModeDisabled: boolean("jitModeDisabled").notNull().default(false)
     },
     (t) => [
         index("idx_olms_clientid").on(t.clientId),

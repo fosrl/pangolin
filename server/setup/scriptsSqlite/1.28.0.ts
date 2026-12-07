@@ -272,6 +272,9 @@ export default async function migration() {
             db.prepare(
                 `CREATE UNIQUE INDEX 'idx_userOrgs_userId_orgId' ON 'userOrgs' ('userId','orgId');`
             ).run();
+            db.prepare(
+                `ALTER TABLE 'olms' ADD 'jitModeDisabled' integer DEFAULT false NOT NULL;`
+            ).run();
         })();
 
         console.log("Migrated database");

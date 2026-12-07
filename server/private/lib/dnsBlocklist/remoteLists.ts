@@ -37,6 +37,12 @@ import {
     type DnsListType
 } from "@server/routers/dnsBlocking/types";
 import { getRoleIdsUsingList } from "#private/routers/dnsBlocking/util";
+import {
+    domainLimitError,
+    getOrgListUsage,
+    OrgListsBusyError,
+    withOrgListsLock
+} from "#private/lib/dnsBlocklist/orgLimits";
 
 const REFRESH_INTERVAL_SECONDS = 24 * 60 * 60;
 // After a failed fetch, try again sooner than a day.
@@ -291,6 +297,18 @@ export async function refreshRemoteList(
             return { outcome: "unchanged" };
         }
 
+        // Keeps the domains from the last good fetch.
+        const fail = async (message: string) => {
+            await db
+                .update(dnsBlockLists)
+                .set({ lastFetchedAt: now, lastFetchError: message })
+                .where(eq(dnsBlockLists.dnsBlockListId, listId));
+            logger.warn(
+                `Failed to refresh DNS list ${listId} from ${list.sourceUrl}: ${message}`
+            );
+            return { outcome: "failed" as const, error: message };
+        };
+
         let parsed: ParsedRemoteList | null = null;
         let etag = list.etag;
         try {
@@ -308,42 +326,64 @@ export async function refreshRemoteList(
                 etag = result.etag;
             }
         } catch (error: any) {
-            const message = String(error?.message ?? error).slice(0, 1000);
-            await db
-                .update(dnsBlockLists)
-                .set({ lastFetchedAt: now, lastFetchError: message })
-                .where(eq(dnsBlockLists.dnsBlockListId, listId));
-            logger.warn(
-                `Failed to refresh DNS list ${listId} from ${list.sourceUrl}: ${message}`
-            );
-            return { outcome: "failed", error: message };
+            return fail(String(error?.message ?? error).slice(0, 1000));
         }
 
-        const changed = parsed !== null && parsed.domains !== list.domains;
-        await db
-            .update(dnsBlockLists)
-            .set({
-                lastFetchedAt: now,
-                lastFetchError: null,
-                etag,
-                ...(parsed
-                    ? {
-                          domains: parsed.domains,
-                          domainCount: parsed.count,
-                          skippedLines: parsed.skippedLines
-                      }
-                    : {}),
-                // updatedAt is part of the list's cache key, so only move it
-                // when the domains did.
-                ...(changed ? { updatedAt: now } : {})
-            })
-            .where(eq(dnsBlockLists.dnsBlockListId, listId));
+        const fetched = parsed;
+        const changed = fetched !== null && fetched.domains !== list.domains;
+        // Returns why the fetched domains can't be stored, or null once they
+        // are.
+        const store = async (): Promise<string | null> => {
+            if (fetched) {
+                const others = await getOrgListUsage(list.orgId, listId);
+                const limitError = domainLimitError(
+                    others.domains,
+                    list.domainCount,
+                    fetched.count
+                );
+                if (limitError) return limitError;
+            }
+            await db
+                .update(dnsBlockLists)
+                .set({
+                    lastFetchedAt: now,
+                    lastFetchError: null,
+                    etag,
+                    ...(fetched
+                        ? {
+                              domains: fetched.domains,
+                              domainCount: fetched.count,
+                              skippedLines: fetched.skippedLines
+                          }
+                        : {}),
+                    // updatedAt is part of the list's cache key, so only move
+                    // it when the domains did.
+                    ...(changed ? { updatedAt: now } : {})
+                })
+                .where(eq(dnsBlockLists.dnsBlockListId, listId));
+            return null;
+        };
+
+        let limitError: string | null;
+        try {
+            // Only a list that may grow needs the org's limits checked.
+            limitError = fetched
+                ? await withOrgListsLock(list.orgId, store)
+                : await store();
+        } catch (error) {
+            if (!(error instanceof OrgListsBusyError)) throw error;
+            // Not recorded on the list: lastFetchedAt stays, so the next
+            // check (within CHECK_INTERVAL_MS) tries again.
+            logger.warn(`DNS list ${listId} not refreshed: ${error.message}`);
+            return { outcome: "failed", error: error.message };
+        }
+        if (limitError) return fail(limitError);
 
         if (changed) {
             const roleIds = await getRoleIdsUsingList(listId);
             await pushBlocklistForRoles(list.orgId, roleIds);
             logger.info(
-                `Refreshed DNS list ${listId}: ${parsed!.count} domains`
+                `Refreshed DNS list ${listId}: ${fetched!.count} domains`
             );
             return { outcome: "updated" };
         }
