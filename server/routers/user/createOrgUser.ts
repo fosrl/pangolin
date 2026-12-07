@@ -22,6 +22,7 @@ import { assignUserToOrg } from "@server/lib/userOrg";
 import { isLicensedOrSubscribed } from "#dynamic/lib/isLicencedOrSubscribed";
 import { isOrgRebuildRateLimited } from "@server/lib/rebuildClientAssociations";
 import { idpExistsForOrg } from "@server/lib/idp/idpExistsForOrg";
+import { resolveDirectoryUserByEmail } from "#dynamic/lib/idp/resolveDirectoryUserByEmail";
 
 const paramsSchema = z.strictObject({
     orgId: z.string().nonempty()
@@ -30,7 +31,10 @@ const paramsSchema = z.strictObject({
 const bodySchema = z
     .strictObject({
         email: z.string().email().toLowerCase().optional(),
-        username: z.string().nonempty().toLowerCase(),
+        username: z.string().nonempty().toLowerCase().optional().openapi({
+            description:
+                "The user's identifier at the identity provider (the value at its identifier path, e.g. the permanent user ID for Google and Azure). Can be omitted for an OIDC user when the identity provider's API integration is on: the user is then looked up in the directory by email."
+        }),
         name: z.string().optional(),
         type: z.enum(["internal", "oidc"]).optional(),
         idpId: z.number().optional(),
@@ -41,6 +45,10 @@ const bodySchema = z
         (d) => (d.roleIds != null && d.roleIds.length > 0) || d.roleId != null,
         { message: "roleIds or roleId is required", path: ["roleIds"] }
     )
+    .refine((d) => d.username != null || d.email != null, {
+        message: "username or email is required",
+        path: ["username"]
+    })
     .transform((data) => ({
         email: data.email,
         username: data.username,
@@ -118,9 +126,9 @@ export async function createOrgUser(
 
         const { orgId } = parsedParams.data;
         const {
-            username,
-            email,
-            name,
+            username: requestedUsername,
+            email: requestedEmail,
+            name: requestedName,
             type,
             idpId,
             roleIds: uniqueRoleIds
@@ -293,6 +301,30 @@ export async function createOrgUser(
                         "This identity provider doesn't allow adding users manually"
                     )
                 );
+            }
+
+            let username = requestedUsername;
+            let email = requestedEmail;
+            let name = requestedName;
+            if (!username) {
+                // no identifier given: find it in the directory by email
+                const resolved = await resolveDirectoryUserByEmail(
+                    idpRes,
+                    orgId,
+                    requestedEmail!
+                );
+                if (!resolved.success) {
+                    const status =
+                        resolved.reason === "notFound"
+                            ? HttpCode.NOT_FOUND
+                            : resolved.reason === "failed"
+                              ? HttpCode.BAD_GATEWAY
+                              : HttpCode.BAD_REQUEST;
+                    return next(createHttpError(status, resolved.error));
+                }
+                username = resolved.user.username;
+                email = resolved.user.email?.toLowerCase() ?? email;
+                name = name || resolved.user.name || undefined;
             }
 
             let userIdForClients: string | undefined;

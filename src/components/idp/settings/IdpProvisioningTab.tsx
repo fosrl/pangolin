@@ -1,5 +1,6 @@
 "use client";
 
+import LearnMoreLink from "@app/components/LearnMoreLink";
 import { useIdpApiIntegrationPaywalled } from "@app/components/idp/IdpPaywall";
 
 import IdpLinkedMappingsFields from "@app/components/IdpLinkedMappingsFields";
@@ -397,7 +398,8 @@ function OrgProvisioning({ orgId }: { orgId: string }) {
                         {t("idpUserProvisioning")}
                     </SettingsSectionTitle>
                     <SettingsSectionDescription>
-                        {t("idpUserProvisioningDescription")}
+                        {t("idpUserProvisioningDescription")}{" "}
+                        <LearnMoreLink href="/manage/identity-providers/add-an-idp#how-users-get-into-an-organization" />
                     </SettingsSectionDescription>
                 </SettingsSectionHeader>
                 <SettingsSectionBody>
@@ -566,7 +568,8 @@ function GlobalProvisioning() {
                         {t("idpUserProvisioning")}
                     </SettingsSectionTitle>
                     <SettingsSectionDescription>
-                        {t("idpUserProvisioningDescription")}
+                        {t("idpUserProvisioningDescription")}{" "}
+                        <LearnMoreLink href="/manage/identity-providers/add-an-idp#how-users-get-into-an-organization" />
                     </SettingsSectionDescription>
                 </SettingsSectionHeader>
                 <SettingsSectionBody>

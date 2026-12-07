@@ -28,6 +28,13 @@ import {
     loadRemoteList,
     refreshRemoteList
 } from "#private/lib/dnsBlocklist/remoteLists";
+import {
+    domainLimitError,
+    getOrgListUsage,
+    listCountLimitError,
+    OrgListsBusyError,
+    withOrgListsLock
+} from "#private/lib/dnsBlocklist/orgLimits";
 import { getRoleIdsUsingList } from "./util";
 import {
     DNS_BLOCK_LIST_MAX_DOMAINS,
@@ -155,6 +162,32 @@ async function findList(
 
 function badRequest(error: z.ZodError) {
     return createHttpError(HttpCode.BAD_REQUEST, fromError(error).toString());
+}
+
+/**
+ * Runs a write that adds domains to the org's lists under the org's DNS list
+ * lock. fn returns an error message when a limit stops it.
+ */
+async function writeWithinOrgLimits<T>(
+    orgId: string,
+    fn: () => Promise<{ error: string } | { value: T }>
+): Promise<{ error: createHttpError.HttpError } | { value: T }> {
+    try {
+        const result = await withOrgListsLock(orgId, fn);
+        if ("error" in result) {
+            return {
+                error: createHttpError(HttpCode.BAD_REQUEST, result.error)
+            };
+        }
+        return result;
+    } catch (error) {
+        if (error instanceof OrgListsBusyError) {
+            return {
+                error: createHttpError(HttpCode.CONFLICT, error.message)
+            };
+        }
+        throw error;
+    }
 }
 
 registry.registerPath({
@@ -290,6 +323,13 @@ export async function createDnsBlockList(
         const listType: DnsListType = parsedBody.data.listType ?? "block";
         const now = Math.floor(Date.now() / 1000);
 
+        // Checked again before the insert; this just avoids a download that
+        // can't be saved.
+        const countError = listCountLimitError(await getOrgListUsage(orgId));
+        if (countError) {
+            return next(createHttpError(HttpCode.BAD_REQUEST, countError));
+        }
+
         let content: {
             domains: string;
             domainCount: number;
@@ -336,19 +376,35 @@ export async function createDnsBlockList(
             };
         }
 
-        const [list] = await db
-            .insert(dnsBlockLists)
-            .values({
-                orgId,
-                name,
-                description: description ?? null,
-                listType,
-                showBlockPage:
-                    listType === "allow" ? false : (showBlockPage ?? false),
-                ...content,
-                updatedAt: now
-            })
-            .returning();
+        const inserted = await writeWithinOrgLimits<DnsBlockList>(
+            orgId,
+            async () => {
+                const usage = await getOrgListUsage(orgId);
+                const limitError =
+                    listCountLimitError(usage) ??
+                    domainLimitError(usage.domains, 0, content.domainCount);
+                if (limitError) return { error: limitError };
+
+                const [row] = await db
+                    .insert(dnsBlockLists)
+                    .values({
+                        orgId,
+                        name,
+                        description: description ?? null,
+                        listType,
+                        showBlockPage:
+                            listType === "allow"
+                                ? false
+                                : (showBlockPage ?? false),
+                        ...content,
+                        updatedAt: now
+                    })
+                    .returning();
+                return { value: row };
+            }
+        );
+        if ("error" in inserted) return next(inserted.error);
+        const list = inserted.value;
 
         // No role can reference a new list yet, so there is nothing to push.
 
@@ -478,16 +534,38 @@ export async function updateDnsBlockList(
                 changes.showBlockPage !== existing.showBlockPage);
         if (devicesAffected) changes.updatedAt = now;
 
-        const [list] = await db
-            .update(dnsBlockLists)
-            .set(changes)
-            .where(
-                and(
-                    eq(dnsBlockLists.dnsBlockListId, listId),
-                    eq(dnsBlockLists.orgId, orgId)
+        const update = async () => {
+            const [row] = await db
+                .update(dnsBlockLists)
+                .set(changes)
+                .where(
+                    and(
+                        eq(dnsBlockLists.dnsBlockListId, listId),
+                        eq(dnsBlockLists.orgId, orgId)
+                    )
                 )
-            )
-            .returning();
+                .returning();
+            return row as DnsBlockList | undefined;
+        };
+
+        let list: DnsBlockList | undefined;
+        const newCount = changes.domainCount;
+        if (newCount !== undefined && newCount > existing.domainCount) {
+            const updated = await writeWithinOrgLimits(orgId, async () => {
+                const others = await getOrgListUsage(orgId, listId);
+                const limitError = domainLimitError(
+                    others.domains,
+                    existing.domainCount,
+                    newCount
+                );
+                if (limitError) return { error: limitError };
+                return { value: await update() };
+            });
+            if ("error" in updated) return next(updated.error);
+            list = updated.value;
+        } else {
+            list = await update();
+        }
         if (!list) {
             return next(
                 createHttpError(HttpCode.NOT_FOUND, "DNS list not found")

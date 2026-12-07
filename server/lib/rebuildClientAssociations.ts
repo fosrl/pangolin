@@ -41,6 +41,7 @@ import {
     generateAliasConfig,
     generateRemoteSubnets,
     generateRemoteSubnetsToRemove,
+    formatEndpoint,
     generateSubnetProxyTargetV2,
     parseEndpoint
 } from "@server/lib/ip";
@@ -913,7 +914,11 @@ async function handleMessagesForSiteClients(
     const olmRows =
         clientIdsToProcess.length > 0
             ? await trx
-                  .select({ olmId: olms.olmId, clientId: olms.clientId })
+                  .select({
+                      olmId: olms.olmId,
+                      clientId: olms.clientId,
+                      jitModeDisabled: olms.jitModeDisabled
+                  })
                   .from(olms)
                   .where(inArray(olms.clientId, clientIdsToProcess))
             : [];
@@ -921,6 +926,12 @@ async function handleMessagesForSiteClients(
         olmRows
             .filter((r) => r.clientId !== null)
             .map((r) => [r.clientId as number, r.olmId])
+    );
+    // clients whose olm asked for every site instead of JIT mode
+    const jitDisabledClientIds = new Set<number>(
+        olmRows
+            .filter((r) => r.clientId !== null && r.jitModeDisabled)
+            .map((r) => r.clientId as number)
     );
 
     // Batch-fetch the orgs for all clients we need to process so we don't
@@ -985,7 +996,10 @@ async function handleMessagesForSiteClients(
                 continue;
             }
 
-            if (clientSiteCounts[client.clientId] > org.settingsJitModeLimit) {
+            if (
+                clientSiteCounts[client.clientId] > org.settingsJitModeLimit &&
+                !jitDisabledClientIds.has(client.clientId)
+            ) {
                 // skip adding the peer if we have more than 250 sites because we are in jit mode anyway
                 logger.info(
                     `rebuildClientAssociations: Client ${client.clientId} has ${clientSiteCounts[client.clientId]} sites so skipping adding peer to newt and olm because it is likely in jit mode`
@@ -1314,11 +1328,14 @@ async function syncClientExitNodeConnections(
                     type: "olm/wg/exitnode/connect",
                     data: {
                         connect: true,
-                        endpoint: `${exitNode.endpoint}:${exitNode.listenPort}`,
+                        endpoint: formatEndpoint(
+                            exitNode.endpoint,
+                            exitNode.listenPort
+                        ),
                         relayPort: exitNode.relayPort,
                         publicKey: exitNode.publicKey,
                         serverIP: exitNode.address.split("/")[0],
-                        tunnelIP: client.exitNodeSubnet.split("/")[0],
+                        tunnelIP: `${client.exitNodeSubnet.split("/")[0]}/${exitNode.address.split("/")[1]}`,
                         aliases:
                             exitNodeAliasesByClientId.get(client.clientId) ?? []
                     }
@@ -2509,7 +2526,7 @@ async function handleMessagesForClientSites(
 ): Promise<void> {
     // Get the olm for this client
     const [olm] = await trx
-        .select({ olmId: olms.olmId })
+        .select({ olmId: olms.olmId, jitModeDisabled: olms.jitModeDisabled })
         .from(olms)
         .where(eq(olms.clientId, client.clientId))
         .limit(1);
@@ -2649,7 +2666,10 @@ async function handleMessagesForClientSites(
                 continue;
             }
 
-            if (totalSitesOnClient > org.settingsJitModeLimit) {
+            if (
+                totalSitesOnClient > org.settingsJitModeLimit &&
+                !olm.jitModeDisabled
+            ) {
                 // skip adding the site if we have more than 250 because we are in jit mode anyway
                 logger.info(
                     `rebuildClientAssociations: Client ${client.clientId} has ${totalSitesOnClient} sites so skipping adding peer to newt and olm because it is likely in jit mode`
@@ -3149,92 +3169,143 @@ export async function verifyClientAssociationsCache(
     };
 }
 
-// cleanupSiteAssociations efficiently removes all client associations for a
-// site that is being deleted. Instead of calling
-// rebuildClientAssociationsFromSiteResource once per site resource (which is
-// O(resources) in DB round-trips and message fan-out), this function performs
-// a single bulk lookup of affected clients and site resources, deletes all
-// cache rows at once, and fires all peer/proxy removal messages in parallel.
+export type SiteAssociationCleanup = {
+    siteId: number;
+    sitePublicKey: string | null;
+    clients: {
+        clientId: number;
+        pubKey: string | null;
+        subnet: string | null;
+    }[];
+};
+
+// Number of clients whose relay destinations are recomputed at once when
+// cleaning up after a deleted site. Each recompute loads every site the client
+// is associated with, which can be thousands of rows in large orgs.
+const SITE_CLEANUP_CLIENT_CONCURRENCY = 10;
+
+// cleanupSiteAssociations removes all client associations for a site that is
+// being deleted. It only touches the database: it looks up the affected
+// clients and bulk-deletes the site's cache rows inside the caller's
+// transaction, then returns what the caller must pass to
+// runSiteAssociationCleanupSideEffects once that transaction has committed.
+//
+// The messaging is kept out of the transaction because it scales with the
+// org: every affected client's relay destinations are recomputed from all of
+// its sites and pushed to the exit nodes. In an org with thousands of sites
+// that took long enough to time out the delete request.
 //
 // The caller is responsible for deleting the site row itself (and for sending
 // the newt/wg/terminate signal to the newt process).
 export async function cleanupSiteAssociations(
     site: Site,
     trx: Transaction | typeof db = db
-): Promise<void> {
+): Promise<SiteAssociationCleanup> {
     const siteId = site.siteId;
 
     logger.debug(`cleanupSiteAssociations: START siteId=${siteId}`);
 
-    // 1. Find every client currently cached against this site.
-    const cachedSiteClientRows = await trx
-        .select({ clientId: clientSitesAssociationsCache.clientId })
+    // Find every client currently cached against this site, with the details
+    // needed for the WireGuard and relay updates.
+    const affectedClients = await trx
+        .select({
+            clientId: clients.clientId,
+            pubKey: clients.pubKey,
+            subnet: clients.subnet
+        })
         .from(clientSitesAssociationsCache)
+        .innerJoin(
+            clients,
+            eq(clients.clientId, clientSitesAssociationsCache.clientId)
+        )
         .where(eq(clientSitesAssociationsCache.siteId, siteId));
 
-    const cachedClientIds = cachedSiteClientRows.map((r) => r.clientId);
-
-    // 2. Load full client details (needed for WireGuard public-key references).
-    const allClients =
-        cachedClientIds.length > 0
-            ? await trx
-                  .select({
-                      clientId: clients.clientId,
-                      pubKey: clients.pubKey,
-                      subnet: clients.subnet,
-                      orgId: clients.orgId
-                  })
-                  .from(clients)
-                  .where(inArray(clients.clientId, cachedClientIds))
-            : [];
-
-    // 6. Bulk-delete all cache entries for this site.  Do this before sending
-    //    destination-update messages so updateClientSiteDestinations computes
-    //    the correct (post-deletion) set of destinations.
     await trx
         .delete(clientSitesAssociationsCache)
         .where(eq(clientSitesAssociationsCache.siteId, siteId));
 
     logger.debug(
-        `cleanupSiteAssociations: siteId=${siteId} cache cleared. clients=${allClients.length}`
+        `cleanupSiteAssociations: siteId=${siteId} cache cleared. clients=${affectedClients.length}`
     );
 
-    // 7. Fire all removal messages in parallel.
-    const jobs: Promise<any>[] = [];
+    return {
+        siteId,
+        sitePublicKey: site.publicKey,
+        clients: affectedClients
+    };
+}
+
+// runSiteAssociationCleanupSideEffects tells the affected olms to drop the
+// deleted sites' peers and pushes each affected client's new relay
+// destinations to the exit nodes. Call it after the transaction that ran
+// cleanupSiteAssociations has committed, so the recomputed destinations no
+// longer include the deleted sites. It accepts several cleanups so that
+// deleting many sites at once recomputes each client only once.
+//
+// It never throws: failures are logged, so callers can fire and forget.
+export async function runSiteAssociationCleanupSideEffects(
+    cleanups: SiteAssociationCleanup[]
+): Promise<void> {
     const olmPeerDeletes: {
         clientId: number;
         siteId: number;
         publicKey: string;
     }[] = [];
+    const clientsToUpdate = new Map<
+        number,
+        SiteAssociationCleanup["clients"][number]
+    >();
 
-    for (const client of allClients) {
-        // Tell each olm to drop the site's WireGuard peer.
-        if (site.publicKey) {
-            olmPeerDeletes.push({
-                clientId: client.clientId,
-                siteId,
-                publicKey: site.publicKey
-            });
-        }
-
-        // Recompute and push updated relay destinations (now excluding this site).
-        if (client.pubKey && client.subnet) {
-            jobs.push(updateClientSiteDestinations(client, trx));
+    for (const cleanup of cleanups) {
+        for (const client of cleanup.clients) {
+            if (cleanup.sitePublicKey) {
+                olmPeerDeletes.push({
+                    clientId: client.clientId,
+                    siteId: cleanup.siteId,
+                    publicKey: cleanup.sitePublicKey
+                });
+            }
+            if (client.pubKey && client.subnet) {
+                clientsToUpdate.set(client.clientId, client);
+            }
         }
     }
 
-    if (olmPeerDeletes.length > 0) {
-        jobs.push(olmDeletePeersBatch(olmPeerDeletes));
-    }
+    const siteIds = cleanups.map((c) => c.siteId).join(",");
 
-    await Promise.all(jobs).catch((error) => {
-        logger.error(
-            `cleanupSiteAssociations: error sending cleanup messages for siteId=${siteId}:`,
-            error
-        );
-    });
+    const olmJob =
+        olmPeerDeletes.length > 0
+            ? olmDeletePeersBatch(olmPeerDeletes).catch((error) => {
+                  logger.error(
+                      `runSiteAssociationCleanupSideEffects: error removing olm peers for sites ${siteIds}:`,
+                      error
+                  );
+              })
+            : Promise.resolve();
 
-    logger.debug(`cleanupSiteAssociations: DONE siteId=${siteId}`);
+    const queue = Array.from(clientsToUpdate.values());
+    const workers = Array.from(
+        { length: Math.min(SITE_CLEANUP_CLIENT_CONCURRENCY, queue.length) },
+        async () => {
+            while (queue.length > 0) {
+                const client = queue.shift()!;
+                try {
+                    // primaryDb: the cache rows were just deleted and a
+                    // replica may not have caught up yet.
+                    await updateClientSiteDestinations(client, primaryDb);
+                } catch (error) {
+                    logger.error(
+                        `runSiteAssociationCleanupSideEffects: error updating destinations for client ${client.clientId} (sites ${siteIds}):`,
+                        error
+                    );
+                }
+            }
+        }
+    );
+
+    await Promise.all([olmJob, ...workers]);
+
+    logger.debug(`runSiteAssociationCleanupSideEffects: DONE sites=${siteIds}`);
 }
 
 /**

@@ -23,8 +23,10 @@ import { TargetWithHealthCheckSchema } from "@server/routers/target/types";
 import { createApiSuccessResponses } from "@server/lib/openapi/createApiResponseSchema";
 import { sendBrowserGatewayTargets } from "@server/routers/newt/targets";
 import { localSiteTargetError } from "@server/lib/localSiteTargets";
-import config from "@server/lib/config";
-import { isLocalSiteServedByPangolin } from "@server/lib/localSiteTargetPolicy";
+import {
+    isLocalSiteServedByPangolin,
+    localSiteTargetOptions
+} from "@server/lib/localSiteTargetPolicy";
 
 const updateTargetParamsSchema = z.strictObject({
     targetId: z.coerce.number().int().positive()
@@ -237,10 +239,9 @@ export async function updateTarget(
             site.type === "local" &&
             (await isLocalSiteServedByPangolin(site.exitNodeId))
         ) {
-            const localTargetError = localSiteTargetError(
+            const localTargetError = await localSiteTargetError(
                 parsedBody.data.ip ?? target.ip,
-                config.getRawConfig().server.internal_hostname,
-                config.getRawConfig().flags?.allow_local_site_internal_targets
+                localSiteTargetOptions()
             );
             if (localTargetError) {
                 return next(

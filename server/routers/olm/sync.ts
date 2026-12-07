@@ -4,6 +4,7 @@ import {
     ExitNode,
     exitNodes,
     Olm,
+    olms,
     sites,
     clientSitesAssociationsCache,
     orgs
@@ -13,7 +14,8 @@ import { sendToClient } from "#dynamic/routers/ws";
 import logger from "@server/logger";
 import { count, eq, inArray } from "drizzle-orm";
 import { canCompress } from "@server/lib/clientVersionChecks";
-import { build } from "@server/build";
+import { shouldUseJitMode } from "@server/lib/jitMode";
+import { formatEndpoint } from "@server/lib/ip";
 
 export async function sendOlmSyncMessage(olm: Olm, client: Client) {
     // Get all sites data
@@ -47,25 +49,37 @@ export async function sendOlmSyncMessage(olm: Olm, client: Client) {
         return;
     }
 
-    let jitMode = false;
-    if (sitesCount > org.settingsJitModeLimit && build == "saas") {
-        // THIS IS THE MAX ON THE BUSINESS TIER
-        // we have too many sites
-        // If we have too many sites we need to drop into fully JIT mode by not sending any of the sites
+    // THE JIT LIMIT IS THE MAX ON THE BUSINESS TIER
+    // If we have too many sites we need to drop into fully JIT mode by not
+    // sending any of the sites, unless the client asked us not to.
+    // olm comes from the websocket connection and was loaded before the
+    // register message stored the client's JIT choice, so read it fresh.
+    const [olmRow] = await db
+        .select({ jitModeDisabled: olms.jitModeDisabled })
+        .from(olms)
+        .where(eq(olms.olmId, olm.olmId))
+        .limit(1);
+    const jitModeDisabled = olmRow?.jitModeDisabled ?? olm.jitModeDisabled;
+
+    const jitMode = shouldUseJitMode(sitesCount, org, jitModeDisabled);
+    if (jitMode) {
         logger.info(
-            `[handleOlmRegisterMessage] Too many sites (${sitesCount}), dropping into JIT mode`,
+            `[sendOlmSyncMessage] Too many sites (${sitesCount}), dropping into JIT mode`,
             { orgId: client.orgId }
         );
-        jitMode = true;
     }
 
-    // NOTE: WE ARE HARDCODING THE RELAY PARAMETER TO FALSE HERE BUT IN THE REGISTER MESSAGE ITS DEFINED BY THE CLIENT
+    // Sync only rebuilds the olm's own config and doesn't push the client's
+    // peer to the newts again (each newt keeps its own config in sync). That
+    // also makes the hardcoded relay=false harmless: it only affected the
+    // endpoint pushed to the newts, which put relayed sites back on direct.
     const { siteConfigurations, exitNodeAliases } =
         await buildSiteConfigurationForOlmClient(
             client,
             client.pubKey,
             false,
-            jitMode
+            jitMode,
+            false
         );
 
     // The exit node the client itself is assigned to (for site resources hosted
@@ -146,10 +160,13 @@ export async function sendOlmSyncMessage(olm: Olm, client: Client) {
                         ? {
                               aliases: exitNodeAliases,
                               connect: exitNodeAliases.length > 0, // we do not need to connect to the exit node if we do not have inference resources and right now all site resources on the exit node have an alias
-                              endpoint: `${clientExitNode.endpoint}:${clientExitNode.listenPort}`,
+                              endpoint: formatEndpoint(
+                                  clientExitNode.endpoint,
+                                  clientExitNode.listenPort
+                              ),
                               publicKey: clientExitNode.publicKey,
                               serverIP: clientExitNode.address.split("/")[0],
-                              tunnelIP: client.exitNodeSubnet.split("/")[0]
+                              tunnelIP: `${client.exitNodeSubnet.split("/")[0]}/${clientExitNode.address.split("/")[1]}`
                           }
                         : undefined
             }

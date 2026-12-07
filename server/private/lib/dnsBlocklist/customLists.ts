@@ -13,15 +13,21 @@
 
 import { db, dnsBlockLists, roleDnsBlockLists, Transaction } from "@server/db";
 import { and, eq, inArray } from "drizzle-orm";
+import { build } from "@server/build";
 import type { CustomListSnapshot } from "@server/lib/dnsBlocklist/customLists";
 
 export type { CustomListSnapshot };
 
 // The stored domains are already normalized, one per line, but loading and
 // splitting a list of a few hundred thousand on every resolve adds up. Keep
-// the sets of recently used lists, up to a total number of domains. The key
-// changes whenever a list's domains do, so entries are never stale.
-const PARSED_CACHE_MAX_DOMAINS = 3_000_000;
+// the sets of recently used lists, up to a total number of domains (about 110
+// bytes each). The key changes whenever a list's domains do, so entries are
+// never stale. On SaaS many orgs share a node, so it keeps less; that is the
+// most one org can have (DNS_ORG_MAX_DOMAINS), so an org's lists still fit.
+const PARSED_CACHE_MAX_DOMAINS = build === "saas" ? 1_000_000 : 3_000_000;
+// Lists missing from the cache are read from the database in batches of about
+// this many domains, so a large org's lists aren't all in one query result.
+const LOAD_BATCH_DOMAINS = 500_000;
 const parsedCache = new Map<string, ReadonlySet<string>>();
 let parsedCacheDomains = 0;
 
@@ -52,48 +58,82 @@ function cacheDomains(key: string, domains: ReadonlySet<string>) {
     }
 }
 
-type ListMeta = {
+/** What is needed to snapshot a list, without its domains. */
+export type ListMeta = {
     dnsBlockListId: number;
     name: string;
     showBlockPage: boolean;
     listType: string;
+    domainCount: number;
     updatedAt: number;
 };
 
-/** Snapshots of these lists, loading domains only for lists not cached. */
-async function snapshotLists(lists: ListMeta[]): Promise<CustomListSnapshot[]> {
-    const missing = lists.filter(
-        (l) => !parsedCache.has(parsedKey(l.dnsBlockListId, l.updatedAt))
-    );
-    const loaded = new Map<number, ReadonlySet<string>>();
-    if (missing.length > 0) {
-        const rows = await db
-            .select({
-                dnsBlockListId: dnsBlockLists.dnsBlockListId,
-                updatedAt: dnsBlockLists.updatedAt,
-                domains: dnsBlockLists.domains
-            })
-            .from(dnsBlockLists)
-            .where(
-                inArray(
-                    dnsBlockLists.dnsBlockListId,
-                    missing.map((l) => l.dnsBlockListId)
-                )
-            );
-        for (const row of rows) {
-            const domains = new Set(
-                row.domains.split("\n").filter((d) => d.length > 0)
-            );
-            loaded.set(row.dnsBlockListId, domains);
-            cacheDomains(parsedKey(row.dnsBlockListId, row.updatedAt), domains);
-        }
+async function loadDomains(
+    lists: ListMeta[],
+    into: Map<number, ReadonlySet<string>>
+): Promise<void> {
+    const rows = await db
+        .select({
+            dnsBlockListId: dnsBlockLists.dnsBlockListId,
+            updatedAt: dnsBlockLists.updatedAt,
+            domains: dnsBlockLists.domains
+        })
+        .from(dnsBlockLists)
+        .where(
+            inArray(
+                dnsBlockLists.dnsBlockListId,
+                lists.map((l) => l.dnsBlockListId)
+            )
+        );
+    for (const row of rows) {
+        const domains = new Set(
+            row.domains.split("\n").filter((d) => d.length > 0)
+        );
+        into.set(row.dnsBlockListId, domains);
+        cacheDomains(parsedKey(row.dnsBlockListId, row.updatedAt), domains);
     }
+}
+
+/** Whether the domains of this version of the list are in the cache. */
+export function isListCached(list: ListMeta): boolean {
+    return parsedCache.has(parsedKey(list.dnsBlockListId, list.updatedAt));
+}
+
+/** Snapshots of these lists, loading domains only for lists not cached. */
+export async function snapshotLists(
+    lists: ListMeta[]
+): Promise<CustomListSnapshot[]> {
+    // Take the cached sets first: loading the others can evict them from the
+    // cache before this call is done with them.
+    const domainsById = new Map<number, ReadonlySet<string>>();
+    const missing: ListMeta[] = [];
+    for (const list of lists) {
+        const cached = getCachedDomains(
+            parsedKey(list.dnsBlockListId, list.updatedAt)
+        );
+        if (cached) domainsById.set(list.dnsBlockListId, cached);
+        else missing.push(list);
+    }
+
+    let batch: ListMeta[] = [];
+    let batchDomains = 0;
+    for (const list of missing) {
+        if (
+            batch.length > 0 &&
+            batchDomains + list.domainCount > LOAD_BATCH_DOMAINS
+        ) {
+            await loadDomains(batch, domainsById);
+            batch = [];
+            batchDomains = 0;
+        }
+        batch.push(list);
+        batchDomains += list.domainCount;
+    }
+    if (batch.length > 0) await loadDomains(batch, domainsById);
 
     const snapshots: CustomListSnapshot[] = [];
     for (const list of lists) {
-        const domains =
-            getCachedDomains(parsedKey(list.dnsBlockListId, list.updatedAt)) ??
-            loaded.get(list.dnsBlockListId);
+        const domains = domainsById.get(list.dnsBlockListId);
         // Deleted between the two queries
         if (!domains) continue;
         const listType = list.listType === "allow" ? "allow" : "block";
@@ -115,6 +155,7 @@ const listMetaColumns = {
     name: dnsBlockLists.name,
     showBlockPage: dnsBlockLists.showBlockPage,
     listType: dnsBlockLists.listType,
+    domainCount: dnsBlockLists.domainCount,
     updatedAt: dnsBlockLists.updatedAt
 };
 
@@ -143,14 +184,18 @@ export async function getCustomListsForRoles(
     return snapshotLists(lists);
 }
 
-export async function getCustomListsForOrg(
-    orgId: string
-): Promise<CustomListSnapshot[]> {
-    const lists = await db
+/** Every custom list of the org, block and allow, without domains. */
+export async function getOrgListMeta(orgId: string): Promise<ListMeta[]> {
+    return db
         .select(listMetaColumns)
         .from(dnsBlockLists)
         .where(eq(dnsBlockLists.orgId, orgId));
-    return snapshotLists(lists);
+}
+
+export async function getCustomListsForOrg(
+    orgId: string
+): Promise<CustomListSnapshot[]> {
+    return snapshotLists(await getOrgListMeta(orgId));
 }
 
 export async function getRoleListIds(roleId: number): Promise<number[]> {

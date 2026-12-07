@@ -68,6 +68,9 @@ build-postgresql:
 		--tag fosrl/pangolin:postgresql-$(major_tag) \
 		--tag fosrl/pangolin:postgresql-$(minor_tag) \
 		--tag fosrl/pangolin:postgresql-$(tag) \
+		--tag fosrl/pangolin:$(major_tag)-postgresql \
+		--tag fosrl/pangolin:$(minor_tag)-postgresql \
+		--tag fosrl/pangolin:$(tag)-postgresql \
 		--push .
 
 build-ee-sqlite:
@@ -291,6 +294,9 @@ create-manifests:
 		--tag fosrl/pangolin:postgresql-$$MAJOR_TAG \
 		--tag fosrl/pangolin:postgresql-$$MINOR_TAG \
 		--tag fosrl/pangolin:postgresql-$(tag) \
+		--tag fosrl/pangolin:$$MAJOR_TAG-postgresql \
+		--tag fosrl/pangolin:$$MINOR_TAG-postgresql \
+		--tag fosrl/pangolin:$(tag)-postgresql \
 		fosrl/pangolin:postgresql-latest-arm64 \
 		fosrl/pangolin:postgresql-latest-amd64 && \
 	echo "Creating multi-arch manifests for sqlite (enterprise)..." && \
@@ -345,6 +351,7 @@ build-rc:
 		--build-arg IMAGE_DESCRIPTION="Identity-aware VPN and proxy for remote access to anything, anywhere" \
 		--platform linux/arm64,linux/amd64 \
 		--tag fosrl/pangolin:postgresql-$(tag) \
+		--tag fosrl/pangolin:$(tag)-postgresql \
 		--push . && \
 	docker buildx build \
 		--build-arg BUILD=enterprise \
@@ -495,6 +502,7 @@ create-manifests-rc:
 	echo "Creating multi-arch manifests for RC postgresql (oss)..." && \
 	retry docker buildx imagetools create \
 		--tag fosrl/pangolin:postgresql-$(tag) \
+		--tag fosrl/pangolin:$(tag)-postgresql \
 		fosrl/pangolin:postgresql-$(tag)-arm64 \
 		fosrl/pangolin:postgresql-$(tag)-amd64 && \
 	echo "Creating multi-arch manifests for RC sqlite (enterprise)..." && \

@@ -1,5 +1,6 @@
 "use client";
 
+import LearnMoreLink from "@app/components/LearnMoreLink";
 import CopyTextBox from "@app/components/CopyTextBox";
 import {
     SettingsFormCell,
@@ -300,7 +301,8 @@ export default function IdpTestLinksSection({
                     {t("idpTestLinksTitle")}
                 </SettingsSectionTitle>
                 <SettingsSectionDescription>
-                    {t("idpTestLinksDescription")}
+                    {t("idpTestLinksDescription")}{" "}
+                    <LearnMoreLink href="/manage/identity-providers/testing#test-links" />
                 </SettingsSectionDescription>
             </SettingsSectionHeader>
             <SettingsSectionBody>

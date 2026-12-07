@@ -55,7 +55,9 @@ async function query(orgId: string, limit: number, offset: number) {
             type: idp.type,
             variant: idpOidcConfig.variant,
             tags: idp.tags,
-            allowManualProvisioning: idp.allowManualProvisioning
+            allowManualProvisioning: idp.allowManualProvisioning,
+            apiIntegrationEnabled: idp.apiIntegrationEnabled,
+            identifierPath: idpOidcConfig.identifierPath
         })
         .from(idpOrg)
         .where(eq(idpOrg.orgId, orgId))

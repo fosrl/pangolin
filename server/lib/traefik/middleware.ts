@@ -1,4 +1,5 @@
 import logger from "@server/logger";
+import { safeRegexReplace } from "@server/lib/safeRegex";
 
 /**
  * Create (if configured) and attach a path-rewrite middleware for a
@@ -238,6 +239,13 @@ export function rewriteRequestPath(
               ? `^${escapeRegex(matched)}(.*)`
               : `^${escapeRegex(matched)}$`;
 
+    // A regex match path is tenant input, so it must not run on RegExp. The
+    // other match types are escaped literals and cannot backtrack.
+    const replaceMatch = (replacement: string) =>
+        pathMatchType === "regex"
+            ? safeRegexReplace(requestPath, matchRegex, replacement)
+            : requestPath.replace(new RegExp(matchRegex), replacement);
+
     switch (rewritePathType) {
         case "exact":
             return requestPath.replace(
@@ -245,12 +253,11 @@ export function rewriteRequestPath(
                 target
             );
         case "prefix":
-            return requestPath.replace(
-                new RegExp(matchRegex),
+            return replaceMatch(
                 pathMatchType === "prefix" ? `${target}$1` : target
             );
         case "regex":
-            return requestPath.replace(new RegExp(matchRegex), target);
+            return replaceMatch(target);
         case "stripPrefix": {
             if (pathMatchType === "prefix") {
                 const stripped = requestPath.startsWith(matched)
@@ -259,7 +266,7 @@ export function rewriteRequestPath(
                 const prefix = target && target !== "/" ? target : "";
                 return `${prefix}${stripped}` || "/";
             }
-            return requestPath.replace(new RegExp(matchRegex), target || "/");
+            return replaceMatch(target || "/");
         }
         default:
             return requestPath;

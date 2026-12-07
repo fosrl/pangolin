@@ -148,6 +148,17 @@ const OrgIdpListItemSchema = createSelectSchema(idp, {
         }).shape.type,
         variant: z.string().nullable().openapi({
             description: "OIDC flavor of the provider."
+        }),
+        allowManualProvisioning: z.boolean().openapi({
+            description: "Whether users can be added to the provider manually."
+        }),
+        apiIntegrationEnabled: z.boolean().openapi({
+            description:
+                "Whether the provider's directory API integration is on."
+        }),
+        identifierPath: z.string().nullable().openapi({
+            description:
+                "JMESPath expression evaluated against the ID token to get the user's identifier."
         })
     });
 
@@ -156,3 +167,14 @@ export const ListOrgIdpsResponseDataSchema = z.object({
     pagination: LimitOffsetPaginationSchema
 });
 export type ListOrgIdpsResponse = z.infer<typeof ListOrgIdpsResponseDataSchema>;
+
+export type LookupOrgIdpDirectoryUserResponse = {
+    /** The user's identifier for this IdP (`users.username`), to send to create the user. */
+    username: string;
+    email: string | null;
+    name: string | null;
+    /** False when the account is disabled or suspended in the directory. */
+    enabled: boolean;
+    /** The user already exists in Pangolin for this IdP and is a member of the org. */
+    alreadyInOrg: boolean;
+};

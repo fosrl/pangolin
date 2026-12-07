@@ -1,5 +1,6 @@
 "use client";
 
+import LearnMoreLink from "@app/components/LearnMoreLink";
 import IdpIdentifierMigrationCredenza from "@app/components/idp/IdpIdentifierMigrationCredenza";
 import { useIdpApiIntegrationPaywalled } from "@app/components/idp/IdpPaywall";
 import { Alert, AlertDescription, AlertTitle } from "@app/components/ui/alert";
@@ -46,7 +47,8 @@ export default function IdpIdentifierMigrationBanner() {
                     <p>
                         {t("idpIdentifierMigrationBannerDescription", {
                             provider
-                        })}
+                        })}{" "}
+                        <LearnMoreLink href="/manage/identity-providers/identifier-migration" />
                     </p>
                     <Button
                         variant="outline"

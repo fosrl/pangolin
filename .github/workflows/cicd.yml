@@ -368,8 +368,8 @@ jobs:
                         docker://$DOCKERHUB_IMAGE:ee-postgresql-$TAG \
                         docker://$GHCR_IMAGE:ee-postgresql-$TAG
 
-                      # Version-first tags (e.g. 1.2.3-rc.1-ee) so Renovate/Dependabot can parse them
-                      for VARIANT in "ee" "ee-postgresql"; do
+                      # Version-first tags (e.g. 1.2.3-rc.1-ee, 1.2.3-rc.1-postgresql) so Renovate/Dependabot can parse them
+                      for VARIANT in "postgresql" "ee" "ee-postgresql"; do
                           echo "Copying ${{ env.DOCKERHUB_IMAGE }}:${TAG}-${VARIANT} -> ${{ env.GHCR_IMAGE }}:${TAG}-${VARIANT}"
                           skopeo copy --all --retry-times 3 \
                             docker://$DOCKERHUB_IMAGE:$TAG-$VARIANT \
@@ -410,9 +410,9 @@ jobs:
                             docker://$GHCR_IMAGE:ee-postgresql-$TAG_SUFFIX
                       done
 
-                      # Version-first tags (e.g. 1.2.3-ee) so Renovate/Dependabot can parse them
+                      # Version-first tags (e.g. 1.2.3-ee, 1.2.3-postgresql) so Renovate/Dependabot can parse them
                       for TAG_SUFFIX in "$MAJOR_TAG" "$MINOR_TAG" "$TAG"; do
-                          for VARIANT in "ee" "ee-postgresql"; do
+                          for VARIANT in "postgresql" "ee" "ee-postgresql"; do
                               echo "Copying ${{ env.DOCKERHUB_IMAGE }}:${TAG_SUFFIX}-${VARIANT} -> ${{ env.GHCR_IMAGE }}:${TAG_SUFFIX}-${VARIANT}"
                               skopeo copy --all --retry-times 3 \
                                 docker://$DOCKERHUB_IMAGE:$TAG_SUFFIX-$VARIANT \

@@ -59,7 +59,8 @@ import {
 import { buildSiteResourceAliasCertPlaceholders } from "./siteResourceAlias";
 import { TargetWithSite } from "./types";
 import { sanitize, targetMapKey, validatePathRewriteConfig } from "./utils";
-import { localSiteTargetError } from "@server/lib/localSiteTargets";
+import { localSiteTargetErrors } from "@server/lib/localSiteTargets";
+import { localSiteTargetOptions } from "@server/lib/localSiteTargetPolicy";
 
 const redirectHttpsMiddlewareName = "redirect-to-https";
 const badgerMiddlewareName = "badger";
@@ -180,6 +181,16 @@ export async function getTraefikConfig(
         )
         .orderBy(desc(targets.priority), targets.targetId); // stable ordering
 
+    // Local-site targets that would reach Pangolin itself are not served,
+    // even if they were created before validation existed or their name
+    // now resolves somewhere else.
+    const localTargetErrors = await localSiteTargetErrors(
+        resourcesWithTargetsAndSites
+            .filter((row) => row.siteType === "local")
+            .map((row) => row.ip ?? ""),
+        localSiteTargetOptions()
+    );
+
     // Group by resource and include targets with their unique site data
     const resourcesMap = new Map();
 
@@ -250,18 +261,9 @@ export async function getTraefikConfig(
             });
         }
 
-        // Existing local-site targets that point at Pangolin itself are not
-        // served, even if they were created before validation existed.
-        if (
-            row.siteType === "local" &&
-            localSiteTargetError(
-                row.ip ?? "",
-                config.getRawConfig().server.internal_hostname,
-                config.getRawConfig().flags?.allow_local_site_internal_targets
-            )
-        ) {
+        if (row.siteType === "local" && localTargetErrors.get(row.ip ?? "")) {
             logger.debug(
-                `Skipping local site target ${row.targetId} on resource ${row.resourceId}: points at a reserved address`
+                `Skipping local site target ${row.targetId} on resource ${row.resourceId}: ${localTargetErrors.get(row.ip ?? "")}`
             );
             return;
         }

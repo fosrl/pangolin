@@ -15,7 +15,11 @@ import {
     createApiSuccessResponses,
     NullDataSchema
 } from "@server/lib/openapi/createApiResponseSchema";
-import { cleanupSiteAssociations } from "@server/lib/rebuildClientAssociations";
+import {
+    cleanupSiteAssociations,
+    runSiteAssociationCleanupSideEffects,
+    type SiteAssociationCleanup
+} from "@server/lib/rebuildClientAssociations";
 import { usageService } from "@server/lib/billing/usageService";
 import { LimitId } from "@server/lib/billing";
 import {
@@ -140,18 +144,27 @@ export async function rejectSite(
 
         await runDeleteSiteAssociatedResourcesSideEffects(resourceSideEffects);
 
+        let associationCleanup: SiteAssociationCleanup | null = null;
+
         await db.transaction(async (trx) => {
             if (site.type == "wireguard") {
                 if (site.pubKey) {
                     await deletePeer(site.exitNodeId!, site.pubKey);
                 }
             } else if (site.type == "newt") {
-                await cleanupSiteAssociations(site, trx);
+                associationCleanup = await cleanupSiteAssociations(site, trx);
             }
 
             await trx.delete(sites).where(eq(sites.siteId, siteId));
             await usageService.add(site.orgId, LimitId.SITES, -1, trx);
         });
+
+        // Not awaited: in orgs with many sites this recomputes the relay
+        // destinations of every affected client, which can outlast the
+        // request. It logs its own errors.
+        if (associationCleanup) {
+            void runSiteAssociationCleanupSideEffects([associationCleanup]);
+        }
 
         if (deletedNewt) {
             const payload = {

@@ -706,28 +706,34 @@ export const userSiteResources = pgTable(
     ]
 );
 
-export const users = pgTable("user", {
-    userId: varchar("id").primaryKey(),
-    email: varchar("email"),
-    username: varchar("username").notNull(),
-    name: varchar("name"),
-    type: varchar("type").notNull(), // "internal", "oidc"
-    idpId: integer("idpId").references(() => idp.idpId, {
-        onDelete: "cascade"
-    }),
-    passwordHash: varchar("passwordHash"),
-    twoFactorEnabled: boolean("twoFactorEnabled").notNull().default(false),
-    twoFactorSetupRequested: boolean("twoFactorSetupRequested").default(false),
-    twoFactorSecret: varchar("twoFactorSecret"),
-    emailVerified: boolean("emailVerified").notNull().default(false),
-    dateCreated: varchar("dateCreated").notNull(),
-    termsAcceptedTimestamp: varchar("termsAcceptedTimestamp"),
-    termsVersion: varchar("termsVersion"),
-    marketingEmailConsent: boolean("marketingEmailConsent").default(false),
-    serverAdmin: boolean("serverAdmin").notNull().default(false),
-    lastPasswordChange: bigint("lastPasswordChange", { mode: "number" }),
-    locale: varchar("locale")
-});
+export const users = pgTable(
+    "user",
+    {
+        userId: varchar("id").primaryKey(),
+        email: varchar("email"),
+        username: varchar("username").notNull(),
+        name: varchar("name"),
+        type: varchar("type").notNull(), // "internal", "oidc"
+        idpId: integer("idpId").references(() => idp.idpId, {
+            onDelete: "cascade"
+        }),
+        passwordHash: varchar("passwordHash"),
+        twoFactorEnabled: boolean("twoFactorEnabled").notNull().default(false),
+        twoFactorSetupRequested: boolean("twoFactorSetupRequested").default(
+            false
+        ),
+        twoFactorSecret: varchar("twoFactorSecret"),
+        emailVerified: boolean("emailVerified").notNull().default(false),
+        dateCreated: varchar("dateCreated").notNull(),
+        termsAcceptedTimestamp: varchar("termsAcceptedTimestamp"),
+        termsVersion: varchar("termsVersion"),
+        marketingEmailConsent: boolean("marketingEmailConsent").default(false),
+        serverAdmin: boolean("serverAdmin").notNull().default(false),
+        lastPasswordChange: bigint("lastPasswordChange", { mode: "number" }),
+        locale: varchar("locale")
+    },
+    (t) => [uniqueIndex("idx_user_idpId_username").on(t.idpId, t.username)]
+);
 
 export const newts = pgTable(
     "newt",
@@ -819,7 +825,8 @@ export const userOrgs = pgTable(
     },
     (t) => [
         index("idx_userOrgs_userid").on(t.userId),
-        index("idx_userOrgs_orgid").on(t.orgId)
+        index("idx_userOrgs_orgid").on(t.orgId),
+        uniqueIndex("idx_userOrgs_userId_orgId").on(t.userId, t.orgId)
     ]
 );
 
@@ -1653,7 +1660,10 @@ export const olms = pgTable(
             // optionally tied to a user and in this case delete when the user deletes
             onDelete: "cascade"
         }),
-        archived: boolean("archived").notNull().default(false)
+        archived: boolean("archived").notNull().default(false),
+        // set from the olm's register message: the client asked for every
+        // site at connect time instead of JIT mode
+        jitModeDisabled: boolean("jitModeDisabled").notNull().default(false)
     },
     (t) => [
         index("idx_olms_clientid").on(t.clientId),

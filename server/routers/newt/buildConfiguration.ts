@@ -149,7 +149,8 @@ export async function buildClientConfigurationForNewtClient(
                 });
 
                 // also trigger the peer add handshake in case the peer was not already added to the olm and we need to hole punch
-                // if it has already been added this will be a no-op
+                // if it has already been added, the olm only moves the site to this exit node in its hole punch rotation
+                // (and punches it) if the site came back on a different exit node; otherwise it is a no-op
                 olmPeerAddHandshakes.push({
                     clientId: client.clients.clientId,
                     peer: {
