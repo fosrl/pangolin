@@ -14,9 +14,11 @@ import { clearCertificates } from "./commands/clearCertificates";
 import { disableUser2fa } from "./commands/disableUser2fa";
 import { setServerAdmin } from "./commands/setServerAdmin";
 import { exportBlueprints } from "./commands/exportBlueprints";
+import { CLI_VERSION } from "./version";
 
 yargs(hideBin(process.argv))
     .scriptName("pangctl")
+    .version(CLI_VERSION)
     .command(setAdminCredentials)
     .command(resetUserSecurityKeys)
     .command(clearExitNodes)
