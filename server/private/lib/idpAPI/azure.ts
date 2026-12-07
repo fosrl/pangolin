@@ -19,6 +19,7 @@ import { fromError } from "zod-validation-error";
 import type { IDPAPIProviderIdp } from "./types";
 import { IDPAPIProvider, uniqueLowercase } from "./types";
 import { readOrThrow, runApiIntegrationTest } from "./testConnection";
+import { assertEntraTokenUrl } from "./tokenEndpoints";
 import type {
     IdpApiTestResult,
     DirectoryFetchContext,
@@ -504,7 +505,8 @@ export class AzureDirectorySyncProvider extends IDPAPIProvider {
             clientId = decrypt(idpRes.idpOidcConfig.clientId, key);
         }
 
-        const res = await fetch(idpRes.idpOidcConfig.tokenUrl, {
+        const tokenUrl = assertEntraTokenUrl(idpRes.idpOidcConfig.tokenUrl);
+        const res = await fetch(tokenUrl, {
             method: "POST",
             headers: {
                 "Content-Type": "application/x-www-form-urlencoded"
