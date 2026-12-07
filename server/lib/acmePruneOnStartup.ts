@@ -79,9 +79,17 @@ async function collectUsedHosts(): Promise<string[]> {
  * the file is never left half written either way.
  *
  * Opt-in through acme.prune_unused_certs: "off" (default), "dry-run"
- * (log only) or "apply".
+ * (log only) or "apply". Errors are logged and never block startup.
  */
 export async function pruneUnusedAcmeCerts(): Promise<void> {
+    try {
+        await runPrune();
+    } catch (err) {
+        logger.error(`acmePrune: skipped, cleanup failed: ${err}`);
+    }
+}
+
+async function runPrune(): Promise<void> {
     if (build == "saas") return;
 
     const rawConfig = config.getRawConfig();
