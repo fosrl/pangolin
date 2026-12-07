@@ -47,7 +47,7 @@ People sign in with their account and get only what their role allows: a web app
 
 ### What you get
 
-* **Access with just a link**: open web apps, terminals, and remote desktops in the browser. Nothing to install, no open ports.
+* **A reverse proxy with sign-in built in**: put web apps, terminals, and remote desktops on your own domain with automatic HTTPS, and users open them from a link in the browser. Nothing to install, no open ports.
 * **A VPN replacement**: users connect only to what they're allowed to use, not your whole network, so a stolen password can't be used to roam around.
 * **One place to manage people**: sync users and roles from your identity provider, and remove someone everywhere at once.
 * **A record of who accessed what**: every access is logged with who, what, and when.
