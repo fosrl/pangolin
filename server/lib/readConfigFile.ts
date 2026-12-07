@@ -457,7 +457,16 @@ export const configSchema = z
                     .optional()
                     .default("config/letsencrypt/acme.json"),
                 acme_http_endpoint: z.string().optional(),
-                sync_interval_ms: z.number().optional().default(5000)
+                sync_interval_ms: z.number().optional().default(5000),
+                // Remove certificates no resource, redirect, domain or the
+                // dashboard uses from acme.json at startup. Off by default.
+                prune_unused_certs: z
+                    .enum(["off", "dry-run", "apply"])
+                    .optional()
+                    .default("off"),
+                // Extra names to keep, for example routers from Traefik's
+                // own file config that Pangolin does not know about.
+                prune_keep_domains: z.array(z.string()).optional().default([])
             })
             .optional(),
         ai: z
