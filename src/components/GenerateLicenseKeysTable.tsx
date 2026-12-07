@@ -298,7 +298,11 @@ export default function GenerateLicenseKeysTable({
                 );
             },
             cell: ({ row }) => {
-                return row.original.isValid ? (
+                // The API can still report an expired key as valid, but
+                // activation does not treat it that way
+                const isExpired =
+                    new Date(row.original.expiresAt).getTime() <= Date.now();
+                return row.original.isValid && !isExpired ? (
                     <Badge variant="green">{t("yes")}</Badge>
                 ) : (
                     <Badge variant="red">{t("no")}</Badge>
