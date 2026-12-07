@@ -41,26 +41,18 @@
     </strong>
 </p>
 
-Pangolin is an open-source platform, built on WireGuard®, for secure access to your apps, infrastructure, and AI. Connect and protect your workforce, AI agents, and infrastructure, wherever they are.
+Pangolin lets your users reach private apps, servers, and AI models from anywhere, without opening ports or putting anything on the public internet. It also protects your infrastructure and your users from threats on the internet. It's open source, and you can self-host it or use our cloud.
 
-Pangolin gives people access to exactly what their role allows (web apps, SSH, remote desktops, databases, private hosts, and AI models) without exposing anything to the public internet or opening up a whole network with a legacy VPN. Share a link and someone can sign in from a browser, or install a client to reach private resources by name. Every access decision follows identity and gets logged.
+People sign in with their account and get only what their role allows: a web app, an SSH terminal, a remote desktop, a database. Open it from a link in the browser, or install the client to connect like a VPN, but only to the things you've been given. All access is logged and is auditable. It covers what teams usually buy from Cloudflare, Zscaler, or Palo Alto, in one open platform built on WireGuard®.
 
 ### What you get
 
-* **Access in minutes, with just a link**: clientless, browser-based access to web apps, terminals, and remote desktops. No jump boxes, no open ports.
-* **A faster, safer VPN replacement**: users reach only the resources they are granted, over direct peer-to-peer connections, signing in with their existing work account.
-* **A smaller blast radius**: a compromised login can't roam your network. Sync users and roles from your identity provider and offboard someone once, everywhere.
-* **Audits with less work**: every access decision is logged with who, what, and when.
-* **AI under the same rules**: an identity-aware AI gateway puts roles, budgets, and session history in front of cloud and self-hosted model APIs, so AI agents follow the same policy as people.
-
-### Why Pangolin
-
-Connectivity and security belong together. SASE platforms like Cloudflare One, Zscaler, and Prisma Access got that idea right, but delivered it as heavyweight, closed, cloud-locked stacks. Pangolin brings them into one platform with a single identity and policy model, and keeps it simple enough that administrators actually enjoy running it.
-
-* **Open source, not a black box**: every component, from the server to the clients, is open and auditable, so you can see exactly how your traffic is handled and how access decisions get made.
-* **Lightweight by design**: easy to self-host on a small server, with a lightweight, user-space connector that goes in your private networks.
-* **Enjoyable to use**: a clean, modern interface and a setup flow that gets out of your way, instead of a legacy admin console.
-* **Run it your way**: self-host the Community Edition for free, step up to the Enterprise Edition for advanced features, or use Pangolin Cloud if you'd rather not manage infrastructure at all. No lock-in.
+* **Access with just a link**: open web apps, terminals, and remote desktops in the browser. Nothing to install, no open ports.
+* **A VPN replacement**: users connect only to what they're allowed to use, not your whole network, so a stolen password can't be used to roam around.
+* **One place to manage people**: sync users and roles from your identity provider, and remove someone everywhere at once.
+* **A record of who accessed what**: every access is logged with who, what, and when.
+* **Control over AI use**: put roles, spending limits, and history in front of cloud and self-hosted AI models, so AI agents follow the same rules as people.
+* **Safer browsing on every device**: block ads, malware, and unwanted sites at home, in the office, or on the road.
 
 ## Installation
 
@@ -117,6 +109,13 @@ Access private resources like SSH servers, databases, RDP, and entire network ra
 * Friendly DNS aliases for network addresses
 * Privileged access management (PAM) with SSH resources
 * Private HTTPS resources only accessible on the private network
+* Desktop and mobile clients for macOS, Windows, Linux, iOS, and Android, with a searchable list of every resource you can reach
+
+<p align="center">
+    <img src="public/screenshots/client-resources-mac.png" alt="Pangolin client on macOS with resources list" width="37%" />
+    <img src="public/screenshots/client-resources-windows.jpeg" alt="Pangolin client on Windows with resources list" width="44%" />
+    <img src="public/screenshots/client-resources-ios.png" alt="Pangolin client on iOS with resources list" width="17%" />
+</p>
 
 <img src="public/screenshots/private-resources.png" alt="Private resources" width="100%" />
 <img src="public/screenshots/user-devices.png" alt="User devices" width="100%" />
@@ -145,6 +144,21 @@ Use Pangolin's built-in users or bring your own identity provider and set up rol
 * Full network audit and access logs
 
 <img src="public/screenshots/users.png" alt="Users from identity provider with roles" width="100%" />
+
+### Internet security with DNS filtering
+
+Protect devices on the open internet, not just on the way to your resources. The Pangolin client already runs a DNS resolver on every connected device, and that resolver filters lookups before any connection is attempted. Policy is set on roles, so a user gets the same filtering on every device they sign in on, whether they're at the office, at home, or on hotel Wi-Fi. There's no appliance to install and no traffic hairpinned through a central filter.
+
+* Block ads, trackers, and known malware domains
+* Filter built-in categories per role: gambling, adult content, social media, and misinformation
+* Write your own block and allow lists, or subscribe to published lists by URL
+* Show users a placeholder page explaining why a site is blocked and who to contact
+* See what devices look up, what was blocked, and which list blocked it with DNS query logs and analytics
+* Replace a Pi-hole or AdGuard Home box with filtering that follows your devices away from home
+
+<img src="public/screenshots/dns-filtering-role.png" alt="DNS filtering on a role" width="100%" />
+<img src="public/screenshots/dns-placeholder-page.png" alt="Blocked by Pangolin placeholder page" width="100%" />
+<img src="public/screenshots/dns-analytics.png" alt="DNS analytics" width="100%" />
 
 ### Find and launch resources from a personalized home page
 
