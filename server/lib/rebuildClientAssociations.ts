@@ -41,6 +41,7 @@ import {
     generateAliasConfig,
     generateRemoteSubnets,
     generateRemoteSubnetsToRemove,
+    formatEndpoint,
     generateSubnetProxyTargetV2,
     parseEndpoint
 } from "@server/lib/ip";
@@ -1327,11 +1328,14 @@ async function syncClientExitNodeConnections(
                     type: "olm/wg/exitnode/connect",
                     data: {
                         connect: true,
-                        endpoint: `${exitNode.endpoint}:${exitNode.listenPort}`,
+                        endpoint: formatEndpoint(
+                            exitNode.endpoint,
+                            exitNode.listenPort
+                        ),
                         relayPort: exitNode.relayPort,
                         publicKey: exitNode.publicKey,
                         serverIP: exitNode.address.split("/")[0],
-                        tunnelIP: client.exitNodeSubnet.split("/")[0],
+                        tunnelIP: `${client.exitNodeSubnet.split("/")[0]}/${exitNode.address.split("/")[1]}`,
                         aliases:
                             exitNodeAliasesByClientId.get(client.clientId) ?? []
                     }
