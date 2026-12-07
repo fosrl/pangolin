@@ -6,6 +6,11 @@ export const NewtErrorCodes = {
         code: "NO_AVAILABLE_SUBNET",
         message:
             "No available subnet could be assigned to this site on its exit node. Please contact your administrator to increase the available address space for this exit node's subnet."
+    },
+    DUPLICATE_SITE_CONNECTION: {
+        code: "DUPLICATE_SITE_CONNECTION",
+        message:
+            "Another newt is connected with this site's ID and secret. The two keep replacing each other, which drops the tunnel each time. Stop the extra newt, or give it its own site."
     }
 } as const;
 

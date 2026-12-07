@@ -16,6 +16,11 @@ import { buildTargetConfigurationForNewtClient } from "./buildConfiguration";
 import { canCompress } from "@server/lib/clientVersionChecks";
 import { getNewtVersionUpdate } from "@server/lib/agentVersions";
 import { NewtErrorCodes, sendNewtError } from "./error";
+import {
+    detectDuplicateNewt,
+    pickPinnedExitNode,
+    shouldWarnDuplicateNewt
+} from "./duplicateNewt";
 import { formatEndpoint } from "@server/lib/ip";
 
 export const handleNewtRegisterMessage: MessageHandler = async (context) => {
@@ -104,6 +109,40 @@ export const handleNewtRegisterMessage: MessageHandler = async (context) => {
             "Site has docker socket enabled - requesting docker containers"
         );
         fetchContainers(newt.newtId);
+    }
+
+    // Two newts running with the same site credentials take the site from
+    // each other on every register. Accept the newest one so the site stays
+    // up whichever newt is left running, but keep the site where it is
+    // instead of moving it between exit nodes on every swap.
+    if (oldSite.pubKey && oldSite.pubKey !== publicKey) {
+        const isDuplicate = await detectDuplicateNewt(
+            siteId,
+            oldSite.pubKey,
+            publicKey
+        );
+        if (isDuplicate) {
+            const pinnedExitNodeId = oldSite.exitNodeSubnet
+                ? pickPinnedExitNode(
+                      oldSite.exitNodeId,
+                      exitNodeId,
+                      pingResults as ExitNodePingResult[] | undefined
+                  )
+                : undefined;
+            if (pinnedExitNodeId) {
+                exitNodeId = pinnedExitNodeId;
+            }
+
+            if (await shouldWarnDuplicateNewt(siteId)) {
+                logger.warn(
+                    `Site ${siteId} (org ${oldSite.orgId}, newt ${newt.newtId}) has more than one newt connected with the same credentials; they keep replacing each other${pinnedExitNodeId ? `. Keeping the site on exit node ${pinnedExitNodeId}` : ""}`
+                );
+                sendNewtError(
+                    NewtErrorCodes.DUPLICATE_SITE_CONNECTION,
+                    newt.newtId
+                );
+            }
+        }
     }
 
     let siteSubnet = oldSite.exitNodeSubnet;
@@ -230,7 +269,10 @@ export const handleNewtRegisterMessage: MessageHandler = async (context) => {
         message: {
             type: "newt/wg/connect",
             data: {
-                endpoint: formatEndpoint(exitNode.endpoint, exitNode.listenPort),
+                endpoint: formatEndpoint(
+                    exitNode.endpoint,
+                    exitNode.listenPort
+                ),
                 relayPort: config.getRawConfig().gerbil.clients_start_port,
                 publicKey: exitNode.publicKey,
                 serverIP: exitNode.address.split("/")[0],
