@@ -14,6 +14,7 @@ import { clearCertificates } from "./commands/clearCertificates";
 import { disableUser2fa } from "./commands/disableUser2fa";
 import { setServerAdmin } from "./commands/setServerAdmin";
 import { exportBlueprints } from "./commands/exportBlueprints";
+import { duplicateUsers } from "./commands/duplicateUsers";
 
 yargs(hideBin(process.argv))
     .scriptName("pangctl")
@@ -28,5 +29,6 @@ yargs(hideBin(process.argv))
     .command(disableUser2fa)
     .command(setServerAdmin)
     .command(exportBlueprints)
+    .command(duplicateUsers)
     .demandCommand()
     .help().argv;
