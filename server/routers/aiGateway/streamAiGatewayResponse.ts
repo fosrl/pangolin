@@ -166,10 +166,10 @@ export async function streamAiGatewayResponse(args: {
                 fullText += chunkText;
                 if (injectedUsageOurselves) {
                     sseCarry += chunkText;
-                    const lastBoundary = sseCarry.lastIndexOf("\n\n");
-                    if (lastBoundary !== -1) {
-                        const toEmit = sseCarry.slice(0, lastBoundary + 2);
-                        sseCarry = sseCarry.slice(lastBoundary + 2);
+                    // Everything up to the last blank line, LF or CRLF.
+                    const toEmit = sseCarry.match(/^[\s\S]*\r?\n\r?\n/)?.[0];
+                    if (toEmit) {
+                        sseCarry = sseCarry.slice(toEmit.length);
                         res.write(stripInjectedUsageFrame(toEmit));
                     }
                 } else {
