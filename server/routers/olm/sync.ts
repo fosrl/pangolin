@@ -78,8 +78,7 @@ export async function sendOlmSyncMessage(olm: Olm, client: Client) {
             client,
             client.pubKey,
             false,
-            jitMode,
-            false
+            jitMode
         );
 
     // The exit node the client itself is assigned to (for site resources hosted
