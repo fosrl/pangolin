@@ -24,6 +24,7 @@ import config from "@server/lib/config";
 import { decrypt } from "@server/lib/crypto";
 import { generateOidcRedirectUrl } from "@server/lib/idp/generateRedirectUrl";
 import { exchangeAuthorizationCodeGuarded } from "@server/lib/idp/tokenRequest";
+import { getOutboundPolicy } from "@server/lib/outboundUrlGuard";
 import { build } from "@server/build";
 import {
     evaluateAutoProvisioning,
@@ -247,7 +248,8 @@ export async function validateOidcCallback(
                           clientSecret: decryptedClientSecret,
                           redirectUri: redirectUrl,
                           code,
-                          codeVerifier
+                          codeVerifier,
+                          policy: getOutboundPolicy()
                       })
                     : await client.validateAuthorizationCode(
                           tokenUrl,
