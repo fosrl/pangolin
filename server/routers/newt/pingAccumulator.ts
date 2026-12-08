@@ -24,6 +24,10 @@ import { withRetry } from "@server/lib/dbRetry";
 
 const FLUSH_INTERVAL_MS = 10_000; // Flush every 10 seconds
 
+// Rows per UPDATE statement. Each statement is its own commit, so bigger
+// batches mean fewer WAL flushes.
+const BATCH_SIZE = 500;
+
 // ── Site (newt) pings ──────────────────────────────────────────────────
 // Map of siteId -> latest ping timestamp (unix seconds)
 const pendingSitePings: Map<number, number> = new Map();
@@ -102,7 +106,6 @@ async function flushSitePingsToDb(): Promise<void> {
         ([a], [b]) => a - b
     );
 
-    const BATCH_SIZE = 50;
     for (let i = 0; i < entries.length; i += BATCH_SIZE) {
         const batch = entries.slice(i, i + BATCH_SIZE);
 
@@ -205,7 +208,6 @@ async function flushClientPingsToDb(): Promise<void> {
             ([a], [b]) => a - b
         );
 
-        const BATCH_SIZE = 50;
         for (let i = 0; i < entries.length; i += BATCH_SIZE) {
             const batch = entries.slice(i, i + BATCH_SIZE);
 
@@ -242,7 +244,6 @@ async function flushClientPingsToDb(): Promise<void> {
     if (olmResetsToFlush.size > 0) {
         const olmIds = Array.from(olmResetsToFlush).sort();
 
-        const BATCH_SIZE = 50;
         for (let i = 0; i < olmIds.length; i += BATCH_SIZE) {
             const batch = olmIds.slice(i, i + BATCH_SIZE);
 

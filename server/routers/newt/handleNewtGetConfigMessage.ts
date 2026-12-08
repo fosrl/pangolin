@@ -13,6 +13,7 @@ import {
 } from "@server/lib/clientVersionChecks";
 import { dedupeCertsForTargets } from "@server/lib/ip";
 import { waitForSiteRebuildIdle } from "@server/lib/rebuildClientAssociations";
+import { getSiteLastHolePunch } from "@server/lib/holePunchAccumulator";
 
 export const handleNewtGetConfigMessage: MessageHandler = async (context) => {
     const { message, client, sendToClient } = context;
@@ -58,7 +59,13 @@ export const handleNewtGetConfigMessage: MessageHandler = async (context) => {
         // TODO: somehow we should make sure a recent hole punch has happened if this occurs (hole punch could be from the last restart if done quickly)
     }
 
-    if (existingSite.lastHolePunch && now - existingSite.lastHolePunch > 12) {
+    // Hole punch times are kept in the cache and written to the database in
+    // batches, so the column alone can be up to a flush interval old.
+    const lastHolePunch = await getSiteLastHolePunch(
+        siteId,
+        existingSite.lastHolePunch
+    );
+    if (lastHolePunch && now - lastHolePunch > 12) {
         logger.warn(
             `Site last hole punch is too old; skipping this register. The site is failing to hole punch and identify its network address with the server. Can the site reach the server on its Relay UDP port?`
         );
