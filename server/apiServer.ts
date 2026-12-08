@@ -1,4 +1,5 @@
 import express from "express";
+import { jsonBodyParser } from "@server/lib/jsonBodyParser";
 import { initRequestAuthStateMiddleware } from "@server/middlewares/initRequestAuthState";
 import cors from "cors";
 import cookieParser from "cookie-parser";
@@ -76,7 +77,7 @@ export function createApiServer() {
 
     apiServer.use(stripDuplicateSesions);
     apiServer.use(cookieParser());
-    apiServer.use(express.json());
+    apiServer.use(jsonBodyParser());
 
     // Add request timeout middleware
     apiServer.use(requestTimeoutMiddleware(60000)); // 60 second timeout

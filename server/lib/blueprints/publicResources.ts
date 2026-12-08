@@ -71,7 +71,10 @@ import { syncAiBudgets } from "./aiBudgets";
 import { clearMtls, syncMtlsCertificates } from "../mtls";
 import { checkReservedHost } from "@server/lib/reservedHosts";
 import { localSiteTargetError } from "@server/lib/localSiteTargets";
-import { isLocalSiteServedByPangolin } from "@server/lib/localSiteTargetPolicy";
+import {
+    isLocalSiteServedByPangolin,
+    localSiteTargetOptions
+} from "@server/lib/localSiteTargetPolicy";
 
 export type PublicResourcesResults = {
     proxyResource: Resource;
@@ -165,9 +168,9 @@ export async function updatePublicResources(
                 site.type === "local" &&
                 (await isLocalSiteServedByPangolin(site.exitNodeId, trx))
             ) {
-                const localTargetError = localSiteTargetError(
+                const localTargetError = await localSiteTargetError(
                     targetData.hostname,
-                    serverConfig.getRawConfig().server.internal_hostname
+                    localSiteTargetOptions()
                 );
                 if (localTargetError) {
                     throw new Error(
@@ -879,9 +882,9 @@ export async function updatePublicResources(
                             trx
                         ))
                     ) {
-                        const localTargetError = localSiteTargetError(
+                        const localTargetError = await localSiteTargetError(
                             targetData.hostname,
-                            serverConfig.getRawConfig().server.internal_hostname
+                            localSiteTargetOptions()
                         );
                         if (localTargetError) {
                             throw new Error(

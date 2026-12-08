@@ -1,0 +1,191 @@
+"use client";
+
+import LearnMoreLink from "@app/components/LearnMoreLink";
+import ApiIntegrationConfigWidget from "@app/components/ApiIntegrationConfigWidget";
+import {
+    buildGoogleIDPAPIConfig,
+    googleDirectorySyncFormFields,
+    refineGoogleDirectorySyncFields
+} from "@app/components/GoogleIDPAPIConfigFields";
+import {
+    SettingsContainer,
+    SettingsSection,
+    SettingsSectionBody,
+    SettingsSectionDescription,
+    SettingsSectionFooter,
+    SettingsSectionForm,
+    SettingsSectionHeader,
+    SettingsSectionTitle
+} from "@app/components/Settings";
+import { Alert, AlertDescription, AlertTitle } from "@app/components/ui/alert";
+import { Button } from "@app/components/ui/button";
+import { Form } from "@app/components/ui/form";
+import { useIdpContext } from "@app/hooks/useIdpContext";
+import {
+    supportsApiIntegration,
+    usesLegacyIdentifier
+} from "@app/lib/idpApiConfig";
+import { zodResolver } from "@hookform/resolvers/zod";
+import { Fingerprint } from "lucide-react";
+import { useTranslations } from "next-intl";
+import { useForm, useWatch } from "react-hook-form";
+import { z } from "zod";
+import { useSaveIdp } from "./useSaveIdp";
+
+/**
+ * "Integration" tab (google/azure): the API integration, read access to the
+ * provider's directory for directory sync and groups at sign-in.
+ */
+export default function IdpIntegrationTab() {
+    const t = useTranslations();
+    const { idp, variant, apiBase } = useIdpContext();
+    const { save, saving } = useSaveIdp();
+    const configuredServiceAccountEmail =
+        idp.idp.apiConfig?.serviceAccountEmail;
+
+    const schema = z
+        .object({
+            apiIntegrationEnabled: z.boolean(),
+            ...googleDirectorySyncFormFields
+        })
+        .superRefine((data, ctx) => {
+            if (variant === "google") {
+                refineGoogleDirectorySyncFields(data, ctx, {
+                    // the saved key is kept unless it's replaced or removed
+                    keyRequired: !configuredServiceAccountEmail,
+                    t
+                });
+            }
+        });
+    type Values = z.infer<typeof schema>;
+    const form = useForm<Values>({
+        resolver: zodResolver(schema),
+        defaultValues: {
+            apiIntegrationEnabled: idp.idp.apiIntegrationEnabled,
+            googleServiceAccountKey: "",
+            googleRemoveServiceAccountKey: false,
+            googleAdminEmail: idp.idp.apiConfig?.adminEmail ?? "",
+            googleCustomerId: idp.idp.apiConfig?.customerId ?? ""
+        }
+    });
+    const apiIntegrationEnabled = useWatch({
+        control: form.control,
+        name: "apiIntegrationEnabled"
+    });
+
+    // the tab is only listed for google/azure, this covers opening its URL
+    if (!supportsApiIntegration(variant)) {
+        return null;
+    }
+
+    function apiConfigOf(values: Values) {
+        return variant === "google"
+            ? { apiConfig: buildGoogleIDPAPIConfig(values) }
+            : {};
+    }
+
+    async function onSubmit(values: Values) {
+        const ok = await save({
+            apiIntegrationEnabled: values.apiIntegrationEnabled,
+            // sync needs the integration
+            ...(values.apiIntegrationEnabled
+                ? {}
+                : { directorySyncEnabled: false }),
+            ...apiConfigOf(values)
+        });
+        if (ok) {
+            // the key field goes back to "keep the saved key"
+            form.reset({
+                ...values,
+                googleServiceAccountKey: "",
+                googleRemoveServiceAccountKey: false
+            });
+        }
+    }
+
+    // pre-1.28 IdPs identified by email: the migration needs the API integration,
+    // so say so while it's off (the banner takes over once it's saved on)
+    const offerMigration =
+        !idp.idp.apiIntegrationEnabled &&
+        usesLegacyIdentifier(variant, idp.idpOidcConfig?.identifierPath);
+
+    return (
+        <SettingsContainer>
+            {offerMigration && (
+                <Alert variant="info">
+                    <Fingerprint className="size-4" />
+                    <AlertTitle>
+                        {t("idpIdentifierMigrationIntegrationHintTitle")}
+                    </AlertTitle>
+                    <AlertDescription>
+                        {t("idpIdentifierMigrationIntegrationHint", {
+                            provider: variant === "azure" ? "Azure" : "Google"
+                        })}{" "}
+                        <LearnMoreLink href="/manage/identity-providers/identifier-migration" />
+                    </AlertDescription>
+                </Alert>
+            )}
+            <SettingsSection>
+                <SettingsSectionHeader>
+                    <SettingsSectionTitle>
+                        {t("idpApiIntegration")}
+                    </SettingsSectionTitle>
+                    <SettingsSectionDescription>
+                        {t("idpApiIntegrationDescription")}{" "}
+                        <LearnMoreLink
+                            href={`/manage/identity-providers/${variant === "azure" ? "azure" : "google"}#set-up-the-api-integration`}
+                        />
+                    </SettingsSectionDescription>
+                </SettingsSectionHeader>
+                <SettingsSectionBody>
+                    <SettingsSectionForm variant="half">
+                        <Form {...form}>
+                            <form
+                                id="idp-integration-form"
+                                className="space-y-4"
+                                onSubmit={form.handleSubmit(onSubmit)}
+                            >
+                                <ApiIntegrationConfigWidget
+                                    variant={variant as "google" | "azure"}
+                                    apiIntegrationEnabled={
+                                        apiIntegrationEnabled
+                                    }
+                                    onApiIntegrationEnabledChange={(checked) =>
+                                        form.setValue(
+                                            "apiIntegrationEnabled",
+                                            checked,
+                                            { shouldDirty: true }
+                                        )
+                                    }
+                                    configuredServiceAccountEmail={
+                                        configuredServiceAccountEmail
+                                    }
+                                    testApiBase={apiBase}
+                                    // tests the values in this form, saved or not
+                                    getTestDraft={() => {
+                                        const values = form.getValues();
+                                        if (!schema.safeParse(values).success) {
+                                            void form.trigger();
+                                            return null;
+                                        }
+                                        return apiConfigOf(values);
+                                    }}
+                                />
+                            </form>
+                        </Form>
+                    </SettingsSectionForm>
+                </SettingsSectionBody>
+                <SettingsSectionFooter>
+                    <Button
+                        type="submit"
+                        form="idp-integration-form"
+                        loading={saving}
+                        disabled={saving}
+                    >
+                        {t("saveSettings")}
+                    </Button>
+                </SettingsSectionFooter>
+            </SettingsSection>
+        </SettingsContainer>
+    );
+}

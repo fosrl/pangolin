@@ -81,8 +81,8 @@ import { attachUpstreamTlsTransport } from "@server/lib/traefik/upstreamTls";
 import { loadUpstreamCa } from "@server/lib/traefik/loadUpstreamCa";
 import { ResourceWithTargets } from "@server/lib/traefik/types";
 import {
-    encodePath,
     sanitize,
+    targetMapKey,
     validatePathRewriteConfig
 } from "@server/lib/traefik/utils";
 import logger from "@server/logger";
@@ -98,7 +98,8 @@ import {
     or,
     sql
 } from "drizzle-orm";
-import { localSiteTargetError } from "@server/lib/localSiteTargets";
+import { localSiteTargetErrors } from "@server/lib/localSiteTargets";
+import { localSiteTargetOptions } from "@server/lib/localSiteTargetPolicy";
 
 const redirectHttpsMiddlewareName = "redirect-to-https";
 const redirectToRootMiddlewareName = "redirect-to-root";
@@ -255,6 +256,20 @@ export async function getTraefikConfig(
         )
         .orderBy(desc(targets.priority), targets.targetId); // stable ordering
 
+    // Local-site targets that would reach Pangolin itself are not served,
+    // even if they were created before validation existed or their name
+    // now resolves somewhere else.
+    const localTargetErrors = await localSiteTargetErrors(
+        resourcesWithTargetsAndSites
+            .filter(
+                (row) =>
+                    row.siteType === "local" &&
+                    exitNode?.type !== "remoteExitNode"
+            )
+            .map((row) => row.ip ?? ""),
+        localSiteTargetOptions()
+    );
+
     // Group by resource and include targets with their unique site data
     const resourcesMap = new Map<string, ResourceWithTargets>();
 
@@ -264,7 +279,6 @@ export async function getTraefikConfig(
         }
         const resourceId = row.resourceId;
         const resourceName = sanitize(row.resourceName) || "";
-        const targetPath = encodePath(row.path); // Use encodePath to avoid collisions (e.g. "/a/b" vs "/a-b")
         const pathMatchType = row.pathMatchType || "";
         const rewritePath = row.rewritePath || "";
         const rewritePathType = row.rewritePathType || "";
@@ -274,16 +288,13 @@ export async function getTraefikConfig(
             continue;
         }
 
-        // Create a unique key combining resourceId, path config, and rewrite config
-        const pathKey = [
-            targetPath,
+        const mapKey = targetMapKey(
+            resourceId,
+            row.path,
             pathMatchType,
             rewritePath,
             rewritePathType
-        ]
-            .filter(Boolean)
-            .join("-");
-        const mapKey = [resourceId, pathKey].filter(Boolean).join("-");
+        );
         const key = sanitize(mapKey) ?? "";
 
         if (!resourcesMap.has(mapKey)) {
@@ -348,13 +359,10 @@ export async function getTraefikConfig(
         if (
             row.siteType === "local" &&
             exitNode?.type !== "remoteExitNode" &&
-            localSiteTargetError(
-                row.ip ?? "",
-                config.getRawConfig().server.internal_hostname
-            )
+            localTargetErrors.get(row.ip ?? "")
         ) {
             logger.debug(
-                `Skipping local site target ${row.targetId} on resource ${row.resourceId}: points at a reserved address`
+                `Skipping local site target ${row.targetId} on resource ${row.resourceId}: ${localTargetErrors.get(row.ip ?? "")}`
             );
             continue;
         }

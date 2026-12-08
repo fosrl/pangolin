@@ -16,6 +16,8 @@ import * as billing from "#private/routers/billing";
 import * as remoteExitNode from "#private/routers/remoteExitNode";
 import * as loginPage from "#private/routers/loginPage";
 import * as orgIdp from "#private/routers/orgIdp";
+import * as globalIdp from "#private/routers/idp";
+import * as idp from "@server/routers/idp";
 import * as domain from "#private/routers/domain";
 import * as auth from "#private/routers/auth";
 import * as license from "#private/routers/license";
@@ -37,6 +39,7 @@ import * as healthChecks from "#private/routers/healthChecks";
 import * as policy from "#private/routers/policy";
 import * as customDnsRecord from "#private/routers/customDnsRecord";
 import * as roleClientSettings from "#private/routers/roleClientSettings";
+import * as dnsBlocking from "#private/routers/dnsBlocking";
 import {
     verifyOrgAccess,
     verifyDomainAccess,
@@ -94,10 +97,10 @@ unauthenticated.post(
     remoteExitNode.quickStartRemoteExitNode
 );
 
+// no license/plan check: anyone can create an org IdP to see what it offers,
+// but configuring it (update/import) and signing in with it are paid
 authenticated.put(
     "/org/:orgId/idp/oidc",
-    verifyValidLicense,
-    verifyValidSubscription(tierMatrix.orgOidc),
     orgIdp.requireOrgIdentityProviderMode,
     verifyOrgAccess,
     verifyLimits,
@@ -131,6 +134,129 @@ authenticated.post(
     orgIdp.updateOrgOidcIdp
 );
 
+authenticated.post(
+    "/org/:orgId/idp/:idpId/sync",
+    verifyValidLicense,
+    verifyValidSubscription(tierMatrix.idpAPIIntegration),
+    orgIdp.requireOrgIdentityProviderMode,
+    verifyOrgAccess,
+    verifyIdpAccess,
+    verifyUserHasAction(ActionsEnum.updateIdp),
+    logActionAudit(ActionsEnum.updateIdp),
+    orgIdp.syncOrgIdp
+);
+
+authenticated.post(
+    "/org/:orgId/idp/:idpId/identifier-migration",
+    verifyValidLicense,
+    verifyValidSubscription(tierMatrix.idpAPIIntegration),
+    orgIdp.requireOrgIdentityProviderMode,
+    verifyOrgAccess,
+    verifyIdpAccess,
+    verifyUserHasAction(ActionsEnum.updateIdp),
+    logActionAudit(ActionsEnum.updateIdp),
+    orgIdp.migrateOrgIdpIdentifier
+);
+
+authenticated.post(
+    "/org/:orgId/idp/:idpId/api-integration/test",
+    verifyValidLicense,
+    verifyValidSubscription(tierMatrix.idpAPIIntegration),
+    orgIdp.requireOrgIdentityProviderMode,
+    verifyOrgAccess,
+    verifyIdpAccess,
+    verifyUserHasAction(ActionsEnum.updateIdp),
+    orgIdp.testOrgIdpApiIntegration
+);
+
+// any IdP the org can add users from (org or global IdP mode), so no
+// `requireOrgIdentityProviderMode` / `verifyIdpAccess`
+authenticated.get(
+    "/org/:orgId/idp/:idpId/directory-user",
+    verifyValidLicense,
+    verifyValidSubscription(tierMatrix.idpAPIIntegration),
+    verifyOrgAccess,
+    verifyUserHasAction(ActionsEnum.createOrgUser),
+    orgIdp.lookupOrgIdpDirectoryUser
+);
+
+authenticated.put(
+    "/org/:orgId/idp/:idpId/oidc/test-links",
+    verifyValidLicense,
+    verifyValidSubscription(tierMatrix.orgOidc),
+    orgIdp.requireOrgIdentityProviderMode,
+    verifyOrgAccess,
+    verifyIdpAccess,
+    verifyUserHasAction(ActionsEnum.updateIdp),
+    idp.createIdpTestLink
+);
+
+authenticated.get(
+    "/org/:orgId/idp/:idpId/oidc/test-links",
+    verifyValidLicense,
+    verifyValidSubscription(tierMatrix.orgOidc),
+    orgIdp.requireOrgIdentityProviderMode,
+    verifyOrgAccess,
+    verifyIdpAccess,
+    verifyUserHasAction(ActionsEnum.updateIdp),
+    idp.listIdpTestLinks
+);
+
+authenticated.get(
+    "/org/:orgId/idp/:idpId/oidc/test-results/latest",
+    verifyValidLicense,
+    verifyValidSubscription(tierMatrix.orgOidc),
+    orgIdp.requireOrgIdentityProviderMode,
+    verifyOrgAccess,
+    verifyIdpAccess,
+    verifyUserHasAction(ActionsEnum.updateIdp),
+    idp.getLatestIdpTestResult
+);
+
+authenticated.get(
+    "/org/:orgId/idp/:idpId/oidc/test-links/:linkId",
+    verifyValidLicense,
+    verifyValidSubscription(tierMatrix.orgOidc),
+    orgIdp.requireOrgIdentityProviderMode,
+    verifyOrgAccess,
+    verifyIdpAccess,
+    verifyUserHasAction(ActionsEnum.updateIdp),
+    idp.getIdpTestLink
+);
+
+authenticated.delete(
+    "/org/:orgId/idp/:idpId/oidc/test-links/:linkId",
+    verifyValidLicense,
+    verifyValidSubscription(tierMatrix.orgOidc),
+    orgIdp.requireOrgIdentityProviderMode,
+    verifyOrgAccess,
+    verifyIdpAccess,
+    verifyUserHasAction(ActionsEnum.updateIdp),
+    idp.deleteIdpTestLink
+);
+
+// global IdP (server admin), the handler refuses org identity provider mode
+authenticated.post(
+    "/idp/:idpId/sync",
+    verifyValidLicense,
+    verifyUserIsServerAdmin,
+    globalIdp.syncIdp
+);
+
+authenticated.post(
+    "/idp/:idpId/identifier-migration",
+    verifyValidLicense,
+    verifyUserIsServerAdmin,
+    globalIdp.migrateIdpIdentifier
+);
+
+authenticated.post(
+    "/idp/:idpId/api-integration/test",
+    verifyValidLicense,
+    verifyUserIsServerAdmin,
+    globalIdp.testIdpApiIntegration
+);
+
 authenticated.delete(
     "/org/:orgId/idp/:idpId",
     verifyValidLicense,
@@ -153,9 +279,9 @@ authenticated.delete(
     orgIdp.unassociateOrgIdp
 );
 
+// no license check: an IdP created without the plan must still be viewable
 authenticated.get(
     "/org/:orgId/idp/:idpId",
-    verifyValidLicense,
     verifyOrgAccess,
     verifyIdpAccess,
     verifyUserHasAction(ActionsEnum.getIdp),
@@ -1019,4 +1145,111 @@ authenticated.post(
     verifyUserHasAction(ActionsEnum.updateRoleClientSettings),
     logActionAudit(ActionsEnum.updateRoleClientSettings),
     roleClientSettings.updateRoleClientSettings
+);
+
+// DNS blocking: categories, custom lists, per-role selections and the query log
+authenticated.get(
+    "/org/:orgId/dns-block-lists",
+    verifyValidLicense,
+    verifyValidSubscription(tierMatrix.dnsBlocking),
+    verifyOrgAccess,
+    verifyUserHasAction(ActionsEnum.listDnsBlockLists),
+    dnsBlocking.listDnsBlockLists
+);
+
+authenticated.get(
+    "/org/:orgId/dns-block-list/:listId",
+    verifyValidLicense,
+    verifyValidSubscription(tierMatrix.dnsBlocking),
+    verifyOrgAccess,
+    verifyUserHasAction(ActionsEnum.getDnsBlockList),
+    dnsBlocking.getDnsBlockList
+);
+
+authenticated.put(
+    "/org/:orgId/dns-block-list",
+    verifyValidLicense,
+    verifyValidSubscription(tierMatrix.dnsBlocking),
+    verifyOrgAccess,
+    verifyUserHasAction(ActionsEnum.createDnsBlockList),
+    logActionAudit(ActionsEnum.createDnsBlockList),
+    dnsBlocking.createDnsBlockList
+);
+
+authenticated.post(
+    "/org/:orgId/dns-block-list/:listId",
+    verifyValidLicense,
+    verifyValidSubscription(tierMatrix.dnsBlocking),
+    verifyOrgAccess,
+    verifyUserHasAction(ActionsEnum.updateDnsBlockList),
+    logActionAudit(ActionsEnum.updateDnsBlockList),
+    dnsBlocking.updateDnsBlockList
+);
+
+authenticated.post(
+    "/org/:orgId/dns-block-list/:listId/refresh",
+    verifyValidLicense,
+    verifyValidSubscription(tierMatrix.dnsBlocking),
+    verifyOrgAccess,
+    verifyUserHasAction(ActionsEnum.updateDnsBlockList),
+    logActionAudit(ActionsEnum.updateDnsBlockList),
+    dnsBlocking.refreshDnsBlockList
+);
+
+authenticated.delete(
+    "/org/:orgId/dns-block-list/:listId",
+    verifyValidLicense,
+    verifyValidSubscription(tierMatrix.dnsBlocking),
+    verifyOrgAccess,
+    verifyUserHasAction(ActionsEnum.deleteDnsBlockList),
+    logActionAudit(ActionsEnum.deleteDnsBlockList),
+    dnsBlocking.deleteDnsBlockList
+);
+
+authenticated.get(
+    "/org/:orgId/dns-block-page",
+    verifyValidLicense,
+    verifyValidSubscription(tierMatrix.dnsBlocking),
+    verifyOrgAccess,
+    verifyUserHasAction(ActionsEnum.getDnsBlockPage),
+    dnsBlocking.getDnsBlockPage
+);
+
+authenticated.post(
+    "/org/:orgId/dns-block-page",
+    verifyValidLicense,
+    verifyValidSubscription(tierMatrix.dnsBlocking),
+    verifyOrgAccess,
+    verifyUserHasAction(ActionsEnum.updateDnsBlockPage),
+    logActionAudit(ActionsEnum.updateDnsBlockPage),
+    dnsBlocking.updateDnsBlockPage
+);
+
+authenticated.get(
+    "/org/:orgId/logs/dns",
+    verifyValidLicense,
+    verifyValidSubscription(tierMatrix.dnsBlocking),
+    verifyOrgAccess,
+    verifyUserHasAction(ActionsEnum.viewLogs),
+    dnsBlocking.queryDnsQueryLogs
+);
+
+authenticated.get(
+    "/org/:orgId/logs/dns/export",
+    verifyValidLicense,
+    verifyValidSubscription(tierMatrix.dnsBlocking),
+    verifyValidSubscription(tierMatrix.logExport),
+    verifyOrgAccess,
+    verifyUserHasAction(ActionsEnum.exportLogs),
+    logActionAudit(ActionsEnum.exportLogs),
+    dnsBlocking.exportDnsQueryLogs
+);
+
+authenticated.get(
+    "/org/:orgId/logs/dns/analytics",
+    verifyValidLicense,
+    verifyValidSubscription(tierMatrix.dnsBlocking),
+    verifyOrgAccess,
+    verifyUserHasAction(ActionsEnum.viewLogs),
+    dnsBlocking.queryDnsAnalytics
 );

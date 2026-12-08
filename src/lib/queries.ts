@@ -46,6 +46,10 @@ import type {
 } from "@server/routers/domain";
 import type { GetDomainResponse } from "@server/routers/domain/getDomain";
 import type { ListCustomDnsRecordsResponse } from "@server/routers/customDnsRecord/types";
+import type {
+    DnsAnalyticsResponse,
+    QueryDnsQueryLogsResponse
+} from "@server/routers/dnsBlocking/types";
 import { ListHealthChecksResponse } from "@server/routers/healthChecks/types";
 import type { ListOrgLabelsResponse } from "@server/routers/labels/types";
 import type { ListLauncherAiModelsResponse } from "@server/routers/launcher/listLauncherAiModels";
@@ -77,6 +81,11 @@ import type { GetResourceResponse } from "@server/routers/resource/getResource";
 import type { GetResourceAuthInfoResponse } from "@server/routers/resource/getResourceAuthInfo";
 import type { ListResourcePoliciesResponse } from "@server/routers/resource/types";
 import type { ListRolesResponse } from "@server/routers/role";
+import type {
+    GetIdpResponse,
+    ListIdpOrgPoliciesResponse
+} from "@server/routers/idp";
+import type { ListOrgsResponse } from "@server/routers/org";
 import type { ListSitesResponse } from "@server/routers/site";
 import type {
     ListAllSiteResourcesByOrgResponse,
@@ -156,6 +165,223 @@ export type LatestVersionResponse = {
         latestVersion: string;
         releaseNotes: string;
     };
+};
+
+// `SyncOrgIdpResponse` lives in the private server code, which the frontend can't import
+export type IdpSyncEntry = {
+    username: string | null;
+    email: string | null;
+    name: string | null;
+    user: "create" | "update" | "unchanged" | "skip";
+    membership: "add" | "updateRoles" | "remove" | "unchanged";
+    reason?: string;
+    roles?: string[];
+    previousRoles?: string[];
+    /** The claims built from the directory user (dry run, not for removals). */
+    claims?: Record<string, unknown>;
+};
+
+export type IdpSyncResponse = {
+    dryRun: boolean;
+    counts: {
+        usersCreated: number;
+        usersUpdated: number;
+        membershipsAdded: number;
+        membershipsUpdated: number;
+        membershipsRemoved: number;
+        unchanged: number;
+    };
+    /** Dry run only: membership changes only, capped (see `entriesTruncated`). */
+    entries?: IdpSyncEntry[];
+    /** Dry run only: some changes aren't in `entries`, the counts still include them. */
+    entriesTruncated?: boolean;
+};
+
+/** `POST /idp/:idpId/sync` (global IdP), one result per org the IdP maps users into. */
+export type IdpGlobalSyncResponse = {
+    dryRun: boolean;
+    counts: IdpSyncResponse["counts"];
+    orgs: ({ orgId: string; orgName: string } & (
+        | {
+              status: "synced";
+              counts: IdpSyncResponse["counts"];
+              /** Dry run only, membership changes only, capped (see `entriesTruncated`). */
+              entries?: IdpSyncEntry[];
+              entriesTruncated?: boolean;
+          }
+        | {
+              status: "skipped";
+              reason: "notEntitled" | "noRoleMapping" | "legacyIdentifier";
+          }
+        | { status: "failed"; error: string }
+    ))[];
+};
+
+export const globalIdpQueries = {
+    idp: ({ idpId }: { idpId: string }) =>
+        queryOptions({
+            queryKey: ["IDP", idpId] as const,
+            queryFn: async ({ signal, meta }) => {
+                const res = await meta!.api.get<AxiosResponse<GetIdpResponse>>(
+                    `/idp/${idpId}`,
+                    { signal }
+                );
+                return res.data.data;
+            }
+        }),
+
+    /** Org policies of a global IdP. */
+    policies: ({ idpId }: { idpId: string }) =>
+        queryOptions({
+            queryKey: ["IDP", idpId, "POLICIES"] as const,
+            queryFn: async ({ signal, meta }) => {
+                const res = await meta!.api.get<
+                    AxiosResponse<ListIdpOrgPoliciesResponse>
+                >(`/idp/${idpId}/org`, { signal });
+                return res.data.data.policies;
+            }
+        }),
+
+    /** Every org on the server (server admin). */
+    orgs: () =>
+        queryOptions({
+            queryKey: ["ORGS"] as const,
+            queryFn: async ({ signal, meta }) => {
+                const res = await meta!.api.get<
+                    AxiosResponse<ListOrgsResponse>
+                >("/orgs", { signal });
+                return res.data.data.orgs;
+            }
+        }),
+
+    /** `draft`: unsaved form values to preview instead of the saved settings (not in the key: the dialog drops the query on close). */
+    syncPreview: ({
+        idpId,
+        draft
+    }: {
+        idpId: string;
+        draft?: Record<string, unknown>;
+    }) =>
+        queryOptions({
+            queryKey: ["IDP", idpId, "SYNC_PREVIEW"] as const,
+            queryFn: async ({ signal, meta }) => {
+                const res = await meta!.api.post<
+                    AxiosResponse<IdpGlobalSyncResponse>
+                >(`/idp/${idpId}/sync`, { dryRun: true, draft }, { signal });
+                return res.data.data;
+            },
+            staleTime: 0,
+            gcTime: 0,
+            retry: false,
+            refetchOnWindowFocus: false,
+            // never show an earlier preview: it may be for other settings
+            placeholderData: undefined
+        })
+};
+
+/** What happens to one user in the identifier migration (see `server/private/lib/idpAPI/rekey.ts`). */
+export type IdpIdentifierMigrationUserStatus =
+    "migrate" | "notFound" | "ambiguous" | "duplicate" | "taken";
+
+export type IdpIdentifierMigrationCounts = {
+    total: number;
+    migrate: number;
+    notFound: number;
+    conflicts: number;
+};
+
+export type IdpIdentifierMigrationMembership = {
+    orgId: string;
+    orgName: string;
+    roles: string[];
+};
+
+export type IdpIdentifierMigrationDirectoryPerson = {
+    /** The permanent ID. */
+    id: string;
+    name: string | null;
+    email: string | null;
+    enabled: boolean;
+};
+
+export type IdpIdentifierMigrationRelatedAccount =
+    | {
+          userId: string;
+          username: string;
+          email: string | null;
+          name: string | null;
+          status: IdpIdentifierMigrationUserStatus;
+          memberships: IdpIdentifierMigrationMembership[];
+      }
+    /** Org IdPs: an account outside the org. */
+    | { hidden: true };
+
+export type IdpIdentifierMigrationUser = {
+    userId: string;
+    username: string;
+    email: string | null;
+    name: string | null;
+    status: IdpIdentifierMigrationUserStatus;
+    /** The permanent ID of the person matched (only `migrate` accounts move to it). */
+    newUsername: string | null;
+    match: { by: "primaryEmail" | "alias"; address: string } | null;
+    directoryPeople: IdpIdentifierMigrationDirectoryPerson[];
+    memberships: IdpIdentifierMigrationMembership[];
+    relatedAccounts: IdpIdentifierMigrationRelatedAccount[];
+};
+
+export type IdpIdentifierMigrationPlan =
+    | { status: "notNeeded" }
+    | { status: "directoryError"; message: string }
+    | {
+          status: "needsApiIntegration";
+          currentIdentifierPath: string;
+          newIdentifierPath: string;
+          counts: IdpIdentifierMigrationCounts;
+      }
+    | {
+          status: "ready";
+          currentIdentifierPath: string;
+          newIdentifierPath: string;
+          counts: IdpIdentifierMigrationCounts;
+          users: IdpIdentifierMigrationUser[];
+          truncated: boolean;
+          /** Org IdPs: the accounts outside this org, migrated but only counted. */
+          notListed: IdpIdentifierMigrationNotListed | null;
+      };
+
+export type IdpIdentifierMigrationNotListed = {
+    counts: IdpIdentifierMigrationCounts;
+    otherOrgCount: number;
+};
+
+export type IdpIdentifierMigrationResponse = {
+    dryRun: boolean;
+    result:
+        | IdpIdentifierMigrationPlan
+        | { status: "applied"; counts: IdpIdentifierMigrationCounts };
+};
+
+export const idpIdentifierMigrationQueries = {
+    /** `apiBase`: `/idp/:idpId` or `/org/:orgId/idp/:idpId`. Reads the directory, so never cached. */
+    preview: ({ apiBase }: { apiBase: string }) =>
+        queryOptions({
+            queryKey: ["IDP_IDENTIFIER_MIGRATION", apiBase] as const,
+            queryFn: async ({ signal, meta }) => {
+                const res = await meta!.api.post<
+                    AxiosResponse<IdpIdentifierMigrationResponse>
+                >(
+                    `${apiBase}/identifier-migration`,
+                    { dryRun: true },
+                    { signal }
+                );
+                return res.data.data.result as IdpIdentifierMigrationPlan;
+            },
+            staleTime: 0,
+            gcTime: 0,
+            retry: false,
+            refetchOnWindowFocus: false
+        })
 };
 
 export const productUpdatesQueries = {
@@ -427,7 +653,15 @@ export const orgQueries = {
             queryFn: async ({ signal, meta }) => {
                 const res = await meta!.api.get<
                     AxiosResponse<{
-                        idps: { idpId: number; name: string }[];
+                        idps: {
+                            idpId: number;
+                            name: string;
+                            type: string;
+                            variant: string | null;
+                            allowManualProvisioning?: boolean;
+                            apiIntegrationEnabled?: boolean;
+                            identifierPath?: string | null;
+                        }[];
                     }>
                 >(
                     build === "saas" || useOrgOnlyIdp
@@ -437,6 +671,39 @@ export const orgQueries = {
                 );
                 return res.data.data.idps;
             }
+        }),
+
+    /**
+     * Dry run of the directory sync. Reads the directory, so it's never cached.
+     * `draft`: unsaved form values to preview instead of the saved settings.
+     */
+    idpSyncPreview: ({
+        orgId,
+        idpId,
+        draft
+    }: {
+        orgId: string;
+        idpId: string;
+        draft?: Record<string, unknown>;
+    }) =>
+        queryOptions({
+            queryKey: ["ORG", orgId, "IDP_SYNC_PREVIEW", idpId] as const,
+            queryFn: async ({ signal, meta }) => {
+                const res = await meta!.api.post<
+                    AxiosResponse<IdpSyncResponse>
+                >(
+                    `/org/${orgId}/idp/${idpId}/sync`,
+                    { dryRun: true, draft },
+                    { signal }
+                );
+                return res.data.data;
+            },
+            staleTime: 0,
+            gcTime: 0,
+            retry: false,
+            refetchOnWindowFocus: false,
+            // never show an earlier preview: it may be for other settings
+            placeholderData: undefined
         }),
 
     proxyResources: ({
@@ -1047,6 +1314,33 @@ export type AiUsageAnalyticsFilters = z.output<
     typeof aiUsageAnalyticsFiltersSchema
 >;
 
+const isoDateFilter = z
+    .string()
+    .refine((val) => !isNaN(Date.parse(val)), {
+        error: "must be a valid ISO date string"
+    })
+    .optional()
+    .catch(undefined);
+
+export const dnsAnalyticsFiltersSchema = z.object({
+    timeStart: isoDateFilter,
+    timeEnd: isoDateFilter,
+    userId: z.string().optional().catch(undefined),
+    clientId: z.coerce.number().optional().catch(undefined),
+    list: z.string().optional().catch(undefined)
+});
+
+export type DnsAnalyticsFilters = z.output<typeof dnsAnalyticsFiltersSchema>;
+
+export const dnsLogsFiltersSchema = dnsAnalyticsFiltersSchema.extend({
+    page: z.coerce.number().optional().catch(0).default(0),
+    pageSize: z.coerce.number().optional().catch(20).default(20),
+    action: z.enum(["allowed", "blocked"]).optional().catch(undefined),
+    domain: z.string().optional().catch(undefined)
+});
+
+export type DnsLogFilters = z.output<typeof dnsLogsFiltersSchema>;
+
 export const httpLogsFiltersSchema = z.object({
     timeStart: z
         .string()
@@ -1405,6 +1699,47 @@ export const logQueries = {
                     AxiosResponse<QuerySshSessionCommandsResponse>
                 >(`/org/${orgId}/logs/ssh/${sshSessionLogId}/commands`, {
                     params: { limit: 5000 },
+                    signal
+                });
+                return res.data.data;
+            }
+        }),
+
+    dns: ({ orgId, filters }: { orgId: string; filters: DnsLogFilters }) =>
+        queryOptions({
+            queryKey: ["DNS_LOGS", orgId, "ALL", filters] as const,
+            queryFn: async ({ signal, meta }) => {
+                const { page, pageSize, ...rest } = filters;
+                const res = await meta!.api.get<
+                    AxiosResponse<QueryDnsQueryLogsResponse>
+                >(`/org/${orgId}/logs/dns`, {
+                    params: {
+                        ...rest,
+                        limit: pageSize,
+                        offset: page * pageSize
+                    },
+                    signal
+                });
+                return res.data.data;
+            }
+        })
+};
+
+export const dnsAnalyticsQueries = {
+    overview: ({
+        orgId,
+        filters
+    }: {
+        orgId: string;
+        filters: DnsAnalyticsFilters;
+    }) =>
+        queryOptions({
+            queryKey: ["DNS_ANALYTICS", orgId, filters] as const,
+            queryFn: async ({ signal, meta }) => {
+                const res = await meta!.api.get<
+                    AxiosResponse<DnsAnalyticsResponse>
+                >(`/org/${orgId}/logs/dns/analytics`, {
+                    params: filters,
                     signal
                 });
                 return res.data.data;

@@ -27,6 +27,8 @@ import { eq } from "drizzle-orm";
 import { pickPort } from "./helpers";
 import { isTargetValid } from "@server/lib/validators";
 import { OpenAPITags, registry } from "@server/openApi";
+import { TargetWithHealthCheckSchema } from "@server/routers/target/types";
+import { createApiSuccessResponses } from "@server/lib/openapi/createApiResponseSchema";
 import {
     fireHealthCheckHealthyAlert,
     fireHealthCheckUnhealthyAlert,
@@ -37,7 +39,10 @@ import { generateId } from "@server/auth/sessions/app";
 import config from "@server/lib/config";
 import { sendBrowserGatewayTargets } from "@server/routers/newt/targets";
 import { localSiteTargetError } from "@server/lib/localSiteTargets";
-import { isLocalSiteServedByPangolin } from "@server/lib/localSiteTargetPolicy";
+import {
+    isLocalSiteServedByPangolin,
+    localSiteTargetOptions
+} from "@server/lib/localSiteTargetPolicy";
 
 const resourceTargetParamsSchema = z.strictObject({
     resourceId: z.coerce.number().int().positive()
@@ -106,7 +111,7 @@ const createTargetSchema = z
         }
     });
 
-export type CreateTargetResponse = Target & TargetHealthCheck;
+export type CreateTargetResponse = z.infer<typeof TargetWithHealthCheckSchema>;
 
 registry.registerPath({
     method: "put",
@@ -123,22 +128,7 @@ registry.registerPath({
             }
         }
     },
-    responses: {
-        200: {
-            description: "Successful response",
-            content: {
-                "application/json": {
-                    schema: z.object({
-                        data: z.record(z.string(), z.any()).nullable(),
-                        success: z.boolean(),
-                        error: z.boolean(),
-                        message: z.string(),
-                        status: z.number()
-                    })
-                }
-            }
-        }
-    }
+    responses: createApiSuccessResponses(TargetWithHealthCheckSchema, 201)
 });
 
 registry.registerPath({
@@ -156,22 +146,7 @@ registry.registerPath({
             }
         }
     },
-    responses: {
-        200: {
-            description: "Successful response",
-            content: {
-                "application/json": {
-                    schema: z.object({
-                        data: z.record(z.string(), z.any()).nullable(),
-                        success: z.boolean(),
-                        error: z.boolean(),
-                        message: z.string(),
-                        status: z.number()
-                    })
-                }
-            }
-        }
-    }
+    responses: createApiSuccessResponses(TargetWithHealthCheckSchema, 201)
 });
 
 registry.registerPath({
@@ -189,22 +164,7 @@ registry.registerPath({
             }
         }
     },
-    responses: {
-        200: {
-            description: "Successful response",
-            content: {
-                "application/json": {
-                    schema: z.object({
-                        data: z.record(z.string(), z.any()).nullable(),
-                        success: z.boolean(),
-                        error: z.boolean(),
-                        message: z.string(),
-                        status: z.number()
-                    })
-                }
-            }
-        }
-    }
+    responses: createApiSuccessResponses(TargetWithHealthCheckSchema, 201)
 });
 
 export async function createTarget(
@@ -342,9 +302,9 @@ export async function createTarget(
             site.type === "local" &&
             (await isLocalSiteServedByPangolin(site.exitNodeId))
         ) {
-            const localTargetError = localSiteTargetError(
+            const localTargetError = await localSiteTargetError(
                 targetData.ip,
-                config.getRawConfig().server.internal_hostname
+                localSiteTargetOptions()
             );
             if (localTargetError) {
                 return next(

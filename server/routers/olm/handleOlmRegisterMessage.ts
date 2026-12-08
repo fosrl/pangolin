@@ -20,6 +20,7 @@ import { OlmErrorCodes, sendOlmError } from "./error";
 import { handleFingerprintInsertion } from "./fingerprintingUtils";
 import { build } from "@server/build";
 import { canCompress } from "@server/lib/clientVersionChecks";
+import { getOlmVersionUpdate } from "@server/lib/agentVersions";
 import cache from "#dynamic/lib/cache"; // not using regional here because we need this in the register message handler before we know where the client is
 import { waitForClientRebuildIdle } from "@server/lib/rebuildClientAssociations";
 import {
@@ -30,6 +31,8 @@ import {
 import { getUniqueSubnetForExitNode } from "@server/lib/exitNodes";
 import { addPeer, deletePeer } from "../gerbil/peers";
 import { formatEndpoint } from "@server/lib/ip";
+import { shouldUseJitMode } from "@server/lib/jitMode";
+import { sendDnsBlocklistToOlm } from "@server/lib/dnsBlocklist";
 
 const HOLEPUNCH_STALE_CHAIN_THRESHOLD = 18;
 const HOLEPUNCH_STALE_CHAIN_TTL_SECONDS = 1800;
@@ -62,8 +65,27 @@ export const handleOlmRegisterMessage: MessageHandler = async (context) => {
         fingerprint,
         postures,
         backwardsCompatible,
-        chainId
+        chainId,
+        disableJit
     } = message.data;
+
+    // Olms that predate the flag never send it, so they keep JIT mode.
+    const jitModeDisabled = disableJit === true;
+
+    // Record the reported version before any early return: olm sends it on
+    // the backwards compatible register too, so the dashboard shows the
+    // version of the client that is connected now.
+    const versionUpdate = getOlmVersionUpdate(olm, {
+        olmVersion,
+        olmAgent,
+        agentVersion
+    });
+    if (versionUpdate) {
+        await db
+            .update(olms)
+            .set(versionUpdate)
+            .where(eq(olms.olmId, olm.olmId));
+    }
 
     if (backwardsCompatible) {
         logger.debug(
@@ -93,25 +115,11 @@ export const handleOlmRegisterMessage: MessageHandler = async (context) => {
         await handleFingerprintInsertion(olm, fingerprint, postures);
     }
 
-    // Olm clients that predate agentVersion report the version of the app
-    // embedding olm (Pangolin Windows, the CLI, ...) in olmVersion, so it
-    // doubles as the agent version. Newer clients report the olm library
-    // version in olmVersion and the app version in agentVersion.
-    const reportedAgentVersion =
-        agentVersion === undefined ? olmVersion : agentVersion;
-
-    if (
-        (olmVersion && olm.version !== olmVersion) ||
-        (olmAgent && olm.agent !== olmAgent) ||
-        (reportedAgentVersion && olm.agentVersion !== reportedAgentVersion) ||
-        olm.archived
-    ) {
+    if (olm.jitModeDisabled !== jitModeDisabled || olm.archived) {
         await db
             .update(olms)
             .set({
-                version: olmVersion,
-                agent: olmAgent,
-                agentVersion: reportedAgentVersion,
+                jitModeDisabled,
                 archived: false
             })
             .where(eq(olms.olmId, olm.olmId));
@@ -286,16 +294,24 @@ export const handleOlmRegisterMessage: MessageHandler = async (context) => {
         { orgId: client.orgId, clientId: client.clientId }
     );
 
-    let jitMode = false;
-    if (sitesCount > org.settingsJitModeLimit && build == "saas") {
-        // THIS IS THE MAX ON THE BUSINESS TIER
-        // we have too many sites
-        // If we have too many sites we need to drop into fully JIT mode by not sending any of the sites
+    // THE JIT LIMIT IS THE MAX ON THE BUSINESS TIER
+    // If we have too many sites we need to drop into fully JIT mode by not
+    // sending any of the sites, unless the client asked us not to.
+    const jitMode = shouldUseJitMode(sitesCount, org, jitModeDisabled);
+    if (jitMode) {
         logger.info(
             `[handleOlmRegisterMessage] Too many sites (${sitesCount}), dropping into JIT mode`,
             { orgId: client.orgId, clientId: client.clientId }
         );
-        jitMode = true;
+    } else if (
+        jitModeDisabled &&
+        build == "saas" &&
+        sitesCount > org.settingsJitModeLimit
+    ) {
+        logger.info(
+            `[handleOlmRegisterMessage] Client disabled JIT mode; sending all ${sitesCount} sites`,
+            { orgId: client.orgId, clientId: client.clientId }
+        );
     }
 
     logger.debug(
@@ -417,6 +433,22 @@ export const handleOlmRegisterMessage: MessageHandler = async (context) => {
     // safety net in case a subnet was locked but the update above was skipped (release is idempotent)
     await releaseSubnetLock?.();
 
+    if (!jitMode) {
+        // getOlmToken marks every association JIT when the client is over the
+        // limit, before it knows this client disabled JIT mode. The update
+        // above only runs when the key or exit node changed, so clear those
+        // rows here: holepunch updates skip sites still marked JIT.
+        await db
+            .update(clientSitesAssociationsCache)
+            .set({ isJitMode: false })
+            .where(
+                and(
+                    eq(clientSitesAssociationsCache.clientId, client.clientId),
+                    eq(clientSitesAssociationsCache.isJitMode, true)
+                )
+            );
+    }
+
     if (client.pubKey && client.pubKey !== publicKey && client.exitNodeId) {
         // test the old client to see if its different then remove
         logger.info("Public key mismatch. Deleting old peer...");
@@ -501,6 +533,16 @@ export const handleOlmRegisterMessage: MessageHandler = async (context) => {
             .limit(1);
     }
 
+    // Send the DNS blocklist for this user's roles. It is a separate message and
+    // is not awaited, so it never delays the connect message; olm holds on to it
+    // until its DNS proxy is up.
+    // olm was loaded when the websocket connected, before the version update
+    // above, so after a client upgrade its version is stale. Use the version the
+    // client just reported for the support check.
+    void sendDnsBlocklistToOlm(
+        olmVersion ? { ...olm, version: olmVersion } : olm
+    );
+
     // NOTE: its important that the client here is the old client and the public key is the new key
     await waitForClientRebuildIdle(olm.clientId);
 
@@ -529,7 +571,10 @@ export const handleOlmRegisterMessage: MessageHandler = async (context) => {
                         ? {
                               aliases: exitNodeAliases,
                               connect: exitNodeAliases.length > 0, // we do not need to connect to the exit node if we do not have inference resources and right now all site resources on the exit node have an alias
-                              endpoint: formatEndpoint(exitNode.endpoint, exitNode.listenPort),
+                              endpoint: formatEndpoint(
+                                  exitNode.endpoint,
+                                  exitNode.listenPort
+                              ),
                               publicKey: exitNode.publicKey,
                               serverIP: exitNode.address.split("/")[0],
                               tunnelIP: `${clientSubnet.split("/")[0]}/${exitNode.address.split("/")[1]}` // we need to use the exit node's subnet mask here because the client will be using the exit node's subnet mask for its routing table so we can address it

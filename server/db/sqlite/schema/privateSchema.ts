@@ -499,6 +499,12 @@ export const eventStreamingDestinations = sqliteTable(
         sendAISessionLogs: integer("sendAISessionLogs", { mode: "boolean" })
             .notNull()
             .default(false),
+        sendDnsLogs: integer("sendDnsLogs", { mode: "boolean" })
+            .notNull()
+            .default(false),
+        sendSshLogs: integer("sendSshLogs", { mode: "boolean" }) // SSH sessions and commands
+            .notNull()
+            .default(false),
         type: text("type").notNull(), // e.g. "http", "kafka", etc.
         config: text("config").notNull(), // JSON string with the configuration for the destination
         enabled: integer("enabled", { mode: "boolean" })
@@ -520,9 +526,12 @@ export const eventStreamingCursors = sqliteTable(
             .references(() => eventStreamingDestinations.destinationId, {
                 onDelete: "cascade"
             }),
-        logType: text("logType").notNull(), // "request" | "action" | "access" | "connection"
+        logType: text("logType").notNull(), // a LogType from server/private/lib/logStreaming/types.ts
         lastSentId: integer("lastSentId").notNull().default(0),
-        lastSentAt: integer("lastSentAt") // epoch milliseconds, null if never sent
+        lastSentAt: integer("lastSentAt"), // epoch milliseconds, null if never sent
+        // Second cursor component for log types not streamed in id order
+        // (sshSession: endedLoggedAt of the last sent row), null otherwise
+        lastSentTimestamp: integer("lastSentTimestamp")
     },
     (table) => [
         uniqueIndex("idx_eventStreamingCursors_dest_type").on(
@@ -674,6 +683,118 @@ export const roleClientSettings = sqliteTable("roleClientSettings", {
     preferLocalRoutes: integer("preferLocalRoutes", { mode: "boolean" })
 });
 
+// DNS blocking. Custom lists are a newline separated set of domains an org
+// defines itself; roles pick lists plus built-in categories.
+export const dnsBlockLists = sqliteTable(
+    "dnsBlockLists",
+    {
+        dnsBlockListId: integer("dnsBlockListId").primaryKey({
+            autoIncrement: true
+        }),
+        orgId: text("orgId")
+            .notNull()
+            .references(() => orgs.orgId, { onDelete: "cascade" }),
+        name: text("name").notNull(),
+        description: text("description"),
+        domains: text("domains").notNull().default(""), // newline separated
+        domainCount: integer("domainCount").notNull().default(0),
+        // Send browsers to the org's block page instead of failing the lookup
+        showBlockPage: integer("showBlockPage", { mode: "boolean" })
+            .notNull()
+            .default(false),
+        // "block" or "allow", fixed when the list is created. An allow list
+        // overrides every block list on the same device.
+        listType: text("listType").notNull().default("block"),
+        // Set for lists fetched from a URL; their domains are replaced on
+        // every refresh and can't be edited.
+        sourceUrl: text("sourceUrl"),
+        lastFetchedAt: integer("lastFetchedAt"), // epoch seconds
+        lastFetchError: text("lastFetchError"),
+        etag: text("etag"),
+        skippedLines: integer("skippedLines").notNull().default(0),
+        updatedAt: integer("updatedAt").notNull() // epoch seconds
+    },
+    (table) => [index("idx_dnsBlockLists_orgId").on(table.orgId)]
+);
+
+// Wording of the page users see when they open a blocked site. No row means the
+// defaults. Text may contain {{domain}} and {{orgName}} placeholders.
+export const dnsBlockPageSettings = sqliteTable("dnsBlockPageSettings", {
+    orgId: text("orgId")
+        .primaryKey()
+        .references(() => orgs.orgId, { onDelete: "cascade" }),
+    title: text("title"),
+    message: text("message"),
+    contact: text("contact")
+});
+
+export const roleDnsBlockLists = sqliteTable(
+    "roleDnsBlockLists",
+    {
+        roleId: integer("roleId")
+            .notNull()
+            .references(() => roles.roleId, { onDelete: "cascade" }),
+        dnsBlockListId: integer("dnsBlockListId")
+            .notNull()
+            .references(() => dnsBlockLists.dnsBlockListId, {
+                onDelete: "cascade"
+            })
+    },
+    (table) => [
+        primaryKey({ columns: [table.roleId, table.dnsBlockListId] }),
+        index("idx_roleDnsBlockLists_list").on(table.dnsBlockListId)
+    ]
+);
+
+// DNS queries (allowed and blocked) reported by olm, aggregated per client,
+// domain, action and reporting batch. clientId and userId are not foreign keys
+// because this table can live in a separate logs database.
+export const dnsQueryLog = sqliteTable(
+    "dnsQueryLog",
+    {
+        id: integer("id").primaryKey({ autoIncrement: true }),
+        orgId: text("orgId")
+            .notNull()
+            .references(() => orgs.orgId, { onDelete: "cascade" }),
+        clientId: integer("clientId"),
+        userId: text("userId"),
+        domain: text("domain").notNull(),
+        action: text("action").notNull(), // "allowed" | "blocked"
+        count: integer("count").notNull(),
+        timestamp: integer("timestamp").notNull() // epoch seconds, when the domain was first queried in the batch
+    },
+    (table) => [
+        index("idx_dnsQueryLog_timestamp").on(table.timestamp),
+        index("idx_dnsQueryLog_org_timestamp").on(table.orgId, table.timestamp),
+        index("idx_dnsQueryLog_org_domain").on(table.orgId, table.domain)
+    ]
+);
+
+// The lists (built-in categories and the org's custom lists) each logged query
+// matched, so the log can be filtered and summarized by list. listKey is
+// "cat:<category>" or "custom:<dnsBlockListId>".
+export const dnsQueryLogLists = sqliteTable(
+    "dnsQueryLogLists",
+    {
+        id: integer("id").primaryKey({ autoIncrement: true }),
+        dnsQueryLogId: integer("dnsQueryLogId")
+            .notNull()
+            .references(() => dnsQueryLog.id, { onDelete: "cascade" }),
+        orgId: text("orgId").notNull(),
+        listKey: text("listKey").notNull(),
+        timestamp: integer("timestamp").notNull() // copied from dnsQueryLog
+    },
+    (table) => [
+        index("idx_dnsQueryLogLists_log").on(table.dnsQueryLogId),
+        index("idx_dnsQueryLogLists_org_list_timestamp").on(
+            table.orgId,
+            table.listKey,
+            table.timestamp
+        ),
+        index("idx_dnsQueryLogLists_timestamp").on(table.timestamp)
+    ]
+);
+
 export const trialNotifications = sqliteTable("trialNotifications", {
     notificationId: integer("notificationId").primaryKey({
         autoIncrement: true
@@ -810,12 +931,19 @@ export const sshSessionLog = sqliteTable(
         certKeyId: text("certKeyId"),
         commandCount: integer("commandCount").notNull().default(0),
         startedAt: integer("startedAt").notNull(), // epoch seconds
-        endedAt: integer("endedAt")
+        endedAt: integer("endedAt"),
+        // Server time (epoch seconds) when endedAt was first recorded; ended
+        // sessions are streamed in this order
+        endedLoggedAt: integer("endedLoggedAt")
     },
     (t) => [
         uniqueIndex("idx_ssh_session_log_site_session").on(
             t.siteId,
             t.sessionId
+        ),
+        index("idx_ssh_session_log_org_ended_logged").on(
+            t.orgId,
+            t.endedLoggedAt
         ),
         index("idx_ssh_session_log_org_started").on(t.orgId, t.startedAt),
         index("idx_ssh_session_log_org_site_resource_started").on(
@@ -928,3 +1056,9 @@ export type ResourceSessionReauth = InferSelectModel<
     typeof resourceSessionReauth
 >;
 export type RoleClientSettings = InferSelectModel<typeof roleClientSettings>;
+export type DnsBlockList = InferSelectModel<typeof dnsBlockLists>;
+export type DnsBlockPageSettings = InferSelectModel<
+    typeof dnsBlockPageSettings
+>;
+export type DnsQueryLog = InferSelectModel<typeof dnsQueryLog>;
+export type DnsQueryLogList = InferSelectModel<typeof dnsQueryLogLists>;

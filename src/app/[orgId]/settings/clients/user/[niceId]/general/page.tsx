@@ -446,7 +446,7 @@ export default function GeneralPage() {
                                     getPlatformFieldConfig(platform);
 
                                 return (
-                                    <InfoSections cols={3}>
+                                    <InfoSections cols={3} size="sm">
                                         {platform && (
                                             <InfoSection>
                                                 <InfoSectionTitle>
@@ -634,7 +634,7 @@ export default function GeneralPage() {
                         {client.posture &&
                         Object.keys(client.posture).length > 0 ? (
                             <>
-                                <InfoSections cols={3}>
+                                <InfoSections cols={3} size="sm">
                                     {client.posture.biometricsEnabled !==
                                         null &&
                                         client.posture.biometricsEnabled !==

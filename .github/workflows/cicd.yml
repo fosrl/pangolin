@@ -264,7 +264,7 @@ jobs:
               shell: bash
 
             - name: Install Go
-              uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+              uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
               with:
                   go-version: 1.26
 
@@ -368,8 +368,8 @@ jobs:
                         docker://$DOCKERHUB_IMAGE:ee-postgresql-$TAG \
                         docker://$GHCR_IMAGE:ee-postgresql-$TAG
 
-                      # Version-first tags (e.g. 1.2.3-rc.1-ee) so Renovate/Dependabot can parse them
-                      for VARIANT in "ee" "ee-postgresql"; do
+                      # Version-first tags (e.g. 1.2.3-rc.1-ee, 1.2.3-rc.1-postgresql) so Renovate/Dependabot can parse them
+                      for VARIANT in "postgresql" "ee" "ee-postgresql"; do
                           echo "Copying ${{ env.DOCKERHUB_IMAGE }}:${TAG}-${VARIANT} -> ${{ env.GHCR_IMAGE }}:${TAG}-${VARIANT}"
                           skopeo copy --all --retry-times 3 \
                             docker://$DOCKERHUB_IMAGE:$TAG-$VARIANT \
@@ -410,9 +410,9 @@ jobs:
                             docker://$GHCR_IMAGE:ee-postgresql-$TAG_SUFFIX
                       done
 
-                      # Version-first tags (e.g. 1.2.3-ee) so Renovate/Dependabot can parse them
+                      # Version-first tags (e.g. 1.2.3-ee, 1.2.3-postgresql) so Renovate/Dependabot can parse them
                       for TAG_SUFFIX in "$MAJOR_TAG" "$MINOR_TAG" "$TAG"; do
-                          for VARIANT in "ee" "ee-postgresql"; do
+                          for VARIANT in "postgresql" "ee" "ee-postgresql"; do
                               echo "Copying ${{ env.DOCKERHUB_IMAGE }}:${TAG_SUFFIX}-${VARIANT} -> ${{ env.GHCR_IMAGE }}:${TAG_SUFFIX}-${VARIANT}"
                               skopeo copy --all --retry-times 3 \
                                 docker://$DOCKERHUB_IMAGE:$TAG_SUFFIX-$VARIANT \
@@ -433,7 +433,7 @@ jobs:
 
             - name: Install cosign
               # cosign is used to sign container images using keyless (OIDC) signing
-              uses: sigstore/cosign-installer@756fe2d284c7292c4e9b62c8a28f1e5629c59532 # v4.1.3
+              uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
               with:
                 cosign-release: v3.0.6
 

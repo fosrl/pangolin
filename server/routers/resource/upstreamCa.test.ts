@@ -1,5 +1,6 @@
 import type { NextFunction, Request, Response } from "express";
-import { assertEquals } from "@test/assert";
+import { test } from "node:test";
+import assert from "node:assert/strict";
 import {
     EXPIRED_CA_PEM,
     FUTURE_CA_PEM,
@@ -50,22 +51,24 @@ async function call(
     return result;
 }
 
-async function runTests() {
+function createFixture() {
     const modes = new Map<number, string>([
         [1, "http"],
         [2, "tcp"],
         [3, "udp"]
     ]);
     const certificates = new Map<number, string>();
-    let writes = 0;
-    let removals = 0;
-    let logCount = 0;
-    let failNextRead = false;
+    const state = {
+        writes: 0,
+        removals: 0,
+        logCount: 0,
+        failNextRead: false
+    };
 
     const store: UpstreamCaStore = {
         async getResourceMode(resourceId) {
-            if (failNextRead) {
-                failNextRead = false;
+            if (state.failNextRead) {
+                state.failNextRead = false;
                 throw new Error("Simulated database failure");
             }
             return modes.get(resourceId) ?? null;
@@ -74,20 +77,27 @@ async function runTests() {
             return certificates.get(resourceId) ?? null;
         },
         async saveCertificate(resourceId, certificatePem) {
-            writes++;
+            state.writes++;
             certificates.set(resourceId, certificatePem);
         },
         async deleteCertificate(resourceId) {
-            removals++;
+            state.removals++;
             certificates.delete(resourceId);
         }
     };
 
-    const handlers = createUpstreamCaHandlers(store, () => logCount++);
+    const handlers = createUpstreamCaHandlers(store, () => state.logCount++);
 
-    let result = await call(handlers.getResourceUpstreamCa, "1");
-    assertEquals(result.status, 200, "GET with no CA should succeed");
-    assertEquals(
+    return { handlers, certificates, state };
+}
+
+test("reads and stores an upstream CA", async () => {
+    const { handlers, state } = createFixture();
+    let result: CallResult;
+
+    result = await call(handlers.getResourceUpstreamCa, "1");
+    assert.equal(result.status, 200, "GET with no CA should succeed");
+    assert.equal(
         result.body?.data.certificatePem,
         null,
         "GET should return null"
@@ -96,36 +106,56 @@ async function runTests() {
     result = await call(handlers.putResourceUpstreamCa, "1", {
         certificatePem: VALID_CA_PEM
     });
-    assertEquals(result.status, 200, "PUT of a valid CA should succeed");
-    assertEquals(
+    assert.equal(result.status, 200, "PUT of a valid CA should succeed");
+    assert.equal(
         result.body?.data.certificatePem,
         VALID_CA_PEM,
         "PUT returns normalized CA"
     );
-    assertEquals(writes, 1, "PUT must persist exactly once");
+    assert.equal(state.writes, 1, "PUT must persist exactly once");
 
     result = await call(handlers.getResourceUpstreamCa, "1");
-    assertEquals(
+    assert.equal(
         result.body?.data.certificatePem,
         VALID_CA_PEM,
         "GET should read saved CA"
     );
+});
+
+test("replaces an existing CA without duplicate records", async () => {
+    const { handlers, certificates } = createFixture();
+    let result: CallResult;
+
+    result = await call(handlers.putResourceUpstreamCa, "1", {
+        certificatePem: VALID_CA_PEM
+    });
+    assert.equal(result.status, 200);
 
     // A second valid PUT is a replacement (no duplicate records).
     result = await call(handlers.putResourceUpstreamCa, "1", {
         certificatePem: `# CA bundle metadata\n${VALID_CA_PEM}`
     });
-    assertEquals(result.status, 200, "Replacing a CA should succeed");
-    assertEquals(
+    assert.equal(result.status, 200, "Replacing a CA should succeed");
+    assert.equal(
         certificates.size,
         1,
         "Replacement must not create another row"
     );
-    assertEquals(
+    assert.equal(
         certificates.get(1),
         VALID_CA_PEM,
         "Metadata should be stripped"
     );
+});
+
+test("rejects invalid PEM and preserves the existing CA", async () => {
+    const { handlers, certificates, state } = createFixture();
+    let result: CallResult;
+
+    result = await call(handlers.putResourceUpstreamCa, "1", {
+        certificatePem: VALID_CA_PEM
+    });
+    assert.equal(result.status, 200);
 
     for (const [label, pem] of [
         [
@@ -138,18 +168,27 @@ async function runTests() {
             "-----BEGIN PRIVATE KEY-----\ninvalid\n-----END PRIVATE KEY-----"
         ]
     ] as const) {
-        const previousWrites = writes;
+        const previousWrites = state.writes;
         result = await call(handlers.putResourceUpstreamCa, "1", {
             certificatePem: pem
         });
-        assertEquals(result.error?.status, 400, `${label}: expected HTTP 400`);
-        assertEquals(writes, previousWrites, `${label}: no write may occur`);
-        assertEquals(
+        assert.equal(result.error?.status, 400, `${label}: expected HTTP 400`);
+        assert.equal(
+            state.writes,
+            previousWrites,
+            `${label}: no write may occur`
+        );
+        assert.equal(
             certificates.get(1),
             VALID_CA_PEM,
             `${label}: existing CA preserved`
         );
     }
+});
+
+test("stores expired and not-yet-valid CA certificates", async () => {
+    const { handlers, certificates, state } = createFixture();
+    let result: CallResult;
 
     // Certificate validity dates do not restrict CA storage.
     // TLS chain validation is delegated to Traefik.
@@ -157,27 +196,32 @@ async function runTests() {
         ["expired CA", EXPIRED_CA_PEM],
         ["future CA", FUTURE_CA_PEM]
     ] as const) {
-        const previousWrites = writes;
+        const previousWrites = state.writes;
         result = await call(handlers.putResourceUpstreamCa, "1", {
             certificatePem: pem
         });
-        assertEquals(result.status, 200, `${label}: expected HTTP 200`);
-        assertEquals(
+        assert.equal(result.status, 200, `${label}: expected HTTP 200`);
+        assert.equal(
             result.body?.data.certificatePem,
             pem,
             `${label}: response must contain the CA`
         );
-        assertEquals(
+        assert.equal(
             certificates.get(1),
             pem,
             `${label}: CA must be persisted`
         );
-        assertEquals(
-            writes,
+        assert.equal(
+            state.writes,
             previousWrites + 1,
             `${label}: exactly one write expected`
         );
     }
+});
+
+test("rejects invalid request bodies", async () => {
+    const { handlers } = createFixture();
+    let result: CallResult;
 
     for (const badBody of [
         {},
@@ -185,21 +229,31 @@ async function runTests() {
         { certificatePem: 12 }
     ]) {
         result = await call(handlers.putResourceUpstreamCa, "1", badBody);
-        assertEquals(
+        assert.equal(
             result.error?.status,
             400,
             "Invalid PUT body should be rejected"
         );
     }
+});
+
+test("rejects invalid resource IDs", async () => {
+    const { handlers } = createFixture();
+    let result: CallResult;
 
     for (const badId of ["0", "not-a-number"]) {
         result = await call(handlers.getResourceUpstreamCa, badId);
-        assertEquals(
+        assert.equal(
             result.error?.status,
             400,
             "Invalid resource ID should be rejected"
         );
     }
+});
+
+test("rejects CA operations on non-HTTP resources", async () => {
+    const { handlers } = createFixture();
+    let result: CallResult;
 
     for (const resourceId of ["2", "3"]) {
         for (const handler of [
@@ -210,13 +264,18 @@ async function runTests() {
             result = await call(handler, resourceId, {
                 certificatePem: VALID_CA_PEM
             });
-            assertEquals(
+            assert.equal(
                 result.error?.status,
                 400,
                 "Non-HTTP resource must be rejected"
             );
         }
     }
+});
+
+test("returns 404 for missing resources", async () => {
+    const { handlers } = createFixture();
+    let result: CallResult;
 
     for (const handler of [
         handlers.getResourceUpstreamCa,
@@ -224,41 +283,53 @@ async function runTests() {
         handlers.deleteResourceUpstreamCa
     ]) {
         result = await call(handler, "999", { certificatePem: VALID_CA_PEM });
-        assertEquals(
+        assert.equal(
             result.error?.status,
             404,
             "Missing resource should return HTTP 404"
         );
     }
+});
 
-    const writesBeforeDelete = writes;
+test("deletes CA certificates idempotently", async () => {
+    const { handlers, state } = createFixture();
+    let result: CallResult;
+
+    result = await call(handlers.putResourceUpstreamCa, "1", {
+        certificatePem: VALID_CA_PEM
+    });
+    assert.equal(result.status, 200);
+
+    const writesBeforeDelete = state.writes;
     result = await call(handlers.deleteResourceUpstreamCa, "1");
-    assertEquals(result.status, 200, "DELETE should succeed");
-    assertEquals(result.body?.data.certificatePem, null, "DELETE returns null");
+    assert.equal(result.status, 200, "DELETE should succeed");
+    assert.equal(result.body?.data.certificatePem, null, "DELETE returns null");
     result = await call(handlers.deleteResourceUpstreamCa, "1");
-    assertEquals(result.status, 200, "DELETE should be idempotent");
-    assertEquals(removals, 2, "Both DELETE operations are safe");
-    assertEquals(writes, writesBeforeDelete, "DELETE must not write CA data");
+    assert.equal(result.status, 200, "DELETE should be idempotent");
+    assert.equal(state.removals, 2, "Both DELETE operations are safe");
+    assert.equal(
+        state.writes,
+        writesBeforeDelete,
+        "DELETE must not write CA data"
+    );
     result = await call(handlers.getResourceUpstreamCa, "1");
-    assertEquals(
+    assert.equal(
         result.body?.data.certificatePem,
         null,
         "GET after DELETE returns null"
     );
+});
 
-    failNextRead = true;
+test("returns and logs unexpected database failures", async () => {
+    const { handlers, state } = createFixture();
+    let result: CallResult;
+
+    state.failNextRead = true;
     result = await call(handlers.getResourceUpstreamCa, "1");
-    assertEquals(
+    assert.equal(
         result.error?.status,
         500,
         "Database failures should become HTTP 500"
     );
-    assertEquals(logCount, 1, "Unexpected failures should be logged");
-
-    console.log("All upstream CA handler tests passed!");
-}
-
-runTests().catch((error) => {
-    console.error("Upstream CA handler test failed:", error);
-    process.exitCode = 1;
+    assert.equal(state.logCount, 1, "Unexpected failures should be logged");
 });

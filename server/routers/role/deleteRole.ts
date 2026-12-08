@@ -10,6 +10,14 @@ import createHttpError from "http-errors";
 import logger from "@server/logger";
 import { fromError } from "zod-validation-error";
 import { OpenAPITags, registry } from "@server/openApi";
+import {
+    createApiSuccessResponses,
+    NullDataSchema
+} from "@server/lib/openapi/createApiResponseSchema";
+import {
+    pushBlocklistForRoles,
+    pushBlocklistForClient
+} from "@server/lib/dnsBlocklist";
 
 const deleteRoleSchema = z.strictObject({
     roleId: z.coerce.number().int().positive()
@@ -34,22 +42,7 @@ registry.registerPath({
             }
         }
     },
-    responses: {
-        200: {
-            description: "Successful response",
-            content: {
-                "application/json": {
-                    schema: z.object({
-                        data: z.record(z.string(), z.any()).nullable(),
-                        success: z.boolean(),
-                        error: z.boolean(),
-                        message: z.string(),
-                        status: z.number()
-                    })
-                }
-            }
-        }
-    }
+    responses: createApiSuccessResponses(NullDataSchema)
 });
 
 export async function deleteRole(
@@ -213,6 +206,13 @@ export async function deleteRole(
                     `Failed to rebuild client associations for client ${client.clientId} after deleting role ${roleId}: ${e}`
                 );
             });
+        }
+
+        // Users who had the deleted role now hold the replacement role, and
+        // machine clients lost it, so their devices need new blocklists.
+        pushBlocklistForRoles(role[0].orgId, [newRoleId]);
+        for (const client of clientsToRebuild) {
+            pushBlocklistForClient(client.clientId);
         }
 
         return response(res, {

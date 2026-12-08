@@ -11,7 +11,15 @@ import { deletePeer } from "../gerbil/peers";
 import { fromError } from "zod-validation-error";
 import { sendToClient } from "#dynamic/routers/ws";
 import { OpenAPITags, registry } from "@server/openApi";
-import { cleanupSiteAssociations } from "@server/lib/rebuildClientAssociations";
+import {
+    createApiSuccessResponses,
+    NullDataSchema
+} from "@server/lib/openapi/createApiResponseSchema";
+import {
+    cleanupSiteAssociations,
+    runSiteAssociationCleanupSideEffects,
+    type SiteAssociationCleanup
+} from "@server/lib/rebuildClientAssociations";
 import { usageService } from "@server/lib/billing/usageService";
 import { LimitId } from "@server/lib/billing";
 import { ActionsEnum, checkUserActionPermission } from "@server/auth/actions";
@@ -50,22 +58,7 @@ registry.registerPath({
         params: deleteSiteSchema,
         query: deleteSiteQuerySchema
     },
-    responses: {
-        200: {
-            description: "Successful response",
-            content: {
-                "application/json": {
-                    schema: z.object({
-                        data: z.record(z.string(), z.any()).nullable(),
-                        success: z.boolean(),
-                        error: z.boolean(),
-                        message: z.string(),
-                        status: z.number()
-                    })
-                }
-            }
-        }
-    }
+    responses: createApiSuccessResponses(NullDataSchema)
 });
 
 export async function deleteSite(
@@ -191,18 +184,27 @@ export async function deleteSite(
             );
         }
 
+        let associationCleanup: SiteAssociationCleanup | null = null;
+
         await db.transaction(async (trx) => {
             if (site.type == "wireguard") {
                 if (site.pubKey) {
                     await deletePeer(site.exitNodeId!, site.pubKey);
                 }
             } else if (site.type == "newt") {
-                await cleanupSiteAssociations(site, trx);
+                associationCleanup = await cleanupSiteAssociations(site, trx);
             }
 
             await trx.delete(sites).where(eq(sites.siteId, siteId));
             await usageService.add(site.orgId, LimitId.SITES, -1, trx);
         });
+
+        // Not awaited: in orgs with many sites this recomputes the relay
+        // destinations of every affected client, which can outlast the
+        // request. It logs its own errors.
+        if (associationCleanup) {
+            void runSiteAssociationCleanupSideEffects([associationCleanup]);
+        }
 
         if (deletedNewt) {
             const payload = {

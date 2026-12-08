@@ -58,8 +58,9 @@ import {
 } from "./rule";
 import { buildSiteResourceAliasCertPlaceholders } from "./siteResourceAlias";
 import { TargetWithSite } from "./types";
-import { encodePath, sanitize, validatePathRewriteConfig } from "./utils";
-import { localSiteTargetError } from "@server/lib/localSiteTargets";
+import { sanitize, targetMapKey, validatePathRewriteConfig } from "./utils";
+import { localSiteTargetErrors } from "@server/lib/localSiteTargets";
+import { localSiteTargetOptions } from "@server/lib/localSiteTargetPolicy";
 import { attachUpstreamTlsTransport } from "./upstreamTls";
 import { loadUpstreamCa } from "./loadUpstreamCa";
 
@@ -183,6 +184,16 @@ export async function getTraefikConfig(
         )
         .orderBy(desc(targets.priority), targets.targetId); // stable ordering
 
+    // Local-site targets that would reach Pangolin itself are not served,
+    // even if they were created before validation existed or their name
+    // now resolves somewhere else.
+    const localTargetErrors = await localSiteTargetErrors(
+        resourcesWithTargetsAndSites
+            .filter((row) => row.siteType === "local")
+            .map((row) => row.ip ?? ""),
+        localSiteTargetOptions()
+    );
+
     // Group by resource and include targets with their unique site data
     const resourcesMap = new Map();
 
@@ -192,22 +203,18 @@ export async function getTraefikConfig(
         }
         const resourceId = row.resourceId;
         const resourceName = sanitize(row.resourceName) || "";
-        const targetPath = encodePath(row.path); // Use encodePath to avoid collisions (e.g. "/a/b" vs "/a-b")
         const pathMatchType = row.pathMatchType || "";
         const rewritePath = row.rewritePath || "";
         const rewritePathType = row.rewritePathType || "";
         const priority = row.priority ?? 100;
 
-        // Create a unique key combining resourceId, path config, and rewrite config
-        const pathKey = [
-            targetPath,
+        const mapKey = targetMapKey(
+            resourceId,
+            row.path,
             pathMatchType,
             rewritePath,
             rewritePathType
-        ]
-            .filter(Boolean)
-            .join("-");
-        const mapKey = [resourceId, pathKey].filter(Boolean).join("-");
+        );
         const key = sanitize(mapKey);
 
         if (!resourcesMap.has(mapKey)) {
@@ -258,17 +265,9 @@ export async function getTraefikConfig(
             });
         }
 
-        // Existing local-site targets that point at Pangolin itself are not
-        // served, even if they were created before validation existed.
-        if (
-            row.siteType === "local" &&
-            localSiteTargetError(
-                row.ip ?? "",
-                config.getRawConfig().server.internal_hostname
-            )
-        ) {
+        if (row.siteType === "local" && localTargetErrors.get(row.ip ?? "")) {
             logger.debug(
-                `Skipping local site target ${row.targetId} on resource ${row.resourceId}: points at a reserved address`
+                `Skipping local site target ${row.targetId} on resource ${row.resourceId}: ${localTargetErrors.get(row.ip ?? "")}`
             );
             return;
         }

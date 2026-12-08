@@ -69,7 +69,7 @@ import {
     keepBestScored,
     providerClassRank
 } from "@server/lib/aiProviderSelection";
-import { aiGatewayUpstreamFetch } from "@server/lib/aiGatewayUpstreamFetch";
+import { guardedFetch } from "@server/lib/guardedFetch";
 import { getModelPricing, calculateAiCost } from "@server/lib/aiModelPricing";
 import {
     applyUsageToBudgetCache,
@@ -1177,7 +1177,7 @@ export async function handleAiGatewayProxy(
 
         let upstreamRes: globalThis.Response;
         try {
-            upstreamRes = await aiGatewayUpstreamFetch(targetUrl, {
+            upstreamRes = await guardedFetch(targetUrl, {
                 method: "POST",
                 headers,
                 body,

@@ -1,6 +1,7 @@
 "use client";
 
 import ConfirmDeleteDialog from "@app/components/ConfirmDeleteDialog";
+import CreateIdpCredenza from "@app/components/idp/CreateIdpCredenza";
 import {
     Credenza,
     CredenzaBody,
@@ -44,7 +45,7 @@ import { useQuery } from "@tanstack/react-query";
 import { ArrowRight, ArrowUpDown, MoreHorizontal } from "lucide-react";
 import { useTranslations } from "next-intl";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { useMemo, useState } from "react";
 import { useDebounce } from "use-debounce";
 
@@ -53,6 +54,10 @@ export type IdpRow = {
     name: string;
     type: string;
     variant?: string;
+    // Number of orgs the IdP is shared with, including this one.
+    orgCount?: number;
+    // The other orgs the IdP is shared with, excluding this one.
+    sharedWithOrgs?: { orgId: string; orgName: string }[];
 };
 
 type AdminIdpRow = ListUserAdminOrgIdpsResponse["idps"][number];
@@ -137,7 +142,13 @@ export default function IdpTable({ idps, orgId }: Props) {
     const [isUnassociateModalOpen, setIsUnassociateModalOpen] = useState(false);
     const [selectedUnassociateIdp, setSelectedUnassociateIdp] =
         useState<IdpRow | null>(null);
+    // Set when delete is clicked on an IdP other orgs still use.
+    const [sharedDeleteIdp, setSharedDeleteIdp] = useState<IdpRow | null>(null);
     const [importDialogOpen, setImportDialogOpen] = useState(false);
+    // `?create=1` (the old create page and the command palette) opens the dialog
+    const [createOpen, setCreateOpen] = useState(
+        useSearchParams().get("create") === "1"
+    );
     const [importSearchQuery, setImportSearchQuery] = useState("");
     const [importSubmitting, setImportSubmitting] = useState(false);
     const [debouncedImportSearch] = useDebounce(importSearchQuery, 150);
@@ -314,16 +325,22 @@ export default function IdpTable({ idps, orgId }: Props) {
                                         {t("viewSettings")}
                                     </DropdownMenuItem>
                                 </Link>
+                                {(siteRow.orgCount ?? 1) > 1 && (
+                                    <DropdownMenuItem
+                                        onClick={() => {
+                                            setSelectedUnassociateIdp(siteRow);
+                                            setIsUnassociateModalOpen(true);
+                                        }}
+                                    >
+                                        {t("idpUnassociateMenu")}
+                                    </DropdownMenuItem>
+                                )}
                                 <DropdownMenuItem
                                     onClick={() => {
-                                        setSelectedUnassociateIdp(siteRow);
-                                        setIsUnassociateModalOpen(true);
-                                    }}
-                                >
-                                    {t("idpUnassociateMenu")}
-                                </DropdownMenuItem>
-                                <DropdownMenuItem
-                                    onClick={() => {
+                                        if ((siteRow.orgCount ?? 1) > 1) {
+                                            setSharedDeleteIdp(siteRow);
+                                            return;
+                                        }
                                         setSelectedIdp(siteRow);
                                         setIsDeleteModalOpen(true);
                                     }}
@@ -413,6 +430,45 @@ export default function IdpTable({ idps, orgId }: Props) {
                     warningText={t("idpUnassociateWarning")}
                 />
             )}
+
+            <Credenza
+                open={sharedDeleteIdp !== null}
+                onOpenChange={(open) => {
+                    if (!open) {
+                        setSharedDeleteIdp(null);
+                    }
+                }}
+            >
+                <CredenzaContent>
+                    <CredenzaHeader>
+                        <CredenzaTitle>
+                            {t("idpDeleteSharedTitle")}
+                        </CredenzaTitle>
+                    </CredenzaHeader>
+                    <CredenzaBody className="space-y-3">
+                        <p>
+                            {t("idpDeleteSharedDescription", {
+                                name: sharedDeleteIdp?.name ?? "",
+                                count: (sharedDeleteIdp?.orgCount ?? 1) - 1
+                            })}
+                        </p>
+                        <ul className="list-disc space-y-1 pl-5">
+                            {(sharedDeleteIdp?.sharedWithOrgs ?? []).map(
+                                (o) => (
+                                    <li key={o.orgId} className="break-all">
+                                        {o.orgName}
+                                    </li>
+                                )
+                            )}
+                        </ul>
+                    </CredenzaBody>
+                    <CredenzaFooter>
+                        <CredenzaClose asChild>
+                            <Button variant="outline">{t("close")}</Button>
+                        </CredenzaClose>
+                    </CredenzaFooter>
+                </CredenzaContent>
+            </Credenza>
 
             <Credenza
                 open={importDialogOpen}
@@ -509,6 +565,12 @@ export default function IdpTable({ idps, orgId }: Props) {
                 </CredenzaContent>
             </Credenza>
 
+            <CreateIdpCredenza
+                orgId={orgId}
+                open={createOpen}
+                setOpen={setCreateOpen}
+            />
+
             <IdpDataTable
                 columns={columns}
                 data={idps}
@@ -517,7 +579,7 @@ export default function IdpTable({ idps, orgId }: Props) {
                     {
                         label: t("idpAddActionCreateNew"),
                         onSelect: () => {
-                            router.push(`/${orgId}/settings/idp/create`);
+                            setCreateOpen(true);
                         }
                     },
                     {

@@ -1,20 +1,20 @@
-import { assertEquals } from "@test/assert";
+import { test } from "node:test";
+import assert from "node:assert/strict";
 import {
     BROWSER_GATEWAY_TRUST_HEADER,
     buildPHostHeaders,
     deriveBrowserGatewayTrustToken
 } from "./browserGatewayTrust";
 
-function testBuildPHostHeaders() {
-    console.log("Running p-host trust header test...");
+test("p-host trust header", () => {
     const withSecret = buildPHostHeaders("s3cret", "app.example.com");
-    assertEquals(withSecret["p-host"], "app.example.com", "p-host is set");
-    assertEquals(
+    assert.equal(withSecret["p-host"], "app.example.com", "p-host is set");
+    assert.equal(
         withSecret[BROWSER_GATEWAY_TRUST_HEADER],
         deriveBrowserGatewayTrustToken("s3cret"),
         "trust token is stamped"
     );
-    assertEquals(
+    assert.equal(
         deriveBrowserGatewayTrustToken("a") ===
             deriveBrowserGatewayTrustToken("b"),
         false,
@@ -22,17 +22,9 @@ function testBuildPHostHeaders() {
     );
 
     const noSecret = buildPHostHeaders(undefined, "app.example.com");
-    assertEquals(
+    assert.equal(
         BROWSER_GATEWAY_TRUST_HEADER in noSecret,
         false,
         "no token without a secret"
     );
-}
-
-try {
-    testBuildPHostHeaders();
-    console.log("All browser gateway trust tests passed!");
-} catch (error) {
-    console.error("Test failed:", error);
-    process.exit(1);
-}
+});

@@ -1,4 +1,5 @@
-import { assertEquals } from "@test/assert";
+import { test } from "node:test";
+import assert from "node:assert/strict";
 import {
     initRequestAuthState,
     ownApiKeyOrg,
@@ -22,86 +23,73 @@ function withPollutedPrototype(fn: () => void) {
     }
 }
 
-function testInheritedValuesAreIgnored() {
-    console.log("Running inherited auth state test...");
+test("inherited auth state", () => {
     withPollutedPrototype(() => {
         const req: any = {
             user: { userId: "victim" },
             apiKey: { apiKeyId: "victim-key" }
         };
-        assertEquals(
+        assert.equal(
             ownUserOrg(req),
             undefined,
             "inherited userOrg is ignored"
         );
-        assertEquals(
+        assert.equal(
             ownApiKeyOrg(req),
             undefined,
             "inherited apiKeyOrg is ignored"
         );
 
         initRequestAuthState(req);
-        assertEquals(req.userOrg, undefined, "init shadows userOrg");
-        assertEquals(req.apiKeyOrg, undefined, "init shadows apiKeyOrg");
-        assertEquals(
+        assert.equal(req.userOrg, undefined, "init shadows userOrg");
+        assert.equal(req.apiKeyOrg, undefined, "init shadows apiKeyOrg");
+        assert.equal(
             req.userOrgRoleIds,
             undefined,
             "init shadows userOrgRoleIds"
         );
-        assertEquals(
+        assert.equal(
             req.orgPolicyAllowed,
             undefined,
             "init shadows orgPolicyAllowed"
         );
     });
-}
+});
 
-function testInitKeepsExistingValues() {
-    console.log("Running init keeps own values test...");
+test("init keeps own values", () => {
     const userOrg = { userId: "u1", orgId: "o1" };
     const req: any = { user: { userId: "u1" }, userOrg };
     initRequestAuthState(req);
-    assertEquals(req.userOrg, userOrg, "own value is kept");
-}
+    assert.equal(req.userOrg, userOrg, "own value is kept");
+});
 
-function testOwnershipMustMatchCaller() {
-    console.log("Running cached membership ownership test...");
+test("cached membership ownership", () => {
     const userOrg = { userId: "u1", orgId: "o1" };
-    assertEquals(
+    assert.equal(
         ownUserOrg({ user: { userId: "u1" }, userOrg } as any),
         userOrg,
         "own userOrg for the caller is returned"
     );
-    assertEquals(
+    assert.equal(
         ownUserOrg({ user: { userId: "u2" }, userOrg } as any),
         undefined,
         "userOrg for another user is rejected"
     );
-    assertEquals(
+    assert.equal(
         ownUserOrg({ userOrg } as any),
         undefined,
         "userOrg without a signed-in user is rejected"
     );
 
     const apiKeyOrg = { apiKeyId: "k1", orgId: "o1" };
-    assertEquals(
+    assert.equal(
         ownApiKeyOrg({ apiKey: { apiKeyId: "k1" }, apiKeyOrg } as any),
         apiKeyOrg,
         "own apiKeyOrg for the caller is returned"
     );
-    assertEquals(
+    assert.equal(
         ownApiKeyOrg({ apiKey: { apiKeyId: "k2" }, apiKeyOrg } as any),
         undefined,
         "apiKeyOrg for another key is rejected"
     );
-}
-
-try {
-    testInheritedValuesAreIgnored();
-    testInitKeepsExistingValues();
-    testOwnershipMustMatchCaller();
-    console.log("All request auth state tests passed!");
-} catch (error) {
-    console.error("Test failed:", error);
-    process.exit(1);
-}
+});

@@ -35,15 +35,15 @@ import { toast } from "@app/hooks/useToast";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { InviteUserResponse } from "@server/routers/user";
 import { AxiosResponse } from "axios";
-import { useEffect } from "react";
+import { useEffect, useMemo } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { orgQueries } from "@app/lib/queries";
 import { useForm } from "react-hook-form";
 import { z } from "zod";
 import { useEnvContext } from "@app/hooks/useEnvContext";
-import { ListRolesResponse } from "@server/routers/role";
 import { formatAxiosError } from "@app/lib/api";
 import { createApiClient } from "@app/lib/api";
 import { Checkbox } from "@app/components/ui/checkbox";
-import { ListIdpsResponse } from "@server/routers/idp";
 import { useTranslations } from "next-intl";
 import { build } from "@server/build";
 import IdpTypeIcon from "@app/components/IdpTypeIcon";
@@ -59,17 +59,14 @@ import {
     SettingsSectionHeader,
     SettingsSectionTitle
 } from "@app/components/Settings";
+import { usesLegacyIdentifier } from "@app/lib/idpApiConfig";
+import IdpUserIdentityFields, {
+    type IdpUserIdentifierMode
+} from "@app/components/IdpUserIdentityFields";
 
 type UserType = "internal" | "oidc";
 
-interface IdpOption {
-    idpId: number;
-    name: string;
-    type: string;
-    variant: string | null;
-}
-
-interface UserOption {
+type UserOption = {
     id: string;
     title: string;
     description: string;
@@ -77,6 +74,18 @@ interface UserOption {
     icon?: React.ReactNode;
     idpId?: number;
     variant?: string | null;
+    apiIntegrationEnabled?: boolean;
+    identifierPath?: string | null;
+};
+
+function googleAzureIdentifierMode(
+    option: UserOption | undefined
+): IdpUserIdentifierMode {
+    if (usesLegacyIdentifier(option?.variant, option?.identifierPath)) {
+        return "legacy";
+    }
+    // the API integration isn't part of the open-source build
+    return option?.apiIntegrationEnabled && build !== "oss" ? "lookup" : "id";
 }
 
 export default function Page() {
@@ -102,11 +111,8 @@ export default function Page() {
     const [isInviteDialogOpen, setIsInviteDialogOpen] = useState(false);
 
     const [expiresInDays, setExpiresInDays] = useState(1);
-    const [roles, setRoles] = useState<{ roleId: number; name: string }[]>([]);
-    const [idps, setIdps] = useState<IdpOption[]>([]);
     const [sendEmail, setSendEmail] = useState(env.email.emailEnabled);
     const [userOptions, setUserOptions] = useState<UserOption[]>([]);
-    const [dataLoaded, setDataLoaded] = useState(false);
     const [activeInviteRoleTagIndex, setActiveInviteRoleTagIndex] = useState<
         number | null
     >(null);
@@ -131,11 +137,35 @@ export default function Page() {
         roles: roleTagsFieldSchema
     });
 
-    const googleAzureFormSchema = z.object({
-        email: z.email({ message: t("emailInvalid") }),
-        name: z.string().optional(),
-        roles: roleTagsFieldSchema
-    });
+    const googleAzureFormSchema = z
+        .object({
+            identifierMode: z.enum(["legacy", "id", "lookup"]),
+            userId: z.string().trim().optional(),
+            email: z
+                .email({ message: t("emailInvalid") })
+                .optional()
+                .or(z.literal("")),
+            name: z.string().optional(),
+            roles: roleTagsFieldSchema
+        })
+        .superRefine((values, ctx) => {
+            if (values.identifierMode === "legacy" && !values.email) {
+                ctx.addIssue({
+                    code: "custom",
+                    path: ["email"],
+                    message: t("emailInvalid")
+                });
+            } else if (values.identifierMode !== "legacy" && !values.userId) {
+                ctx.addIssue({
+                    code: "custom",
+                    path: ["userId"],
+                    message:
+                        values.identifierMode === "lookup"
+                            ? t("idpUserIdOrLookupRequired")
+                            : t("idpUserIdRequired")
+                });
+            }
+        });
 
     const genericOidcFormSchema = z.object({
         username: z.string().min(1, { message: t("usernameRequired") }),
@@ -176,6 +206,62 @@ export default function Page() {
         { hours: 168, name: t("day", { count: 7 }) }
     ];
 
+    const idpsAvailable = !(
+        build === "saas" && !hasSaasSubscription(tierMatrix.orgOidc)
+    );
+
+    const {
+        data: roles = [],
+        isLoading: rolesLoading,
+        error: rolesError
+    } = useQuery(orgQueries.roles({ orgId: orgId as string }));
+
+    const {
+        data: allIdps = [],
+        isLoading: idpsLoading,
+        error: idpsError
+    } = useQuery({
+        ...orgQueries.identityProviders({
+            orgId: orgId as string,
+            useOrgOnlyIdp: env.app.identityProviderMode === "org"
+        }),
+        enabled: idpsAvailable
+    });
+
+    // IdPs that only provision users through JIT or sync can't be picked
+    const idps = useMemo(
+        () => allIdps.filter((idp) => idp.allowManualProvisioning !== false),
+        [allIdps]
+    );
+
+    const dataLoaded = !rolesLoading && !idpsLoading;
+
+    useEffect(() => {
+        if (!rolesError) return;
+        console.error(rolesError);
+        toast({
+            variant: "destructive",
+            title: t("accessRoleErrorFetch"),
+            description: formatAxiosError(
+                rolesError,
+                t("accessRoleErrorFetchDescription")
+            )
+        });
+    }, [rolesError]);
+
+    useEffect(() => {
+        if (!idpsError) return;
+        console.error(idpsError);
+        toast({
+            variant: "destructive",
+            title: t("idpErrorFetch"),
+            description: formatAxiosError(
+                idpsError,
+                t("idpErrorFetchDescription")
+            )
+        });
+    }, [idpsError]);
+
     const allRoleOptions = roles.map((role) => ({
         id: role.roleId.toString(),
         text: role.name
@@ -198,6 +284,8 @@ export default function Page() {
     const googleAzureForm = useForm({
         resolver: zodResolver(googleAzureFormSchema),
         defaultValues: {
+            identifierMode: "id" as IdpUserIdentifierMode,
+            userId: "",
             email: "",
             name: "",
             roles: [] as { id: string; text: string }[]
@@ -215,70 +303,6 @@ export default function Page() {
     });
 
     const prevSelectedOptionRef = useRef(selectedOption);
-
-    useEffect(() => {
-        if (!selectedOption) {
-            return;
-        }
-
-        async function fetchRoles() {
-            const res = await api
-                .get<AxiosResponse<ListRolesResponse>>(`/org/${orgId}/roles`)
-                .catch((e) => {
-                    console.error(e);
-                    toast({
-                        variant: "destructive",
-                        title: t("accessRoleErrorFetch"),
-                        description: formatAxiosError(
-                            e,
-                            t("accessRoleErrorFetchDescription")
-                        )
-                    });
-                });
-
-            if (res?.status === 200) {
-                setRoles(res.data.data.roles);
-            }
-        }
-
-        async function fetchIdps() {
-            if (build === "saas" && !hasSaasSubscription(tierMatrix.orgOidc)) {
-                return;
-            }
-
-            const useOrgIdps =
-                build === "saas" || env.app.identityProviderMode === "org";
-
-            const res = await api
-                .get<AxiosResponse<ListIdpsResponse>>(
-                    useOrgIdps ? `/org/${orgId}/idp` : "/idp"
-                )
-                .catch((e) => {
-                    console.error(e);
-                    toast({
-                        variant: "destructive",
-                        title: t("idpErrorFetch"),
-                        description: formatAxiosError(
-                            e,
-                            t("idpErrorFetchDescription")
-                        )
-                    });
-                });
-
-            if (res?.status === 200) {
-                setIdps(res.data.data.idps);
-            }
-        }
-
-        async function fetchInitialData() {
-            setDataLoaded(false);
-            await fetchRoles();
-            await fetchIdps();
-            setDataLoaded(true);
-        }
-
-        fetchInitialData();
-    }, []);
 
     // Build user options when IDPs are loaded
     useEffect(() => {
@@ -300,7 +324,9 @@ export default function Page() {
                 disabled: false,
                 icon: getIdpIcon(idp.variant),
                 idpId: idp.idpId,
-                variant: idp.variant
+                variant: idp.variant,
+                apiIntegrationEnabled: idp.apiIntegrationEnabled,
+                identifierPath: idp.identifierPath
             });
         });
 
@@ -378,7 +404,12 @@ export default function Page() {
 
         const res = await api
             .put(`/org/${orgId}/user`, {
-                username: values.email,
+                // legacy IdPs identify users by email, otherwise the
+                // permanent ID (typed, or filled in by the directory lookup)
+                username:
+                    values.identifierMode === "legacy"
+                        ? values.email
+                        : values.userId,
                 email: values.email || undefined,
                 name: values.name,
                 type: "oidc",
@@ -467,10 +498,23 @@ export default function Page() {
             setIsInviteDialogOpen(false);
             setExpiresInDays(1);
         } else {
-            googleAzureForm.reset();
+            googleAzureForm.reset({
+                identifierMode: googleAzureIdentifierMode(
+                    userOptions.find((opt) => opt.id === value)
+                ),
+                userId: "",
+                email: "",
+                name: "",
+                roles: []
+            });
             genericOidcForm.reset();
         }
     }
+
+    const selectedUserOption = userOptions.find(
+        (opt) => opt.id === selectedOption
+    );
+    const googleAzureMode = googleAzureIdentifierMode(selectedUserOption);
 
     return (
         <>
@@ -678,25 +722,28 @@ export default function Page() {
                                                     className="space-y-4"
                                                     id="create-user-form"
                                                 >
-                                                    <FormField
-                                                        control={
-                                                            googleAzureForm.control
-                                                        }
-                                                        name="email"
-                                                        render={({ field }) => (
-                                                            <FormItem>
-                                                                <FormLabel>
-                                                                    {t("email")}
-                                                                </FormLabel>
-                                                                <FormControl>
-                                                                    <Input
-                                                                        {...field}
-                                                                    />
-                                                                </FormControl>
-                                                                <FormMessage />
-                                                            </FormItem>
-                                                        )}
-                                                    />
+                                                    {selectedUserOption?.idpId && (
+                                                        <IdpUserIdentityFields
+                                                            key={
+                                                                selectedUserOption.idpId
+                                                            }
+                                                            form={
+                                                                googleAzureForm
+                                                            }
+                                                            mode={
+                                                                googleAzureMode
+                                                            }
+                                                            variant={
+                                                                selectedUserOption.variant
+                                                            }
+                                                            orgId={
+                                                                orgId as string
+                                                            }
+                                                            idpId={
+                                                                selectedUserOption.idpId
+                                                            }
+                                                        />
+                                                    )}
 
                                                     <FormField
                                                         control={

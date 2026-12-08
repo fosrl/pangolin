@@ -1,4 +1,5 @@
-import { assertEquals, assertThrows } from "@test/assert";
+import { test } from "node:test";
+import assert from "node:assert/strict";
 import {
     VALID_CA_PEM,
     EXPIRED_CA_PEM,
@@ -21,95 +22,127 @@ ${caPem}
 issuer: Homelab Root
 ${caPem}`;
 
-assertEquals(
-    normalizeUpstreamCaPem(annotatedBundle),
-    caPem + caPem,
-    "Metadata around valid certificates should be ignored"
-);
+test("Metadata around valid certificates should be ignored", () => {
+    assert.equal(
+        normalizeUpstreamCaPem(annotatedBundle),
+        caPem + caPem,
+        "Metadata around valid certificates should be ignored"
+    );
+});
 
-assertEquals(
-    normalizeUpstreamCaPem(caPem),
-    caPem,
-    "A single valid certificate should be preserved"
-);
+test("A single valid certificate should be preserved", () => {
+    assert.equal(
+        normalizeUpstreamCaPem(caPem),
+        caPem,
+        "A single valid certificate should be preserved"
+    );
+});
 
-assertThrows(
-    () =>
-        normalizeUpstreamCaPem(
-            caPem + "\n-----BEGIN CERTIFICATE-----\ntruncated"
-        ),
-    "incomplete PEM",
-    "An incomplete additional PEM block must be rejected"
-);
+test("An incomplete additional PEM block must be rejected", () => {
+    assert.throws(
+        () =>
+            normalizeUpstreamCaPem(
+                caPem + "\n-----BEGIN CERTIFICATE-----\ntruncated"
+            ),
+        /incomplete\ PEM/,
+        "An incomplete additional PEM block must be rejected"
+    );
+});
 
-assertThrows(
-    () => normalizeUpstreamCaPem("-----END CERTIFICATE-----\n" + caPem),
-    "incomplete PEM",
-    "An orphan END marker must be rejected"
-);
+test("An orphan END marker must be rejected", () => {
+    assert.throws(
+        () => normalizeUpstreamCaPem("-----END CERTIFICATE-----\n" + caPem),
+        /incomplete\ PEM/,
+        "An orphan END marker must be rejected"
+    );
+});
 
-assertThrows(
-    () => normalizeUpstreamCaPem(caPem + "\n-----BEGIN PRIVATE KEY-----\n..."),
-    "private key",
-    "Private key material must be rejected"
-);
+test("Private key material must be rejected", () => {
+    assert.throws(
+        () =>
+            normalizeUpstreamCaPem(
+                caPem + "\n-----BEGIN PRIVATE KEY-----\n..."
+            ),
+        /private\ key/,
+        "Private key material must be rejected"
+    );
+});
 
-assertThrows(
-    () =>
-        normalizeUpstreamCaPem(
-            "-----BEGIN CERTIFICATE-----\ninvalid\n-----END CERTIFICATE-----"
-        ),
-    "could not parse PEM",
-    "Invalid X.509 material must be rejected"
-);
+test("Invalid X.509 material must be rejected", () => {
+    assert.throws(
+        () =>
+            normalizeUpstreamCaPem(
+                "-----BEGIN CERTIFICATE-----\ninvalid\n-----END CERTIFICATE-----"
+            ),
+        /could\ not\ parse\ PEM/,
+        "Invalid X.509 material must be rejected"
+    );
+});
 
-assertThrows(
-    () => normalizeUpstreamCaPem("# comment only"),
-    "no PEM-encoded certificate found",
-    "An empty certificate bundle must be rejected"
-);
+test("An empty certificate bundle must be rejected", () => {
+    assert.throws(
+        () => normalizeUpstreamCaPem("# comment only"),
+        /no\ PEM\-encoded\ certificate\ found/,
+        "An empty certificate bundle must be rejected"
+    );
+});
 
-assertThrows(
-    () => normalizeUpstreamCaPem("#".repeat(MAX_UPSTREAM_CA_PEM_LENGTH + 1)),
-    "maximum allowed size",
-    "Oversize input must be rejected"
-);
+test("Oversize input must be rejected", () => {
+    assert.throws(
+        () =>
+            normalizeUpstreamCaPem("#".repeat(MAX_UPSTREAM_CA_PEM_LENGTH + 1)),
+        /maximum\ allowed\ size/,
+        "Oversize input must be rejected"
+    );
+});
 
-assertThrows(
-    () =>
-        normalizeUpstreamCaPem(caPem.repeat(MAX_UPSTREAM_CA_CERTIFICATES + 1)),
-    "at most",
-    "Oversize certificate bundles must be rejected"
-);
+test("Oversize certificate bundles must be rejected", () => {
+    assert.throws(
+        () =>
+            normalizeUpstreamCaPem(
+                caPem.repeat(MAX_UPSTREAM_CA_CERTIFICATES + 1)
+            ),
+        /at\ most/,
+        "Oversize certificate bundles must be rejected"
+    );
+});
 
-assertThrows(
-    () => normalizeUpstreamCaPem(LEAF_CERT_PEM),
-    "CA:TRUE",
-    "A server/leaf certificate must not be accepted as a trusted CA"
-);
+test("A server/leaf certificate must not be accepted as a trusted CA", () => {
+    assert.throws(
+        () => normalizeUpstreamCaPem(LEAF_CERT_PEM),
+        /CA:TRUE/,
+        "A server/leaf certificate must not be accepted as a trusted CA"
+    );
+});
 
-assertEquals(
-    normalizeUpstreamCaPem(EXPIRED_CA_PEM),
-    EXPIRED_CA_PEM,
-    "An expired CA should be accepted for storage"
-);
+test("An expired CA should be accepted for storage", () => {
+    assert.equal(
+        normalizeUpstreamCaPem(EXPIRED_CA_PEM),
+        EXPIRED_CA_PEM,
+        "An expired CA should be accepted for storage"
+    );
+});
 
-assertEquals(
-    normalizeUpstreamCaPem(FUTURE_CA_PEM),
-    FUTURE_CA_PEM,
-    "A not-yet-valid CA should be accepted for storage"
-);
+test("A not-yet-valid CA should be accepted for storage", () => {
+    assert.equal(
+        normalizeUpstreamCaPem(FUTURE_CA_PEM),
+        FUTURE_CA_PEM,
+        "A not-yet-valid CA should be accepted for storage"
+    );
+});
 
-assertEquals(
-    normalizeUpstreamCaPem(VALID_CA_PEM + EXPIRED_CA_PEM),
-    VALID_CA_PEM + EXPIRED_CA_PEM,
-    "A bundle containing an expired CA should be accepted"
-);
+test("A bundle containing an expired CA should be accepted", () => {
+    assert.equal(
+        normalizeUpstreamCaPem(VALID_CA_PEM + EXPIRED_CA_PEM),
+        VALID_CA_PEM + EXPIRED_CA_PEM,
+        "A bundle containing an expired CA should be accepted"
+    );
+});
 
-assertThrows(
-    () => normalizeUpstreamCaPem(VALID_CA_PEM + LEAF_CERT_PEM),
-    "CA:TRUE",
-    "One leaf certificate must invalidate an entire CA bundle"
-);
-
-console.log("Upstream CA normalization tests passed!");
+test("One leaf certificate must invalidate an entire CA bundle", () => {
+    assert.throws(
+        () => normalizeUpstreamCaPem(VALID_CA_PEM + LEAF_CERT_PEM),
+        /CA:TRUE/,
+        "One leaf certificate must invalidate an entire CA bundle"
+    );
+});

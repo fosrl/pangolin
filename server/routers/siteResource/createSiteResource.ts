@@ -25,6 +25,11 @@ import {
 import response from "@server/lib/response";
 import logger from "@server/logger";
 import { OpenAPITags, registry } from "@server/openApi";
+import {
+    PrivateResourceIdParamsSchema,
+    SiteResourceSchema
+} from "@server/routers/siteResource/types";
+import { createApiSuccessResponses } from "@server/lib/openapi/createApiResponseSchema";
 import HttpCode from "@server/types/HttpCode";
 import { and, eq, inArray, ne } from "drizzle-orm";
 import { NextFunction, Request, Response } from "express";
@@ -32,6 +37,7 @@ import createHttpError from "http-errors";
 import { z } from "zod";
 import { fromError } from "zod-validation-error";
 import { validateAndConstructDomain } from "@server/lib/domainUtils";
+import { validateCidrAlias } from "@server/lib/cidrAlias";
 import { createCertificate } from "@server/routers/certificates/createCertificate";
 import { build } from "@server/build";
 import { usageService } from "@server/lib/billing/usageService";
@@ -72,6 +78,11 @@ const createSiteResourceSchema = z
                     "Fully qualified domain name with optional wildcards, e.g., example.internal, *.example.internal, or host-0?.example.internal",
                 example: "service.example.internal"
             }),
+        cidrAlias: z.cidrv4().nullish().openapi({
+            description:
+                "For cidr mode only: an IPv4 range the same size as the destination that clients can use instead of it. Each address maps to the matching address in the destination, so ranges that overlap across sites can be told apart.",
+            example: "192.168.100.0/24"
+        }),
         userIds: z.array(z.string()),
         roleIds: z.array(z.int()),
         clientIds: z.array(z.int()),
@@ -183,6 +194,9 @@ const createSiteResourceSchema = z
                 "Destination is required unless mode is ssh with authDaemonMode native, inference, or gateway"
         }
     )
+    .refine((data) => !data.cidrAlias || data.mode === "cidr", {
+        message: "CIDR alias can only be set for cidr mode"
+    })
     .refine(
         (data) => {
             if (data.mode == "inference") {
@@ -218,7 +232,7 @@ const createSiteResourceSchema = z
     );
 
 export type CreateSiteResourceBody = z.infer<typeof createSiteResourceSchema>;
-export type CreateSiteResourceResponse = SiteResource;
+export type CreateSiteResourceResponse = z.infer<typeof SiteResourceSchema>;
 
 registry.registerPath({
     method: "put",
@@ -235,22 +249,7 @@ registry.registerPath({
             }
         }
     },
-    responses: {
-        200: {
-            description: "Successful response",
-            content: {
-                "application/json": {
-                    schema: z.object({
-                        data: z.record(z.string(), z.any()).nullable(),
-                        success: z.boolean(),
-                        error: z.boolean(),
-                        message: z.string(),
-                        status: z.number()
-                    })
-                }
-            }
-        }
-    }
+    responses: createApiSuccessResponses(SiteResourceSchema, 201)
 });
 
 registry.registerPath({
@@ -268,22 +267,7 @@ registry.registerPath({
             }
         }
     },
-    responses: {
-        200: {
-            description: "Successful response",
-            content: {
-                "application/json": {
-                    schema: z.object({
-                        data: z.record(z.string(), z.any()).nullable(),
-                        success: z.boolean(),
-                        error: z.boolean(),
-                        message: z.string(),
-                        status: z.number()
-                    })
-                }
-            }
-        }
-    }
+    responses: createApiSuccessResponses(SiteResourceSchema, 201)
 });
 
 export async function createSiteResource(
@@ -326,6 +310,7 @@ export async function createSiteResource(
             destination,
             ssl,
             alias,
+            cidrAlias: cidrAliasInput,
             userIds,
             roleIds,
             clientIds,
@@ -467,6 +452,26 @@ export async function createSiteResource(
                     "IP can not be in the CIDR range of the organization's subnet or utility subnet"
                 )
             );
+        }
+
+        let cidrAlias: string | null = null;
+        if (cidrAliasInput) {
+            const result = await validateCidrAlias({
+                orgId,
+                cidrAlias: cidrAliasInput,
+                destination: effectiveDestination
+            });
+            if (!result.ok) {
+                return next(
+                    createHttpError(
+                        result.conflict
+                            ? HttpCode.CONFLICT
+                            : HttpCode.BAD_REQUEST,
+                        result.error
+                    )
+                );
+            }
+            cidrAlias = result.cidrAlias;
         }
 
         if (domainId && alias) {
@@ -630,6 +635,7 @@ export async function createSiteResource(
                     destinationPort,
                     alias: alias ? alias.trim() : null,
                     aliasAddress,
+                    cidrAlias,
                     tcpPortRangeString: tcpPortRangeStringAdjusted,
                     udpPortRangeString: udpPortRangeStringAdjusted,
                     disableIcmp: disableIcmpAdjusted,
@@ -781,7 +787,7 @@ export async function createSiteResource(
             }
         );
 
-        return response(res, {
+        return response<CreateSiteResourceResponse>(res, {
             data: newSiteResource,
             success: true,
             error: false,

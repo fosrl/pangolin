@@ -48,8 +48,19 @@ jobs:
       - name: Test with tsc
         run: npx tsc --noEmit
 
-      - name: Run unit tests
+      # Tests read and write the database created by db:push above; they
+      # never create one themselves (see docs/testing.md).
+      - name: Run tests
         run: npm test
+
+      - name: Start Redis for integration tests
+        run: docker run -d --name ws-gw-test -p 16399:6379 redis:7-alpine
+
+      - name: Run integration tests
+        run: npm run test:integration
+        env:
+          WS_GATEWAY_TEST_REDIS_PORT: "16399"
+          WS_GATEWAY_TEST_REDIS_CONTAINER: ws-gw-test
 
       - name: Start app in background
         run: |

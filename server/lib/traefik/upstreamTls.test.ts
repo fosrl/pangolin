@@ -1,4 +1,5 @@
-import { assertEqualsObj } from "@test/assert";
+import { test } from "node:test";
+import assert from "node:assert/strict";
 import {
     attachUpstreamTlsTransport,
     buildUpstreamTlsTransport
@@ -22,10 +23,8 @@ function createConfig() {
     };
 }
 
-function runTests() {
-    console.log("Running upstream TLS transport tests...");
-
-    assertEqualsObj(
+test("preserves legacy insecure transport behavior", () => {
+    assert.deepEqual(
         buildUpstreamTlsTransport("backend.example.com", false),
         {
             serverName: "backend.example.com",
@@ -33,8 +32,10 @@ function runTests() {
         },
         "TLS verification should be disabled by default"
     );
+});
 
-    assertEqualsObj(
+test("enables certificate verification", () => {
+    assert.deepEqual(
         buildUpstreamTlsTransport("backend.example.com", true),
         {
             serverName: "backend.example.com",
@@ -42,8 +43,10 @@ function runTests() {
         },
         "TLS verification should be enabled when requested"
     );
+});
 
-    assertEqualsObj(
+test("trusts the configured upstream CA", () => {
+    assert.deepEqual(
         buildUpstreamTlsTransport("backend.example.com", true, CA_PEM),
         {
             serverName: "backend.example.com",
@@ -52,8 +55,10 @@ function runTests() {
         },
         "A verified upstream should trust its configured CA"
     );
+});
 
-    assertEqualsObj(
+test("supports custom CA without SNI", () => {
+    assert.deepEqual(
         buildUpstreamTlsTransport(null, true, CA_PEM),
         {
             insecureSkipVerify: false,
@@ -61,14 +66,18 @@ function runTests() {
         },
         "Custom CA verification must not require a custom SNI hostname"
     );
+});
 
-    assertEqualsObj(
+test("supports verification without custom SNI", () => {
+    assert.deepEqual(
         buildUpstreamTlsTransport(null, true),
         { insecureSkipVerify: false },
         "TLS verification should be available without a custom SNI hostname"
     );
+});
 
-    assertEqualsObj(
+test("ignores stored CA when verification is disabled", () => {
+    assert.deepEqual(
         buildUpstreamTlsTransport("backend.example.com", false, CA_PEM),
         {
             serverName: "backend.example.com",
@@ -76,7 +85,9 @@ function runTests() {
         },
         "A stored CA must not be activated while verification is disabled"
     );
+});
 
+test("attaches transports with the configured verification setting", () => {
     for (const verifyUpstreamTls of [false, true]) {
         const config = createConfig();
 
@@ -88,7 +99,7 @@ function runTests() {
             verifyUpstreamTls
         );
 
-        assertEqualsObj(
+        assert.deepEqual(
             config.http.serversTransports["backend-transport"],
             {
                 serverName: "backend.example.com",
@@ -97,13 +108,15 @@ function runTests() {
             "The transport should use the configured verification setting"
         );
 
-        assertEqualsObj(
+        assert.deepEqual(
             config.http.services["backend-service"].loadBalancer,
             { serversTransport: "backend-transport" },
             "The load balancer should reference the generated transport"
         );
     }
+});
 
+test("preserves default transport without SNI or verification", () => {
     const configWithoutSni = createConfig();
     attachUpstreamTlsTransport(
         configWithoutSni,
@@ -113,12 +126,14 @@ function runTests() {
         false,
         CA_PEM
     );
-    assertEqualsObj(
+    assert.deepEqual(
         configWithoutSni,
         createConfig(),
         "No transport should be created for an unverified resource without SNI"
     );
+});
 
+test("attaches CA-only transport", () => {
     const verifiedWithoutSni = createConfig();
     attachUpstreamTlsTransport(
         verifiedWithoutSni,
@@ -128,19 +143,21 @@ function runTests() {
         true,
         CA_PEM
     );
-    assertEqualsObj(
+    assert.deepEqual(
         verifiedWithoutSni.http.serversTransports["backend-transport"],
         { insecureSkipVerify: false, rootCAs: [CA_PEM] },
         "A CA-only transport should be generated with verification enabled"
     );
-    assertEqualsObj(
+    assert.deepEqual(
         verifiedWithoutSni.http.services["backend-service"].loadBalancer,
         { serversTransport: "backend-transport" },
         "A CA-only transport must be attached to the service"
     );
+});
 
+test("trims configured SNI", () => {
     // Custom server names are optional and whitespace must not become SNI.
-    assertEqualsObj(
+    assert.deepEqual(
         buildUpstreamTlsTransport("  backend.example.com  ", true, CA_PEM),
         {
             serverName: "backend.example.com",
@@ -149,21 +166,27 @@ function runTests() {
         },
         "SNI should be trimmed when set"
     );
+});
 
+test("ignores empty CA values", () => {
     for (const ca of [null, "", "   "]) {
-        assertEqualsObj(
+        assert.deepEqual(
             buildUpstreamTlsTransport(null, true, ca),
             { insecureSkipVerify: false },
             "An empty CA must not create a rootCAs entry"
         );
     }
+});
 
-    assertEqualsObj(
+test("supports verification with whitespace-only SNI", () => {
+    assert.deepEqual(
         buildUpstreamTlsTransport("   ", true, CA_PEM),
         { insecureSkipVerify: false, rootCAs: [CA_PEM] },
         "TLS verification with a CA must work without custom SNI"
     );
+});
 
+test("preserves default transport with whitespace-only SNI", () => {
     const unverifiedWithoutSni = createConfig();
     attachUpstreamTlsTransport(
         unverifiedWithoutSni,
@@ -173,12 +196,14 @@ function runTests() {
         false,
         CA_PEM
     );
-    assertEqualsObj(
+    assert.deepEqual(
         unverifiedWithoutSni,
         createConfig(),
         "Whitespace-only SNI must preserve the default transport"
     );
+});
 
+test("attaches verification-only transport", () => {
     const verifiedWithoutCa = createConfig();
     attachUpstreamTlsTransport(
         verifiedWithoutCa,
@@ -187,17 +212,19 @@ function runTests() {
         null,
         true
     );
-    assertEqualsObj(
+    assert.deepEqual(
         verifiedWithoutCa.http.serversTransports["backend-transport"],
         { insecureSkipVerify: false },
         "Verification without SNI or custom CA still requires a transport"
     );
-    assertEqualsObj(
+    assert.deepEqual(
         verifiedWithoutCa.http.services["backend-service"].loadBalancer,
         { serversTransport: "backend-transport" },
         "Verification without SNI or custom CA must attach the transport"
     );
+});
 
+test("creates the transport map when absent", () => {
     const configWithoutTransportMap: Parameters<
         typeof attachUpstreamTlsTransport
     >[0] = {
@@ -217,7 +244,7 @@ function runTests() {
         true,
         CA_PEM
     );
-    assertEqualsObj(
+    assert.deepEqual(
         configWithoutTransportMap.http,
         {
             services: {
@@ -234,7 +261,9 @@ function runTests() {
         },
         "The serversTransports map must be created when absent"
     );
+});
 
+test("preserves other transport configurations", () => {
     // Avoid modifying other resources' transport configuration.
     const independentServices = createConfig();
     independentServices.http.services["backend-service"].loadBalancer = {
@@ -252,18 +281,14 @@ function runTests() {
         true,
         CA_PEM
     );
-    assertEqualsObj(
+    assert.deepEqual(
         independentServices.http.serversTransports["previous-transport"],
         { serverName: "other.example.com", insecureSkipVerify: false },
         "Adding a new transport must preserve existing transports"
     );
-    assertEqualsObj(
+    assert.deepEqual(
         independentServices.http.services["backend-service"].loadBalancer,
         { serversTransport: "backend-transport" },
         "Only the selected service must reference the new transport"
     );
-
-    console.log("All upstream TLS transport tests passed!");
-}
-
-runTests();
+});

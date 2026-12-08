@@ -9,7 +9,8 @@
 // anywhere in src/, server/, dynamic/ or cli/ (so keys passed around in config
 // objects like `title: "sidebarSites"` are kept), or if it matches a template
 // literal such as t(`loadBalancingStrategy_${strategy}`). Only en-US.json is
-// edited; Crowdin drops the removed keys from the other locales on the next sync.
+// edited; `npm run translations:sync` drops the removed keys from the other
+// locales.
 //
 // Missing: every t("key") / t.rich("key") / t.markup("key") / t.raw("key") call
 // with a literal key must have that key in en-US.json. Keys built at runtime

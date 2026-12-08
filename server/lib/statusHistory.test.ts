@@ -1,5 +1,6 @@
 import { computeBuckets } from "./statusHistory";
-import { assertEquals } from "@test/assert";
+import { test } from "node:test";
+import assert from "node:assert/strict";
 
 function event(id: number, timestamp: number, status: string) {
     return {
@@ -13,9 +14,7 @@ function event(id: number, timestamp: number, status: string) {
 }
 
 // Regression test for https://github.com/fosrl/pangolin/issues/3994
-function testSameSecondEventsUseInsertionOrder() {
-    console.log("Running computeBuckets same-second ordering tests...");
-
+test("computeBuckets same-second ordering", () => {
     // Two days ago the resource went unhealthy and recovered within the same
     // second. The database may return the two rows in either order.
     const nowSec = Math.floor(Date.now() / 1000);
@@ -34,25 +33,15 @@ function testSameSecondEventsUseInsertionOrder() {
             0
         );
         const order = events.map((e) => e.id).join(",");
-        assertEquals(
+        assert.equal(
             totalDowntime,
             0,
             `No downtime when the later event is healthy (rows ${order})`
         );
-        assertEquals(
+        assert.equal(
             buckets.at(-1)!.status,
             "good",
             `Today should be good (rows ${order})`
         );
     }
-
-    console.log("All computeBuckets same-second ordering tests passed!");
-}
-
-try {
-    testSameSecondEventsUseInsertionOrder();
-    console.log("All tests passed successfully!");
-} catch (error) {
-    console.error("Test failed:", error);
-    process.exit(1);
-}
+});

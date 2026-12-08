@@ -9,6 +9,9 @@ import logger from "@server/logger";
 import { eq, and, ne } from "drizzle-orm";
 import { fromError } from "zod-validation-error";
 import { OpenAPITags, registry } from "@server/openApi";
+import { pushClientIdentitiesToSites } from "@server/lib/clientIdentities";
+import { ClientSchema } from "@server/routers/client/types";
+import { createApiSuccessResponses } from "@server/lib/openapi/createApiResponseSchema";
 
 const updateClientParamsSchema = z.strictObject({
     clientId: z.coerce.number().int().positive()
@@ -20,6 +23,12 @@ const updateClientSchema = z.strictObject({
 });
 
 export type UpdateClientBody = z.infer<typeof updateClientSchema>;
+
+const UpdateClientResponseDataSchema = z.array(ClientSchema);
+
+export type UpdateClientResponse = z.infer<
+    typeof UpdateClientResponseDataSchema
+>;
 
 registry.registerPath({
     method: "post",
@@ -36,22 +45,7 @@ registry.registerPath({
             }
         }
     },
-    responses: {
-        200: {
-            description: "Successful response",
-            content: {
-                "application/json": {
-                    schema: z.object({
-                        data: z.record(z.string(), z.any()).nullable(),
-                        success: z.boolean(),
-                        error: z.boolean(),
-                        message: z.string(),
-                        status: z.number()
-                    })
-                }
-            }
-        }
-    }
+    responses: createApiSuccessResponses(UpdateClientResponseDataSchema)
 });
 
 export async function updateClient(
@@ -108,7 +102,7 @@ export async function updateClient(
                 .where(
                     and(
                         eq(clients.niceId, niceId),
-                        eq(clients.orgId, clients.orgId),
+                        eq(clients.orgId, client.orgId),
                         ne(clients.clientId, clientId)
                     )
                 )
@@ -130,7 +124,22 @@ export async function updateClient(
             .where(eq(clients.clientId, clientId))
             .returning();
 
-        return response(res, {
+        // Machine clients forward their name and identifier to HTTP
+        // resources as Remote-* headers, so refresh them on every newt.
+        if (
+            !client.userId &&
+            ((name !== undefined && name !== client.name) ||
+                (niceId !== undefined && niceId !== client.niceId))
+        ) {
+            await pushClientIdentitiesToSites([clientId]).catch((error) => {
+                logger.warn(
+                    `Error pushing client identities for client ${clientId}:`,
+                    error
+                );
+            });
+        }
+
+        return response<UpdateClientResponse>(res, {
             data: updatedClient,
             success: true,
             error: false,

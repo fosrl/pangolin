@@ -428,6 +428,10 @@ export const configSchema = z
                     .optional()
                     .default(false),
                 disable_local_sites: z.boolean().optional(),
+                // Let local site targets point at Pangolin's own services,
+                // loopback and link-local addresses. Defaults to off for SaaS
+                // and on for self-hosted.
+                allow_local_site_internal_targets: z.boolean().optional(),
                 // Refuse private/internal addresses for tenant-supplied outbound
                 // URLs (AI providers, webhooks, log streaming). Defaults to on
                 // for SaaS and off for self-hosted.
@@ -487,6 +491,32 @@ export const configSchema = z
                             .default(12)
                     })
                     .prefault({})
+            })
+            .prefault({}),
+        // Lists behind the built-in DNS blocking categories. Each category is
+        // downloaded from upstream_url the first time a role uses it, kept in
+        // memory and checked for updates in the background.
+        dns_blocklists: z
+            .object({
+                upstream_url: z
+                    .url()
+                    .optional()
+                    .default("https://api.fossorial.io/api/v1/dns-blocklists"),
+                // No default - only used when an operator wants to read the
+                // lists from a local directory instead of upstream_url. The
+                // directory holds a hosts file (ads) and
+                // alternates/<name>/hosts for the other categories.
+                path: z.string().optional(),
+                refresh_interval_min_hours: z
+                    .number()
+                    .positive()
+                    .optional()
+                    .default(6),
+                refresh_interval_max_hours: z
+                    .number()
+                    .positive()
+                    .optional()
+                    .default(12)
             })
             .prefault({}),
         // How long a newt site / olm client / remote exit node has to go
