@@ -104,6 +104,7 @@
         "http-errors": "2.0.1",
         "input-otp": "1.5.0",
         "ioredis": "6.1.0",
+        "ipaddr.js": "1.9.1",
         "jmespath": "0.16.0",
         "js-yaml": "5.5.0",
         "jsonwebtoken": "9.0.3",
