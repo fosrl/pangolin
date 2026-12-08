@@ -1,6 +1,7 @@
 import { eq } from "drizzle-orm";
 import { db, exitNodes, Transaction } from "@server/db";
 import config from "@server/lib/config";
+import { build } from "@server/build";
 import type { LocalSiteTargetOptions } from "@server/lib/localSiteTargets";
 
 /** Options for `localSiteTargetError` from the server config. */
@@ -8,7 +9,8 @@ export function localSiteTargetOptions(): LocalSiteTargetOptions {
     const raw = config.getRawConfig();
     return {
         internalHostname: raw.server.internal_hostname,
-        allowInternalTargets: raw.flags?.allow_local_site_internal_targets
+        allowInternalTargets:
+            raw.flags?.allow_local_site_internal_targets ?? build !== "saas"
     };
 }
 
