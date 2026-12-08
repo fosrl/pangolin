@@ -556,7 +556,11 @@ export const configSchema = z
     .refine(
         (data) => {
             const keys = Object.keys(data.domains || {});
-            if (data.flags?.disable_config_managed_domains) {
+            // The standalone log streamer never reads domains
+            if (
+                data.flags?.disable_config_managed_domains ||
+                getRunMode() === "logStreamer"
+            ) {
                 return true;
             }
 
@@ -587,6 +591,10 @@ export const configSchema = z
     )
     .refine(
         (data) => {
+            // The standalone log streamer never builds dashboard links
+            if (getRunMode() === "logStreamer") {
+                return true;
+            }
             // If hybrid is not defined, dashboard_url must be defined
             return (
                 data.app.dashboard_url !== undefined &&
