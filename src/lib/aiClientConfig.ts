@@ -17,7 +17,8 @@ export const AI_CLIENT_NAMES: Record<AiClientId, string> = {
 
 /** Auth as supplied by callers: the real key isn't fetched yet. */
 export type AiClientAuthInput =
-    { mode: "keyed"; getKeyText: () => Promise<string> } | { mode: "keyless" };
+    | { mode: "keyed"; getKeyText: () => Promise<string> }
+    | { mode: "keyless" };
 
 /** Auth once the real key (if any) has been resolved. */
 export type AiClientAuth = { mode: "keyed"; key: string } | { mode: "keyless" };
@@ -327,12 +328,18 @@ function groupOpencodeModels(
         provider,
         models: [] as AiClientModel[]
     }));
-    for (const model of models) {
-        const group = groups.find((g) =>
-            model.capabilities.includes(g.provider.capability)
-        );
-        if (group && !group.models.some((m) => m.id === model.id)) {
-            group.models.push(model);
+    // Providers are filled in order, so a model several AI providers serve is
+    // listed once, on the most preferred OpenCode provider that reaches it.
+    const listed = new Set<string>();
+    for (const group of groups) {
+        for (const model of models) {
+            if (
+                !listed.has(model.id) &&
+                model.capabilities.includes(group.provider.capability)
+            ) {
+                listed.add(model.id);
+                group.models.push(model);
+            }
         }
     }
     return groups.filter((g) => g.models.length > 0);

@@ -95,6 +95,15 @@ describe("OpenCode client config", () => {
         });
     });
 
+    it("lists a model once when providers serve it over different APIs", () => {
+        const { config } = opencodeFiles([
+            { id: "m", name: "M", capabilities: ["anthropic_messages"] },
+            { id: "m", name: "M", capabilities: ["openai_chat"] }
+        ]);
+        assert.deepEqual(Object.keys(config.provider), ["pangolin"]);
+        assert.deepEqual(config.provider.pangolin.models, { m: { name: "M" } });
+    });
+
     it("falls back to the built-in providers when no model is reachable", () => {
         const { config } = opencodeFiles([
             {

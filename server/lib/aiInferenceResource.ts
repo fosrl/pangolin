@@ -9,10 +9,6 @@ import {
     siteResourceAiProviders,
     type Transaction
 } from "@server/db";
-import {
-    parseCapabilities,
-    type AiCapability
-} from "@server/lib/aiCapabilities";
 import { z } from "zod";
 
 type DbOrTrx = Transaction | typeof db;
@@ -383,12 +379,6 @@ export type EffectiveAllowModel = {
     name: string;
     providerId: number;
     providerName: string;
-    /**
-     * What the model's provider can serve through the gateway, so the
-     * dashboard can tell which client API (e.g. OpenAI chat completions or
-     * Anthropic messages) reaches this model.
-     */
-    providerCapabilities: AiCapability[];
 };
 
 export async function listEffectiveAllowModels(options: {
@@ -425,29 +415,6 @@ export async function listEffectiveAllowModels(options: {
         activeAttachments.map((a) => [a.providerId, a.name] as const)
     );
 
-    const capabilityRows = await db
-        .select({
-            providerId: aiProviders.providerId,
-            capabilities: aiProviders.capabilities
-        })
-        .from(aiProviders)
-        .where(
-            inArray(
-                aiProviders.providerId,
-                activeAttachments.map((a) => a.providerId)
-            )
-        );
-    const capabilitiesByProvider = new Map(
-        capabilityRows.map(
-            (row) =>
-                [row.providerId, parseCapabilities(row.capabilities)] as const
-        )
-    );
-    const providerFields = (providerId: number) => ({
-        providerName: providerNameById.get(providerId) ?? "",
-        providerCapabilities: capabilitiesByProvider.get(providerId) ?? []
-    });
-
     const models: EffectiveAllowModel[] = [];
 
     if (inheritProviderIds.length > 0) {
@@ -469,7 +436,7 @@ export async function listEffectiveAllowModels(options: {
         for (const row of rows) {
             models.push({
                 ...row,
-                ...providerFields(row.providerId)
+                providerName: providerNameById.get(row.providerId) ?? ""
             });
         }
     }
@@ -499,7 +466,7 @@ export async function listEffectiveAllowModels(options: {
             for (const row of rows) {
                 models.push({
                     ...row,
-                    ...providerFields(row.providerId)
+                    providerName: providerNameById.get(row.providerId) ?? ""
                 });
             }
         } else if (options.siteResourceId !== undefined) {
@@ -529,7 +496,7 @@ export async function listEffectiveAllowModels(options: {
             for (const row of rows) {
                 models.push({
                     ...row,
-                    ...providerFields(row.providerId)
+                    providerName: providerNameById.get(row.providerId) ?? ""
                 });
             }
         }

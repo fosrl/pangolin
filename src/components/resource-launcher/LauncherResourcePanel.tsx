@@ -77,7 +77,7 @@ import {
 } from "lucide-react";
 import { useTranslations } from "next-intl";
 import Link from "next/link";
-import { useMemo, useState } from "react";
+import { useState } from "react";
 
 type LauncherResourcePanelProps = {
     open: boolean;
@@ -499,7 +499,7 @@ function PublicResourceAuthMethods({
 }
 
 /**
- * The resource's allowed models in the shape the AI client configs take. Uses
+ * The concrete models the resource allows, for the AI client configs. Uses
  * the same query as the "Available models" section, so it adds no request.
  */
 function useLauncherAiClientModels(
@@ -507,15 +507,7 @@ function useLauncherAiClientModels(
     params: Parameters<typeof launcherQueries.aiModels>[1]
 ): AiClientModel[] | undefined {
     const { data } = useQuery(launcherQueries.aiModels(orgId, params));
-    return useMemo(
-        () =>
-            data?.models.map((model) => ({
-                id: model.modelKey,
-                name: model.name,
-                capabilities: model.providerCapabilities
-            })),
-        [data]
-    );
+    return data?.clientModels;
 }
 
 function PublicResourceDetails({
