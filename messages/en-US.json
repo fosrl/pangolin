@@ -2351,7 +2351,7 @@
     "containerLabels": "Labels",
     "containerLabelsCount": "{count, plural, one {# label} other {# labels}}",
     "containerLabelsTitle": "Container Labels",
-    "containerLabelEmpty": "<empty>",
+    "containerLabelEmpty": "'<empty>'",
     "containerPorts": "Ports",
     "containerPortsMore": "+{count} more",
     "containerActions": "Actions",
