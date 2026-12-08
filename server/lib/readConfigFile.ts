@@ -332,9 +332,12 @@ export const configSchema = z
                 base_endpoint: z
                     .string()
                     .optional()
-                    // The standalone DNS server never creates exit nodes
+                    // The standalone DNS server and log streamer never
+                    // create exit nodes
                     .transform((url) =>
-                        url === undefined && getRunMode() === "dns" ? "" : url
+                        url === undefined && getRunMode() !== "server"
+                            ? ""
+                            : url
                     )
                     .pipe(z.string())
                     .transform((url) => url.toLowerCase()),
