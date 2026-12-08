@@ -22,32 +22,35 @@ type Reply = { status: number; headers?: Record<string, string> };
 
 // `.invalid` can never resolve (RFC 6761), so nothing here can reach a real
 // host. The outbound URL guard refuses loopback, so instead of a local server
-// the tests stub fetch, and stub the guard's DNS lookup with an address from
-// the discard-only prefix (RFC 6666), which the guard allows.
+// the tests hand the destination a stub fetch, and stub the guard's DNS lookup
+// with a public address (allowed even on SaaS) that is never dialled.
 const HOOK_URL = "http://log-sink.invalid/hook";
 
+type FetchStub = NonNullable<
+    ConstructorParameters<typeof HttpLogDestination>[1]
+>;
+
 // Answers each request with the next queued reply (200 once the queue is
-// empty) and returns the request bodies. The real fetch and DNS lookup come
-// back when the test ends.
-function stubFetch(t: TestContext, replies: Reply[]): string[] {
+// empty) and records the request bodies. The real DNS lookup comes back when
+// the test ends.
+function stubFetch(
+    t: TestContext,
+    replies: Reply[]
+): { bodies: string[]; fetch: FetchStub } {
     t.mock.method(dns.promises, "lookup", async () => [
-        { address: "100::1", family: 6 }
+        { address: "1.1.1.1", family: 4 }
     ]);
     const bodies: string[] = [];
-    t.mock.method(
-        globalThis,
-        "fetch",
-        async (input: unknown, init?: RequestInit) => {
-            assert.equal(String(input), HOOK_URL);
-            bodies.push(String(init?.body ?? ""));
-            const reply = replies.shift() ?? { status: 200 };
-            return new Response(null, {
-                status: reply.status,
-                headers: reply.headers
-            });
-        }
-    );
-    return bodies;
+    const fetch = async (url: string, init: { body?: string }) => {
+        assert.equal(url, HOOK_URL);
+        bodies.push(init.body ?? "");
+        const reply = replies.shift() ?? { status: 200 };
+        return new Response(null, {
+            status: reply.status,
+            headers: reply.headers
+        });
+    };
+    return { bodies, fetch };
 }
 
 function makeEvents(count: number): LogEvent[] {
@@ -60,61 +63,64 @@ function makeEvents(count: number): LogEvent[] {
     })) as LogEvent[];
 }
 
-function makeDestination(): HttpLogDestination {
-    return new HttpLogDestination({
-        name: "test",
-        url: HOOK_URL,
-        authType: "none",
-        headers: [],
-        format: "json_single",
-        useBodyTemplate: false
-    } as HttpConfig);
+function makeDestination(fetch: FetchStub): HttpLogDestination {
+    return new HttpLogDestination(
+        {
+            name: "test",
+            url: HOOK_URL,
+            authType: "none",
+            headers: [],
+            format: "json_single",
+            useBodyTemplate: false
+        } as HttpConfig,
+        fetch
+    );
 }
 
 test("a failure after some events were delivered reports how many", async (t) => {
     // Third request fails with a non-retryable error after two succeed
-    const bodies = stubFetch(t, [
+    const { bodies, fetch } = stubFetch(t, [
         { status: 200 },
         { status: 200 },
         { status: 500 }
     ]);
 
     await assert.rejects(
-        makeDestination().send(makeEvents(5)),
+        makeDestination(fetch).send(makeEvents(5)),
         (err) => err instanceof PartialDeliveryError && err.deliveredCount === 2
     );
     assert.equal(bodies.length, 3, "sending stops at the failure");
 });
 
 test("a failure on the first event is not a partial delivery", async (t) => {
-    stubFetch(t, [{ status: 500 }]);
+    const { fetch } = stubFetch(t, [{ status: 500 }]);
 
     await assert.rejects(
-        makeDestination().send(makeEvents(3)),
+        makeDestination(fetch).send(makeEvents(3)),
         (err) => err instanceof Error && !(err instanceof PartialDeliveryError)
     );
 });
 
 test("a short 429 is waited out and the same event is resent", async (t) => {
-    const bodies = stubFetch(t, [
+    const { bodies, fetch } = stubFetch(t, [
         { status: 200 },
         { status: 429, headers: { "Retry-After": "0" } },
         { status: 200 }
     ]);
 
-    await makeDestination().send(makeEvents(2));
+    await makeDestination(fetch).send(makeEvents(2));
     assert.equal(bodies.length, 3);
     assert.equal(bodies[1], bodies[2]);
 });
 
 test("a long Retry-After fails at once and reports the delivered events", async (t) => {
-    const bodies = stubFetch(t, [
+    const { bodies, fetch } = stubFetch(t, [
         { status: 200 },
         { status: 429, headers: { "Retry-After": "3600" } }
     ]);
 
     await assert.rejects(
-        makeDestination().send(makeEvents(3)),
+        makeDestination(fetch).send(makeEvents(3)),
         (err) => err instanceof PartialDeliveryError && err.deliveredCount === 1
     );
     assert.equal(bodies.length, 2, "no in-place retry for long waits");

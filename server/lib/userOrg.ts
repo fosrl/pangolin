@@ -1,7 +1,6 @@
 import {
     db,
     Org,
-    orgs,
     resourceAccessToken,
     resources,
     siteResources,
@@ -13,10 +12,17 @@ import {
     userSiteResources,
     userSites
 } from "@server/db";
-import { eq, and, inArray, ne, exists } from "drizzle-orm";
-import { usageService } from "@server/lib/billing/usageService";
-import { LimitId } from "@server/lib/billing";
+import { eq, and, exists } from "drizzle-orm";
+import {
+    countBillingDomainUsers,
+    recalculateUserUsage
+} from "@server/lib/billing/userUsage";
 
+/**
+ * Adds the user to the org. Recounts the billing domain's users and throws
+ * `UserLimitExceededError` when that takes it over its user limit, so the
+ * caller's transaction rolls back.
+ */
 export async function assignUserToOrg(
     org: Org,
     values: typeof userOrgs.$inferInsert,
@@ -28,6 +34,8 @@ export async function assignUserToOrg(
         throw new Error("assignUserToOrg requires at least one roleId");
     }
 
+    const before = await countBillingDomainUsers(org.orgId, trx);
+
     const [userOrg] = await trx.insert(userOrgs).values(values).returning();
     await trx.insert(userOrgRoles).values(
         uniqueRoleIds.map((roleId) => ({
@@ -37,33 +45,10 @@ export async function assignUserToOrg(
         }))
     );
 
-    // calculate if the user is in any other of the orgs before we count it as an add to the billing org
-    if (org.billingOrgId) {
-        const otherBillingOrgs = await trx
-            .select()
-            .from(orgs)
-            .where(
-                and(
-                    eq(orgs.billingOrgId, org.billingOrgId),
-                    ne(orgs.orgId, org.orgId)
-                )
-            );
-
-        const billingOrgIds = otherBillingOrgs.map((o) => o.orgId);
-
-        const orgsInBillingDomainThatTheUserIsStillIn = await trx
-            .select()
-            .from(userOrgs)
-            .where(
-                and(
-                    eq(userOrgs.userId, userOrg.userId),
-                    inArray(userOrgs.orgId, billingOrgIds)
-                )
-            );
-
-        if (orgsInBillingDomainThatTheUserIsStillIn.length === 0) {
-            await usageService.add(org.orgId, LimitId.USERS, 1, trx);
-        }
+    if (before) {
+        await recalculateUserUsage(org.orgId, trx, {
+            previousCount: before.count
+        });
     }
 }
 
@@ -147,27 +132,5 @@ export async function removeUserFromOrg(
         )
     );
 
-    // calculate if the user is in any other of the orgs before we count it as an remove to the billing org
-    if (org.billingOrgId) {
-        const billingOrgs = await trx
-            .select()
-            .from(orgs)
-            .where(eq(orgs.billingOrgId, org.billingOrgId));
-
-        const billingOrgIds = billingOrgs.map((o) => o.orgId);
-
-        const orgsInBillingDomainThatTheUserIsStillIn = await trx
-            .select()
-            .from(userOrgs)
-            .where(
-                and(
-                    eq(userOrgs.userId, userId),
-                    inArray(userOrgs.orgId, billingOrgIds)
-                )
-            );
-
-        if (orgsInBillingDomainThatTheUserIsStillIn.length === 0) {
-            await usageService.add(org.orgId, LimitId.USERS, -1, trx);
-        }
-    }
+    await recalculateUserUsage(org.orgId, trx);
 }

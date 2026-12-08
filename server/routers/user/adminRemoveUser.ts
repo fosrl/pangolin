@@ -1,14 +1,17 @@
 import { Request, Response, NextFunction } from "express";
 import { z } from "zod";
 import { db, primaryDb } from "@server/db";
-import { users } from "@server/db";
+import { users, type Client } from "@server/db";
 import { eq } from "drizzle-orm";
 import response from "@server/lib/response";
 import HttpCode from "@server/types/HttpCode";
 import createHttpError from "http-errors";
 import logger from "@server/logger";
 import { fromError } from "zod-validation-error";
-import { calculateUserClientsForOrgs } from "@server/lib/calculateUserClientsForOrgs";
+import {
+    cleanUpDeletedUserClients,
+    detachUsers
+} from "@server/lib/userDeletion";
 
 const removeUserSchema = z.strictObject({
     userId: z.string()
@@ -51,15 +54,16 @@ export async function adminRemoveUser(
             );
         }
 
+        // deleting the user cascades to their memberships, clients and
+        // devices: detach them first so grants, billing usage and sites are
+        // cleaned up like removing them from each org
+        let deletedClients: Client[] = [];
         await db.transaction(async (trx) => {
+            deletedClients = await detachUsers([userId], trx);
             await trx.delete(users).where(eq(users.userId, userId));
         });
 
-        calculateUserClientsForOrgs(userId).catch((e) => {
-            logger.error(
-                `Failed to calculate user clients after removing user ${userId}: ${e}`
-            );
-        });
+        cleanUpDeletedUserClients(deletedClients);
 
         return response(res, {
             data: null,

@@ -332,9 +332,12 @@ export const configSchema = z
                 base_endpoint: z
                     .string()
                     .optional()
-                    // The standalone DNS server never creates exit nodes
+                    // The standalone DNS server and log streamer never
+                    // create exit nodes
                     .transform((url) =>
-                        url === undefined && getRunMode() === "dns" ? "" : url
+                        url === undefined && getRunMode() !== "server"
+                            ? ""
+                            : url
                     )
                     .pipe(z.string())
                     .transform((url) => url.toLowerCase()),
@@ -553,7 +556,11 @@ export const configSchema = z
     .refine(
         (data) => {
             const keys = Object.keys(data.domains || {});
-            if (data.flags?.disable_config_managed_domains) {
+            // The standalone log streamer never reads domains
+            if (
+                data.flags?.disable_config_managed_domains ||
+                getRunMode() === "logStreamer"
+            ) {
                 return true;
             }
 
@@ -584,6 +591,10 @@ export const configSchema = z
     )
     .refine(
         (data) => {
+            // The standalone log streamer never builds dashboard links
+            if (getRunMode() === "logStreamer") {
+                return true;
+            }
             // If hybrid is not defined, dashboard_url must be defined
             return (
                 data.app.dashboard_url !== undefined &&
