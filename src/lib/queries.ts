@@ -190,6 +190,8 @@ export type IdpSyncResponse = {
         membershipsUpdated: number;
         membershipsRemoved: number;
         unchanged: number;
+        /** Not added because there were no seats left (included in `unchanged`). */
+        membershipsSkippedUserLimit: number;
     };
     /** Dry run only: membership changes only, capped (see `entriesTruncated`). */
     entries?: IdpSyncEntry[];

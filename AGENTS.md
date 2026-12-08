@@ -15,6 +15,7 @@ to the detailed docs so you don't have to search for where things live.
 | DB schema (SQLite + Postgres parity), migrations, encrypting secrets | `docs/database.md` |
 | Dashboard UI conventions (Credenza, banners, tabs, pages vs modals, i18n) | `docs/ui-conventions.md` |
 | Building a CRUD endpoint | `docs/crud-endpoints.md` |
+| Changing memberships, roles, user profiles or clients: which rebuilds and pushes to call, user usage | `docs/client-device-sync.md` |
 | Writing and running tests, tests that touch the DB | `docs/testing.md` |
 | Translating `messages/*.json` (scripts, runbook) | `docs/translations.md` |
 
@@ -55,6 +56,10 @@ to the detailed docs so you don't have to search for where things live.
 - Use `node:test` and `node:assert/strict` in a `<name>.test.ts` next to the code. No other test framework, no custom assert helpers, no `console.log` progress or `process.exit` in tests.
 - Test the real code. Never paste a copy of the function under test into the test file. If it can't be imported because of an import cycle, move it into a small module with few imports.
 - Tests use the existing dev database and **never create, migrate or delete a database** (no temp dirs with their own `config/`, no child processes running `migrate.ts`). Insert your own rows with `testId()` / `createTestOrg()` from `@test/db`, scope assertions to those rows, and delete them in `after()`. See `docs/testing.md`.
+
+### Devices and memberships
+- A change to org membership, roles, a user's name, email or username, or clients must also update the devices: call the follow-up helpers listed in `docs/client-device-sync.md`, after commit. IdP login, directory sync and rekey must make the same calls as the CRUD routes.
+- Add and remove members only through `assignUserToOrg` / `removeUserFromOrg`. Delete users only through `server/lib/userDeletion.ts`, never by deleting the row alone.
 
 ### API verb convention
 `PUT` = create, `POST` = update. Don't "fix" this.
