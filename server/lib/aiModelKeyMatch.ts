@@ -1,26 +1,22 @@
-const modelKeyRegexCache = new Map<string, RegExp>();
+import { matchSegmentGlob } from "@server/lib/pathMatch";
+
+// The requested model comes from the request body, so bound the matching work.
+// Longer names match nothing, which the allowlist treats as not permitted.
+export const MAX_MODEL_NAME_LENGTH = 2048;
 
 export function isModelKeyPattern(key: string): boolean {
     return key.includes("*") || key.includes("?");
-}
-
-function getModelKeyRegex(pattern: string): RegExp {
-    let regex = modelKeyRegexCache.get(pattern);
-    if (!regex) {
-        const escaped = pattern.replace(/[.+^${}()|[\]\\]/g, "\\$&");
-        regex = new RegExp(
-            `^${escaped.replace(/\*/g, ".*").replace(/\?/g, ".")}$`
-        );
-        modelKeyRegexCache.set(pattern, regex);
-    }
-    return regex;
 }
 
 export function modelKeyMatches(
     pattern: string,
     requestedModel: string
 ): boolean {
-    return getModelKeyRegex(pattern).test(requestedModel);
+    if (requestedModel.length > MAX_MODEL_NAME_LENGTH) {
+        return false;
+    }
+    // not a regex: `*a*a*a*b` compiled to `.*` groups backtracks badly
+    return matchSegmentGlob(pattern, requestedModel);
 }
 
 function wildcardCharCount(key: string): number {

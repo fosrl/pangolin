@@ -23,7 +23,12 @@ import {
     DNS_BLOCK_CATEGORIES,
     getBlocklistSource
 } from "@server/lib/dnsBlocklist/source";
-import { getCustomListsForOrg } from "#private/lib/dnsBlocklist/customLists";
+import {
+    getOrgListMeta,
+    isListCached,
+    snapshotLists,
+    type ListMeta
+} from "#private/lib/dnsBlocklist/customLists";
 
 /** "cat:<category>" or "custom:<dnsBlockListId>". */
 export type DnsListKey = string;
@@ -39,22 +44,41 @@ export function customListKey(listId: number): DnsListKey {
 type NamedSet = { key: DnsListKey; domains: ReadonlySet<string> };
 
 // Custom lists change rarely, while every device of an org reports a batch
-// about once a minute, so keep each org's sets for a short while.
+// about once a minute, so remember which lists each org has for a short
+// while. Only the list ids are kept here: the domains come from the bounded
+// cache in customLists.ts, so they can be evicted between batches.
 const ORG_LISTS_TTL_MS = 60_000;
-const orgLists = new Map<string, { at: number; sets: NamedSet[] }>();
+const orgLists = new Map<string, { at: number; lists: ListMeta[] }>();
+let lastSweepAt = 0;
+
+/** Forgets orgs that haven't reported in a while. */
+function sweepOrgLists(now: number) {
+    if (now - lastSweepAt < ORG_LISTS_TTL_MS) return;
+    lastSweepAt = now;
+    for (const [orgId, entry] of orgLists) {
+        if (now - entry.at >= ORG_LISTS_TTL_MS) orgLists.delete(orgId);
+    }
+}
 
 async function getOrgSets(orgId: string): Promise<NamedSet[]> {
-    const cached = orgLists.get(orgId);
-    if (cached && Date.now() - cached.at < ORG_LISTS_TTL_MS) {
-        return cached.sets;
+    const now = Date.now();
+    sweepOrgLists(now);
+    let entry = orgLists.get(orgId);
+    // A list that isn't cached may have changed since the ids were read
+    // (its updatedAt moved), so read them again rather than loading an old
+    // version that would miss the cache on every batch until they expire.
+    if (
+        !entry ||
+        now - entry.at >= ORG_LISTS_TTL_MS ||
+        !entry.lists.every(isListCached)
+    ) {
+        entry = { at: now, lists: await getOrgListMeta(orgId) };
+        orgLists.set(orgId, entry);
     }
-    const lists = await getCustomListsForOrg(orgId);
-    const sets = lists.map((l) => ({
+    return (await snapshotLists(entry.lists)).map((l) => ({
         key: customListKey(l.listId),
         domains: l.domains
     }));
-    orgLists.set(orgId, { at: Date.now(), sets });
-    return sets;
 }
 
 async function getCategorySets(): Promise<NamedSet[]> {

@@ -1,3 +1,5 @@
+import { safeRegexTest } from "@server/lib/safeRegex";
+
 // Characters that cannot appear inside a Go raw (backtick) string literal:
 // the backtick itself would terminate it, and control characters are
 // rejected by the scanner Traefik uses to parse rules.
@@ -123,11 +125,7 @@ export function matchesPath(
     if (!path || !pathMatchType) return true;
 
     if (pathMatchType === "regex") {
-        try {
-            return new RegExp(path).test(requestPath);
-        } catch {
-            return false;
-        }
+        return safeRegexTest(path, requestPath);
     }
 
     let p = path;

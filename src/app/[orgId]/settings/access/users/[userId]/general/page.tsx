@@ -1,5 +1,6 @@
 "use client";
 
+import LearnMoreLink from "@app/components/LearnMoreLink";
 import ConfirmDeleteDialog from "@app/components/ConfirmDeleteDialog";
 import IdpTypeBadge from "@app/components/IdpTypeBadge";
 import OrgRolesTagField from "@app/components/OrgRolesTagField";
@@ -260,7 +261,8 @@ export default function GeneralPage() {
                                                     <p className="text-sm text-muted-foreground">
                                                         {t(
                                                             "autoManagedDescription"
-                                                        )}
+                                                        )}{" "}
+                                                        <LearnMoreLink href="/manage/identity-providers/manual-provisioning#the-auto-managed-setting" />
                                                     </p>
                                                 </div>
                                             </FormItem>

@@ -39,7 +39,10 @@ import { generateId } from "@server/auth/sessions/app";
 import config from "@server/lib/config";
 import { sendBrowserGatewayTargets } from "@server/routers/newt/targets";
 import { localSiteTargetError } from "@server/lib/localSiteTargets";
-import { isLocalSiteServedByPangolin } from "@server/lib/localSiteTargetPolicy";
+import {
+    isLocalSiteServedByPangolin,
+    localSiteTargetOptions
+} from "@server/lib/localSiteTargetPolicy";
 
 const resourceTargetParamsSchema = z.strictObject({
     resourceId: z.coerce.number().int().positive()
@@ -299,10 +302,9 @@ export async function createTarget(
             site.type === "local" &&
             (await isLocalSiteServedByPangolin(site.exitNodeId))
         ) {
-            const localTargetError = localSiteTargetError(
+            const localTargetError = await localSiteTargetError(
                 targetData.ip,
-                config.getRawConfig().server.internal_hostname,
-                config.getRawConfig().flags?.allow_local_site_internal_targets
+                localSiteTargetOptions()
             );
             if (localTargetError) {
                 return next(

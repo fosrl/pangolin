@@ -23,7 +23,12 @@ export async function buildSiteConfigurationForOlmClient(
     client: Client,
     publicKey: string | null,
     relay: boolean,
-    jitMode: boolean = false
+    jitMode: boolean = false,
+    // Register pushes this client's peer to every site's newt. Sync only
+    // rebuilds the olm's own config: re-pushing would send one message per
+    // site (thousands with JIT mode off) on every config-version mismatch,
+    // and sync doesn't know which sites are relayed.
+    pushPeersToNewts: boolean = true
 ) {
     const siteConfigurations: {
         siteId: number;
@@ -51,19 +56,20 @@ export async function buildSiteConfigurationForOlmClient(
 
     // Batch-fetch the newt for every site so peer updates can be sent as one
     // batch instead of looking up the newt per site. Not needed in JIT mode
-    // because no peers are pushed to the sites there.
-    const newtRowsQuery = jitMode
-        ? Promise.resolve([])
-        : db
-              .select({ siteId: newts.siteId, newtId: newts.newtId })
-              .from(newts)
-              .innerJoin(
-                  clientSitesAssociationsCache,
-                  eq(newts.siteId, clientSitesAssociationsCache.siteId)
-              )
-              .where(
-                  eq(clientSitesAssociationsCache.clientId, client.clientId)
-              );
+    // or when not pushing, because no peers are pushed to the sites there.
+    const newtRowsQuery =
+        jitMode || !pushPeersToNewts
+            ? Promise.resolve([])
+            : db
+                  .select({ siteId: newts.siteId, newtId: newts.newtId })
+                  .from(newts)
+                  .innerJoin(
+                      clientSitesAssociationsCache,
+                      eq(newts.siteId, clientSitesAssociationsCache.siteId)
+                  )
+                  .where(
+                      eq(clientSitesAssociationsCache.clientId, client.clientId)
+                  );
 
     // Batch-fetch every site resource this client has access to across ALL sites
     // in a single query, then group by siteId in memory. This avoids issuing one
@@ -183,8 +189,9 @@ export async function buildSiteConfigurationForOlmClient(
         //     continue;
         // }
 
+        // undefined when not pushing, which skips the newt updates below
         const newtId = newtIdBySiteId.get(site.siteId);
-        if (!newtId) {
+        if (!newtId && pushPeersToNewts) {
             logger.warn(
                 `Newt not found for site ${site.siteId}, skipping peer updates`
             );

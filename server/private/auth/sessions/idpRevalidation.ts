@@ -30,6 +30,9 @@ import privateConfig from "#private/lib/config";
 import { isLicensedOrSubscribed } from "#private/lib/isLicencedOrSubscribed";
 import { tierMatrix } from "@server/lib/billing/tierMatrix";
 import { decrypt, encrypt } from "@server/lib/crypto";
+import { postToTokenEndpoint } from "@server/lib/idp/tokenRequest";
+import { getOutboundPolicy } from "@server/lib/outboundUrlGuard";
+import { build } from "@server/build";
 import logger from "@server/logger";
 import { encodeBase32LowerCaseNoPadding, encodeBase64 } from "@oslojs/encoding";
 import * as arctic from "arctic";
@@ -41,8 +44,6 @@ const REVALIDATION_INTERVAL_MS =
     privateConfig.getRawPrivateConfig().server.idp_session_revalidation_minutes;
 
 const RETRY_INTERVAL_MS = Math.min(1000 * 60, REVALIDATION_INTERVAL_MS);
-
-const TOKEN_REQUEST_TIMEOUT_MS = 1000 * 10;
 
 const LEASE_MS = 1000 * 60;
 
@@ -353,16 +354,16 @@ async function redeemRefreshToken(
         body.set("scope", scopes.join(" "));
     }
 
-    const response = await fetch(oidc.tokenUrl, {
-        method: "POST",
-        headers: {
+    const response = await postToTokenEndpoint(
+        oidc.tokenUrl,
+        {
             "Content-Type": "application/x-www-form-urlencoded",
             Accept: "application/json",
             Authorization: `Basic ${credentials}`
         },
         body,
-        signal: AbortSignal.timeout(TOKEN_REQUEST_TIMEOUT_MS)
-    });
+        build === "saas" ? getOutboundPolicy() : null
+    );
     const data: unknown = await response.json().catch(() => null);
 
     if (response.status === 200 && typeof data === "object" && data) {

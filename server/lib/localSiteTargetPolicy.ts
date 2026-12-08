@@ -1,5 +1,16 @@
 import { eq } from "drizzle-orm";
 import { db, exitNodes, Transaction } from "@server/db";
+import config from "@server/lib/config";
+import type { LocalSiteTargetOptions } from "@server/lib/localSiteTargets";
+
+/** Options for `localSiteTargetError` from the server config. */
+export function localSiteTargetOptions(): LocalSiteTargetOptions {
+    const raw = config.getRawConfig();
+    return {
+        internalHostname: raw.server.internal_hostname,
+        allowInternalTargets: raw.flags?.allow_local_site_internal_targets
+    };
+}
 
 /**
  * Whether a local site's targets are dialled by Pangolin's own Traefik.

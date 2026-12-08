@@ -169,6 +169,17 @@ authenticated.post(
     orgIdp.testOrgIdpApiIntegration
 );
 
+// any IdP the org can add users from (org or global IdP mode), so no
+// `requireOrgIdentityProviderMode` / `verifyIdpAccess`
+authenticated.get(
+    "/org/:orgId/idp/:idpId/directory-user",
+    verifyValidLicense,
+    verifyValidSubscription(tierMatrix.idpAPIIntegration),
+    verifyOrgAccess,
+    verifyUserHasAction(ActionsEnum.createOrgUser),
+    orgIdp.lookupOrgIdpDirectoryUser
+);
+
 authenticated.put(
     "/org/:orgId/idp/:idpId/oidc/test-links",
     verifyValidLicense,

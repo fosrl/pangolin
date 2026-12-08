@@ -23,6 +23,9 @@ import { pushClientIdentitiesForUser } from "@server/lib/clientIdentities";
 import config from "@server/lib/config";
 import { decrypt } from "@server/lib/crypto";
 import { generateOidcRedirectUrl } from "@server/lib/idp/generateRedirectUrl";
+import { exchangeAuthorizationCodeGuarded } from "@server/lib/idp/tokenRequest";
+import { getOutboundPolicy } from "@server/lib/outboundUrlGuard";
+import { build } from "@server/build";
 import {
     evaluateAutoProvisioning,
     getAutoProvisionCandidates,
@@ -233,11 +236,26 @@ export async function validateOidcCallback(
 
         let tokens: arctic.OAuth2Tokens;
         try {
-            tokens = await client.validateAuthorizationCode(
-                ensureTrailingSlash(existingIdp.idpOidcConfig.tokenUrl),
-                code,
-                codeVerifier
+            const tokenUrl = ensureTrailingSlash(
+                existingIdp.idpOidcConfig.tokenUrl
             );
+            // on SaaS the token URL is tenant input, see tokenRequest
+            tokens =
+                build === "saas"
+                    ? await exchangeAuthorizationCodeGuarded({
+                          tokenUrl,
+                          clientId: decryptedClientId,
+                          clientSecret: decryptedClientSecret,
+                          redirectUri: redirectUrl,
+                          code,
+                          codeVerifier,
+                          policy: getOutboundPolicy()
+                      })
+                    : await client.validateAuthorizationCode(
+                          tokenUrl,
+                          code,
+                          codeVerifier
+                      );
         } catch (err: unknown) {
             if (err instanceof arctic.OAuth2RequestError) {
                 logger.warn("OIDC provider rejected the authorization code", {
