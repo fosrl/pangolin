@@ -216,6 +216,13 @@ export async function runIdpDirectorySync({
               );
 
     const results: IdpOrgSyncResult[] = [];
+    // stored right away, so the dashboard sees it even if a later org crashes the run
+    const addResult = async (result: IdpOrgSyncResult) => {
+        results.push(result);
+        if (!dryRun) {
+            await recordSyncResult(result);
+        }
+    };
     for (const data of idpsToSync) {
         const provider = getIDPAPIProvider(data);
         if (!provider) {
@@ -238,7 +245,7 @@ export async function runIdpDirectorySync({
         for (const target of await getSyncTargets(data, orgId, draft?.policy)) {
             const base = { idpId: data.idp.idpId, orgId: target.orgId };
             if (legacyIdentifier) {
-                results.push({
+                await addResult({
                     ...base,
                     status: "skipped",
                     reason: "legacyIdentifier"
@@ -247,7 +254,7 @@ export async function runIdpDirectorySync({
             }
             try {
                 if (!target.roleMapping) {
-                    results.push({
+                    await addResult({
                         ...base,
                         status: "skipped",
                         reason: "noRoleMapping"
@@ -264,7 +271,7 @@ export async function runIdpDirectorySync({
                     logger.debug(
                         `Directory sync: skipping IdP ${base.idpId}, org ${base.orgId} is not entitled to the IdP API integration`
                     );
-                    results.push({
+                    await addResult({
                         ...base,
                         status: "skipped",
                         reason: "notEntitled"
@@ -280,14 +287,14 @@ export async function runIdpDirectorySync({
                     target,
                     dryRun
                 );
-                results.push({ ...base, status: "synced", plan });
+                await addResult({ ...base, status: "synced", plan });
             } catch (error) {
                 logger.error(
                     `Directory sync: failed for IdP ${base.idpId}, org ${base.orgId}: ${
                         error instanceof Error ? error.message : String(error)
                     }`
                 );
-                results.push({
+                await addResult({
                     ...base,
                     status: "failed",
                     error:
@@ -298,6 +305,56 @@ export async function runIdpDirectorySync({
     }
 
     return results;
+}
+
+// long provider errors (e.g. a whole response body) are cut to this
+const MAX_SYNC_ERROR_LENGTH = 2000;
+
+/**
+ * Stores the outcome of an applied sync on the org's `idpOrg` row, where the
+ * dashboard reads it. Orgs a global IdP syncs into without a policy row have
+ * nowhere to store it and are left out. Never throws: the sync already ran.
+ */
+async function recordSyncResult(result: IdpOrgSyncResult): Promise<void> {
+    const outcome =
+        result.status === "synced"
+            ? {
+                  lastSyncStatus: "success",
+                  lastSyncError: null,
+                  lastSyncUsersSkipped: result.plan.entries.filter(
+                      (e) =>
+                          e.membership.operation === "unchanged" &&
+                          e.membership.reason === "userLimitReached"
+                  ).length
+              }
+            : result.status === "failed"
+              ? {
+                    lastSyncStatus: "failed",
+                    lastSyncError: result.error.slice(0, MAX_SYNC_ERROR_LENGTH),
+                    lastSyncUsersSkipped: null
+                }
+              : {
+                    lastSyncStatus: result.reason,
+                    lastSyncError: null,
+                    lastSyncUsersSkipped: null
+                };
+
+    try {
+        await db
+            .update(idpOrg)
+            .set({ lastSyncAttemptedAt: Date.now(), ...outcome })
+            .where(
+                and(
+                    eq(idpOrg.idpId, result.idpId),
+                    eq(idpOrg.orgId, result.orgId)
+                )
+            );
+    } catch (error) {
+        logger.error(
+            `Directory sync: could not store the result for IdP ${result.idpId}, org ${result.orgId}`,
+            { error }
+        );
+    }
 }
 
 /** While linked, sync uses the JIT mappings. */

@@ -1906,7 +1906,16 @@ export const idpOrg = sqliteTable("idpOrg", {
         .notNull()
         .default(true),
     // Last directory sync applied to this org (ms since epoch), dry runs excluded
-    lastSyncedAt: integer("lastSyncedAt")
+    lastSyncedAt: integer("lastSyncedAt"),
+    // Outcome of the last directory sync run for this org, scheduled or
+    // "Sync now", dry runs excluded (see `recordSyncResult`)
+    lastSyncAttemptedAt: integer("lastSyncAttemptedAt"),
+    // "success" | "failed" | "notEntitled" | "noRoleMapping" | "legacyIdentifier"
+    lastSyncStatus: text("lastSyncStatus"),
+    // why it failed, for "failed"
+    lastSyncError: text("lastSyncError"),
+    // users not added because the user limit was reached, for "success"
+    lastSyncUsersSkipped: integer("lastSyncUsersSkipped")
 });
 
 // Blueprint runs

@@ -1553,7 +1553,16 @@ export const idpOrg = pgTable("idpOrg", {
         .notNull()
         .default(true),
     // Last directory sync applied to this org (ms since epoch), dry runs excluded
-    lastSyncedAt: bigint("lastSyncedAt", { mode: "number" })
+    lastSyncedAt: bigint("lastSyncedAt", { mode: "number" }),
+    // Outcome of the last directory sync run for this org, scheduled or
+    // "Sync now", dry runs excluded (see `recordSyncResult`)
+    lastSyncAttemptedAt: bigint("lastSyncAttemptedAt", { mode: "number" }),
+    // "success" | "failed" | "notEntitled" | "noRoleMapping" | "legacyIdentifier"
+    lastSyncStatus: varchar("lastSyncStatus"),
+    // why it failed, for "failed"
+    lastSyncError: text("lastSyncError"),
+    // users not added because the user limit was reached, for "success"
+    lastSyncUsersSkipped: integer("lastSyncUsersSkipped")
 });
 
 export const clients = pgTable(
