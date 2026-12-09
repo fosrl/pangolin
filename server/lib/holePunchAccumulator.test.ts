@@ -1,7 +1,8 @@
 import { after, before, test } from "node:test";
 import assert from "node:assert/strict";
 import { clients, db, sites } from "@server/db";
-import { inArray } from "drizzle-orm";
+import { eq, inArray } from "drizzle-orm";
+import cache from "#dynamic/lib/cache";
 import { createTestOrg, deleteTestOrg, testId } from "@test/db";
 import {
     flushHolePunchesToDb,
@@ -101,4 +102,74 @@ test("flushing writes each row's own timestamp in one batch", async () => {
             [clientIds[1], 1_700_000_040]
         ])
     );
+});
+
+async function withSharedCacheDown(fn: () => Promise<void>): Promise<void> {
+    const original = cache.isSharedBackendDown;
+    cache.isSharedBackendDown = () => true;
+    try {
+        await fn();
+    } finally {
+        cache.isSharedBackendDown = original;
+    }
+}
+
+test("with Redis down a hole punch is written to the database right away", async () => {
+    await withSharedCacheDown(async () => {
+        await recordSiteHolePunch(siteIds[0], 1_700_000_100);
+        await recordClientHolePunch(clientIds[0], 1_700_000_200);
+    });
+
+    const [site] = await db
+        .select({ lastHolePunch: sites.lastHolePunch })
+        .from(sites)
+        .where(eq(sites.siteId, siteIds[0]));
+    assert.equal(site.lastHolePunch, 1_700_000_100);
+
+    const [client] = await db
+        .select({ lastHolePunch: clients.lastHolePunch })
+        .from(clients)
+        .where(eq(clients.clientId, clientIds[0]));
+    assert.equal(client.lastHolePunch, 1_700_000_200);
+});
+
+test("with Redis down the read comes from the database, not node memory", async () => {
+    // Queued in this node's memory and cache while Redis was "up".
+    await recordSiteHolePunch(siteIds[1], 1_700_000_900);
+    await recordClientHolePunch(clientIds[1], 1_700_000_900);
+
+    await db
+        .update(sites)
+        .set({ lastHolePunch: 1_700_000_300 })
+        .where(eq(sites.siteId, siteIds[1]));
+    await db
+        .update(clients)
+        .set({ lastHolePunch: 1_700_000_300 })
+        .where(eq(clients.clientId, clientIds[1]));
+
+    await withSharedCacheDown(async () => {
+        assert.equal(
+            await getSiteLastHolePunch(siteIds[1], null),
+            1_700_000_300
+        );
+        assert.equal(
+            await getClientLastHolePunch(clientIds[1], null),
+            1_700_000_300
+        );
+    });
+});
+
+test("a direct write is not overwritten by an older queued value", async () => {
+    await recordSiteHolePunch(siteIds[0], 1_700_001_000);
+    await withSharedCacheDown(async () => {
+        await recordSiteHolePunch(siteIds[0], 1_700_001_005);
+    });
+
+    await flushHolePunchesToDb();
+
+    const [site] = await db
+        .select({ lastHolePunch: sites.lastHolePunch })
+        .from(sites)
+        .where(eq(sites.siteId, siteIds[0]));
+    assert.equal(site.lastHolePunch, 1_700_001_005);
 });

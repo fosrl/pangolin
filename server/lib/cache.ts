@@ -116,6 +116,15 @@ class AdaptiveCache {
     }
 
     /**
+     * True when Redis is configured but unreachable, so values set on this
+     * node are not visible to the other nodes. Never true here: the OSS build
+     * has no Redis and runs on one node.
+     */
+    isSharedBackendDown(): boolean {
+        return false;
+    }
+
+    /**
      * Take a key from the cache and delete it
      * @param key - Cache key
      * @returns The value or undefined if not found

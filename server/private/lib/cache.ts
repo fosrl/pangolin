@@ -243,6 +243,14 @@ class AdaptiveCache {
     }
 
     /**
+     * True when Redis is configured but unreachable. Values set now land in
+     * this node's memory only, so other nodes cannot see them.
+     */
+    isSharedBackendDown(): boolean {
+        return redisManager.getHealthStatus().isEnabled && !this.useRedis();
+    }
+
+    /**
      * Take a key from the cache and delete it
      * @param key - Cache key
      * @returns The value or undefined if not found
