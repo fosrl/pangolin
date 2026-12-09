@@ -25,6 +25,7 @@ import {
     generateSubnetProxyTargetV2,
     SubnetProxyTargetV2
 } from "@server/lib/ip";
+import { resolveRelayPort } from "@server/lib/relayPort";
 import {
     ClientIdentity,
     getClientIdentities
@@ -138,7 +139,7 @@ export async function buildClientConfigurationForNewtClient(
                         endpoint: site.endpoint!,
                         relayEndpoint: formatEndpoint(
                             exitNode!.endpoint,
-                            exitNode!.relayPort
+                            resolveRelayPort(exitNode!.relayPort)
                         ),
                         publicKey: site.publicKey!,
                         serverIP: site.address,
