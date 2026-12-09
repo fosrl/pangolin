@@ -215,6 +215,7 @@ export async function updateAndGenerateEndpointDestinations(
                 listenPort: sites.listenPort,
                 publicKey: sites.publicKey,
                 endpoint: clientSitesAssociationsCache.endpoint,
+                associationPublicKey: clientSitesAssociationsCache.publicKey,
                 isRelayed: clientSitesAssociationsCache.isRelayed,
                 isJitMode: clientSitesAssociationsCache.isJitMode
             })
@@ -242,7 +243,7 @@ export async function updateAndGenerateEndpointDestinations(
         for (const site of sitesOnExitNode) {
             if (
                 site.endpoint === formattedEndpoint &&
-                site.publicKey === publicKey
+                site.associationPublicKey === publicKey
             ) {
                 continue;
             }
