@@ -4,6 +4,7 @@ import { and, eq, inArray } from "drizzle-orm";
 import logger from "@server/logger";
 import { fireSiteOnlineAlert } from "@server/lib/alerts";
 import { withRetry } from "@server/lib/dbRetry";
+import { getLatestStatus } from "@server/lib/statusHistory";
 
 /**
  * Ping Accumulator
@@ -58,6 +59,14 @@ let isFlushing = false;
 export function recordSitePing(siteId: number): void {
     const now = Math.floor(Date.now() / 1000);
     pendingSitePings.set(siteId, now);
+}
+
+/**
+ * Drop a site's unflushed ping, so a ping that arrived just before the newt
+ * said it was disconnecting doesn't mark the site online again.
+ */
+export function discardSitePing(siteId: number): void {
+    pendingSitePings.delete(siteId);
 }
 
 /**
@@ -156,6 +165,16 @@ async function flushSitePingsToDb(): Promise<void> {
             }, "flushSitePingsToDb");
 
             for (const site of newlyOnlineSites) {
+                // The site was marked offline by a clean disconnect and came
+                // back before the offline alert fired, so there is nothing
+                // to recover from
+                if ((await getLatestStatus("site", site.siteId)) === "online") {
+                    logger.debug(
+                        `Site ${site.siteId} back online before its offline alert fired - not alerting`
+                    );
+                    continue;
+                }
+
                 await db.transaction(async (trx) => {
                     await fireSiteOnlineAlert(
                         site.orgId,
