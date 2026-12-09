@@ -312,6 +312,9 @@ export async function updatePrivateResources(
                     enabled: resourceEnabled,
                     alias: resourceData.alias || null,
                     cidrAlias,
+                    // gateway and inference resources aren't connected
+                    // through the site peers that JIT holds back
+                    jit: isGateway || isInference ? false : resourceData.jit,
                     disableIcmp: isGateway
                         ? false // gateway always allows icmp
                         : resourceData["disable-icmp"] ||
@@ -654,6 +657,9 @@ export async function updatePrivateResources(
                     alias: resourceData.alias || null,
                     aliasAddress: aliasAddress,
                     cidrAlias,
+                    // gateway and inference resources aren't connected
+                    // through the site peers that JIT holds back
+                    jit: isGateway || isInference ? false : resourceData.jit,
                     disableIcmp: isGateway
                         ? false // gateway always allows icmp
                         : resourceData["disable-icmp"] ||

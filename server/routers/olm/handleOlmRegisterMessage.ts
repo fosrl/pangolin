@@ -7,7 +7,7 @@ import {
     olms,
     sites
 } from "@server/db";
-import { and, count, eq, ne, or } from "drizzle-orm";
+import { and, count, eq, inArray, ne, notInArray, or } from "drizzle-orm";
 import logger from "@server/logger";
 import { checkOrgAccessPolicy } from "#dynamic/lib/checkOrgAccessPolicy";
 import { validateSessionToken } from "@server/auth/sessions/app";
@@ -32,6 +32,7 @@ import { getUniqueSubnetForExitNode } from "@server/lib/exitNodes";
 import { addPeer, deletePeer } from "../gerbil/peers";
 import { formatEndpoint } from "@server/lib/ip";
 import { shouldUseJitMode } from "@server/lib/jitMode";
+import { getJitOnlySiteIds } from "@server/lib/jitResources";
 import { sendDnsBlocklistToOlm } from "@server/lib/dnsBlocklist";
 import { getClientLastHolePunch } from "@server/lib/holePunchAccumulator";
 
@@ -435,6 +436,13 @@ export const handleOlmRegisterMessage: MessageHandler = async (context) => {
     await releaseSubnetLock?.();
 
     if (!jitMode) {
+        // Sites the client only reaches through JIT private resources stay
+        // JIT: they go out in JIT form and connect on first use. Every other
+        // site is connected now.
+        const jitOnlySiteIds = Array.from(
+            await getJitOnlySiteIds(client.clientId)
+        );
+
         // getOlmToken marks every association JIT when the client is over the
         // limit, before it knows this client disabled JIT mode. The update
         // above only runs when the key or exit node changed, so clear those
@@ -445,9 +453,34 @@ export const handleOlmRegisterMessage: MessageHandler = async (context) => {
             .where(
                 and(
                     eq(clientSitesAssociationsCache.clientId, client.clientId),
-                    eq(clientSitesAssociationsCache.isJitMode, true)
+                    eq(clientSitesAssociationsCache.isJitMode, true),
+                    jitOnlySiteIds.length > 0
+                        ? notInArray(
+                              clientSitesAssociationsCache.siteId,
+                              jitOnlySiteIds
+                          )
+                        : undefined
                 )
             );
+
+        if (jitOnlySiteIds.length > 0) {
+            await db
+                .update(clientSitesAssociationsCache)
+                .set({ isJitMode: true })
+                .where(
+                    and(
+                        eq(
+                            clientSitesAssociationsCache.clientId,
+                            client.clientId
+                        ),
+                        eq(clientSitesAssociationsCache.isJitMode, false),
+                        inArray(
+                            clientSitesAssociationsCache.siteId,
+                            jitOnlySiteIds
+                        )
+                    )
+                );
+        }
     }
 
     if (client.pubKey && client.pubKey !== publicKey && client.exitNodeId) {

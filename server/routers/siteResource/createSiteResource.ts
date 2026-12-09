@@ -89,6 +89,10 @@ const createSiteResourceSchema = z
         tcpPortRangeString: portRangeStringSchema,
         udpPortRangeString: portRangeStringSchema,
         disableIcmp: z.boolean().optional(),
+        jit: z.boolean().optional().openapi({
+            description:
+                "Just-in-time: clients connect to this resource's sites on first use (a DNS lookup of its alias or an API request) instead of at connect, unless another resource already needs the site. Ignored for gateway and inference resources."
+        }),
         authDaemonPort: z.int().positive().optional(),
         authDaemonMode: z.enum(["site", "remote", "native"]).optional(),
         pamMode: z.enum(["passthrough", "push"]).optional(),
@@ -317,6 +321,7 @@ export async function createSiteResource(
             tcpPortRangeString,
             udpPortRangeString,
             disableIcmp,
+            jit,
             authDaemonPort,
             authDaemonMode,
             pamMode,
@@ -639,6 +644,12 @@ export async function createSiteResource(
                     tcpPortRangeString: tcpPortRangeStringAdjusted,
                     udpPortRangeString: udpPortRangeStringAdjusted,
                     disableIcmp: disableIcmpAdjusted,
+                    // gateway and inference resources aren't connected
+                    // through the site peers that JIT holds back
+                    jit:
+                        mode === "gateway" || mode === "inference"
+                            ? false
+                            : (jit ?? false),
                     domainId,
                     subdomain: finalSubdomain,
                     fullDomain,

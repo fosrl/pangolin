@@ -561,6 +561,10 @@ export const siteResources = pgTable(
             .notNull()
             .default("*"),
         disableIcmp: boolean("disableIcmp").notNull().default(false),
+        // just-in-time: clients get the resource's sites on first use (DNS
+        // lookup or API request) instead of at connect, unless another
+        // non-JIT resource already needs the site
+        jit: boolean("jit").notNull().default(false),
         authDaemonPort: integer("authDaemonPort").default(22123),
         pamMode: varchar("pamMode", { length: 32 })
             .$type<"passthrough" | "push">()

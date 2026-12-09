@@ -658,6 +658,10 @@ export async function buildPrivateResourceBlueprintConfig(
         resourceConfig.alias = siteResource.alias;
     }
 
+    if (siteResource.jit) {
+        resourceConfig.jit = true;
+    }
+
     if (mode === "cidr" && siteResource.cidrAlias) {
         resourceConfig["cidr-alias"] = siteResource.cidrAlias;
     }

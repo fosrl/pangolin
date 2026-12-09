@@ -589,6 +589,10 @@ export const siteResources = sqliteTable("siteResources", {
     disableIcmp: integer("disableIcmp", { mode: "boolean" })
         .notNull()
         .default(false),
+    // just-in-time: clients get the resource's sites on first use (DNS
+    // lookup or API request) instead of at connect, unless another
+    // non-JIT resource already needs the site
+    jit: integer("jit", { mode: "boolean" }).notNull().default(false),
     authDaemonPort: integer("authDaemonPort").default(22123),
     pamMode: text("pamMode")
         .$type<"passthrough" | "push">()

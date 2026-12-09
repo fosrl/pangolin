@@ -50,6 +50,11 @@ export const SiteResourceSchema = createSelectSchema(siteResources, {
         }),
     fullDomain: (s) =>
         s.openapi({ description: "Full domain name used for http mode." }),
+    jit: (s) =>
+        s.openapi({
+            description:
+                "Whether clients connect to this resource's sites just in time (on first use) instead of at connect."
+        }),
     mode: z
         .enum(["host", "cidr", "http", "ssh", "inference", "gateway"])
         .openapi({

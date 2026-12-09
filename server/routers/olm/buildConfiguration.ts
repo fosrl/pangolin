@@ -151,7 +151,10 @@ export async function buildSiteConfigurationForOlmClient(
     } of sitesData) {
         const allSiteResources = siteResourcesBySiteId.get(site.siteId) ?? [];
 
-        if (jitMode) {
+        // association.isJitMode also marks a site the client only reaches
+        // through JIT private resources and hasn't connected to yet (set on
+        // register, cleared once a JIT connect starts)
+        if (jitMode || association.isJitMode) {
             // Add site configuration to the array
             siteConfigurations.push({
                 siteId: site.siteId,

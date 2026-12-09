@@ -31,6 +31,7 @@ export type PrivateResourceFormValues = {
     tcpPortRangeString?: string | null;
     udpPortRangeString?: string | null;
     disableIcmp?: boolean;
+    jit?: boolean;
     authDaemonMode?: "site" | "remote" | "native" | null;
     authDaemonPort?: number | null;
     pamMode?: "passthrough" | "push" | null;
@@ -257,6 +258,7 @@ export function buildUpdateSiteResourcePayload(
         mode: data.mode,
         niceId: data.niceId,
         enabled: data.enabled,
+        ...(supportsJit(data.mode) && { jit: data.jit ?? false }),
         ...(isNativeSsh
             ? { destination: null, destinationPort: null }
             : data.mode !== "inference"
@@ -334,6 +336,14 @@ export function buildUpdateSiteResourcePayload(
     };
 }
 
+/**
+ * Gateway and inference resources aren't reached through the site peers
+ * that JIT holds back, so the server ignores JIT for them.
+ */
+export function supportsJit(mode: PrivateResourceMode): boolean {
+    return mode !== "gateway" && mode !== "inference";
+}
+
 export function inferSshPamMode(
     authDaemonMode?: string | null,
     pamMode?: "passthrough" | "push" | null
@@ -371,7 +381,8 @@ export function siteResourceToFormValues(
         authDaemonPort: resource.authDaemonPort ?? null,
         pamMode: inferSshPamMode(resource.authDaemonMode, resource.pamMode),
         niceId: resource.niceId,
-        enabled: resource.enabled
+        enabled: resource.enabled,
+        jit: resource.jit ?? false
     };
 }
 
@@ -391,6 +402,7 @@ export function createGeneralFormSchema(
                 .max(255)
                 .regex(/^[a-zA-Z0-9-]+$/),
             enabled: z.boolean(),
+            jit: z.boolean().optional(),
             alias: z.string().nullish()
         })
         .superRefine((data, ctx) => {

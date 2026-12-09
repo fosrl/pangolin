@@ -3657,6 +3657,8 @@
     "createInternalResourceDialogDestinationRequired": "Destination is required",
     "available": "Available",
     "disabledResourceDescription": "When disabled, the resource will be inaccessible by everyone.",
+    "privateResourceJit": "Connect Just in Time",
+    "privateResourceJitDescription": "Clients connect to this resource's sites the first time they use it (a DNS lookup of its alias or a connect request) instead of when they connect. Sites that other resources need are still connected right away.",
     "archived": "Archived",
     "noArchivedDevices": "No archived devices found",
     "deviceArchived": "Device archived",

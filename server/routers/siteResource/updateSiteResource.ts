@@ -88,6 +88,10 @@ const updateSiteResourceSchema = z
         tcpPortRangeString: portRangeStringSchema,
         udpPortRangeString: portRangeStringSchema,
         disableIcmp: z.boolean().optional(),
+        jit: z.boolean().optional().openapi({
+            description:
+                "Just-in-time: clients connect to this resource's sites on first use (a DNS lookup of its alias or an API request) instead of at connect, unless another resource already needs the site. Ignored for gateway and inference resources."
+        }),
         authDaemonPort: z.int().positive().nullish(),
         authDaemonMode: z.enum(["site", "remote", "native"]).optional(),
         pamMode: z.enum(["passthrough", "push"]).optional(),
@@ -321,6 +325,7 @@ export async function updateSiteResource(
             tcpPortRangeString,
             udpPortRangeString,
             disableIcmp,
+            jit,
             authDaemonPort,
             authDaemonMode,
             pamMode,
@@ -618,6 +623,14 @@ export async function updateSiteResource(
                 disableIcmpAdjusted = disableIcmp ?? false;
             }
 
+            // gateway and inference resources aren't connected through the
+            // site peers that JIT holds back
+            const modeAfterUpdate = mode ?? existingSiteResource.mode;
+            const jitAdjusted =
+                modeAfterUpdate === "gateway" || modeAfterUpdate === "inference"
+                    ? false
+                    : jit;
+
             [updatedSiteResource] = await trx
                 .update(siteResources)
                 .set({
@@ -640,6 +653,7 @@ export async function updateSiteResource(
                     tcpPortRangeString: tcpPortRangeStringAdjusted,
                     udpPortRangeString: udpPortRangeStringAdjusted,
                     disableIcmp: disableIcmpAdjusted,
+                    jit: jitAdjusted,
                     domainId,
                     subdomain: finalSubdomain,
                     fullDomain,
