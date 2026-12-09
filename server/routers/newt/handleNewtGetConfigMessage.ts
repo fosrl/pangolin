@@ -111,7 +111,10 @@ export const handleNewtGetConfigMessage: MessageHandler = async (context) => {
                 },
                 newDestination: {
                     destinationIP: site.exitNodeSubnet?.split("/")[0],
-                    destinationPort: site.listenPort || 1 // this satisfies gerbil for now but should be reevaluated
+                    destinationPort: site.listenPort || 1, // this satisfies gerbil for now but should be reevaluated
+                    // The key newt registered with, so gerbil routes
+                    // handshakes to it straight away; older gerbils ignore it.
+                    publicKey: site.publicKey ?? undefined
                 }
             };
 
