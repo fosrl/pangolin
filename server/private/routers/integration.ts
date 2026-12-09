@@ -566,6 +566,13 @@ authenticated.get(
     eventStreamingDestination.listEventStreamingDestinations
 );
 
+authenticated.post(
+    "/org/:orgId/event-streaming-destinations/test",
+    verifyApiKeyOrgAccess,
+    verifyApiKeyHasAction(ActionsEnum.createEventStreamingDestination),
+    eventStreamingDestination.testEventStreamingDestination
+);
+
 authenticated.put(
     "/org/:orgId/alert-rule",
     verifyApiKeyOrgAccess,

@@ -1018,6 +1018,28 @@ authenticated.get(
     eventStreamingDestination.listEventStreamingDestinations
 );
 
+// Creating a destination is what lets a user send events to an arbitrary
+// endpoint, so testing one needs the same permission
+authenticated.post(
+    "/org/:orgId/event-streaming-destinations/test",
+    verifyValidLicense,
+    verifyOrgAccess,
+    verifyUserHasAction(ActionsEnum.createEventStreamingDestination),
+    rateLimit({
+        windowMs: 60 * 1000,
+        max: 10,
+        keyGenerator: (req) =>
+            `testEventStreamingDestination:${req.params.orgId}`,
+        handler: (req, res, next) => {
+            const message =
+                "You can only send 10 test events a minute. Please try again later.";
+            return next(createHttpError(HttpCode.TOO_MANY_REQUESTS, message));
+        },
+        store: createStore()
+    }),
+    eventStreamingDestination.testEventStreamingDestination
+);
+
 authenticated.put(
     "/org/:orgId/alert-rule",
     verifyValidLicense,
