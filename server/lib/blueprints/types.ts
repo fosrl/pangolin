@@ -375,6 +375,7 @@ export const PublicResourceSchema = z
         auth: AuthSchema.optional(),
         "host-header": z.string().optional(),
         "forward-identity-headers": z.boolean().optional(),
+        "request-logging": z.boolean().optional(),
         "tls-server-name": z.string().optional(),
         "load-balancing-strategy": z
             .enum(["wrr", "p2c", "hrw", "leasttime"])

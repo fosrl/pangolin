@@ -238,6 +238,9 @@ export const resources = sqliteTable(
             .notNull()
             .default(true),
         postAuthPath: text("postAuthPath"),
+        requestLogging: integer("requestLogging", { mode: "boolean" }) // write HTTP request logs (and analytics) for this resource
+            .notNull()
+            .default(true),
         health: text("health").default("unknown"), // "healthy", "unhealthy", "unknown"
         wildcard: integer("wildcard", { mode: "boolean" })
             .notNull()

@@ -6,6 +6,7 @@ import { calculateCutoffTimestamp } from "@server/lib/logRetention";
 import { stripPortFromHost } from "@server/lib/ip";
 
 import { sanitizeString } from "@server/lib/sanitize";
+import { isResourceRequestLoggingEnabled } from "@server/lib/resourceRequestLogging";
 
 /**
 
@@ -221,6 +222,14 @@ export async function logRequestAudit(
                 // do not log
                 return;
             }
+        }
+
+        // Per-resource opt-out: skip public resources with request logging off
+        if (
+            data.resourceId &&
+            !(await isResourceRequestLoggingEnabled(data.resourceId))
+        ) {
+            return;
         }
 
         let actorType: string | undefined;

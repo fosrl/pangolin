@@ -138,6 +138,11 @@ export const ResourceSchema = createSelectSchema(resources, {
         s.openapi({
             description: "PROXY protocol version used when proxyProtocol is on."
         }),
+    requestLogging: (s) =>
+        s.openapi({
+            description:
+                "Whether HTTP request logs (and the analytics built from them) are written for this resource."
+        }),
     requestHeaders: (s) =>
         s.openapi({
             description:

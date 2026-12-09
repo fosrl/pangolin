@@ -31,6 +31,7 @@ import { updateResourcePolicies } from "./resourcePolicies";
 import { BlueprintSource } from "@server/routers/blueprints/types";
 import { stringify as stringifyYaml } from "yaml";
 import { generateName } from "@server/db/names";
+import { invalidateResourceRequestLoggingCache } from "@server/lib/resourceRequestLogging";
 import {
     handleMessagingForUpdatedSiteResource,
     rebuildClientAssociationsFromSiteResource,
@@ -101,6 +102,10 @@ export async function applyBlueprint({
 
         // We need to update the targets on the newts from the successfully updated information
         for (const result of publicResourcesResults) {
+            await invalidateResourceRequestLoggingCache(
+                result.proxyResource.resourceId
+            );
+
             for (const target of result.targetsToUpdate) {
                 // read from the primary: this determines whether/how we push
                 // the just-created target to the newt, so a lagging replica

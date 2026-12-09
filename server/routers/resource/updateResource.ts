@@ -58,6 +58,7 @@ import {
 } from "@server/lib/mtls";
 import { resourceModeSupportsMtls } from "@server/lib/mtlsModes";
 import { checkReservedHost } from "@server/lib/reservedHosts";
+import { invalidateResourceRequestLoggingCache } from "@server/lib/resourceRequestLogging";
 
 const updateResourceParamsSchema = z.strictObject({
     resourceId: z.coerce.number().int().positive()
@@ -152,6 +153,12 @@ const updateHttpResourceBodySchema = z
                 "Require clients to present a certificate signed by one of the resource's trusted CA certificates. Requires SSL and at least one CA certificate. When no shared resource policy is assigned (resourcePolicyId is null), updates the resource's inline policy. When a shared policy is assigned, this applies to this resource only if the shared policy does not enable mTLS itself."
             ),
         postAuthPath: z.string().nullable().optional(),
+        requestLogging: z
+            .boolean()
+            .optional()
+            .describe(
+                "Whether to write HTTP request logs for this resource. Request analytics are built from these logs, so turning this off also removes the resource from analytics. Traefik's own access log is not affected."
+            ),
         // SSH settings
         pamMode: z.enum(["passthrough", "push"]).optional(),
         authDaemonMode: z.enum(["site", "remote", "native"]).optional(),
@@ -880,6 +887,10 @@ async function updateHttpResource(
             .where(eq(resources.resourceId, resource.resourceId))
             .returning();
 
+        if (updateData.requestLogging !== undefined) {
+            await invalidateResourceRequestLoggingCache(resource.resourceId);
+        }
+
         if (updatedResource.length === 0) {
             return next(
                 createHttpError(
@@ -903,6 +914,10 @@ async function updateHttpResource(
         .set({ ...updateData, requestHeaders, responseHeaders })
         .where(eq(resources.resourceId, resource.resourceId))
         .returning();
+
+    if (updateData.requestLogging !== undefined) {
+        await invalidateResourceRequestLoggingCache(resource.resourceId);
+    }
 
     if (updatedResource.length === 0) {
         return next(

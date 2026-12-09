@@ -106,6 +106,12 @@ const createHttpResourceSchema = z
             ),
         stickySession: z.boolean().optional(),
         postAuthPath: z.string().nullable().optional(),
+        requestLogging: z
+            .boolean()
+            .optional()
+            .describe(
+                "Whether to write HTTP request logs for this resource (default true). Request analytics are built from these logs. Traefik's own access log is not affected."
+            ),
         mode: z
             .enum(["http", "ssh", "rdp", "vnc", "tcp", "udp", "inference"])
             .optional(),
@@ -361,6 +367,7 @@ async function createHttpResource(
         authDaemonPort,
         authDaemonMode,
         pamMode,
+        requestLogging,
         aiProviders: aiProviderInputs
     } = parsedBody.data;
     const subdomain = parsedBody.data.subdomain;
@@ -581,6 +588,7 @@ async function createHttpResource(
                 ssl: true,
                 stickySession: stickySession,
                 postAuthPath: postAuthPath,
+                requestLogging: requestLogging ?? true,
                 wildcard,
                 matchBaseDomain,
                 health: "unknown",

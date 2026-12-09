@@ -438,6 +438,9 @@ export async function buildPublicResourceBlueprintConfig(
     if (resource.tlsServerName) {
         resourceConfig["tls-server-name"] = resource.tlsServerName;
     }
+    if (resource.requestLogging === false) {
+        resourceConfig["request-logging"] = false;
+    }
     if (
         resource.loadBalancingStrategy &&
         resource.loadBalancingStrategy !== "wrr"

@@ -215,6 +215,7 @@ export const resources = pgTable(
             .notNull()
             .default(true),
         postAuthPath: text("postAuthPath"),
+        requestLogging: boolean("requestLogging").notNull().default(true), // write HTTP request logs (and analytics) for this resource
         health: varchar("health").default("unknown"), // "healthy", "unhealthy", "unknown"
         wildcard: boolean("wildcard").notNull().default(false),
         matchBaseDomain: boolean("matchBaseDomain").notNull().default(false), // wildcard resources only: also serve the host the wildcard sits under
