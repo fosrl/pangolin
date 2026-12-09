@@ -264,6 +264,13 @@ function getActionsCategories(root: boolean) {
     };
 
     if (build !== "oss") {
+        actionsByCategory["Remote Node"] = {
+            [t("actionCreateRemoteExitNode")]: "createRemoteExitNode",
+            [t("actionListRemoteExitNodes")]: "listRemoteExitNode",
+            [t("actionGetRemoteExitNode")]: "getRemoteExitNode",
+            [t("actionDeleteRemoteExitNode")]: "deleteRemoteExitNode"
+        };
+
         actionsByCategory["Login Page"] = {
             [t("actionGetLoginPageBranding")]: "getLoginPage",
             [t("actionUpdateLoginPageBranding")]: "updateLoginPage",
