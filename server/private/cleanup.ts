@@ -18,6 +18,7 @@ import { flushBandwidthToDb } from "@server/routers/newt/handleReceiveBandwidthM
 import { flushConnectionLogToDb } from "#private/routers/newt";
 import { flushSiteBandwidthToDb } from "@server/routers/gerbil/receiveBandwidth";
 import { stopPingAccumulator } from "@server/routers/newt/pingAccumulator";
+import { stopHolePunchAccumulator } from "@server/lib/holePunchAccumulator";
 import { shutdownUsageRecorder } from "@server/lib/aiBudgetEnforcement";
 import { shutdownAiSessionLogger } from "@server/routers/aiGateway/logAiSession";
 import { stopDnsServer } from "./dns";
@@ -27,6 +28,7 @@ async function cleanup() {
     // Before the flushes below, which save what these handlers record
     await stopGatewayBridge();
     await stopPingAccumulator();
+    await stopHolePunchAccumulator();
     await flushBandwidthToDb();
     await flushConnectionLogToDb();
     await flushSiteBandwidthToDb();

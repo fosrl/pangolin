@@ -1071,6 +1071,34 @@ const hasActiveConnections = async (clientId: string): Promise<boolean> => {
     return activeNodes.length > 0;
 };
 
+// Check if a client has a connection besides the one that sent the message
+// being handled, e.g. a second newt pod during a rolling update. Only valid
+// while that sending connection is still open, which makes it local to this
+// node. Behind the gateways sockets aren't tracked here, so this answers
+// false and callers must not rely on it alone.
+const hasOtherActiveConnections = async (
+    clientId: string
+): Promise<boolean> => {
+    if (gatewayBridge) {
+        return false;
+    }
+
+    const mapKey = getClientMapKey(clientId);
+    const localClients = connectedClients.get(mapKey);
+    if (localClients && localClients.length > 1) {
+        return true;
+    }
+
+    if (!redisManager.isRedisEnabled()) {
+        return false;
+    }
+
+    const activeNodes = await redisManager.smembers(
+        getConnectionsKey(clientId)
+    );
+    return activeNodes.some((nodeId) => nodeId !== NODE_ID);
+};
+
 // Get all active nodes for a client
 const getActiveNodes = async (
     clientType: ClientType,
@@ -1715,6 +1743,7 @@ export {
     broadcastToAllExcept,
     connectedClients,
     hasActiveConnections,
+    hasOtherActiveConnections,
     getActiveNodes,
     disconnectClient,
     NODE_ID,

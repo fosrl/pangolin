@@ -23,10 +23,27 @@ import logger from "@server/logger";
 import { fromError } from "zod-validation-error";
 import { usageService } from "@server/lib/billing/usageService";
 import { LimitId } from "@server/lib/billing";
+import { OpenAPITags, registry } from "@server/openApi";
+import {
+    createApiSuccessResponses,
+    NullDataSchema
+} from "@server/lib/openapi/createApiResponseSchema";
 
 const paramsSchema = z.strictObject({
     orgId: z.string().min(1),
     remoteExitNodeId: z.string().min(1)
+});
+
+registry.registerPath({
+    method: "delete",
+    path: "/org/{orgId}/remote-exit-node/{remoteExitNodeId}",
+    description:
+        "Remove a remote exit node from the organization. The node itself is kept and stays in any other organizations it belongs to.",
+    tags: [OpenAPITags.RemoteExitNode],
+    request: {
+        params: paramsSchema
+    },
+    responses: createApiSuccessResponses(NullDataSchema)
 });
 
 export async function deleteRemoteExitNode(

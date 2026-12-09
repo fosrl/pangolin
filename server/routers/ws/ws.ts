@@ -243,6 +243,17 @@ const hasActiveConnections = async (clientId: string): Promise<boolean> => {
     return !!(clients && clients.length > 0);
 };
 
+// Check if a client has a connection besides the one that sent the message
+// being handled, e.g. a second newt pod during a rolling update. Only valid
+// while that sending connection is still open.
+const hasOtherActiveConnections = async (
+    clientId: string
+): Promise<boolean> => {
+    const mapKey = getClientMapKey(clientId);
+    const clients = connectedClients.get(mapKey);
+    return !!(clients && clients.length > 1);
+};
+
 // Get the current config version for a client
 const getClientConfigVersion = async (
     clientId: string
@@ -572,6 +583,7 @@ export {
     broadcastToAllExcept,
     connectedClients,
     hasActiveConnections,
+    hasOtherActiveConnections,
     getActiveNodes,
     disconnectClient,
     NODE_ID,

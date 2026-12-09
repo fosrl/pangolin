@@ -37,6 +37,8 @@ import { getNextAvailableSubnet } from "@server/lib/exitNodes";
 import { usageService } from "@server/lib/billing/usageService";
 import { LimitId } from "@server/lib/billing";
 import { CreateRemoteExitNodeResponse } from "@server/routers/remoteExitNode/types";
+import { OpenAPITags, registry } from "@server/openApi";
+import { createApiSuccessResponses } from "@server/lib/openapi/createApiResponseSchema";
 
 export const paramsSchema = z.object({
     orgId: z.string()
@@ -48,6 +50,31 @@ const bodySchema = z.strictObject({
 });
 
 export type CreateRemoteExitNodeBody = z.infer<typeof bodySchema>;
+
+const CreateRemoteExitNodeResponseDataSchema = z.object({
+    remoteExitNodeId: z.string(),
+    secret: z.string(),
+    token: z.string()
+});
+
+registry.registerPath({
+    method: "put",
+    path: "/org/{orgId}/remote-exit-node",
+    description:
+        "Adopt a remote exit node into the organization using its ID and secret. If the node does not exist yet it is created with this secret; if it already exists (for example in another organization) the secret must match.",
+    tags: [OpenAPITags.RemoteExitNode],
+    request: {
+        params: paramsSchema,
+        body: {
+            content: {
+                "application/json": {
+                    schema: bodySchema
+                }
+            }
+        }
+    },
+    responses: createApiSuccessResponses(CreateRemoteExitNodeResponseDataSchema)
+});
 
 export async function createRemoteExitNode(
     req: Request,

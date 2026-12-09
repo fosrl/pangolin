@@ -13,6 +13,11 @@ import { toast } from "@app/hooks/useToast";
 import { createApiClient } from "@app/lib/api";
 import { useTranslations } from "next-intl";
 import { getSevenDaysAgo } from "@app/lib/getSevenDaysAgo";
+import {
+    getLogTimeRange,
+    logDateRangeFromUrlParams,
+    logDateRangeToUrlParams
+} from "@app/lib/logTimeRange";
 import { getPrivateResourceSettingsHref } from "@app/lib/launcherResourceAdminHref";
 import { logQueries } from "@app/lib/queries";
 import { ColumnDef } from "@tanstack/react-table";
@@ -65,13 +70,9 @@ export default function GeneralPage() {
     });
 
     const getDefaultDateRange = () => {
-        const startParam = searchParams.get("start");
-        const endParam = searchParams.get("end");
-        if (startParam && endParam) {
-            return {
-                startDate: { date: new Date(startParam) },
-                endDate: { date: new Date(endParam) }
-            };
+        const fromUrl = logDateRangeFromUrlParams(searchParams);
+        if (fromUrl) {
+            return fromUrl;
         }
         return {
             startDate: { date: getSevenDaysAgo() },
@@ -85,36 +86,7 @@ export default function GeneralPage() {
     }>(getDefaultDateRange());
 
     const queryFilters = useMemo(() => {
-        let timeStart: string | undefined;
-        let timeEnd: string | undefined;
-
-        if (dateRange.startDate?.date) {
-            const dt = new Date(dateRange.startDate.date);
-            if (dateRange.startDate.time) {
-                const [h, m, s] = dateRange.startDate.time
-                    .split(":")
-                    .map(Number);
-                dt.setHours(h, m, s || 0);
-            }
-            timeStart = dt.toISOString();
-        }
-
-        if (dateRange.endDate?.date) {
-            const dt = new Date(dateRange.endDate.date);
-            if (dateRange.endDate.time) {
-                const [h, m, s] = dateRange.endDate.time.split(":").map(Number);
-                dt.setHours(h, m, s || 0);
-            } else {
-                const now = new Date();
-                dt.setHours(
-                    now.getHours(),
-                    now.getMinutes(),
-                    now.getSeconds(),
-                    now.getMilliseconds()
-                );
-            }
-            timeEnd = dt.toISOString();
-        }
+        const { timeStart, timeEnd } = getLogTimeRange(dateRange);
 
         return {
             timeStart,
@@ -151,10 +123,9 @@ export default function GeneralPage() {
     ) => {
         setDateRange({ startDate, endDate });
         setCurrentPage(0);
-        updateUrlParamsForAllFilters({
-            start: startDate.date?.toISOString() || "",
-            end: endDate.date?.toISOString() || ""
-        });
+        updateUrlParamsForAllFilters(
+            logDateRangeToUrlParams(startDate, endDate)
+        );
     };
 
     const handlePageChange = (newPage: number) => {
@@ -199,6 +170,8 @@ export default function GeneralPage() {
             | {
                   start: string;
                   end: string;
+                  startTime: string;
+                  endTime: string;
               }
     ) => {
         const params = new URLSearchParams(searchParams);
@@ -220,12 +193,7 @@ export default function GeneralPage() {
             // Prepare query params for export
             const { ip, ...restFilters } = filters;
             const params: any = {
-                timeStart: dateRange.startDate?.date
-                    ? new Date(dateRange.startDate.date).toISOString()
-                    : undefined,
-                timeEnd: dateRange.endDate?.date
-                    ? new Date(dateRange.endDate.date).toISOString()
-                    : undefined,
+                ...getLogTimeRange(dateRange),
                 ...restFilters
             };
 
