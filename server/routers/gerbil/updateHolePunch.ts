@@ -45,6 +45,9 @@ const updateHolePunchSchema = z.object({
 interface PeerDestination {
     destinationIP: string;
     destinationPort: number;
+    // The site's WireGuard public key. Gerbil uses it to send each handshake
+    // initiation only to the site it is for; older gerbils ignore it.
+    publicKey?: string;
 }
 
 export async function updateHolePunch(
@@ -303,7 +306,8 @@ export async function updateAndGenerateEndpointDestinations(
             if (site.subnet && site.listenPort) {
                 destinations.push({
                     destinationIP: site.subnet.split("/")[0],
-                    destinationPort: site.listenPort || 1 // this satisfies gerbil for now but should be reevaluated
+                    destinationPort: site.listenPort || 1, // this satisfies gerbil for now but should be reevaluated
+                    publicKey: site.publicKey ?? undefined
                 });
             }
         }
