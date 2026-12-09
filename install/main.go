@@ -589,6 +589,15 @@ func createConfigFiles(config Config) error {
 	if err := os.MkdirAll("config/logs", 0755); err != nil {
 		return fmt.Errorf("failed to create logs directory: %v", err)
 	}
+	// Gerbil only needs its WireGuard private key (and a heap/ directory for
+	// memory profiles), so it gets its own directory instead of all of config/.
+	// Create it like the other mounted directories, owner-only since it holds
+	// the key.
+	if config.InstallGerbil {
+		if err := os.MkdirAll("config/gerbil", 0700); err != nil {
+			return fmt.Errorf("failed to create gerbil directory: %v", err)
+		}
+	}
 
 	// Walk through all embedded files
 	err := fs.WalkDir(configFiles, "config", func(path string, d fs.DirEntry, walkErr error) (err error) {
