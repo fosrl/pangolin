@@ -107,14 +107,19 @@ export async function listRemoteExitNodes(
 
         const baseQuery = queryRemoteExitNodes(orgId);
 
+        // Same joins and org filter as queryRemoteExitNodes.
         const countQuery = db
             .select({ count: count() })
-            .from(remoteExitNodes)
+            .from(exitNodeOrgs)
             .innerJoin(
                 exitNodes,
-                eq(exitNodes.exitNodeId, remoteExitNodes.exitNodeId)
+                eq(exitNodes.exitNodeId, exitNodeOrgs.exitNodeId)
             )
-            .where(eq(exitNodes.type, "remoteExitNode"));
+            .innerJoin(
+                remoteExitNodes,
+                eq(remoteExitNodes.exitNodeId, exitNodeOrgs.exitNodeId)
+            )
+            .where(eq(exitNodeOrgs.orgId, orgId));
 
         const remoteExitNodesList = await baseQuery.limit(limit).offset(offset);
         const totalCountResult = await countQuery;
