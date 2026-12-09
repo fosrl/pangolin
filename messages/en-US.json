@@ -2335,6 +2335,8 @@
     "exportBlueprintTitle": "Export Blueprint",
     "exportBlueprintDescription": "Download a blueprint YAML snippet for \"{name}\" that can be applied to recreate this resource.",
     "exportBlueprintError": "Failed to generate blueprint",
+    "sitesTableExportBlueprint": "Export Resources as Blueprint",
+    "sitesTableExportBlueprintDescription": "Download a blueprint YAML for every public and private resource on \"{name}\". Apply it to recreate them.",
     "copy": "Copy",
     "download": "Download",
     "searchBlueprintProgress": "Search blueprints...",

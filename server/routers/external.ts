@@ -158,6 +158,15 @@ authenticated.get(
 );
 
 authenticated.get(
+    "/site/:siteId/blueprint",
+    verifySiteAccess,
+    verifyUserHasAction(ActionsEnum.getSite),
+    verifyUserHasAction(ActionsEnum.getResource),
+    verifyUserHasAction(ActionsEnum.getSiteResource),
+    site.exportSiteBlueprint
+);
+
+authenticated.get(
     "/org/:orgId/pick-client-defaults",
     verifyOrgAccess,
     verifyUserHasAction(ActionsEnum.createClient),

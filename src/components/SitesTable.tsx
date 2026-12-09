@@ -1,6 +1,7 @@
 "use client";
 
 import ConfirmDeleteDialog from "@app/components/ConfirmDeleteDialog";
+import ExportBlueprintModal from "@app/components/ExportBlueprintModal";
 import { UptimeMiniBar } from "@app/components/UptimeMiniBar";
 
 import {
@@ -112,6 +113,7 @@ export default function SitesTable({
     const [restartingSite, setRestartingSite] = useState<SiteRow | null>(null);
     const [resourcesDialogSite, setResourcesDialogSite] =
         useState<SiteRow | null>(null);
+    const [exportSite, setExportSite] = useState<SiteRow | null>(null);
     const [isRefreshing, startTransition] = useTransition();
     const [isNavigatingToAddPage, startNavigation] = useTransition();
 
@@ -604,6 +606,11 @@ export default function SitesTable({
                                             )}
                                         </DropdownMenuItem>
                                     </Link>
+                                    <DropdownMenuItem
+                                        onClick={() => setExportSite(siteRow)}
+                                    >
+                                        {t("sitesTableExportBlueprint")}
+                                    </DropdownMenuItem>
                                     <DropdownMenuSeparator />
                                     {siteRow.type === "newt" && (
                                         <>
@@ -751,6 +758,22 @@ export default function SitesTable({
                     string={restartingSite.name}
                     warningText={t("siteRestartWarning")}
                     title={t("siteRestartTitle")}
+                />
+            )}
+
+            {exportSite && (
+                <ExportBlueprintModal
+                    open={!!exportSite}
+                    setOpen={(val) => {
+                        if (!val) {
+                            setExportSite(null);
+                        }
+                    }}
+                    endpoint={`/site/${exportSite.id}/blueprint`}
+                    resourceName={exportSite.nice || exportSite.name}
+                    description={t("sitesTableExportBlueprintDescription", {
+                        name: exportSite.name
+                    })}
                 />
             )}
 
