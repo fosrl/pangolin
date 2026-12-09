@@ -29,6 +29,8 @@ export interface AlertContext {
     healthCheckId?: number;
     /** Set for resource_* events */
     resourceId?: number;
+    /** Set for ai_budget_* events */
+    aiBudgetId?: number;
     /** Human-readable context data included in emails and webhook payloads */
     data: Record<string, unknown>;
 }
@@ -67,11 +69,12 @@ export const AlertEventTypeSchema = z
         "resource_healthy",
         "resource_unhealthy",
         "resource_degraded",
-        "resource_toggle"
+        "resource_toggle",
+        "ai_budget_exceeded"
     ])
     .openapi({
         description:
-            "The event that triggers the alert. Toggle events fire on any change of state."
+            "The event that triggers the alert. Toggle events fire on any change of state. ai_budget_exceeded fires the first time usage reaches an AI budget in each budget period, for every budget in the organization."
     });
 export type AlertEventType = z.infer<typeof AlertEventTypeSchema>;
 
@@ -139,11 +142,12 @@ export const AlertRuleListItemSchema = createSelectSchema(alertRules, {
             "resource_healthy",
             "resource_unhealthy",
             "resource_degraded",
-            "resource_toggle"
+            "resource_toggle",
+            "ai_budget_exceeded"
         ])
         .openapi({
             description:
-                "The event that triggers the alert. Toggle events fire on any change of state."
+                "The event that triggers the alert. Toggle events fire on any change of state. ai_budget_exceeded fires the first time usage reaches an AI budget in each budget period, for every budget in the organization."
         }),
     enabled: (s) => s.openapi({ description: "Whether the rule is active." }),
     cooldownSeconds: (s) =>

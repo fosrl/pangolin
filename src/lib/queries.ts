@@ -890,19 +890,21 @@ export const orgQueries = {
         orgId,
         siteId,
         resourceId,
-        healthCheckId
+        healthCheckId,
+        eventType
     }: {
         orgId: string;
         siteId?: number;
         resourceId?: number;
         healthCheckId?: number;
+        eventType?: string;
     }) =>
         queryOptions({
             queryKey: [
                 "ORG",
                 orgId,
                 "ALERT_RULES",
-                { siteId, resourceId, healthCheckId }
+                { siteId, resourceId, healthCheckId, eventType }
             ] as const,
             queryFn: async ({ signal, meta }) => {
                 const sp = new URLSearchParams();
@@ -912,6 +914,7 @@ export const orgQueries = {
                     sp.set("resourceId", String(resourceId));
                 if (healthCheckId != null && healthCheckId !== undefined)
                     sp.set("healthCheckId", String(healthCheckId));
+                if (eventType) sp.set("eventType", eventType);
                 const res = await meta!.api.get<
                     AxiosResponse<ListAlertRulesResponse>
                 >(`/org/${orgId}/alert-rules?${sp.toString()}`, { signal });

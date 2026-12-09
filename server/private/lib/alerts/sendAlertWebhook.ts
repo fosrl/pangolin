@@ -193,6 +193,8 @@ function deriveStatus(
             return "unhealthy";
         case "resource_degraded":
             return "degraded";
+        case "ai_budget_exceeded":
+            return "exceeded";
         case "health_check_toggle":
         case "resource_toggle":
             return String(data.status ?? "unknown");

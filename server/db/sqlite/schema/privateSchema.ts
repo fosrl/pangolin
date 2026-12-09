@@ -559,6 +559,7 @@ export const alertRules = sqliteTable("alertRules", {
             | "resource_unhealthy"
             | "resource_degraded"
             | "resource_toggle"
+            | "ai_budget_exceeded"
         >()
         .notNull(),
     enabled: integer("enabled", { mode: "boolean" }).notNull().default(true),

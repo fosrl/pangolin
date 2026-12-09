@@ -24,7 +24,8 @@ export type AlertEventType =
     | "resource_healthy"
     | "resource_unhealthy"
     | "resource_degraded"
-    | "resource_toggle";
+    | "resource_toggle"
+    | "ai_budget_exceeded";
 
 export type AlertNotificationProps = {
     eventType: AlertEventType;
@@ -137,6 +138,15 @@ function getBaseEventMeta(eventType: AlertEventType): {
                 summary:
                     "A resource in your organization is currently degraded.",
                 statusLabel: "Degraded",
+                statusColor: "#dc2626"
+            };
+        case "ai_budget_exceeded":
+            return {
+                heading: "AI Budget Exceeded",
+                previewText: "An AI budget in your organization was reached.",
+                summary:
+                    "Usage has reached an AI budget in your organization. Hard budgets now block requests until the period resets; soft budgets only report it.",
+                statusLabel: "Exceeded",
                 statusColor: "#dc2626"
             };
         case "resource_toggle":

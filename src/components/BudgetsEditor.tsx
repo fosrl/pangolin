@@ -32,6 +32,7 @@ import {
 } from "@app/lib/aiBudgetScope";
 import { cn } from "@app/lib/cn";
 import { aiBudgetQueries } from "@app/lib/queries";
+import { AiBudgetAlertButton } from "@app/components/AiBudgetAlertButton";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type { AiBudget } from "@server/db";
 import type { AxiosInstance } from "axios";
@@ -551,10 +552,15 @@ export function BudgetsEditor({
     return (
         <SettingsSection>
             <SettingsSectionHeader>
-                <SettingsSectionTitle>{title}</SettingsSectionTitle>
-                <SettingsSectionDescription>
-                    {description}
-                </SettingsSectionDescription>
+                <div className="flex justify-between items-start gap-4">
+                    <div>
+                        <SettingsSectionTitle>{title}</SettingsSectionTitle>
+                        <SettingsSectionDescription>
+                            {description}
+                        </SettingsSectionDescription>
+                    </div>
+                    <AiBudgetAlertButton orgId={orgId} />
+                </div>
             </SettingsSectionHeader>
             {body}
         </SettingsSection>

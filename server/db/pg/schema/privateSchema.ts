@@ -561,6 +561,7 @@ export const alertRules = pgTable("alertRules", {
             | "resource_unhealthy"
             | "resource_degraded"
             | "resource_toggle"
+            | "ai_budget_exceeded"
         >()
         .notNull(),
     // Nullable depending on eventType

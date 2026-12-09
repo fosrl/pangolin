@@ -23,6 +23,7 @@ import { modelKeyMatches } from "@server/lib/aiModelKeyMatch";
 import type { AiUsage } from "@server/lib/aiUsageExtraction";
 import { regionalCache as cache } from "#dynamic/lib/cache";
 import logger from "@server/logger";
+import { fireAiBudgetExceededAlert } from "@server/lib/alerts/events/aiBudgetEvents";
 
 type BudgetPeriod = AiBudget["period"];
 
@@ -405,6 +406,11 @@ async function recordBreachEventIfNew(
             requestUserId: ctx.requestUserId,
             createdAt: now
         });
+
+        // Same throttle as the breach event: one alert per budget per
+        // period. Not awaited, so emails and webhooks never hold up the
+        // request that crossed the budget.
+        void fireAiBudgetExceededAlert(budget, usageAmount);
     } catch (error) {
         logger.error("Failed to record AI budget breach event", {
             error,

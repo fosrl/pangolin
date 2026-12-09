@@ -108,6 +108,8 @@ function buildSubject(context: EmailAlertContext): string {
             return `${prefix} Resource Degraded`;
         case "resource_toggle":
             return `${prefix} Resource Status Changed`;
+        case "ai_budget_exceeded":
+            return `${prefix} AI Budget Exceeded`;
         default: {
             // Exhaustiveness fallback – should never be reached with a
             // well-typed caller, but keeps runtime behaviour predictable.

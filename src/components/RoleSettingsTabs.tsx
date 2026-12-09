@@ -1,5 +1,6 @@
 "use client";
 
+import { AiBudgetAlertButton } from "@app/components/AiBudgetAlertButton";
 import {
     BudgetRowsFields,
     getBudgetRowsErrors,
@@ -329,6 +330,11 @@ export function RoleAiBudgetSettings({
                 />
             }
         >
+            <SettingsFormCell span="full">
+                <div className="flex justify-end">
+                    <AiBudgetAlertButton orgId={role.orgId} />
+                </div>
+            </SettingsFormCell>
             <SettingsFormCell span="full">
                 <BudgetRowsFields
                     rows={rows}
