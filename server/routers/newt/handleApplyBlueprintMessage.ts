@@ -50,7 +50,7 @@ export const handleApplyBlueprintMessage: MessageHandler = async (context) => {
             source: "NEWT"
         });
     } catch (error) {
-        logger.debug(`Failed to update database from config: ${error}`);
+        logger.warn(`Failed to update database from config: ${error}`);
         return {
             message: {
                 type: "newt/blueprint/results",

@@ -51,6 +51,24 @@ export function isTransientError(error: any): boolean {
 }
 
 /**
+ * The useful parts of a driver error. Drizzle's own message only contains the
+ * query text, which hides why Postgres rejected it.
+ */
+export function describeDbError(error: any): string {
+    const cause = error?.cause;
+    if (!cause) {
+        return String(error?.message ?? error);
+    }
+    const parts = [
+        cause.code && `code=${cause.code}`,
+        cause.constraint && `constraint=${cause.constraint}`,
+        cause.detail && `detail=${cause.detail}`,
+        !cause.code && cause.message
+    ].filter(Boolean);
+    return parts.join(" ");
+}
+
+/**
  * Simple retry wrapper with exponential backoff for transient errors
  * (deadlocks, connection timeouts, unexpected disconnects).
  */
