@@ -826,6 +826,8 @@ export const userOrgs = pgTable(
             .notNull(),
         isOwner: boolean("isOwner").notNull().default(false),
         autoManaged: boolean("autoManaged").default(false),
+        // with autoManaged: admins may add roles on top of the synced ones
+        allowManualRoles: boolean("allowManualRoles").notNull().default(false),
         pamUsername: varchar("pamUsername") // cleaned username for ssh and such
     },
     (t) => [
@@ -908,7 +910,9 @@ export const userOrgRoles = pgTable(
             .references(() => orgs.orgId, { onDelete: "cascade" }),
         roleId: integer("roleId")
             .notNull()
-            .references(() => roles.roleId, { onDelete: "cascade" })
+            .references(() => roles.roleId, { onDelete: "cascade" }),
+        // added by an admin (kept by sync when allowManualRoles) vs. by the IdP
+        manuallyAssigned: boolean("manuallyAssigned").notNull().default(false)
     },
     (t) => [unique().on(t.userId, t.orgId, t.roleId)]
 );

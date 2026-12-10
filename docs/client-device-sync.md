@@ -61,7 +61,8 @@ the CRUD routes. They must make the same follow-up calls as the rows above:
 
 - added to or removed from an org → `calculateUserClientsForOrgs`
 - roles rewritten in an org → rebuild the user's clients in that org +
-  `pushBlocklistForUser`
+  `pushBlocklistForUser`. Which roles sync may replace depends on the
+  user's role management (`docs/role-management.md`)
 - username, email or name updated → `pushClientIdentitiesForUser`
 
 Directory sync runs on a schedule and plans every existing user and member as

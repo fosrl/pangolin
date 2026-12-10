@@ -41,7 +41,8 @@ export async function assignUserToOrg(
         uniqueRoleIds.map((roleId) => ({
             userId: userOrg.userId,
             orgId: userOrg.orgId,
-            roleId
+            roleId,
+            manuallyAssigned: values.autoManaged !== true
         }))
     );
 

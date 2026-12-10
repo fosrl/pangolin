@@ -7,6 +7,8 @@ export type CurrentMembership = {
     orgId: string;
     /** `null` (legacy rows) counts as neither manual nor auto-managed, as before. */
     autoManaged: boolean | null;
+    /** With `autoManaged`: admins may add roles that sync keeps. */
+    allowManualRoles?: boolean | null;
     roleIds?: number[];
 };
 
@@ -53,8 +55,10 @@ export type MembershipChanges = {
     add: DesiredMembership[];
     /** Auto-managed memberships in candidate orgs that no longer match. */
     remove: string[];
-    /** Auto-managed memberships whose roles are replaced by the mapped roles. */
-    updateRoles: (DesiredMembership & { previousRoleIds?: number[] })[];
+    updateRoles: (DesiredMembership & {
+        previousRoleIds?: number[];
+        keepManualRoles: boolean;
+    })[];
     /** Orgs that matched but where the user is a manual member: left untouched. */
     keptManual: string[];
 };
@@ -90,7 +94,15 @@ export function planMembershipChanges({
             .map((m) => m.orgId),
         updateRoles: autoManaged.flatMap((m) => {
             const d = desiredByOrgId.get(m.orgId);
-            return d ? [{ ...d, previousRoleIds: m.roleIds }] : [];
+            return d
+                ? [
+                      {
+                          ...d,
+                          previousRoleIds: m.roleIds,
+                          keepManualRoles: m.allowManualRoles === true
+                      }
+                  ]
+                : [];
         }),
         keptManual: currentMemberships
             .filter(

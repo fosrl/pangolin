@@ -31,6 +31,10 @@ import { useRouter } from "next/navigation";
 import { useMemo, useState, useTransition } from "react";
 import { useDebouncedCallback } from "use-debounce";
 import z from "zod";
+import {
+    roleManagementValues,
+    type RoleManagement
+} from "@server/lib/userOrgRoleSources";
 import { ColumnFilterButton } from "./ColumnFilterButton";
 import { ColumnMultiFilterButton } from "./ColumnMultiFilterButton";
 import IdpTypeBadge from "./IdpTypeBadge";
@@ -61,10 +65,16 @@ export type UserRow = {
     status: string;
     roleLabels: string[];
     isOwner: boolean;
-    autoManaged: boolean;
+    roleManagement: RoleManagement;
 };
 
 type FilterOption = { value: string; label: string };
+
+const ROLE_MANAGEMENT_LABEL_KEYS: Record<RoleManagement, string> = {
+    idp: "roleManagementIdp",
+    idpWithManual: "roleManagementIdpWithManual",
+    manual: "roleManagementManual"
+};
 
 type UsersTableProps = {
     users: UserRow[];
@@ -102,8 +112,8 @@ export default function UsersTable({
         .optional()
         .catch(undefined);
 
-    const autoManagedParamSchema = z
-        .enum(["true", "false"])
+    const roleManagementParamSchema = z
+        .enum(roleManagementValues)
         .optional()
         .catch(undefined);
 
@@ -277,27 +287,28 @@ export default function UsersTable({
             }
         },
         {
-            accessorKey: "autoManaged",
-            friendlyName: t("autoManaged"),
+            accessorKey: "roleManagement",
+            friendlyName: t("roleManagement"),
             header: () => (
                 <ColumnFilterButton
-                    options={[
-                        { value: "true", label: t("yes") },
-                        { value: "false", label: t("no") }
-                    ]}
-                    selectedValue={autoManagedParamSchema.parse(
-                        searchParams.get("auto_managed") ?? undefined
+                    options={roleManagementValues.map((value) => ({
+                        value,
+                        label: t(ROLE_MANAGEMENT_LABEL_KEYS[value])
+                    }))}
+                    selectedValue={roleManagementParamSchema.parse(
+                        searchParams.get("role_management") ?? undefined
                     )}
                     onValueChange={(value) =>
-                        handleFilterChange("auto_managed", value)
+                        handleFilterChange("role_management", value)
                     }
                     searchPlaceholder={t("searchPlaceholder")}
                     emptyMessage={t("emptySearchOptions")}
-                    label={t("autoManaged")}
+                    label={t("roleManagement")}
                     className="p-3"
                 />
             ),
-            cell: ({ row }) => (row.original.autoManaged ? t("yes") : t("no"))
+            cell: ({ row }) =>
+                t(ROLE_MANAGEMENT_LABEL_KEYS[row.original.roleManagement])
         },
         {
             id: "actions",
@@ -475,7 +486,7 @@ export default function UsersTable({
                 rows={users}
                 searchPlaceholder={t("accessUsersSearch")}
                 tableId="users-table"
-                columnVisibility={{ autoManaged: false }}
+                columnVisibility={{ roleManagement: false }}
                 enableColumnVisibility
                 stickyLeftColumn="displayUsername"
                 stickyRightColumn="actions"

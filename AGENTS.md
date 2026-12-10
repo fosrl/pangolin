@@ -16,6 +16,7 @@ to the detailed docs so you don't have to search for where things live.
 | Dashboard UI conventions (Credenza, banners, tabs, pages vs modals, i18n) | `docs/ui-conventions.md` |
 | Building a CRUD endpoint | `docs/crud-endpoints.md` |
 | Changing memberships, roles, user profiles or clients: which rebuilds and pushes to call, user usage | `docs/client-device-sync.md` |
+| IdP vs admin-managed roles (role management, `autoManaged`, `allowManualRoles`, `manuallyAssigned`) | `docs/role-management.md` |
 | Writing and running tests, tests that touch the DB | `docs/testing.md` |
 | Translating `messages/*.json` (scripts, runbook) | `docs/translations.md` |
 
@@ -60,6 +61,7 @@ to the detailed docs so you don't have to search for where things live.
 ### Devices and memberships
 - A change to org membership, roles, a user's name, email or username, or clients must also update the devices: call the follow-up helpers listed in `docs/client-device-sync.md`, after commit. IdP login, directory sync and rekey must make the same calls as the CRUD routes.
 - Add and remove members only through `assignUserToOrg` / `removeUserFromOrg`. Delete users only through `server/lib/userDeletion.ts`, never by deleting the row alone.
+- Change a user's roles only through `planAdminRoleEdit` / `planSyncedRoles` + `applyRoleRowChanges`, never by deleting and re-inserting `userOrgRoles` rows: each row records whether an admin or the IdP added it. See `docs/role-management.md`.
 
 ### API verb convention
 `PUT` = create, `POST` = update. Don't "fix" this.

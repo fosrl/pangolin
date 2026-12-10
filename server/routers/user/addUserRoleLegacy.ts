@@ -1,7 +1,7 @@
 import { Request, Response, NextFunction } from "express";
 import { z } from "zod";
 import { clients, db, primaryDb, Client } from "@server/db";
-import { userOrgRoles, userOrgs, roles } from "@server/db";
+import { userOrgs, roles } from "@server/db";
 import { eq, and } from "drizzle-orm";
 import response from "@server/lib/response";
 import HttpCode from "@server/types/HttpCode";
@@ -20,6 +20,16 @@ import {
     isOrgRebuildRateLimited
 } from "@server/lib/rebuildClientAssociations";
 import { pushBlocklistForUser } from "@server/lib/dnsBlocklist";
+import {
+    applyRoleRowChanges,
+    getUserOrgRoleRows
+} from "@server/lib/userOrgRoles";
+import {
+    adminRoleEditErrorMessage,
+    getRoleManagement,
+    isAdminRoleEditError,
+    planAdminRoleEdit
+} from "@server/lib/userOrgRoleSources";
 
 /** Legacy path param order: /role/:roleId/add/:userId */
 const addUserRoleLegacyParamsSchema = z.strictObject({
@@ -139,23 +149,25 @@ export async function addUserRoleLegacy(
             );
         }
 
+        // this route sets the user's only role
+        const plan = planAdminRoleEdit(
+            await getUserOrgRoleRows(userId, role.orgId),
+            [roleId],
+            getRoleManagement(existingUser)
+        );
+        if (isAdminRoleEditError(plan)) {
+            return next(
+                createHttpError(
+                    HttpCode.BAD_REQUEST,
+                    adminRoleEditErrorMessage(plan)
+                )
+            );
+        }
+
         let orgClientsToRebuild: Client[] = [];
 
         await db.transaction(async (trx) => {
-            await trx
-                .delete(userOrgRoles)
-                .where(
-                    and(
-                        eq(userOrgRoles.userId, userId),
-                        eq(userOrgRoles.orgId, role.orgId)
-                    )
-                );
-
-            await trx.insert(userOrgRoles).values({
-                userId,
-                orgId: role.orgId,
-                roleId
-            });
+            await applyRoleRowChanges(trx, userId, role.orgId, plan);
 
             const orgClients = await trx
                 .select()

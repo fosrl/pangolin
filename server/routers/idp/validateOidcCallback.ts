@@ -13,7 +13,6 @@ import {
     idp,
     idpOidcConfig,
     orgs,
-    userOrgRoles,
     userOrgs,
     users
 } from "@server/db";
@@ -46,6 +45,12 @@ import {
 } from "@server/lib/idp/testLinks";
 import response from "@server/lib/response";
 import { assignUserToOrg, removeUserFromOrg } from "@server/lib/userOrg";
+import {
+    applyRoleRowChanges,
+    changesRoles,
+    getUserOrgRoleRows
+} from "@server/lib/userOrgRoles";
+import { planSyncedRoles } from "@server/lib/userOrgRoleSources";
 import logger from "@server/logger";
 import HttpCode from "@server/types/HttpCode";
 import { UserType } from "@server/types/UserTypes";
@@ -600,25 +605,23 @@ export async function validateOidcCallback(
                     }
                 }
 
-                // Sync roles 1:1 with IdP policy for existing auto-provisioned orgs
+                // Sync the IdP's roles for existing auto-provisioned orgs,
+                // keeping roles an admin added where that's allowed
                 for (const update of changes.updateRoles) {
-                    roleUpdatedOrgIds.push(update.orgId);
-                    await trx
-                        .delete(userOrgRoles)
-                        .where(
-                            and(
-                                eq(userOrgRoles.userId, userId!),
-                                eq(userOrgRoles.orgId, update.orgId)
-                            )
-                        );
-
-                    for (const roleId of update.roleIds) {
-                        await trx.insert(userOrgRoles).values({
-                            userId: userId!,
-                            orgId: update.orgId,
-                            roleId
-                        });
+                    const roleChanges = planSyncedRoles(
+                        await getUserOrgRoleRows(userId!, update.orgId, trx),
+                        update.roleIds,
+                        update.keepManualRoles
+                    );
+                    if (changesRoles(roleChanges)) {
+                        roleUpdatedOrgIds.push(update.orgId);
                     }
+                    await applyRoleRowChanges(
+                        trx,
+                        userId!,
+                        update.orgId,
+                        roleChanges
+                    );
                 }
 
                 // Add new orgs that don't exist yet (these will be auto-provisioned)
