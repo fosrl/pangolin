@@ -124,6 +124,24 @@ const SSH_SESSION_SETTLE_SECONDS = 60;
 
 type LogRow = Record<string, unknown> & { id: number };
 
+/**
+ * A destination did not accept events. Endpoints, credentials and bucket
+ * settings belong to the customer, so this is expected day to day and is not
+ * logged as an error: the message is saved on the destination (lastError)
+ * for the customer to see instead.
+ */
+class DeliveryError extends Error {
+    constructor(cause: unknown) {
+        super(cause instanceof Error ? cause.message : String(cause), {
+            cause
+        });
+        this.name = "DeliveryError";
+    }
+}
+
+/** Saved on the destination for failures that are ours, not the customer's */
+const INTERNAL_ERROR_MESSAGE = "Internal error while streaming logs";
+
 // ---------------------------------------------------------------------------
 // LogStreamingManager
 // ---------------------------------------------------------------------------
@@ -358,15 +376,21 @@ export class LogStreamingManager {
                 await this.processLogType(dest, provider, logType, progress);
             } catch (err) {
                 anyFailure = true;
-                if (firstError === null) {
-                    firstError =
-                        err instanceof Error ? err.message : String(err);
+                if (err instanceof DeliveryError) {
+                    firstError ??= err.message;
+                    logger.debug(
+                        `LogStreamingManager: could not deliver "${logType}" logs ` +
+                            `to destination ${dest.destinationId}: ${err.message}`
+                    );
+                } else {
+                    // Don't show customers internal error details
+                    firstError ??= INTERNAL_ERROR_MESSAGE;
+                    logger.error(
+                        `LogStreamingManager: failed to process "${logType}" logs ` +
+                            `for destination ${dest.destinationId}`,
+                        err
+                    );
                 }
-                logger.error(
-                    `LogStreamingManager: failed to process "${logType}" logs ` +
-                        `for destination ${dest.destinationId}`,
-                    err
-                );
             }
         }
 
@@ -388,7 +412,7 @@ export class LogStreamingManager {
             // Any success resets the failure/back-off state
             if (this.failures.has(dest.destinationId)) {
                 this.failures.delete(dest.destinationId);
-                logger.info(
+                logger.debug(
                     `LogStreamingManager: destination ${dest.destinationId} recovered`
                 );
             }
@@ -450,7 +474,9 @@ export class LogStreamingManager {
             }
         }
 
-        logger.warn(
+        // The customer's endpoint has been down for a day: worth a line, but
+        // not a warning about Pangolin
+        logger.info(
             `LogStreamingManager: destination ${dest.destinationId} has been ` +
                 `unreachable for ${failingForHours}h ` +
                 `(${failState.consecutiveFailures} consecutive failures). ` +
@@ -519,7 +545,7 @@ export class LogStreamingManager {
                     );
                     progress.advanced = true;
                 }
-                throw err;
+                throw new DeliveryError(err);
             }
 
             lastSent = positionOf(logType, rows[rows.length - 1]);
@@ -1138,7 +1164,7 @@ export class LogStreamingManager {
 
         this.failures.set(destinationId, current);
 
-        logger.warn(
+        logger.debug(
             `LogStreamingManager: destination ${destinationId} failed ` +
                 `(consecutive #${current.consecutiveFailures}), ` +
                 `backing off for ${backoffMs / 1000}s`

@@ -183,6 +183,14 @@ function SyncLegacyIdentifierWarning() {
     );
 }
 
+/** Outcome of the last sync run (scheduled or "Sync now"), from the org's policy. */
+type LastSyncResult = {
+    lastSyncAttemptedAt: number | null;
+    lastSyncStatus: string | null;
+    lastSyncError: string | null;
+    lastSyncUsersSkipped: number | null;
+};
+
 /** Under the directory sync option while it's on: last synced (org IdPs) and the preview. */
 function SyncExtra({
     available,
@@ -212,6 +220,72 @@ function SyncExtra({
             )}
         </div>
     );
+}
+
+/**
+ * Why the last sync didn't fully apply, so a sync failing in the background
+ * (e.g. the API integration's credentials stopped working) doesn't go unseen.
+ * Nothing when it succeeded. The legacy identifier and a missing role mapping
+ * already have their own messages on this page.
+ */
+function LastSyncProblem({ lastSync }: { lastSync: LastSyncResult }) {
+    const t = useTranslations();
+    const { lastSyncAttemptedAt, lastSyncStatus, lastSyncError } = lastSync;
+    const usersSkipped = lastSync.lastSyncUsersSkipped ?? 0;
+    if (!lastSyncAttemptedAt) {
+        return null;
+    }
+
+    const attemptedAt = <Timestamp value={lastSyncAttemptedAt} />;
+
+    if (lastSyncStatus === "failed") {
+        return (
+            <Alert variant="destructive">
+                <TriangleAlert className="size-4" />
+                <AlertTitle>{t("idpSyncLastFailedTitle")}</AlertTitle>
+                <AlertDescription className="space-y-2">
+                    <p>
+                        {t.rich("idpSyncLastFailedDescription", {
+                            time: () => attemptedAt
+                        })}
+                    </p>
+                    {lastSyncError && (
+                        <p className="break-words font-mono text-xs">
+                            {lastSyncError}
+                        </p>
+                    )}
+                </AlertDescription>
+            </Alert>
+        );
+    }
+
+    if (lastSyncStatus === "notEntitled") {
+        return (
+            <Alert variant="warning">
+                <TriangleAlert className="size-4" />
+                <AlertTitle>{t("idpSyncLastSkippedTitle")}</AlertTitle>
+                <AlertDescription>
+                    {t("idpSyncLastNotEntitledDescription")}
+                </AlertDescription>
+            </Alert>
+        );
+    }
+
+    if (lastSyncStatus === "success" && usersSkipped > 0) {
+        return (
+            <Alert variant="warning">
+                <TriangleAlert className="size-4" />
+                <AlertTitle>{t("idpSyncLastUserLimitTitle")}</AlertTitle>
+                <AlertDescription>
+                    {t("idpSyncLastUserLimitDescription", {
+                        count: usersSkipped
+                    })}
+                </AlertDescription>
+            </Alert>
+        );
+    }
+
+    return null;
 }
 
 /**
@@ -414,7 +488,16 @@ function OrgProvisioning({ orgId }: { orgId: string }) {
                                 syncAvailable={supportsApiIntegration(variant)}
                                 syncNeedsApiHint={<SyncNeedsApiHint />}
                                 syncPaused={syncPaused}
-                                syncWarning={<SyncLegacyIdentifierWarning />}
+                                syncWarning={
+                                    <>
+                                        <SyncLegacyIdentifierWarning />
+                                        {preview.available && policy && (
+                                            <LastSyncProblem
+                                                lastSync={policy}
+                                            />
+                                        )}
+                                    </>
+                                }
                                 syncBlocked={usesLegacyIdentifier(
                                     variant,
                                     idp.idpOidcConfig?.identifierPath

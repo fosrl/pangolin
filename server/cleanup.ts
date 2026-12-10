@@ -3,12 +3,14 @@ import { flushConnectionLogToDb } from "#dynamic/routers/newt";
 import { flushDnsQueryLogToDb } from "#dynamic/lib/dnsBlocklist/logs";
 import { flushSiteBandwidthToDb } from "@server/routers/gerbil/receiveBandwidth";
 import { stopPingAccumulator } from "@server/routers/newt/pingAccumulator";
+import { stopHolePunchAccumulator } from "@server/lib/holePunchAccumulator";
 import { cleanup as wsCleanup } from "#dynamic/routers/ws";
 import { shutdownUsageRecorder } from "@server/lib/aiBudgetEnforcement";
 import { shutdownAiSessionLogger } from "@server/routers/aiGateway/logAiSession";
 
 async function cleanup() {
     await stopPingAccumulator();
+    await stopHolePunchAccumulator();
     await flushBandwidthToDb();
     await flushConnectionLogToDb();
     await flushDnsQueryLogToDb();

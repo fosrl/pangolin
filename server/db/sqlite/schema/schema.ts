@@ -691,38 +691,42 @@ export const userSiteResources = sqliteTable("userSiteResources", {
         .references(() => siteResources.siteResourceId, { onDelete: "cascade" })
 });
 
-export const users = sqliteTable("user", {
-    userId: text("id").primaryKey(),
-    email: text("email"),
-    username: text("username").notNull(),
-    name: text("name"),
-    type: text("type").notNull(), // "internal", "oidc"
-    idpId: integer("idpId").references(() => idp.idpId, {
-        onDelete: "cascade"
-    }),
-    passwordHash: text("passwordHash"),
-    twoFactorEnabled: integer("twoFactorEnabled", { mode: "boolean" })
-        .notNull()
-        .default(false),
-    twoFactorSetupRequested: integer("twoFactorSetupRequested", {
-        mode: "boolean"
-    }).default(false),
-    twoFactorSecret: text("twoFactorSecret"),
-    emailVerified: integer("emailVerified", { mode: "boolean" })
-        .notNull()
-        .default(false),
-    dateCreated: text("dateCreated").notNull(),
-    termsAcceptedTimestamp: text("termsAcceptedTimestamp"),
-    termsVersion: text("termsVersion"),
-    marketingEmailConsent: integer("marketingEmailConsent", {
-        mode: "boolean"
-    }).default(false),
-    serverAdmin: integer("serverAdmin", { mode: "boolean" })
-        .notNull()
-        .default(false),
-    lastPasswordChange: integer("lastPasswordChange"),
-    locale: text("locale")
-});
+export const users = sqliteTable(
+    "user",
+    {
+        userId: text("id").primaryKey(),
+        email: text("email"),
+        username: text("username").notNull(),
+        name: text("name"),
+        type: text("type").notNull(), // "internal", "oidc"
+        idpId: integer("idpId").references(() => idp.idpId, {
+            onDelete: "cascade"
+        }),
+        passwordHash: text("passwordHash"),
+        twoFactorEnabled: integer("twoFactorEnabled", { mode: "boolean" })
+            .notNull()
+            .default(false),
+        twoFactorSetupRequested: integer("twoFactorSetupRequested", {
+            mode: "boolean"
+        }).default(false),
+        twoFactorSecret: text("twoFactorSecret"),
+        emailVerified: integer("emailVerified", { mode: "boolean" })
+            .notNull()
+            .default(false),
+        dateCreated: text("dateCreated").notNull(),
+        termsAcceptedTimestamp: text("termsAcceptedTimestamp"),
+        termsVersion: text("termsVersion"),
+        marketingEmailConsent: integer("marketingEmailConsent", {
+            mode: "boolean"
+        }).default(false),
+        serverAdmin: integer("serverAdmin", { mode: "boolean" })
+            .notNull()
+            .default(false),
+        lastPasswordChange: integer("lastPasswordChange"),
+        locale: text("locale")
+    },
+    (t) => [uniqueIndex("idx_user_idpId_username").on(t.idpId, t.username)]
+);
 
 export const securityKeys = sqliteTable("webauthnCredentials", {
     credentialId: text("credentialId").primaryKey(),
@@ -1115,7 +1119,8 @@ export const userOrgs = sqliteTable(
     },
     (table) => [
         index("idx_userOrgs_userId").on(table.userId),
-        index("idx_userOrgs_orgId").on(table.orgId)
+        index("idx_userOrgs_orgId").on(table.orgId),
+        uniqueIndex("idx_userOrgs_userId_orgId").on(table.userId, table.orgId)
     ]
 );
 
@@ -1901,7 +1906,16 @@ export const idpOrg = sqliteTable("idpOrg", {
         .notNull()
         .default(true),
     // Last directory sync applied to this org (ms since epoch), dry runs excluded
-    lastSyncedAt: integer("lastSyncedAt")
+    lastSyncedAt: integer("lastSyncedAt"),
+    // Outcome of the last directory sync run for this org, scheduled or
+    // "Sync now", dry runs excluded (see `recordSyncResult`)
+    lastSyncAttemptedAt: integer("lastSyncAttemptedAt"),
+    // "success" | "failed" | "notEntitled" | "noRoleMapping" | "legacyIdentifier"
+    lastSyncStatus: text("lastSyncStatus"),
+    // why it failed, for "failed"
+    lastSyncError: text("lastSyncError"),
+    // users not added because the user limit was reached, for "success"
+    lastSyncUsersSkipped: integer("lastSyncUsersSkipped")
 });
 
 // Blueprint runs

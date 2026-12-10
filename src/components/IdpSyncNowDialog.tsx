@@ -269,6 +269,15 @@ export default function IdpSyncNowDialog({
                 );
                 appliedCounts = res.data.data.counts;
             }
+            if (appliedCounts.membershipsSkippedUserLimit > 0) {
+                toast({
+                    title: t("warning"),
+                    description: t("idpSyncUserLimitSkipped", {
+                        count: appliedCounts.membershipsSkippedUserLimit
+                    }),
+                    variant: "destructive"
+                });
+            }
             toast({
                 title: t("success"),
                 description: t("idpSyncNowSuccess", {

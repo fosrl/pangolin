@@ -15,6 +15,11 @@ import { useStoredPageSize } from "@app/hooks/useStoredPageSize";
 import { toast } from "@app/hooks/useToast";
 import { createApiClient } from "@app/lib/api";
 import { getSevenDaysAgo } from "@app/lib/getSevenDaysAgo";
+import {
+    getLogTimeRange,
+    logDateRangeFromUrlParams,
+    logDateRangeToUrlParams
+} from "@app/lib/logTimeRange";
 import { dnsListLabel } from "@app/lib/dnsListLabel";
 import { Badge } from "@app/components/ui/badge";
 import { logQueries } from "@app/lib/queries";
@@ -71,13 +76,9 @@ export default function DnsLogsPage() {
         startDate: DateTimeValue;
         endDate: DateTimeValue;
     }>(() => {
-        const start = searchParams.get("start");
-        const end = searchParams.get("end");
-        if (start && end) {
-            return {
-                startDate: { date: new Date(start) },
-                endDate: { date: new Date(end) }
-            };
+        const fromUrl = logDateRangeFromUrlParams(searchParams);
+        if (fromUrl) {
+            return fromUrl;
         }
         return {
             startDate: { date: getSevenDaysAgo() },
@@ -85,40 +86,7 @@ export default function DnsLogsPage() {
         };
     });
 
-    const timeRange = useMemo(() => {
-        let timeStart: string | undefined;
-        let timeEnd: string | undefined;
-
-        if (dateRange.startDate?.date) {
-            const dt = new Date(dateRange.startDate.date);
-            if (dateRange.startDate.time) {
-                const [h, m, s] = dateRange.startDate.time
-                    .split(":")
-                    .map(Number);
-                dt.setHours(h, m, s || 0);
-            }
-            timeStart = dt.toISOString();
-        }
-
-        if (dateRange.endDate?.date) {
-            const dt = new Date(dateRange.endDate.date);
-            if (dateRange.endDate.time) {
-                const [h, m, s] = dateRange.endDate.time.split(":").map(Number);
-                dt.setHours(h, m, s || 0);
-            } else {
-                const now = new Date();
-                dt.setHours(
-                    now.getHours(),
-                    now.getMinutes(),
-                    now.getSeconds(),
-                    now.getMilliseconds()
-                );
-            }
-            timeEnd = dt.toISOString();
-        }
-
-        return { timeStart, timeEnd };
-    }, [dateRange]);
+    const timeRange = useMemo(() => getLogTimeRange(dateRange), [dateRange]);
 
     const queryFilters = useMemo(
         () => ({
@@ -169,10 +137,7 @@ export default function DnsLogsPage() {
     ) => {
         setDateRange({ startDate, endDate });
         setCurrentPage(0);
-        updateUrlParams({
-            start: startDate.date?.toISOString(),
-            end: endDate.date?.toISOString()
-        });
+        updateUrlParams(logDateRangeToUrlParams(startDate, endDate));
     };
 
     const handleFilterChange = (

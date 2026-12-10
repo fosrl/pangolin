@@ -20,6 +20,7 @@ import { OlmErrorCodes, sendOlmError } from "./error";
 import { handleFingerprintInsertion } from "./fingerprintingUtils";
 import { build } from "@server/build";
 import { canCompress } from "@server/lib/clientVersionChecks";
+import { getOlmVersionUpdate } from "@server/lib/agentVersions";
 import cache from "#dynamic/lib/cache"; // not using regional here because we need this in the register message handler before we know where the client is
 import { waitForClientRebuildIdle } from "@server/lib/rebuildClientAssociations";
 import {
@@ -32,6 +33,7 @@ import { addPeer, deletePeer } from "../gerbil/peers";
 import { formatEndpoint } from "@server/lib/ip";
 import { shouldUseJitMode } from "@server/lib/jitMode";
 import { sendDnsBlocklistToOlm } from "@server/lib/dnsBlocklist";
+import { getClientLastHolePunch } from "@server/lib/holePunchAccumulator";
 
 const HOLEPUNCH_STALE_CHAIN_THRESHOLD = 18;
 const HOLEPUNCH_STALE_CHAIN_TTL_SECONDS = 1800;
@@ -71,6 +73,21 @@ export const handleOlmRegisterMessage: MessageHandler = async (context) => {
     // Olms that predate the flag never send it, so they keep JIT mode.
     const jitModeDisabled = disableJit === true;
 
+    // Record the reported version before any early return: olm sends it on
+    // the backwards compatible register too, so the dashboard shows the
+    // version of the client that is connected now.
+    const versionUpdate = getOlmVersionUpdate(olm, {
+        olmVersion,
+        olmAgent,
+        agentVersion
+    });
+    if (versionUpdate) {
+        await db
+            .update(olms)
+            .set(versionUpdate)
+            .where(eq(olms.olmId, olm.olmId));
+    }
+
     if (backwardsCompatible) {
         logger.debug(
             "[handleOlmRegisterMessage] Backwards compatible mode detected - not sending connect message and waiting for ping response."
@@ -99,33 +116,17 @@ export const handleOlmRegisterMessage: MessageHandler = async (context) => {
         await handleFingerprintInsertion(olm, fingerprint, postures);
     }
 
-    // Olm clients that predate agentVersion report the version of the app
-    // embedding olm (Pangolin Windows, the CLI, ...) in olmVersion, so it
-    // doubles as the agent version. Newer clients report the olm library
-    // version in olmVersion and the app version in agentVersion.
-    const reportedAgentVersion =
-        agentVersion === undefined ? olmVersion : agentVersion;
-
-    if (
-        (olmVersion && olm.version !== olmVersion) ||
-        (olmAgent && olm.agent !== olmAgent) ||
-        (reportedAgentVersion && olm.agentVersion !== reportedAgentVersion) ||
-        olm.jitModeDisabled !== jitModeDisabled ||
-        olm.archived
-    ) {
+    if (olm.jitModeDisabled !== jitModeDisabled || olm.archived) {
         await db
             .update(olms)
             .set({
-                version: olmVersion,
-                agent: olmAgent,
-                agentVersion: reportedAgentVersion,
                 jitModeDisabled,
                 archived: false
             })
             .where(eq(olms.olmId, olm.olmId));
     }
 
-    const [client] = await primaryDb // read from the primary here so there is no latency with the last update on the holepunch
+    const [client] = await primaryDb // read from the primary so the public key and exit node are current
         .select()
         .from(clients)
         .where(eq(clients.clientId, olm.clientId))
@@ -488,7 +489,13 @@ export const handleOlmRegisterMessage: MessageHandler = async (context) => {
     // this prevents us from accepting a register from an olm that has not hole punched yet.
     // the olm will pump the register so we can keep checking
     // TODO: I still think there is a better way to do this rather than locking it out here but ???
-    if (now - (client.lastHolePunch || 0) > 12 && sitesCount > 0) {
+    // Hole punch times are kept in the cache and written to the database in
+    // batches, so the column alone can be up to a flush interval old.
+    const lastHolePunch = await getClientLastHolePunch(
+        client.clientId,
+        client.lastHolePunch
+    );
+    if (now - (lastHolePunch || 0) > 12 && sitesCount > 0) {
         logger.warn(
             `[handleOlmRegisterMessage] Client last hole punch is too old and we have sites to send; skipping this register. The client is failing to hole punch and identify its network address with the server. Can the client reach the server on its relay UDP port?`,
             { orgId: client.orgId, clientId: client.clientId }

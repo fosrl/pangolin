@@ -6,7 +6,11 @@ import HttpCode from "@server/types/HttpCode";
 import createHttpError from "http-errors";
 import logger from "@server/logger";
 import { fromError } from "zod-validation-error";
-import { idp, idpOidcConfig, idpOrg } from "@server/db";
+import { idp, idpOidcConfig, idpOrg, type Client } from "@server/db";
+import {
+    cleanUpDeletedUserClients,
+    detachIdpUsers
+} from "@server/lib/userDeletion";
 import { eq } from "drizzle-orm";
 import { OpenAPITags, registry } from "@server/openApi";
 import {
@@ -60,8 +64,14 @@ export async function deleteIdp(
             return next(createHttpError(HttpCode.NOT_FOUND, "IdP not found"));
         }
 
-        // Delete the IDP and its related records in a transaction
+        // Delete the IDP and its related records in a transaction. Deleting
+        // it cascades to its users and their clients, so remove the users
+        // from their orgs first (grants, billing usage) and clean up their
+        // clients after commit.
+        let deletedClients: Client[] = [];
         await db.transaction(async (trx) => {
+            deletedClients = await detachIdpUsers(idpId, trx);
+
             // Delete OIDC config if it exists
             await trx
                 .delete(idpOidcConfig)
@@ -73,6 +83,8 @@ export async function deleteIdp(
             // Delete the IDP itself
             await trx.delete(idp).where(eq(idp.idpId, idpId));
         });
+
+        cleanUpDeletedUserClients(deletedClients);
 
         return response<null>(res, {
             data: null,

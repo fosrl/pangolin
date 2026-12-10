@@ -1,10 +1,24 @@
 import { db } from "@server/db/pg/driver";
 import { sql } from "drizzle-orm";
+import {
+    DUPLICATE_IDP_USERS_QUERY,
+    duplicateIdpUsersError,
+    type DuplicateIdpUserRow
+} from "../duplicateIdpUsers";
 
 const version = "1.28.0";
 
 export default async function migration() {
     console.log(`Running setup script ${version}...`);
+
+    // before any change: duplicate users need an admin to pick the account to keep
+    const duplicateUsers = (
+        await db.execute(sql.raw(DUPLICATE_IDP_USERS_QUERY))
+    ).rows as DuplicateIdpUserRow[];
+    if (duplicateUsers.length > 0) {
+        // logged by the migration runner
+        throw duplicateIdpUsersError(version, duplicateUsers);
+    }
 
     try {
         await db.execute(sql`BEGIN`);
@@ -244,6 +258,27 @@ export default async function migration() {
         );
         await db.execute(
             sql`CREATE INDEX "idx_ssh_session_log_org_ended_logged" ON "sshSessionLog" USING btree ("orgId","endedLoggedAt");`
+        );
+
+        await db.execute(sql`
+            DELETE FROM "userOrgs"
+            WHERE "ctid" IN (
+                SELECT "ctid" FROM (
+                    SELECT "ctid",
+                           row_number() OVER (
+                               PARTITION BY "userId", "orgId"
+                               ORDER BY "isOwner" DESC, coalesce("autoManaged", false) ASC
+                           ) AS "rn"
+                    FROM "userOrgs"
+                ) "ranked"
+                WHERE "rn" > 1
+            );
+        `);
+        await db.execute(
+            sql`CREATE UNIQUE INDEX "idx_user_idpId_username" ON "user" USING btree ("idpId","username");`
+        );
+        await db.execute(
+            sql`CREATE UNIQUE INDEX "idx_userOrgs_userId_orgId" ON "userOrgs" USING btree ("userId","orgId");`
         );
 
         await db.execute(sql`COMMIT`);

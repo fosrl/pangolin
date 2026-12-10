@@ -39,6 +39,7 @@ export type SyncCounts = {
     membershipsUpdated: number;
     membershipsRemoved: number;
     unchanged: number;
+    membershipsSkippedUserLimit: number;
 };
 
 /** Rows a preview lists per org at most. The counts still cover every entry. */
@@ -73,7 +74,8 @@ export function emptySyncCounts(): SyncCounts {
         membershipsAdded: 0,
         membershipsUpdated: 0,
         membershipsRemoved: 0,
-        unchanged: 0
+        unchanged: 0,
+        membershipsSkippedUserLimit: 0
     };
 }
 
@@ -97,6 +99,9 @@ export function countSyncEntries(
                 break;
             case "unchanged":
                 counts.unchanged++;
+                if (entry.membership.reason === "userLimitReached") {
+                    counts.membershipsSkippedUserLimit++;
+                }
                 break;
         }
     }

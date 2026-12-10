@@ -1,8 +1,9 @@
 import { db } from "@server/db";
 import { MessageHandler } from "@server/routers/ws";
 import { clients } from "@server/db";
-import { eq, sql } from "drizzle-orm";
+import { inArray, sql, SQL } from "drizzle-orm";
 import logger from "@server/logger";
+import { withRetry } from "@server/lib/dbRetry";
 
 interface PeerBandwidth {
     publicKey: string;
@@ -15,53 +16,28 @@ interface BandwidthAccumulator {
     bytesOut: number;
 }
 
-// Retry configuration for deadlock handling
-const MAX_RETRIES = 3;
-const BASE_DELAY_MS = 50;
-
 // How often to flush accumulated bandwidth data to the database
 const FLUSH_INTERVAL_MS = 120_000; // 120 seconds
+
+// Clients per UPDATE statement
+const BATCH_SIZE = 500;
 
 // In-memory accumulator: publicKey -> { bytesIn, bytesOut }
 let accumulator = new Map<string, BandwidthAccumulator>();
 
 /**
- * Check if an error is a deadlock error
+ * `CASE "pubKey" WHEN key THEN amount ... ELSE 0 END`, so one UPDATE can add a
+ * different amount to every client. Works on both Postgres and SQLite.
  */
-function isDeadlockError(error: any): boolean {
-    return (
-        error?.code === "40P01" ||
-        error?.cause?.code === "40P01" ||
-        (error?.message && error.message.includes("deadlock"))
+function amountByPublicKey(
+    entries: [string, BandwidthAccumulator][],
+    pick: (entry: BandwidthAccumulator) => number
+): SQL {
+    const whens = entries.map(
+        ([publicKey, entry]) =>
+            sql`WHEN ${publicKey} THEN CAST(${pick(entry)} AS REAL)`
     );
-}
-
-/**
- * Execute a function with retry logic for deadlock handling
- */
-async function withDeadlockRetry<T>(
-    operation: () => Promise<T>,
-    context: string
-): Promise<T> {
-    let attempt = 0;
-    while (true) {
-        try {
-            return await operation();
-        } catch (error: any) {
-            if (isDeadlockError(error) && attempt < MAX_RETRIES) {
-                attempt++;
-                const baseDelay = Math.pow(2, attempt - 1) * BASE_DELAY_MS;
-                const jitter = Math.random() * baseDelay;
-                const delay = baseDelay + jitter;
-                logger.warn(
-                    `Deadlock detected in ${context}, retrying attempt ${attempt}/${MAX_RETRIES} after ${delay.toFixed(0)}ms`
-                );
-                await new Promise((resolve) => setTimeout(resolve, delay));
-                continue;
-            }
-            throw error;
-        }
-    }
+    return sql`CASE ${clients.pubKey} ${sql.join(whens, sql` `)} ELSE 0 END`;
 }
 
 /**
@@ -69,8 +45,9 @@ async function withDeadlockRetry<T>(
  *
  * Swaps out the accumulator before writing so that any bandwidth messages
  * received during the flush are captured in the new accumulator rather than
- * being lost or causing contention. Entries that fail to write are re-queued
- * back into the accumulator so they will be retried on the next flush.
+ * being lost or causing contention. Clients are written BATCH_SIZE at a time,
+ * one UPDATE per batch. Batches that fail are re-queued into the accumulator
+ * so they will be retried on the next flush.
  *
  * This function is exported so that the application's graceful-shutdown
  * cleanup handler can call it before the process exits.
@@ -88,8 +65,7 @@ export async function flushBandwidthToDb(): Promise<void> {
     const currentTime = new Date().toISOString();
 
     // Sort by publicKey for consistent lock ordering across concurrent
-    // writers - this is the same deadlock-prevention strategy used in the
-    // original per-message implementation.
+    // writers.
     const sortedEntries = [...snapshot.entries()].sort(([a], [b]) =>
         a.localeCompare(b)
     );
@@ -98,37 +74,45 @@ export async function flushBandwidthToDb(): Promise<void> {
         `Flushing accumulated bandwidth data for ${sortedEntries.length} client(s) to the database`
     );
 
-    for (const [publicKey, { bytesIn, bytesOut }] of sortedEntries) {
+    for (let i = 0; i < sortedEntries.length; i += BATCH_SIZE) {
+        const batch = sortedEntries.slice(i, i + BATCH_SIZE);
         try {
-            await withDeadlockRetry(async () => {
-                // Use atomic SQL increment to avoid the SELECT-then-UPDATE
-                // anti-pattern and the races it would introduce.
-                await db
-                    .update(clients)
-                    .set({
-                        // Note: bytesIn from peer goes to megabytesOut (data
-                        // sent to client) and bytesOut from peer goes to
-                        // megabytesIn (data received from client).
-                        megabytesOut: sql`COALESCE(${clients.megabytesOut}, 0) + ${bytesIn}`,
-                        megabytesIn: sql`COALESCE(${clients.megabytesIn}, 0) + ${bytesOut}`,
-                        lastBandwidthUpdate: currentTime
-                    })
-                    .where(eq(clients.pubKey, publicKey));
-            }, `flush bandwidth for client ${publicKey}`);
+            await withRetry(
+                () =>
+                    db
+                        .update(clients)
+                        .set({
+                            // Note: bytesIn from peer goes to megabytesOut
+                            // (data sent to client) and bytesOut from peer
+                            // goes to megabytesIn (data received from client).
+                            megabytesOut: sql`COALESCE(${clients.megabytesOut}, 0) + ${amountByPublicKey(batch, (e) => e.bytesIn)}`,
+                            megabytesIn: sql`COALESCE(${clients.megabytesIn}, 0) + ${amountByPublicKey(batch, (e) => e.bytesOut)}`,
+                            lastBandwidthUpdate: currentTime
+                        })
+                        .where(
+                            inArray(
+                                clients.pubKey,
+                                batch.map(([publicKey]) => publicKey)
+                            )
+                        ),
+                `flush bandwidth for ${batch.length} client(s)`
+            );
         } catch (error) {
             logger.error(
-                `Failed to flush bandwidth for client ${publicKey}:`,
+                `Failed to flush bandwidth for ${batch.length} client(s), re-queuing for next cycle:`,
                 error
             );
 
-            // Re-queue the failed entry so it is retried on the next flush
+            // Re-queue the failed batch so it is retried on the next flush
             // rather than silently dropped.
-            const existing = accumulator.get(publicKey);
-            if (existing) {
-                existing.bytesIn += bytesIn;
-                existing.bytesOut += bytesOut;
-            } else {
-                accumulator.set(publicKey, { bytesIn, bytesOut });
+            for (const [publicKey, { bytesIn, bytesOut }] of batch) {
+                const existing = accumulator.get(publicKey);
+                if (existing) {
+                    existing.bytesIn += bytesIn;
+                    existing.bytesOut += bytesOut;
+                } else {
+                    accumulator.set(publicKey, { bytesIn, bytesOut });
+                }
             }
         }
     }
@@ -138,7 +122,10 @@ const flushTimer = setInterval(async () => {
     try {
         await flushBandwidthToDb();
     } catch (error) {
-        logger.error("Unexpected error during periodic bandwidth flush:", error);
+        logger.error(
+            "Unexpected error during periodic bandwidth flush:",
+            error
+        );
     }
 }, FLUSH_INTERVAL_MS);
 

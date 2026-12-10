@@ -13,6 +13,7 @@
 
 import { IDPAPIProvider, uniqueLowercase } from "./types";
 import { readOrThrow, runApiIntegrationTest } from "./testConnection";
+import { GOOGLE_TOKEN_URL } from "./tokenEndpoints";
 import type {
     IdpApiTestResult,
     DirectoryFetchContext,
@@ -428,7 +429,7 @@ export class GoogleDirectorySyncProvider extends IDPAPIProvider {
                 iss: key.client_email,
                 sub: apiConfig.adminEmail, // only with domain-wide delegation
                 scope: SCOPES,
-                aud: key.token_uri,
+                aud: GOOGLE_TOKEN_URL,
                 iat: now,
                 exp: now + 3600 // max 1h
             })
@@ -437,7 +438,7 @@ export class GoogleDirectorySyncProvider extends IDPAPIProvider {
             .update(`${header}.${claims}`)
             .sign(key.private_key, "base64url");
 
-        const res = await fetch(key.token_uri, {
+        const res = await fetch(GOOGLE_TOKEN_URL, {
             method: "POST",
             headers: { "Content-Type": "application/x-www-form-urlencoded" },
             body: new URLSearchParams({

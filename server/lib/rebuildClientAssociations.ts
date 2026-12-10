@@ -41,6 +41,7 @@ import {
     generateAliasConfig,
     generateRemoteSubnets,
     generateRemoteSubnetsToRemove,
+    formatEndpoint,
     generateSubnetProxyTargetV2,
     parseEndpoint
 } from "@server/lib/ip";
@@ -1058,6 +1059,9 @@ async function handleMessagesForSiteClients(
 interface PeerDestination {
     destinationIP: string;
     destinationPort: number;
+    // The site's WireGuard public key. Gerbil uses it to send each handshake
+    // initiation only to the site it is for; older gerbils ignore it.
+    publicKey?: string;
 }
 
 // this updates the relay destinations for a client to point to all of the new sites
@@ -1127,7 +1131,8 @@ export async function updateClientSiteDestinations(
                 destinations: [
                     {
                         destinationIP: site.sites.exitNodeSubnet.split("/")[0],
-                        destinationPort: site.sites.listenPort || 1 // this satisfies gerbil for now but should be reevaluated
+                        destinationPort: site.sites.listenPort || 1, // this satisfies gerbil for now but should be reevaluated
+                        publicKey: site.sites.publicKey ?? undefined
                     }
                 ]
             };
@@ -1135,7 +1140,8 @@ export async function updateClientSiteDestinations(
             // add to the existing destinations
             destinations.destinations.push({
                 destinationIP: site.sites.exitNodeSubnet.split("/")[0],
-                destinationPort: site.sites.listenPort || 1 // this satisfies gerbil for now but should be reevaluated
+                destinationPort: site.sites.listenPort || 1, // this satisfies gerbil for now but should be reevaluated
+                publicKey: site.sites.publicKey ?? undefined
             });
         }
 
@@ -1327,11 +1333,14 @@ async function syncClientExitNodeConnections(
                     type: "olm/wg/exitnode/connect",
                     data: {
                         connect: true,
-                        endpoint: `${exitNode.endpoint}:${exitNode.listenPort}`,
+                        endpoint: formatEndpoint(
+                            exitNode.endpoint,
+                            exitNode.listenPort
+                        ),
                         relayPort: exitNode.relayPort,
                         publicKey: exitNode.publicKey,
                         serverIP: exitNode.address.split("/")[0],
-                        tunnelIP: client.exitNodeSubnet.split("/")[0],
+                        tunnelIP: `${client.exitNodeSubnet.split("/")[0]}/${exitNode.address.split("/")[1]}`,
                         aliases:
                             exitNodeAliasesByClientId.get(client.clientId) ?? []
                     }

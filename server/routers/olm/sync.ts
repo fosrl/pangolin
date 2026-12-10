@@ -15,6 +15,7 @@ import logger from "@server/logger";
 import { count, eq, inArray } from "drizzle-orm";
 import { canCompress } from "@server/lib/clientVersionChecks";
 import { shouldUseJitMode } from "@server/lib/jitMode";
+import { formatEndpoint } from "@server/lib/ip";
 
 export async function sendOlmSyncMessage(olm: Olm, client: Client) {
     // Get all sites data
@@ -78,7 +79,7 @@ export async function sendOlmSyncMessage(olm: Olm, client: Client) {
             client.pubKey,
             false,
             jitMode,
-            false
+            false // pushPeersToNewts: see comment above, never push from sync
         );
 
     // The exit node the client itself is assigned to (for site resources hosted
@@ -159,10 +160,13 @@ export async function sendOlmSyncMessage(olm: Olm, client: Client) {
                         ? {
                               aliases: exitNodeAliases,
                               connect: exitNodeAliases.length > 0, // we do not need to connect to the exit node if we do not have inference resources and right now all site resources on the exit node have an alias
-                              endpoint: `${clientExitNode.endpoint}:${clientExitNode.listenPort}`,
+                              endpoint: formatEndpoint(
+                                  clientExitNode.endpoint,
+                                  clientExitNode.listenPort
+                              ),
                               publicKey: clientExitNode.publicKey,
                               serverIP: clientExitNode.address.split("/")[0],
-                              tunnelIP: client.exitNodeSubnet.split("/")[0]
+                              tunnelIP: `${client.exitNodeSubnet.split("/")[0]}/${clientExitNode.address.split("/")[1]}`
                           }
                         : undefined
             }

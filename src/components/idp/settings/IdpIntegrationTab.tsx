@@ -120,7 +120,8 @@ export default function IdpIntegrationTab() {
                     <AlertDescription>
                         {t("idpIdentifierMigrationIntegrationHint", {
                             provider: variant === "azure" ? "Azure" : "Google"
-                        })}
+                        })}{" "}
+                        <LearnMoreLink href="/manage/identity-providers/identifier-migration" />
                     </AlertDescription>
                 </Alert>
             )}

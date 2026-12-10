@@ -1,6 +1,11 @@
 import { APP_PATH } from "@server/lib/consts";
 import Database from "better-sqlite3";
 import path from "path";
+import {
+    DUPLICATE_IDP_USERS_QUERY,
+    duplicateIdpUsersError,
+    type DuplicateIdpUserRow
+} from "../duplicateIdpUsers";
 
 const version = "1.28.0";
 
@@ -9,6 +14,15 @@ export default async function migration() {
 
     const location = path.join(APP_PATH, "db", "db.sqlite");
     const db = new Database(location);
+
+    // before any change: duplicate users need an admin to pick the account to keep
+    const duplicateUsers = db
+        .prepare(DUPLICATE_IDP_USERS_QUERY)
+        .all() as DuplicateIdpUserRow[];
+    if (duplicateUsers.length > 0) {
+        // logged by the migration runner
+        throw duplicateIdpUsersError(version, duplicateUsers);
+    }
 
     try {
         db.transaction(() => {
@@ -234,6 +248,29 @@ export default async function migration() {
             ).run();
             db.prepare(
                 `ALTER TABLE 'siteResources' ADD 'cidrAlias' text;`
+            ).run();
+
+            db.prepare(
+                `
+                DELETE FROM "userOrgs"
+                WHERE "rowid" IN (
+                    SELECT "rowid" FROM (
+                        SELECT "rowid",
+                               row_number() OVER (
+                                   PARTITION BY "userId", "orgId"
+                                   ORDER BY "isOwner" DESC, coalesce("autoManaged", 0) ASC, "rowid"
+                               ) AS "rn"
+                        FROM "userOrgs"
+                    )
+                    WHERE "rn" > 1
+                );
+                `
+            ).run();
+            db.prepare(
+                `CREATE UNIQUE INDEX 'idx_user_idpId_username' ON 'user' ('idpId','username');`
+            ).run();
+            db.prepare(
+                `CREATE UNIQUE INDEX 'idx_userOrgs_userId_orgId' ON 'userOrgs' ('userId','orgId');`
             ).run();
             db.prepare(
                 `ALTER TABLE 'olms' ADD 'jitModeDisabled' integer DEFAULT false NOT NULL;`
