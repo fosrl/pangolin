@@ -7,6 +7,7 @@ import {
     type LatestVersionResponse
 } from "@app/lib/queries";
 import { useQuery } from "@tanstack/react-query";
+import { CircleSlash } from "lucide-react";
 import { useTranslations } from "next-intl";
 import semver from "semver";
 
@@ -80,5 +81,28 @@ export function DeviceAgentBadge({
 
             {updateAvailable && <InfoPopup info={t("updateAvailableInfo")} />}
         </div>
+    );
+}
+
+type DeviceBlockedBadgeProps = {
+    blocked?: boolean;
+    blockedByUser?: boolean;
+};
+
+export function DeviceBlockedBadge({
+    blocked,
+    blockedByUser
+}: DeviceBlockedBadgeProps) {
+    const t = useTranslations();
+
+    if (!blocked && !blockedByUser) {
+        return null;
+    }
+
+    return (
+        <Badge variant="destructive" className="flex items-center gap-1">
+            <CircleSlash className="h-3 w-3" />
+            {blocked ? t("blocked") : t("blockedByUser")}
+        </Badge>
     );
 }

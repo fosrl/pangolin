@@ -107,7 +107,7 @@ export async function getUserOlm(
                 )
                 .limit(1);
 
-            blocked = client?.blocked ?? false;
+            blocked = olm.blocked || (client?.blocked ?? false);
         }
 
         // Replace name with device name

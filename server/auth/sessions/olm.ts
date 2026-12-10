@@ -43,6 +43,9 @@ export async function validateOlmSession(
         return { session: null, olm: null };
     }
     const { olm, session } = result[0];
+    if (olm.blocked) {
+        return { session: null, olm: null };
+    }
     if (Date.now() >= session.expiresAt) {
         await db
             .delete(olmSessions)
@@ -70,5 +73,4 @@ export async function invalidateAllOlmSessions(olmId: string): Promise<void> {
 }
 
 export type SessionValidationResult =
-    | { session: OlmSession; olm: Olm }
-    | { session: null; olm: null };
+    { session: OlmSession; olm: Olm } | { session: null; olm: null };

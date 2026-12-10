@@ -870,6 +870,9 @@ export const olms = sqliteTable(
         archived: integer("archived", { mode: "boolean" })
             .notNull()
             .default(false),
+        blocked: integer("blocked", { mode: "boolean" })
+            .notNull()
+            .default(false),
         // set from the olm's register message: the client asked for every
         // site at connect time instead of JIT mode
         jitModeDisabled: integer("jitModeDisabled", { mode: "boolean" })
