@@ -31,9 +31,9 @@ func TestCreateConfigFilesProtectsConfigYml(t *testing.T) {
 		}
 	}
 
-	// Re-running over an existing world-readable file must tighten it too.
+	// Re-running leaves the mode an admin gave an existing file alone.
 	for _, f := range []string{"config/config.yml", "config/privateConfig.yml"} {
-		if err := os.Chmod(f, 0o644); err != nil {
+		if err := os.Chmod(f, 0o640); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -45,8 +45,8 @@ func TestCreateConfigFilesProtectsConfigYml(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if perm := info.Mode().Perm(); perm&0o077 != 0 {
-			t.Errorf("after re-run %s mode = %o, want no group/other access", f, perm)
+		if perm := info.Mode().Perm(); perm != 0o640 {
+			t.Errorf("after re-run %s mode = %o, want the admin's 640", f, perm)
 		}
 	}
 }
