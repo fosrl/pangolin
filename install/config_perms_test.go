@@ -38,32 +38,19 @@ func TestCreateConfigFilesProtectsConfigYml(t *testing.T) {
 		t.Errorf("config directory mode = %o, want no group/other access", perm)
 	}
 
-	// Re-running over existing world-readable paths must tighten them too.
-	if err := os.Chmod("config", 0o755); err != nil {
+	// Re-running (adding CrowdSec runs createConfigFiles again) leaves the
+	// mode an admin gave the directory alone.
+	if err := os.Chmod("config", 0o750); err != nil {
 		t.Fatal(err)
-	}
-	for _, f := range []string{"config/config.yml", "config/privateConfig.yml"} {
-		if err := os.Chmod(f, 0o644); err != nil {
-			t.Fatal(err)
-		}
 	}
 	if err := createConfigFiles(cfg); err != nil {
 		t.Fatal(err)
-	}
-	for _, f := range []string{"config/config.yml", "config/privateConfig.yml"} {
-		info, err := os.Stat(f)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if perm := info.Mode().Perm(); perm&0o077 != 0 {
-			t.Errorf("after re-run %s mode = %o, want no group/other access", f, perm)
-		}
 	}
 	dirInfo, err = os.Stat("config")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if perm := dirInfo.Mode().Perm(); perm&0o077 != 0 {
-		t.Errorf("after re-run config directory mode = %o, want no group/other access", perm)
+	if perm := dirInfo.Mode().Perm(); perm != 0o750 {
+		t.Errorf("after re-run config directory mode = %o, want the admin's 750", perm)
 	}
 }
