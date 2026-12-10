@@ -24,10 +24,16 @@ import {
 import HeaderTitle from "@app/components/SettingsSectionTitle";
 import { z } from "zod";
 import { useEffect, useState } from "react";
-import { useForm } from "react-hook-form";
+import { useForm, useWatch } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { Input } from "@app/components/ui/input";
-import { ChevronDown, ChevronUp, InfoIcon, Terminal } from "lucide-react";
+import {
+    ChevronDown,
+    ChevronUp,
+    InfoIcon,
+    Terminal,
+    TriangleAlert
+} from "lucide-react";
 import { Button } from "@app/components/ui/button";
 import CopyTextBox from "@app/components/CopyTextBox";
 import CopyToClipboard from "@app/components/CopyToClipboard";
@@ -96,6 +102,61 @@ const platforms = [
 ] as const;
 
 type Platform = (typeof platforms)[number];
+
+type LimitedSiteWarningProps = {
+    title: string;
+    intro: string;
+    extraUnsupported?: string[];
+    footer?: string;
+};
+
+function LimitedSiteWarning({
+    title,
+    intro,
+    extraUnsupported = [],
+    footer
+}: LimitedSiteWarningProps) {
+    const t = useTranslations();
+
+    const unsupported = [
+        ...extraUnsupported,
+        t("siteLimitedUnsupportedProtocols"),
+        t("siteLimitedUnsupportedPrivateResources"),
+        t("siteLimitedUnsupportedClients"),
+        t("siteLimitedUnsupportedHealthChecks"),
+        t("siteLimitedUnsupportedDockerSocket"),
+        t("siteLimitedUnsupportedMore")
+    ];
+
+    return (
+        <Alert variant="warning" className="mt-4">
+            <TriangleAlert className="h-4 w-4" />
+            <AlertTitle className="font-semibold">{title}</AlertTitle>
+            <AlertDescription>
+                <div className="space-y-3">
+                    <p>{intro}</p>
+                    <div>
+                        <p className="font-medium">
+                            {t("siteLimitedSupportedTitle")}
+                        </p>
+                        <p>{t("siteLimitedSupportedList")}</p>
+                    </div>
+                    <div>
+                        <p className="font-medium">
+                            {t("siteLimitedUnsupportedTitle")}
+                        </p>
+                        <ul className="list-disc pl-5">
+                            {unsupported.map((item) => (
+                                <li key={item}>{item}</li>
+                            ))}
+                        </ul>
+                    </div>
+                    {footer && <p>{footer}</p>}
+                </div>
+            </AlertDescription>
+        </Alert>
+    );
+}
 
 export default function Page() {
     const { env } = useEnvContext();
@@ -171,7 +232,7 @@ export default function Page() {
             : [
                   {
                       id: "local" as SiteType,
-                      title: t("local"),
+                      title: t("siteLocal"),
                       description:
                           build == "saas"
                               ? t("siteLocalDescriptionSaas")
@@ -218,6 +279,11 @@ export default function Page() {
             acceptClients: true,
             exitNodeId: undefined
         }
+    });
+
+    const selectedMethod = useWatch({
+        control: form.control,
+        name: "method"
     });
 
     async function onSubmit(data: CreateSiteFormValues) {
@@ -465,6 +531,40 @@ export default function Page() {
                                             }}
                                             cols={3}
                                         />
+                                        {selectedMethod === "wireguard" && (
+                                            <LimitedSiteWarning
+                                                title={t(
+                                                    "siteWgLimitedFeaturesTitle"
+                                                )}
+                                                intro={t(
+                                                    "siteWgLimitedFeaturesDescription"
+                                                )}
+                                                extraUnsupported={[
+                                                    t(
+                                                        "siteWgUnsupportedLanTargets"
+                                                    )
+                                                ]}
+                                                footer={t(
+                                                    "siteWgLimitedFeaturesFooter"
+                                                )}
+                                            />
+                                        )}
+                                        {selectedMethod === "local" && (
+                                            <LimitedSiteWarning
+                                                title={t(
+                                                    "siteLocalLimitedFeaturesTitle"
+                                                )}
+                                                intro={
+                                                    build == "saas"
+                                                        ? t(
+                                                              "siteLocalLimitedFeaturesDescriptionSaas"
+                                                          )
+                                                        : t(
+                                                              "siteLocalLimitedFeaturesDescription"
+                                                          )
+                                                }
+                                            />
+                                        )}
                                     </>
                                 )}
                                 <SettingsSectionForm variant="half">
