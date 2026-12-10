@@ -68,6 +68,7 @@ export type ListUserOlmsResponse = {
         clientId: number | null;
         userId: string | null;
         archived: boolean;
+        blocked: boolean;
         online: boolean;
         agent: string | null;
         agentVersion: string | null;
@@ -156,6 +157,7 @@ export async function listUserOlms(
                 clientId: item.olms.clientId,
                 userId: item.olms.userId,
                 archived: item.olms.archived,
+                blocked: item.olms.blocked,
                 online: item.clients?.online ?? false,
                 agent: item.olms.agent,
                 agentVersion: item.olms.agentVersion,

@@ -93,6 +93,15 @@ export async function getOlmToken(
             );
         }
 
+        if (existingOlm.blocked) {
+            return next(
+                createHttpError(
+                    HttpCode.FORBIDDEN,
+                    "This device has been blocked by its user"
+                )
+            );
+        }
+
         if (userToken) {
             const { session: userSession, user } =
                 await validateSessionToken(userToken);

@@ -26,10 +26,18 @@ import {
     ArrowDown01Icon,
     ArrowUp10Icon,
     ChevronsUpDownIcon,
-    Loader2
+    Loader2,
+    MoreHorizontal
 } from "lucide-react";
 import {
+    DropdownMenu,
+    DropdownMenuContent,
+    DropdownMenuItem,
+    DropdownMenuTrigger
+} from "@app/components/ui/dropdown-menu";
+import {
     DeviceAgentBadge,
+    DeviceBlockedBadge,
     DeviceOnlineStatus
 } from "@app/components/DeviceStatusCells";
 import {
@@ -165,6 +173,36 @@ export default function ViewDevicesDialog({
         }
     };
 
+    const setBlocked = async (olmId: string, blocked: boolean) => {
+        try {
+            await api.post(
+                `/user/${user?.userId}/olm/${olmId}/${blocked ? "block" : "unblock"}`
+            );
+            toast({
+                title: blocked ? t("deviceBlocked") : t("deviceUnblocked"),
+                description: blocked
+                    ? t("deviceBlockedFromProfileDescription")
+                    : t("deviceUnblockedDescription")
+            });
+            setDevices((prev) =>
+                prev.map((d) => (d.olmId === olmId ? { ...d, blocked } : d))
+            );
+        } catch (error: any) {
+            toast({
+                variant: "destructive",
+                title: blocked
+                    ? t("errorBlockingDevice")
+                    : t("errorUnblockingDevice"),
+                description: formatAxiosError(
+                    error,
+                    blocked
+                        ? t("errorBlockingDevice")
+                        : t("errorUnblockingDevice")
+                )
+            });
+        }
+    };
+
     const columns: ExtendedColumnDef<Device>[] = useMemo(
         () => [
             {
@@ -186,6 +224,7 @@ export default function ViewDevicesDialog({
                                     {t("archived")}
                                 </Badge>
                             )}
+                            <DeviceBlockedBadge blocked={device.blocked} />
                         </div>
                     );
                 }
@@ -270,18 +309,44 @@ export default function ViewDevicesDialog({
                     const device = row.original;
                     return (
                         <div className="flex justify-end">
-                            <Button
-                                variant="outline"
-                                onClick={() =>
-                                    device.archived
-                                        ? unarchiveDevice(device.olmId)
-                                        : archiveDevice(device.olmId)
-                                }
-                            >
-                                {device.archived
-                                    ? t("unarchive")
-                                    : t("archive")}
-                            </Button>
+                            <DropdownMenu>
+                                <DropdownMenuTrigger asChild>
+                                    <Button
+                                        variant="ghost"
+                                        className="h-8 w-8 p-0"
+                                    >
+                                        <span className="sr-only">
+                                            {t("openMenu")}
+                                        </span>
+                                        <MoreHorizontal className="h-4 w-4" />
+                                    </Button>
+                                </DropdownMenuTrigger>
+                                <DropdownMenuContent align="end">
+                                    <DropdownMenuItem
+                                        onClick={() =>
+                                            device.archived
+                                                ? unarchiveDevice(device.olmId)
+                                                : archiveDevice(device.olmId)
+                                        }
+                                    >
+                                        {device.archived
+                                            ? t("actionUnarchiveDevice")
+                                            : t("actionArchiveDevice")}
+                                    </DropdownMenuItem>
+                                    <DropdownMenuItem
+                                        onClick={() =>
+                                            setBlocked(
+                                                device.olmId,
+                                                !device.blocked
+                                            )
+                                        }
+                                    >
+                                        {device.blocked
+                                            ? t("actionUnblockDevice")
+                                            : t("actionBlockDevice")}
+                                    </DropdownMenuItem>
+                                </DropdownMenuContent>
+                            </DropdownMenu>
                         </div>
                     );
                 }
@@ -356,15 +421,22 @@ export default function ViewDevicesDialog({
                                                 id: "archived",
                                                 label: t("archived"),
                                                 value: "archived"
+                                            },
+                                            {
+                                                id: "blocked",
+                                                label: t("blocked"),
+                                                value: "blocked"
                                             }
                                         ],
                                         defaultValues: ["active"],
                                         filterFn: (device: Device, selected) =>
-                                            selected.includes(
-                                                device.archived
-                                                    ? "archived"
-                                                    : "active"
-                                            )
+                                            (selected.includes("active") &&
+                                                !device.archived &&
+                                                !device.blocked) ||
+                                            (selected.includes("archived") &&
+                                                device.archived) ||
+                                            (selected.includes("blocked") &&
+                                                device.blocked)
                                     }
                                 ]}
                             />

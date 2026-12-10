@@ -17,6 +17,7 @@ import { toast } from "@app/hooks/useToast";
 import { createApiClient, formatAxiosError } from "@app/lib/api";
 import {
     DeviceAgentBadge,
+    DeviceBlockedBadge,
     DeviceOnlineStatus
 } from "@app/components/DeviceStatusCells";
 import {
@@ -33,7 +34,6 @@ import {
     ArrowUp10Icon,
     ArrowUpRight,
     ChevronsUpDownIcon,
-    CircleSlash,
     MoreHorizontal
 } from "lucide-react";
 import { useTranslations } from "next-intl";
@@ -72,6 +72,8 @@ export type ClientRow = {
     approvalState: "approved" | "pending" | "denied" | null;
     archived?: boolean;
     blocked?: boolean;
+    /** Blocked in every org by the device's user, from their profile */
+    blockedByUser?: boolean;
     fingerprint?: DeviceFingerprintInfo | null;
     firstSeen: number | null;
     lastSeen: number | null;
@@ -430,15 +432,10 @@ export default function UserDevicesTable({
                                     {t("archived")}
                                 </Badge>
                             )}
-                            {r.blocked && (
-                                <Badge
-                                    variant="destructive"
-                                    className="flex items-center gap-1"
-                                >
-                                    <CircleSlash className="h-3 w-3" />
-                                    {t("blocked")}
-                                </Badge>
-                            )}
+                            <DeviceBlockedBadge
+                                blocked={r.blocked}
+                                blockedByUser={r.blockedByUser}
+                            />
                             {r.approvalState === "pending" && (
                                 <Badge
                                     variant="outlinePrimary"

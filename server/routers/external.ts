@@ -1379,6 +1379,20 @@ authenticated.post(
     olm.unarchiveUserOlm
 );
 
+authenticated.post(
+    "/user/:userId/olm/:olmId/block",
+    verifyIsLoggedInUser,
+    verifyOlmAccess,
+    olm.blockUserOlm
+);
+
+authenticated.post(
+    "/user/:userId/olm/:olmId/unblock",
+    verifyIsLoggedInUser,
+    verifyOlmAccess,
+    olm.unblockUserOlm
+);
+
 authenticated.get(
     "/user/:userId/olm/:olmId",
     verifyIsLoggedInUser,

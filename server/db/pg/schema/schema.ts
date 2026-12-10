@@ -1679,6 +1679,7 @@ export const olms = pgTable(
             onDelete: "cascade"
         }),
         archived: boolean("archived").notNull().default(false),
+        blocked: boolean("blocked").notNull().default(false),
         // set from the olm's register message: the client asked for every
         // site at connect time instead of JIT mode
         jitModeDisabled: boolean("jitModeDisabled").notNull().default(false)
