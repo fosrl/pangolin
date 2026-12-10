@@ -20,7 +20,10 @@ import {
 } from "@/components/ui/table";
 import { DataTableEmptyState } from "@/components/ui/data-table-empty-state";
 import { DataTablePagination } from "@app/components/DataTablePagination";
-import type { DataTableAddAction } from "@app/components/ui/data-table";
+import {
+    isInteractiveTarget,
+    type DataTableAddAction
+} from "@app/components/ui/data-table";
 import { Button } from "@app/components/ui/button";
 import {
     DropdownMenu,
@@ -45,13 +48,7 @@ import {
     Search
 } from "lucide-react";
 import { useTranslations } from "next-intl";
-import {
-    Fragment,
-    useMemo,
-    useState,
-    type MouseEvent,
-    type ReactNode
-} from "react";
+import { Fragment, useMemo, useState, type ReactNode } from "react";
 
 // Extended ColumnDef type that includes optional friendlyName for column visibility dropdown
 export type ExtendedColumnDef<TData, TValue = unknown> = ColumnDef<
@@ -112,16 +109,6 @@ type ControlledDataTableProps<TData, TValue> = {
 };
 
 const EXPAND_COLUMN_ID = "expand";
-
-// Clicks on controls inside a row shouldn't also toggle it
-function isInteractiveTarget(event: MouseEvent): boolean {
-    const target = event.target as HTMLElement | null;
-    return Boolean(
-        target?.closest(
-            "a, button, input, select, textarea, [role='button'], [role='checkbox'], [role='menuitem']"
-        )
-    );
-}
 
 export function ControlledDataTable<TData, TValue>({
     columns,
@@ -497,12 +484,7 @@ export function ControlledDataTable<TData, TValue>({
                                         const accessorKey = (
                                             header.column.columnDef as any
                                         ).accessorKey as string | undefined;
-                                        const atLeftEdge =
-                                            header.index === 0 ||
-                                            (expandable &&
-                                                header.index === 1 &&
-                                                headerGroup.headers[0]?.column
-                                                    .id === EXPAND_COLUMN_ID);
+                                        const atLeftEdge = header.index === 0;
                                         const stickyClasses = getStickyClasses(
                                             columnId,
                                             accessorKey,
@@ -524,7 +506,7 @@ export function ControlledDataTable<TData, TValue>({
                                         return (
                                             <TableHead
                                                 key={header.id}
-                                                className={`whitespace-nowrap ${stickyClasses}${atLeftEdge ? " shadow-none" : ""}`}
+                                                className={`whitespace-nowrap${columnId === EXPAND_COLUMN_ID ? " w-px" : ""} ${stickyClasses}${atLeftEdge ? " shadow-none" : ""}`}
                                             >
                                                 {header.isPlaceholder ? null : isRightSticky &&
                                                   hasHideableColumns ? (
@@ -688,7 +670,7 @@ export function ControlledDataTable<TData, TValue>({
                                                     return (
                                                         <TableCell
                                                             key={cell.id}
-                                                            className={`whitespace-nowrap ${stickyClasses} ${isRightSticky ? "text-right" : ""}`}
+                                                            className={`whitespace-nowrap${columnId === EXPAND_COLUMN_ID ? " w-px" : ""} ${stickyClasses} ${isRightSticky ? "text-right" : ""}`}
                                                         >
                                                             {flexRender(
                                                                 cell.column
