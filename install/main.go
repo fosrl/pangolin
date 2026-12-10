@@ -577,7 +577,9 @@ func collectUserInput() Config {
 }
 
 func createConfigFiles(config Config) error {
-	if err := os.MkdirAll("config", 0755); err != nil {
+	// config/ holds secrets (config.yml, the database, keys), so a new one is
+	// owner-only. An existing directory keeps the mode its admin gave it.
+	if err := os.MkdirAll("config", 0700); err != nil {
 		return fmt.Errorf("failed to create config directory: %v", err)
 	}
 	if err := os.MkdirAll("config/letsencrypt", 0755); err != nil {
