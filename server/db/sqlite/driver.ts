@@ -5,7 +5,6 @@ import path from "path";
 import fs from "fs";
 import { APP_PATH } from "@server/lib/consts";
 import { existsSync, mkdirSync } from "fs";
-import logger from "@server/logger";
 import { readEnvOrFile } from "@server/lib/getEnvOrYaml";
 
 export const location = path.join(APP_PATH, "db", "db.sqlite");
@@ -14,16 +13,12 @@ export const exists = checkFileExists(location);
 bootstrapVolume();
 
 function createDb() {
-    const verbose =
-        process.env.QUERY_LOGGING == "true"
-            ? (message: unknown) => logger.debug(String(message))
-            : undefined;
     // The database holds all of Pangolin's data, so create it readable by its
     // owner only. SQLite creates its journal and WAL files with the same mode.
     if (!exists) {
         fs.closeSync(fs.openSync(location, "a", 0o600));
     }
-    const sqlite = new Database(location, { verbose });
+    const sqlite = new Database(location);
 
     if (readEnvOrFile("ENABLE_SQLITE_WAL_MODE") == "true") {
         // Enable WAL mode — allows concurrent readers + single writer, preventing
@@ -48,8 +43,12 @@ function createDb() {
     // fresh statement per query (no statement cache), so statements cannot
     // accumulate. better-sqlite3 11.x exposes no Statement.finalize() at all.
 
+    // Query logging goes through drizzle, as on Postgres. Importing the
+    // logger here would close an import cycle (config -> db -> logger ->
+    // config) for any module that loads config first.
     return DrizzleSqlite(sqlite, {
-        schema
+        schema,
+        logger: process.env.QUERY_LOGGING == "true"
     });
 }
 
