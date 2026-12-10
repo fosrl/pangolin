@@ -590,11 +590,12 @@ func createConfigFiles(config Config) error {
 		return fmt.Errorf("failed to create logs directory: %v", err)
 	}
 	// Gerbil only needs its WireGuard private key (and a heap/ directory for
-	// memory profiles), so it gets its own directory instead of all of config/.
-	// Create it like the other mounted directories, owner-only since it holds
-	// the key.
+	// memory profiles). Its directory sits next to config/, like the Postgres
+	// and Redis data, so Gerbil doesn't see the other services' files and the
+	// other containers (Pangolin mounts all of config/) don't see its key.
+	// Owner-only, since it holds the key.
 	if config.InstallGerbil {
-		if err := os.MkdirAll("config/gerbil", 0700); err != nil {
+		if err := os.MkdirAll("gerbil", 0700); err != nil {
 			return fmt.Errorf("failed to create gerbil directory: %v", err)
 		}
 	}

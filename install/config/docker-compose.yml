@@ -38,7 +38,7 @@ services:
       - --generateAndSaveKeyTo=/var/config/key
       - --remoteConfig=http://pangolin:3001/api/v1/
     volumes:
-      - ./config/gerbil:/var/config
+      - ./gerbil:/var/config
     cap_add:
       - NET_ADMIN
       - SYS_MODULE
