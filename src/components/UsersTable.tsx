@@ -61,6 +61,7 @@ export type UserRow = {
     status: string;
     roleLabels: string[];
     isOwner: boolean;
+    autoManaged: boolean;
 };
 
 type FilterOption = { value: string; label: string };
@@ -98,6 +99,11 @@ export default function UsersTable({
 
     const idpIdParamSchema = z
         .union([z.literal("internal"), z.string().regex(/^\d+$/)])
+        .optional()
+        .catch(undefined);
+
+    const autoManagedParamSchema = z
+        .enum(["true", "false"])
         .optional()
         .catch(undefined);
 
@@ -269,6 +275,29 @@ export default function UsersTable({
                     />
                 );
             }
+        },
+        {
+            accessorKey: "autoManaged",
+            friendlyName: t("autoManaged"),
+            header: () => (
+                <ColumnFilterButton
+                    options={[
+                        { value: "true", label: t("yes") },
+                        { value: "false", label: t("no") }
+                    ]}
+                    selectedValue={autoManagedParamSchema.parse(
+                        searchParams.get("auto_managed") ?? undefined
+                    )}
+                    onValueChange={(value) =>
+                        handleFilterChange("auto_managed", value)
+                    }
+                    searchPlaceholder={t("searchPlaceholder")}
+                    emptyMessage={t("emptySearchOptions")}
+                    label={t("autoManaged")}
+                    className="p-3"
+                />
+            ),
+            cell: ({ row }) => (row.original.autoManaged ? t("yes") : t("no"))
         },
         {
             id: "actions",
@@ -446,6 +475,10 @@ export default function UsersTable({
                 rows={users}
                 searchPlaceholder={t("accessUsersSearch")}
                 tableId="users-table"
+                columnVisibility={{ autoManaged: false }}
+                enableColumnVisibility
+                stickyLeftColumn="displayUsername"
+                stickyRightColumn="actions"
                 onAdd={() => {
                     startNavigation(() =>
                         router.push(

@@ -134,7 +134,8 @@ export default async function UsersPage(props: UsersPageProps) {
                     .filter((n): n is string => Boolean(n?.length));
                 return names.length ? names : [t("accessRoleMember")];
             })(),
-            isOwner: user.isOwner || false
+            isOwner: user.isOwner || false,
+            autoManaged: user.autoManaged || false
         };
     });
 
