@@ -1,5 +1,5 @@
 import { NextFunction, Request, Response } from "express";
-import { db, currentFingerprint } from "@server/db";
+import { db, currentFingerprint, clients } from "@server/db";
 import { olms } from "@server/db";
 import { eq, count, desc } from "drizzle-orm";
 import HttpCode from "@server/types/HttpCode";
@@ -68,6 +68,21 @@ export type ListUserOlmsResponse = {
         clientId: number | null;
         userId: string | null;
         archived: boolean;
+        online: boolean;
+        agent: string | null;
+        agentVersion: string | null;
+        firstSeen: number | null;
+        lastSeen: number | null;
+        fingerprint: {
+            platform: string | null;
+            osVersion: string | null;
+            kernelVersion: string | null;
+            arch: string | null;
+            deviceModel: string | null;
+            serialNumber: string | null;
+            username: string | null;
+            hostname: string | null;
+        } | null;
     }>;
     pagination: {
         total: number;
@@ -119,6 +134,7 @@ export async function listUserOlms(
             .select()
             .from(olms)
             .where(eq(olms.userId, userId))
+            .leftJoin(clients, eq(olms.clientId, clients.clientId))
             .leftJoin(
                 currentFingerprint,
                 eq(olms.olmId, currentFingerprint.olmId)
@@ -128,7 +144,8 @@ export async function listUserOlms(
             .offset(offset);
 
         const userOlms = list.map((item) => {
-            const model = item.currentFingerprint?.deviceModel || null;
+            const fp = item.currentFingerprint;
+            const model = fp?.deviceModel || null;
             const newName = getUserDeviceName(model, item.olms.name);
 
             return {
@@ -138,7 +155,24 @@ export async function listUserOlms(
                 name: newName,
                 clientId: item.olms.clientId,
                 userId: item.olms.userId,
-                archived: item.olms.archived
+                archived: item.olms.archived,
+                online: item.clients?.online ?? false,
+                agent: item.olms.agent,
+                agentVersion: item.olms.agentVersion,
+                firstSeen: fp?.firstSeen ?? null,
+                lastSeen: fp?.lastSeen ?? null,
+                fingerprint: fp
+                    ? {
+                          platform: fp.platform,
+                          osVersion: fp.osVersion,
+                          kernelVersion: fp.kernelVersion,
+                          arch: fp.arch,
+                          deviceModel: fp.deviceModel,
+                          serialNumber: fp.serialNumber,
+                          username: fp.username,
+                          hostname: fp.hostname
+                      }
+                    : null
             };
         });
 

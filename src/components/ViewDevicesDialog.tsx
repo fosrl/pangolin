@@ -1,7 +1,7 @@
 "use client";
 
 import { Timestamp } from "@app/components/Timestamp";
-import { useState, useEffect } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Button } from "@/components/ui/button";
 import {
     Credenza,
@@ -20,16 +20,22 @@ import { toast } from "@app/hooks/useToast";
 import { formatAxiosError } from "@app/lib/api";
 import { ListUserOlmsResponse } from "@server/routers/olm";
 import { ResponseT } from "@server/types/Response";
+import { DataTable, ExtendedColumnDef } from "@app/components/ui/data-table";
+import { Badge } from "@app/components/ui/badge";
 import {
-    Table,
-    TableBody,
-    TableCell,
-    TableHead,
-    TableHeader,
-    TableRow
-} from "@app/components/ui/table";
-import { HorizontalTabs } from "@app/components/HorizontalTabs";
-import { Loader2, RefreshCw } from "lucide-react";
+    ArrowDown01Icon,
+    ArrowUp10Icon,
+    ChevronsUpDownIcon,
+    Loader2
+} from "lucide-react";
+import {
+    DeviceAgentBadge,
+    DeviceOnlineStatus
+} from "@app/components/DeviceStatusCells";
+import {
+    DeviceFingerprintDetails,
+    DevicePlatformIcon
+} from "@app/components/DeviceFingerprint";
 import { useUserContext } from "@app/hooks/useUserContext";
 
 type ViewDevicesDialogProps = {
@@ -37,15 +43,31 @@ type ViewDevicesDialogProps = {
     setOpen: (val: boolean) => void;
 };
 
-type Device = {
-    olmId: string;
-    dateCreated: string;
-    version: string | null;
-    name: string | null;
-    clientId: number | null;
-    userId: string | null;
-    archived: boolean;
-};
+type Device = ListUserOlmsResponse["olms"][number];
+
+// Matches the sortable headers on the org devices table
+function SortableHeader({
+    label,
+    sorted,
+    onClick
+}: {
+    label: string;
+    sorted: false | "asc" | "desc";
+    onClick: () => void;
+}) {
+    const Icon =
+        sorted === "asc"
+            ? ArrowDown01Icon
+            : sorted === "desc"
+              ? ArrowUp10Icon
+              : ChevronsUpDownIcon;
+    return (
+        <Button variant="ghost" onClick={onClick}>
+            {label}
+            <Icon className="ml-2 h-4 w-4" />
+        </Button>
+    );
+}
 
 export default function ViewDevicesDialog({
     open,
@@ -143,6 +165,132 @@ export default function ViewDevicesDialog({
         }
     };
 
+    const columns: ExtendedColumnDef<Device>[] = useMemo(
+        () => [
+            {
+                id: "name",
+                enableHiding: false,
+                friendlyName: t("name"),
+                accessorFn: (device) => device.name || t("unnamedDevice"),
+                header: () => <span className="px-3">{t("name")}</span>,
+                cell: ({ row }) => {
+                    const device = row.original;
+                    return (
+                        <div className="flex items-center gap-2">
+                            <DevicePlatformIcon
+                                platform={device.fingerprint?.platform}
+                            />
+                            <span>{device.name || t("unnamedDevice")}</span>
+                            {device.archived && (
+                                <Badge variant="secondary">
+                                    {t("archived")}
+                                </Badge>
+                            )}
+                        </div>
+                    );
+                }
+            },
+            {
+                accessorKey: "online",
+                friendlyName: t("status"),
+                enableGlobalFilter: false,
+                header: () => <span className="px-3">{t("status")}</span>,
+                cell: ({ row }) => (
+                    <DeviceOnlineStatus online={row.original.online} />
+                )
+            },
+            {
+                accessorKey: "agent",
+                friendlyName: t("agent"),
+                enableGlobalFilter: false,
+                header: () => <span className="px-3">{t("agent")}</span>,
+                cell: ({ row }) => (
+                    <DeviceAgentBadge
+                        agent={row.original.agent}
+                        agentVersion={row.original.agentVersion}
+                        olmVersion={row.original.version}
+                    />
+                )
+            },
+            {
+                accessorKey: "dateCreated",
+                friendlyName: t("dateCreated"),
+                enableGlobalFilter: false,
+                header: () => <span className="px-3">{t("dateCreated")}</span>,
+                cell: ({ row }) => (
+                    <Timestamp value={row.original.dateCreated} />
+                )
+            },
+            {
+                id: "firstSeen",
+                friendlyName: t("firstSeen"),
+                enableGlobalFilter: false,
+                accessorFn: (device) => device.firstSeen ?? 0,
+                header: ({ column }) => (
+                    <SortableHeader
+                        label={t("firstSeen")}
+                        sorted={column.getIsSorted()}
+                        onClick={() =>
+                            column.toggleSorting(column.getIsSorted() === "asc")
+                        }
+                    />
+                ),
+                cell: ({ row }) => {
+                    const firstSeen = row.original.firstSeen;
+                    if (!firstSeen) return "-";
+                    return <Timestamp value={firstSeen} unit="s" />;
+                }
+            },
+            {
+                id: "lastSeen",
+                friendlyName: t("lastSeen"),
+                enableGlobalFilter: false,
+                accessorFn: (device) => device.lastSeen ?? 0,
+                header: ({ column }) => (
+                    <SortableHeader
+                        label={t("lastSeen")}
+                        sorted={column.getIsSorted()}
+                        onClick={() =>
+                            column.toggleSorting(column.getIsSorted() === "asc")
+                        }
+                    />
+                ),
+                cell: ({ row }) => {
+                    const lastSeen = row.original.lastSeen;
+                    if (!lastSeen) return "-";
+                    return <Timestamp value={lastSeen} unit="s" />;
+                }
+            },
+            {
+                id: "actions",
+                enableHiding: false,
+                enableGlobalFilter: false,
+                header: () => null,
+                cell: ({ row }) => {
+                    const device = row.original;
+                    return (
+                        <div className="flex justify-end">
+                            <Button
+                                variant="outline"
+                                onClick={() =>
+                                    device.archived
+                                        ? unarchiveDevice(device.olmId)
+                                        : archiveDevice(device.olmId)
+                                }
+                            >
+                                {device.archived
+                                    ? t("unarchive")
+                                    : t("archive")}
+                            </Button>
+                        </div>
+                    );
+                }
+            }
+        ],
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+        [t, devices]
+    );
+
     function reset() {
         setDevices([]);
     }
@@ -174,167 +322,52 @@ export default function ViewDevicesDialog({
                                 <Loader2 className="h-6 w-6 animate-spin" />
                             </div>
                         ) : (
-                            <HorizontalTabs
-                                clientSide
-                                defaultTab={0}
-                                items={[
+                            <DataTable
+                                columns={columns}
+                                data={devices}
+                                searchPlaceholder={t("viewDevicesSearch")}
+                                stickyRightColumn="actions"
+                                enableColumnVisibility
+                                persistColumnVisibility="view-devices"
+                                columnVisibility={{
+                                    firstSeen: false,
+                                    lastSeen: false
+                                }}
+                                getRowId={(device) => device.olmId}
+                                renderExpandedRow={(device) => (
+                                    <DeviceFingerprintDetails
+                                        fingerprint={device.fingerprint}
+                                        gridClassName="grid grid-cols-1 gap-4 sm:grid-cols-2 md:grid-cols-3"
+                                    />
+                                )}
+                                filters={[
                                     {
-                                        title: `${t("available") || "Available"} (${devices.filter((d) => !d.archived).length})`,
-                                        href: "#available"
-                                    },
-                                    {
-                                        title: `${t("archived") || "Archived"} (${devices.filter((d) => d.archived).length})`,
-                                        href: "#archived"
+                                        id: "status",
+                                        label: t("status"),
+                                        multiSelect: true,
+                                        displayMode: "calculated",
+                                        options: [
+                                            {
+                                                id: "active",
+                                                label: t("active"),
+                                                value: "active"
+                                            },
+                                            {
+                                                id: "archived",
+                                                label: t("archived"),
+                                                value: "archived"
+                                            }
+                                        ],
+                                        defaultValues: ["active"],
+                                        filterFn: (device: Device, selected) =>
+                                            selected.includes(
+                                                device.archived
+                                                    ? "archived"
+                                                    : "active"
+                                            )
                                     }
                                 ]}
-                            >
-                                <div>
-                                    {devices.filter((d) => !d.archived)
-                                        .length === 0 ? (
-                                        <div className="text-center py-8 text-muted-foreground">
-                                            {t("noDevices") ||
-                                                "No devices found"}
-                                        </div>
-                                    ) : (
-                                        <div className="w-full min-w-0 overflow-hidden rounded-lg border bg-card">
-                                            <Table>
-                                                <TableHeader>
-                                                    <TableRow>
-                                                        <TableHead className="pl-3">
-                                                            {t("name") ||
-                                                                "Name"}
-                                                        </TableHead>
-                                                        <TableHead>
-                                                            {t("dateCreated") ||
-                                                                "Date Created"}
-                                                        </TableHead>
-                                                        <TableHead>
-                                                            {t("actions") ||
-                                                                "Actions"}
-                                                        </TableHead>
-                                                    </TableRow>
-                                                </TableHeader>
-                                                <TableBody>
-                                                    {devices
-                                                        .filter(
-                                                            (d) => !d.archived
-                                                        )
-                                                        .map((device) => (
-                                                            <TableRow
-                                                                key={
-                                                                    device.olmId
-                                                                }
-                                                            >
-                                                                <TableCell className="font-medium">
-                                                                    {device.name ||
-                                                                        t(
-                                                                            "unnamedDevice"
-                                                                        ) ||
-                                                                        "Unnamed Device"}
-                                                                </TableCell>
-                                                                <TableCell>
-                                                                    <Timestamp
-                                                                        value={
-                                                                            device.dateCreated
-                                                                        }
-                                                                    />
-                                                                </TableCell>
-                                                                <TableCell>
-                                                                    <Button
-                                                                        variant="outline"
-                                                                        onClick={() => {
-                                                                            archiveDevice(
-                                                                                device.olmId
-                                                                            );
-                                                                        }}
-                                                                    >
-                                                                        {t(
-                                                                            "archive"
-                                                                        ) ||
-                                                                            "Archive"}
-                                                                    </Button>
-                                                                </TableCell>
-                                                            </TableRow>
-                                                        ))}
-                                                </TableBody>
-                                            </Table>
-                                        </div>
-                                    )}
-                                </div>
-                                <div>
-                                    {devices.filter((d) => d.archived)
-                                        .length === 0 ? (
-                                        <div className="text-center py-8 text-muted-foreground">
-                                            {t("noArchivedDevices") ||
-                                                "No archived devices found"}
-                                        </div>
-                                    ) : (
-                                        <div className="w-full min-w-0 overflow-hidden rounded-lg border bg-card">
-                                            <Table>
-                                                <TableHeader>
-                                                    <TableRow>
-                                                        <TableHead className="pl-3">
-                                                            {t("name") ||
-                                                                "Name"}
-                                                        </TableHead>
-                                                        <TableHead>
-                                                            {t("dateCreated") ||
-                                                                "Date Created"}
-                                                        </TableHead>
-                                                        <TableHead>
-                                                            {t("actions") ||
-                                                                "Actions"}
-                                                        </TableHead>
-                                                    </TableRow>
-                                                </TableHeader>
-                                                <TableBody>
-                                                    {devices
-                                                        .filter(
-                                                            (d) => d.archived
-                                                        )
-                                                        .map((device) => (
-                                                            <TableRow
-                                                                key={
-                                                                    device.olmId
-                                                                }
-                                                            >
-                                                                <TableCell className="font-medium">
-                                                                    {device.name ||
-                                                                        t(
-                                                                            "unnamedDevice"
-                                                                        ) ||
-                                                                        "Unnamed Device"}
-                                                                </TableCell>
-                                                                <TableCell>
-                                                                    <Timestamp
-                                                                        value={
-                                                                            device.dateCreated
-                                                                        }
-                                                                    />
-                                                                </TableCell>
-                                                                <TableCell>
-                                                                    <Button
-                                                                        variant="outline"
-                                                                        onClick={() => {
-                                                                            unarchiveDevice(
-                                                                                device.olmId
-                                                                            );
-                                                                        }}
-                                                                    >
-                                                                        {t(
-                                                                            "unarchive"
-                                                                        ) ||
-                                                                            "Unarchive"}
-                                                                    </Button>
-                                                                </TableCell>
-                                                            </TableRow>
-                                                        ))}
-                                                </TableBody>
-                                            </Table>
-                                        </div>
-                                    )}
-                                </div>
-                            </HorizontalTabs>
+                            />
                         )}
                     </CredenzaBody>
                     <CredenzaFooter>
