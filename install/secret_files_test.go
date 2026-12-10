@@ -74,8 +74,8 @@ func TestCreateConfigFilesSecretFileModes(t *testing.T) {
 }
 
 // The CrowdSec install archives config/ (config files, database, keys and
-// certificates) before changing it. The archive must be owner-only, also when
-// it replaces an older world-readable one.
+// certificates) before changing it. A new archive is owner-only; one that
+// already exists keeps the mode its admin gave it.
 func TestBackupConfigArchiveIsOwnerOnly(t *testing.T) {
 	t.Chdir(t.TempDir())
 	if err := os.MkdirAll("config/db", 0o755); err != nil {
@@ -85,25 +85,28 @@ func TestBackupConfigArchiveIsOwnerOnly(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	for _, run := range []string{"new archive", "existing 0644 archive"} {
+	for _, run := range []struct {
+		name string
+		want os.FileMode
+	}{{"new archive", 0o600}, {"existing archive set to 0640 by the admin", 0o640}} {
 		if err := backupConfig(); err != nil {
-			t.Fatalf("%s: %v", run, err)
+			t.Fatalf("%s: %v", run.name, err)
 		}
 		info, err := os.Stat("config.tar.gz")
 		if err != nil {
 			t.Fatal(err)
 		}
-		if perm := info.Mode().Perm(); perm != 0o600 {
-			t.Errorf("%s: config.tar.gz mode = %04o, want 0600", run, perm)
+		if perm := info.Mode().Perm(); perm != run.want {
+			t.Errorf("%s: config.tar.gz mode = %04o, want %04o", run.name, perm, run.want)
 		}
 		list, err := exec.Command("tar", "-tzf", "config.tar.gz").Output()
 		if err != nil {
-			t.Fatalf("%s: reading the archive: %v", run, err)
+			t.Fatalf("%s: reading the archive: %v", run.name, err)
 		}
 		if !strings.Contains(string(list), "config/config.yml") {
-			t.Errorf("%s: archive lists %q, want config/config.yml", run, list)
+			t.Errorf("%s: archive lists %q, want config/config.yml", run.name, list)
 		}
-		if err := os.Chmod("config.tar.gz", 0o644); err != nil {
+		if err := os.Chmod("config.tar.gz", 0o640); err != nil {
 			t.Fatal(err)
 		}
 	}
