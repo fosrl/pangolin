@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Button } from "@app/components/ui/button";
 import { FingerprintIcon } from "lucide-react";
 import { useTranslations } from "next-intl";
@@ -11,6 +11,12 @@ import {
 } from "@app/actions/server";
 import { useRouter } from "next/navigation";
 import { cleanRedirect } from "@app/lib/cleanRedirect";
+import { useEnvContext } from "@app/hooks/useEnvContext";
+import { hostWithoutPort } from "@app/lib/hostWithoutPort";
+
+// Set on the dashboard URL when a custom login domain hands the passkey
+// sign-in over, so the dashboard page starts it without a second click.
+const AUTO_START_PARAM = "passkey";
 
 type SecurityKeyAuthButtonProps = {
     redirect?: string;
@@ -31,12 +37,47 @@ export default function SecurityKeyAuthButton({
 }: SecurityKeyAuthButtonProps) {
     const router = useRouter();
     const t = useTranslations();
+    const { env } = useEnvContext();
     const [loading, setLoading] = useState(false);
     const [error, setError] = useState<string | null>(null);
 
-    async function initiateSecurityKeyAuth() {
+    const autoStarted = useRef(false);
+
+    useEffect(() => {
+        if (autoStarted.current) {
+            return;
+        }
+        const url = new URL(window.location.href);
+        if (url.searchParams.get(AUTO_START_PARAM) !== "1") {
+            return;
+        }
+        autoStarted.current = true;
+        url.searchParams.delete(AUTO_START_PARAM);
+        window.history.replaceState(window.history.state, "", url.toString());
+        initiateSecurityKeyAuth({ auto: true });
+    }, []);
+
+    async function initiateSecurityKeyAuth({ auto = false } = {}) {
         setLoading(true);
         setError(null);
+
+        // Passkeys are bound to the dashboard hostname (the WebAuthn RP ID),
+        // so the browser refuses them on an org's custom login domain. The
+        // auth pages are served from both hosts, so continue on the
+        // dashboard's copy of the current page.
+        const dashboardUrl = new URL(env.app.dashboardUrl);
+        if (
+            hostWithoutPort(window.location.host) !==
+            hostWithoutPort(dashboardUrl.host)
+        ) {
+            const target = new URL(
+                `${window.location.pathname}${window.location.search}`,
+                dashboardUrl.origin
+            );
+            target.searchParams.set(AUTO_START_PARAM, "1");
+            window.location.href = target.toString();
+            return;
+        }
 
         try {
             // Start WebAuthn authentication without email
@@ -60,9 +101,7 @@ export default function SecurityKeyAuthButton({
                     optionsJSON: {
                         ...options,
                         userVerification: options.userVerification as
-                            | "required"
-                            | "preferred"
-                            | "discouraged"
+                            "required" | "preferred" | "discouraged"
                     }
                 });
 
@@ -97,6 +136,10 @@ export default function SecurityKeyAuthButton({
                     }
                 }
             } catch (error: any) {
+                if (auto && error.name === "NotAllowedError") {
+                    setLoading(false);
+                    return;
+                }
                 let errorMessage: string;
                 if (error.name === "NotAllowedError") {
                     if (error.message.includes("denied permission")) {
@@ -130,8 +173,7 @@ export default function SecurityKeyAuthButton({
         } catch (e: any) {
             console.error(e);
             const errorMessage = t("securityKeyAuthError", {
-                defaultValue:
-                    "An unexpected error occurred. Please try again."
+                defaultValue: "An unexpected error occurred. Please try again."
             });
             setError(errorMessage);
             if (onError) {
@@ -146,7 +188,7 @@ export default function SecurityKeyAuthButton({
             type="button"
             variant="outline"
             className={className || "w-full"}
-            onClick={initiateSecurityKeyAuth}
+            onClick={() => initiateSecurityKeyAuth()}
             disabled={externalDisabled || loading}
             loading={loading}
         >
