@@ -14,7 +14,8 @@
 import { acmeClientManager } from "./acme-client";
 import { dnsValidator } from "./dns-validator";
 import { getTableColumns } from "drizzle-orm";
-import { eq, and, or, isNull, lt, asc } from "drizzle-orm/sql";
+import { eq, and, lt, asc } from "drizzle-orm/sql";
+import { issuableCertificateCondition } from "./certificateOwnership";
 import { config } from "@server/lib/config";
 import { db, certificates, domains, Certificate } from "@server/db";
 import { encrypt } from "@server/lib/crypto";
@@ -97,16 +98,7 @@ export class CertificateService {
             .where(
                 and(
                     eq(certificates.status, "pending"),
-                    or(
-                        // Certs with no linked domain row (e.g. legacy certs
-                        // imported from acme.json) aren't gated on domain
-                        // verification since there's nothing to check.
-                        isNull(certificates.domainId),
-                        and(
-                            eq(domains.verified, true),
-                            eq(domains.failed, false)
-                        )
-                    )
+                    issuableCertificateCondition()
                 )
             )
             .limit(10);
@@ -141,16 +133,7 @@ export class CertificateService {
                 and(
                     eq(certificates.status, "valid"),
                     lt(certificates.expiresAt, now + 15 * 24 * 60 * 60), // 15 days from now
-                    or(
-                        // Certs with no linked domain row (e.g. legacy certs
-                        // imported from acme.json) aren't gated on domain
-                        // verification since there's nothing to check.
-                        isNull(certificates.domainId),
-                        and(
-                            eq(domains.verified, true),
-                            eq(domains.failed, false)
-                        )
-                    )
+                    issuableCertificateCondition()
                 )
             )
             // Most urgent first, so already-expired certs aren't starved
