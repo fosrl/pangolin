@@ -18,6 +18,11 @@ function createDb() {
         process.env.QUERY_LOGGING == "true"
             ? (message: unknown) => logger.debug(String(message))
             : undefined;
+    // The database holds all of Pangolin's data, so create it readable by its
+    // owner only. SQLite creates its journal and WAL files with the same mode.
+    if (!exists) {
+        fs.closeSync(fs.openSync(location, "a", 0o600));
+    }
     const sqlite = new Database(location, { verbose });
 
     if (readEnvOrFile("ENABLE_SQLITE_WAL_MODE") == "true") {
