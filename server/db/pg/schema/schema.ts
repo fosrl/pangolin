@@ -783,6 +783,17 @@ export const sessions = pgTable(
     (t) => [index("idx_sessions_userid").on(t.userId)]
 );
 
+export const sessionIdpTokens = pgTable("sessionIdpTokens", {
+    sessionId: varchar("sessionId")
+        .primaryKey()
+        .references(() => sessions.sessionId, { onDelete: "cascade" }),
+    idpId: integer("idpId")
+        .notNull()
+        .references(() => idp.idpId, { onDelete: "cascade" }),
+    // encrypted
+    idToken: text("idToken").notNull()
+});
+
 export const idpGrants = pgTable("idpGrants", {
     grantId: varchar("grantId").primaryKey(),
     idpId: integer("idpId")
@@ -1410,7 +1421,12 @@ export const idpOidcConfig = pgTable("idpOidcConfig", {
     identifierPath: varchar("identifierPath").notNull(), // gives `users.username`, should be an immutable ID (oid/sub)
     emailPath: varchar("emailPath"),
     namePath: varchar("namePath"),
-    scopes: varchar("scopes").notNull()
+    scopes: varchar("scopes").notNull(),
+    // RP-initiated logout: send the browser to the IdP's end-session endpoint
+    // after a Pangolin logout, so the IdP session ends too
+    rpLogoutEnabled: boolean("rpLogoutEnabled").notNull().default(false),
+    // The IdP's `end_session_endpoint`. Null on Azure derives it from authUrl
+    endSessionUrl: varchar("endSessionUrl")
 });
 
 // Claims of a user's last OIDC login, when the IdP has `storeLoginClaims` on

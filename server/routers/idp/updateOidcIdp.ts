@@ -22,6 +22,8 @@ import {
 } from "@app/lib/idpApiConfig";
 import { scopesForSessionRevalidation } from "@server/lib/idp/ensureOfflineAccessScope";
 import { clearIdpSessionGrants } from "#dynamic/auth/sessions/idpRevalidation";
+import { rpLogoutSettingsError } from "@server/lib/idp/endSessionUrl";
+import { deleteSessionIdTokensForIdp } from "@server/lib/idp/rpLogout";
 
 const paramsSchema = z
     .object({
@@ -39,6 +41,9 @@ const bodySchema = z.strictObject({
     emailPath: z.string().optional(),
     namePath: z.string().optional(),
     scopes: z.string().optional(),
+    // RP-initiated logout; "" clears the end session URL
+    rpLogoutEnabled: z.boolean().optional(),
+    endSessionUrl: z.union([z.url(), z.literal("")]).nullish(),
     autoProvision: z.boolean().optional(),
     apiIntegrationEnabled: z.boolean().optional(),
     allowManualProvisioning: z.boolean().optional(),
@@ -142,8 +147,14 @@ export async function updateOidcIdp(
             defaultSyncCreateMissingRoles,
             defaultMappingsLinked,
             tags,
-            variant
+            variant,
+            rpLogoutEnabled
         } = parsedBody.data;
+        // "" clears it
+        const endSessionUrl =
+            parsedBody.data.endSessionUrl === ""
+                ? null
+                : parsedBody.data.endSessionUrl;
 
         let { scopes, sessionRevalidation } = parsedBody.data;
 
@@ -203,12 +214,29 @@ export async function updateOidcIdp(
         const [existingOidcConfig] = await db
             .select({
                 variant: idpOidcConfig.variant,
-                identifierPath: idpOidcConfig.identifierPath
+                identifierPath: idpOidcConfig.identifierPath,
+                authUrl: idpOidcConfig.authUrl,
+                rpLogoutEnabled: idpOidcConfig.rpLogoutEnabled,
+                endSessionUrl: idpOidcConfig.endSessionUrl
             })
             .from(idpOidcConfig)
             .where(eq(idpOidcConfig.idpId, idpId));
         const effectiveVariant =
             variant ?? existingOidcConfig?.variant ?? "oidc";
+
+        const rpLogoutError = rpLogoutSettingsError({
+            variant: effectiveVariant,
+            authUrl: authUrl ?? existingOidcConfig?.authUrl ?? "",
+            endSessionUrl:
+                endSessionUrl === undefined
+                    ? (existingOidcConfig?.endSessionUrl ?? null)
+                    : endSessionUrl,
+            rpLogoutEnabled:
+                rpLogoutEnabled ?? existingOidcConfig?.rpLogoutEnabled ?? false
+        });
+        if (rpLogoutError) {
+            return next(createHttpError(HttpCode.BAD_REQUEST, rpLogoutError));
+        }
 
         // the API integration (and sync, which needs it) is only supported for google/azure idps
         const apiIntegrationSupported =
@@ -317,7 +345,9 @@ export async function updateOidcIdp(
                 identifierPath,
                 emailPath,
                 namePath,
-                variant
+                variant,
+                rpLogoutEnabled,
+                endSessionUrl
             };
 
             keysToUpdate = Object.keys(configData).filter(
@@ -336,6 +366,11 @@ export async function updateOidcIdp(
 
         if (sessionRevalidation === false) {
             await clearIdpSessionGrants(idpId);
+        }
+
+        // turning it off forgets the ID tokens stored for it
+        if (rpLogoutEnabled === false) {
+            await deleteSessionIdTokensForIdp(idpId);
         }
 
         // turning it off forgets the claims stored so far

@@ -36,6 +36,7 @@ import {
     type DesiredMembership
 } from "@server/lib/idp/evaluateIdpLogin";
 import { previewIdpLogin } from "@server/lib/idp/previewIdpLogin";
+import { storeSessionIdToken } from "@server/lib/idp/rpLogout";
 import { createRoles } from "@server/lib/idp/resolveOrgMembership";
 import { changedClaimKeys, saveLoginClaims } from "@server/lib/idp/loginClaims";
 import {
@@ -715,6 +716,11 @@ export async function validateOidcCallback(
                 existingIdp.idp.idpId,
                 tokens
             );
+            await storeSessionIdToken(
+                sess.sessionId,
+                existingIdp.idp.idpId,
+                idToken
+            );
             const isSecure = req.protocol === "https";
             const cookie = serializeSessionCookie(
                 token,
@@ -780,6 +786,11 @@ export async function validateOidcCallback(
                 sess.sessionId,
                 existingIdp.idp.idpId,
                 tokens
+            );
+            await storeSessionIdToken(
+                sess.sessionId,
+                existingIdp.idp.idpId,
+                idToken
             );
             const isSecure = req.protocol === "https";
             const cookie = serializeSessionCookie(
