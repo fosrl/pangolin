@@ -135,3 +135,6 @@ Existing examples: `server/routers/idp/createOidcIdp.ts`,
   needs it. Prefer write-only fields.
 - Values that only need **verifying** (passwords, pincodes, tokens) are hashed,
   not encrypted: `hashPassword` / `verifyPassword` from `@server/auth/password`.
+- Add every new encrypted column to the `rotate-server-secret` CLI command
+  (`cli/commands/rotateServerSecret.ts`) in the same change. See
+  `docs/server-secret-rotation.md`.

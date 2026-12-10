@@ -21,6 +21,7 @@ import {
 } from "@app/components/Settings";
 import { SwitchInput } from "@app/components/SwitchInput";
 import { Button } from "@app/components/ui/button";
+import CopyToClipboard from "@app/components/CopyToClipboard";
 import {
     Form,
     FormControl,
@@ -46,6 +47,7 @@ import {
 } from "react-hook-form";
 import { z } from "zod";
 import { useSaveIdp } from "./useSaveIdp";
+import { resolveEndSessionUrl } from "@server/lib/idp/endSessionUrl";
 
 /** Azure URL format: https://login.microsoftonline.com/{tenant-id}/oauth2/v2.0/authorize */
 export function azureTenantId(authUrl: string | undefined): string {
@@ -63,14 +65,16 @@ function azureUrls(tenantId: string) {
 }
 
 /**
- * "OAuth" tab: the OAuth client, (generic OIDC) the token claims, and session
- * revalidation, which redeems refresh tokens at the client's token endpoint.
+ * "OAuth" tab: the OAuth client, (generic OIDC) the token claims, signing out
+ * of the IdP on logout, and session revalidation, which redeems refresh tokens
+ * at the client's token endpoint.
  */
 export default function IdpOAuthTab() {
     const { env } = useEnvContext();
     return (
         <SettingsContainer>
             <OAuthSection />
+            <SignOutSection />
             {!env.flags.disableEnterpriseFeatures && (
                 <SessionRevalidationSection />
             )}
@@ -399,6 +403,147 @@ function OAuthSection() {
                     setPending(null);
                 }}
             />
+        </SettingsSection>
+    );
+}
+
+/**
+ * RP-initiated logout: after a Pangolin logout the browser goes to the IdP's
+ * end-session endpoint, so the IdP session ends too. Google has none.
+ */
+function SignOutSection() {
+    const t = useTranslations();
+    const { env } = useEnvContext();
+    const { idp, variant } = useIdpContext();
+    const { save, saving } = useSaveIdp();
+    const config = idp.idpOidcConfig;
+    // Azure derives the endpoint from the tenant, so the URL is an override
+    const urlRequired = variant === "oidc";
+    // the tenant's logout endpoint, prefilled so admins see nothing is needed
+    const derivedEndSessionUrl =
+        variant === "azure"
+            ? (resolveEndSessionUrl({
+                  variant,
+                  authUrl: config?.authUrl ?? "",
+                  endSessionUrl: null
+              }) ?? "")
+            : "";
+
+    const schema = z
+        .object({
+            rpLogoutEnabled: z.boolean(),
+            endSessionUrl: z.union([
+                z.url({ message: t("idpEndSessionUrlInvalid") }),
+                z.literal("")
+            ])
+        })
+        .refine((v) => !urlRequired || !v.rpLogoutEnabled || v.endSessionUrl, {
+            message: t("idpEndSessionUrlRequired"),
+            path: ["endSessionUrl"]
+        });
+    type Values = z.infer<typeof schema>;
+    const form = useForm<Values>({
+        resolver: zodResolver(schema),
+        defaultValues: {
+            rpLogoutEnabled: Boolean(config?.rpLogoutEnabled),
+            endSessionUrl: config?.endSessionUrl || derivedEndSessionUrl
+        }
+    });
+    const rpLogoutEnabled = useWatch({
+        control: form.control,
+        name: "rpLogoutEnabled"
+    });
+
+    if (variant === "google") return null;
+
+    const postLogoutRedirectUri = `${env.app.dashboardUrl}/auth/login`;
+
+    return (
+        <SettingsSection>
+            <SettingsSectionHeader>
+                <SettingsSectionTitle>
+                    {t("idpSignOutTitle")}
+                </SettingsSectionTitle>
+                <SettingsSectionDescription>
+                    {t("idpSignOutDescription")}{" "}
+                    <LearnMoreLink href="/manage/identity-providers/sign-out" />
+                </SettingsSectionDescription>
+            </SettingsSectionHeader>
+            <SettingsSectionBody>
+                <SettingsSectionForm variant="half">
+                    <Form {...form}>
+                        <form
+                            id="idp-sign-out-form"
+                            className="space-y-6"
+                            onSubmit={form.handleSubmit(async (values) => {
+                                // the derived URL is saved as empty, so it
+                                // keeps following the tenant
+                                const endSessionUrl =
+                                    values.endSessionUrl ===
+                                    derivedEndSessionUrl
+                                        ? ""
+                                        : values.endSessionUrl;
+                                if (await save({ ...values, endSessionUrl })) {
+                                    form.reset(values);
+                                }
+                            })}
+                        >
+                            <SwitchInput
+                                id="idp-rp-logout"
+                                label={t("idpRpLogoutEnable")}
+                                description={t("idpRpLogoutEnableDescription")}
+                                checked={rpLogoutEnabled}
+                                onCheckedChange={(checked) =>
+                                    form.setValue("rpLogoutEnabled", checked, {
+                                        shouldDirty: true
+                                    })
+                                }
+                            />
+                            {rpLogoutEnabled && (
+                                <>
+                                    <TextField
+                                        control={form.control}
+                                        name="endSessionUrl"
+                                        label={t("idpEndSessionUrl")}
+                                        description={
+                                            urlRequired
+                                                ? t(
+                                                      "idpEndSessionUrlDescription"
+                                                  )
+                                                : t(
+                                                      "idpEndSessionUrlAzureDescription"
+                                                  )
+                                        }
+                                    />
+                                    <div className="space-y-2">
+                                        <p className="text-sm font-medium">
+                                            {t("idpPostLogoutRedirectUri")}
+                                        </p>
+                                        <CopyToClipboard
+                                            text={postLogoutRedirectUri}
+                                        />
+                                        <p className="text-sm text-muted-foreground">
+                                            {t(
+                                                "idpPostLogoutRedirectUriDescription"
+                                            )}
+                                        </p>
+                                    </div>
+                                </>
+                            )}
+                        </form>
+                    </Form>
+                </SettingsSectionForm>
+            </SettingsSectionBody>
+            <SettingsSectionFooter>
+                <Button
+                    type="submit"
+                    form="idp-sign-out-form"
+                    loading={saving}
+                    disabled={saving}
+                >
+                    {t("saveSettings")}
+                </Button>
+            </SettingsSectionFooter>
         </SettingsSection>
     );
 }
