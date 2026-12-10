@@ -11,13 +11,16 @@ import {
     getCurrentExitNodeId,
     hasExitNodeCheckedIn
 } from "@server/lib/exitNodes";
-import { getTraefikConfig } from "#dynamic/lib/traefik";
+import { getParkedCertDomains, getTraefikConfig } from "#dynamic/lib/traefik";
 import { getValidCertificatesForDomains } from "@server/lib/certificates";
 import { sendToExitNode } from "#dynamic/lib/exitNodes";
 import { build } from "@server/build";
 import license from "#dynamic/license/license";
 import { domainsFromHostRule } from "./rule";
-import { isDomainCoveredByWildcard } from "./wildcardCoverage";
+import {
+    findCoveringWildcard,
+    isDomainCoveredByWildcard
+} from "./wildcardCoverage";
 
 // Flat files in the certificates dir; the per-domain directory scan and
 // cleanup only look at directories, so these don't collide with them.
@@ -365,11 +368,21 @@ export class TraefikConfigManager {
                 this.lastActiveDomains = new Set(domains);
             }
 
-            if (
+            const pangolinCertMode =
                 process.env.CERT_MODE === "pangolin" &&
                 build != "oss" &&
-                (await license.hasTier(["personal", "tier2", "enterprise"]))
-            ) {
+                (await license.hasTier(["personal", "tier2", "enterprise"]));
+
+            if (pangolinCertMode) {
+                // Resources no exit node routes yet still get their
+                // certificate here, so visitors see the catch-all 404 page
+                // instead of a TLS error. Added after the change log above
+                // so it keeps listing only routed domains.
+                const parkedDomains = await this.getParkedDomains();
+                for (const domain of parkedDomains) {
+                    domains.add(domain);
+                }
+
                 // Scan current local certificate state
                 this.lastLocalCertificateState =
                     await this.scanLocalCertificateState();
@@ -539,6 +552,30 @@ export class TraefikConfigManager {
         } catch (error) {
             logger.error("Error in traefik config monitoring cycle:", error);
         }
+    }
+
+    /**
+     * Hosts of not-yet-routed resources that have a valid certificate. On
+     * error, keeps the last good list, so a database blip doesn't start
+     * the grace period that deletes their certificates.
+     */
+    private lastParkedDomains = new Set<string>();
+    private async getParkedDomains(): Promise<Set<string>> {
+        try {
+            const parked = await getParkedCertDomains();
+            if (parked.size !== this.lastParkedDomains.size) {
+                logger.info(
+                    `Loading certificates for ${parked.size} not yet routed domains`
+                );
+            }
+            this.lastParkedDomains = parked;
+        } catch (error) {
+            logger.error(
+                "Failed to get not yet routed domains, keeping the last list:",
+                error
+            );
+        }
+        return this.lastParkedDomains;
     }
 
     /**
@@ -884,36 +921,26 @@ export class TraefikConfigManager {
                 continue;
             }
 
-            // If no exact match, check for wildcard certificates that cover this domain
-            for (const [certDomain, certState] of this
-                .lastLocalCertificateState) {
-                if (certState.exists && certState.wildcard) {
-                    // Check if this wildcard certificate covers the domain
-                    if (domain.endsWith("." + certDomain)) {
-                        // Verify it's only one level deep (wildcard only covers one level)
-                        const prefix = domain.substring(
-                            0,
-                            domain.length - ("." + certDomain).length
-                        );
-                        if (!prefix.includes(".")) {
-                            const domainDir = path.join(
-                                config.getRawConfig().traefik.certificates_path,
-                                certDomain
-                            );
-                            const certPath = path.join(domainDir, "cert.pem");
-                            const keyPath = path.join(domainDir, "key.pem");
+            // If no exact match, use the wildcard certificate covering it
+            const certDomain = findCoveringWildcard(
+                domain,
+                this.lastLocalCertificateState
+            );
+            if (certDomain) {
+                const domainDir = path.join(
+                    config.getRawConfig().traefik.certificates_path,
+                    certDomain
+                );
+                const certPath = path.join(domainDir, "cert.pem");
+                const keyPath = path.join(domainDir, "key.pem");
 
-                            if (!addedCertPaths.has(certPath)) {
-                                const certEntry = {
-                                    certFile: certPath,
-                                    keyFile: keyPath
-                                };
-                                dynamicConfig.tls.certificates.push(certEntry);
-                                addedCertPaths.add(certPath);
-                            }
-                            break; // Found a wildcard that covers this domain
-                        }
-                    }
+                if (!addedCertPaths.has(certPath)) {
+                    const certEntry = {
+                        certFile: certPath,
+                        keyFile: keyPath
+                    };
+                    dynamicConfig.tls.certificates.push(certEntry);
+                    addedCertPaths.add(certPath);
                 }
             }
         }
@@ -1169,15 +1196,24 @@ export class TraefikConfigManager {
 
             let configChanged = false;
 
+            // Every active domain plus each name it ends with after a dot,
+            // so a certificate directory is in use when its name is in here
+            // (the domain itself, or a parent a wildcard may cover it from)
+            const namesInUse = new Set<string>();
+            for (const domain of currentActiveDomains) {
+                namesInUse.add(domain);
+                for (let i = domain.indexOf("."); i !== -1;) {
+                    namesInUse.add(domain.slice(i + 1));
+                    i = domain.indexOf(".", i + 1);
+                }
+            }
+
             for (const dirent of certDirs) {
                 if (!dirent.isDirectory()) continue;
 
                 const dirName = dirent.name;
                 // Only delete if NO current domain is exactly the same or ends with `.${dirName}`
-                const isUnused = !Array.from(currentActiveDomains).some(
-                    (domain) =>
-                        domain === dirName || domain.endsWith(`.${dirName}`)
-                );
+                const isUnused = !namesInUse.has(dirName);
 
                 if (!isUnused) {
                     // Domain is still active - remove from pending deletion if it was queued
