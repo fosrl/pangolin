@@ -149,9 +149,14 @@ export async function summarizeEntries(
             : [];
     });
     const currentRoles = new Map<string, string[]>();
+    const manualRoles = new Map<string, string[]>();
     if (memberUserIds.length > 0) {
         const rows = await db
-            .select({ userId: userOrgRoles.userId, name: roles.name })
+            .select({
+                userId: userOrgRoles.userId,
+                name: roles.name,
+                manuallyAssigned: userOrgRoles.manuallyAssigned
+            })
             .from(userOrgRoles)
             .innerJoin(roles, eq(roles.roleId, userOrgRoles.roleId))
             .where(
@@ -165,18 +170,35 @@ export async function summarizeEntries(
                 ...(currentRoles.get(row.userId) ?? []),
                 row.name
             ]);
+            if (row.manuallyAssigned) {
+                manualRoles.set(row.userId, [
+                    ...(manualRoles.get(row.userId) ?? []),
+                    row.name
+                ]);
+            }
         }
     }
 
     return entries.map((entry) => {
         const userId = entryUserId(entry);
+        const summary = summarizeEntry(
+            entry,
+            entry.user.operation === "unchanged"
+                ? knownUsers.get(entry.user.userId)
+                : undefined
+        );
+        // roles an admin added stay next to the synced ones
+        const keptManualRoles =
+            userId &&
+            entry.membership.operation === "updateRoles" &&
+            entry.membership.keepManualRoles
+                ? (manualRoles.get(userId) ?? [])
+                : [];
         return {
-            ...summarizeEntry(
-                entry,
-                entry.user.operation === "unchanged"
-                    ? knownUsers.get(entry.user.userId)
-                    : undefined
-            ),
+            ...summary,
+            roles: summary.roles
+                ? [...new Set([...summary.roles, ...keptManualRoles])]
+                : undefined,
             previousRoles:
                 userId &&
                 (entry.membership.operation === "updateRoles" ||

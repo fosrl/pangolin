@@ -25,6 +25,7 @@ export async function queryUser(orgId: string, userId: string) {
             isOwner: userOrgs.isOwner,
             twoFactorEnabled: users.twoFactorEnabled,
             autoManaged: userOrgs.autoManaged,
+            allowManualRoles: userOrgs.allowManualRoles,
             idpId: users.idpId,
             idpName: idp.name,
             idpType: idp.type,
@@ -43,7 +44,8 @@ export async function queryUser(orgId: string, userId: string) {
         .select({
             roleId: userOrgRoles.roleId,
             roleName: roles.name,
-            isAdmin: roles.isAdmin
+            isAdmin: roles.isAdmin,
+            manuallyAssigned: userOrgRoles.manuallyAssigned
         })
         .from(userOrgRoles)
         .leftJoin(roles, eq(userOrgRoles.roleId, roles.roleId))
@@ -60,7 +62,8 @@ export async function queryUser(orgId: string, userId: string) {
         roles: roleRows.map((r) => ({
             roleId: r.roleId,
             name: r.roleName ?? "",
-            isAdmin: r.isAdmin === true
+            isAdmin: r.isAdmin === true,
+            manuallyAssigned: r.manuallyAssigned
         }))
     };
 }

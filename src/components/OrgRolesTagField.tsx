@@ -27,6 +27,9 @@ type OrgRolesTagFieldProps<TFieldValues extends FieldValues> = {
     showMultiRolePaywallMessage: boolean;
     paywallMessage: string;
     disabled?: boolean;
+    /** Roles shown but not removable. */
+    lockedIds?: Set<string>;
+    description?: string;
 };
 
 export default function OrgRolesTagField<TFieldValues extends FieldValues>({
@@ -37,7 +40,9 @@ export default function OrgRolesTagField<TFieldValues extends FieldValues>({
     supportsMultipleRolesPerUser,
     showMultiRolePaywallMessage,
     paywallMessage,
-    disabled
+    disabled,
+    lockedIds,
+    description
 }: OrgRolesTagFieldProps<TFieldValues>) {
     const t = useTranslations();
 
@@ -84,8 +89,12 @@ export default function OrgRolesTagField<TFieldValues extends FieldValues>({
                                 selectedRoles={selectedRoles}
                                 onSelectRoles={setRoleTags}
                                 disabled={disabled}
+                                lockedIds={lockedIds}
                             />
                         </FormControl>
+                        {description && (
+                            <FormDescription>{description}</FormDescription>
+                        )}
                         {showMultiRolePaywallMessage && (
                             <FormDescription>{paywallMessage}</FormDescription>
                         )}

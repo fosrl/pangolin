@@ -324,7 +324,8 @@ export async function createOrg(
                 await trx.insert(userOrgRoles).values({
                     userId: req.user!.userId,
                     orgId: newOrg[0].orgId,
-                    roleId
+                    roleId,
+                    manuallyAssigned: true
                 });
                 ownerUserId = req.user!.userId;
             } else {
@@ -348,7 +349,8 @@ export async function createOrg(
                 await trx.insert(userOrgRoles).values({
                     userId: serverAdmin.userId,
                     orgId: newOrg[0].orgId,
-                    roleId
+                    roleId,
+                    manuallyAssigned: true
                 });
                 ownerUserId = serverAdmin.userId;
             }
