@@ -11,7 +11,7 @@
  * This file is not licensed under the AGPLv3.
  */
 
-import { IDPAPIProvider, uniqueLowercase } from "./types";
+import { IDPAPIProvider, mapDirectoryUsers, uniqueLowercase } from "./types";
 import { readOrThrow, runApiIntegrationTest } from "./testConnection";
 import { GOOGLE_TOKEN_URL } from "./tokenEndpoints";
 import type {
@@ -236,7 +236,6 @@ export class GoogleDirectorySyncProvider extends IDPAPIProvider {
     }
 
     async fetchAllDirectoryUsers(): Promise<IDPDirectoryFetchResult> {
-        const directoryUsers: Record<string, IDPDirectoryUser> = {};
         // 0. fetch idp and check that it is valid
         const idpRes = this.idp;
 
@@ -287,9 +286,16 @@ export class GoogleDirectorySyncProvider extends IDPAPIProvider {
             })
         ]);
 
-        for (const user of users) {
-            directoryUsers[user.id] = toDirectoryUser(user);
-        }
+        const { users: directoryUsers, failedUserCount } = mapDirectoryUsers(
+            users,
+            toDirectoryUser,
+            (user, error) =>
+                logger.error(
+                    `Directory sync: couldn't read Google Workspace user ${user.primaryEmail} (id: ${user.id}) for IdP ${idpId}: ${
+                        error instanceof Error ? error.message : String(error)
+                    }`
+                )
+        );
 
         // 3. get the members of each group, `includeDerivedMembership` makes google
         //    expand nested groups so users get every group above their direct ones
@@ -333,7 +339,8 @@ export class GoogleDirectorySyncProvider extends IDPAPIProvider {
         });
 
         return {
-            users: Object.values(directoryUsers)
+            users: Object.values(directoryUsers),
+            failedUserCount
         };
     }
 
