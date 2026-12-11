@@ -1,5 +1,7 @@
 "use client";
 
+import LearnMoreLink from "@app/components/LearnMoreLink";
+
 import {
     SettingsContainer,
     SettingsSection,
@@ -202,7 +204,8 @@ function RdpServerForm({
             <SettingsSectionHeader>
                 <SettingsSectionTitle>{t("rdpServer")}</SettingsSectionTitle>
                 <SettingsSectionDescription>
-                    {t("rdpServerDescription")}
+                    {t("rdpServerDescription")}{" "}
+<LearnMoreLink href="/manage/resources/public/rdp" />
                 </SettingsSectionDescription>
             </SettingsSectionHeader>
                 <Form {...form}>
@@ -215,7 +218,7 @@ function RdpServerForm({
                                 sitesField="selectedSites"
                                 destinationField="destination"
                                 destinationPortField="destinationPort"
-                                learnMoreHref="https://docs.pangolin.net/manage/resources/public/rdp#site-and-host-configuration"
+                                learnMoreHref="/manage/resources/public/rdp#site-and-host-configuration"
                                 defaultPort={3389}
                             />
                         </SettingsSectionForm>

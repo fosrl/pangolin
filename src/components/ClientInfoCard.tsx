@@ -18,6 +18,8 @@ import {
 import { useQuery } from "@tanstack/react-query";
 import semver from "semver";
 import { InfoPopup } from "@app/components/ui/info-popup";
+import ClientActionButtons from "@app/components/ClientActionButtons";
+import { InfoCardActionsLayout } from "@app/components/EntityActions";
 
 type ClientInfoCardProps = {};
 
@@ -71,69 +73,76 @@ export default function SiteInfoCard({}: ClientInfoCardProps) {
     return (
         <Alert>
             <AlertDescription>
-                <InfoSections cols={cols}>
-                    <InfoSection>
-                        <InfoSectionTitle>{t("name")}</InfoSectionTitle>
-                        <InfoSectionContent>{client.name}</InfoSectionContent>
-                    </InfoSection>
-                    {client.agent && agentVersion ? (
+                <InfoCardActionsLayout actions={<ClientActionButtons />}>
+                    <InfoSections cols={cols}>
                         <InfoSection>
-                            <InfoSectionTitle>{t("agent")}</InfoSectionTitle>
+                            <InfoSectionTitle>{t("name")}</InfoSectionTitle>
                             <InfoSectionContent>
-                                <div className="flex items-center gap-2">
-                                    <span>
-                                        {client.agent + " v" + agentVersion}
-                                    </span>
-                                    {updateAvailable && (
-                                        <InfoPopup
-                                            info={t("updateAvailableInfo")}
-                                        />
-                                    )}
-                                </div>
+                                {client.name}
                             </InfoSectionContent>
                         </InfoSection>
-                    ) : null}
-                    {userDisplayName ? (
+                        {client.agent && agentVersion ? (
+                            <InfoSection>
+                                <InfoSectionTitle>
+                                    {t("agent")}
+                                </InfoSectionTitle>
+                                <InfoSectionContent>
+                                    <div className="flex items-center gap-2">
+                                        <span>
+                                            {client.agent + " v" + agentVersion}
+                                        </span>
+                                        {updateAvailable && (
+                                            <InfoPopup
+                                                info={t("updateAvailableInfo")}
+                                            />
+                                        )}
+                                    </div>
+                                </InfoSectionContent>
+                            </InfoSection>
+                        ) : null}
+                        {userDisplayName ? (
+                            <InfoSection>
+                                <InfoSectionTitle>{t("user")}</InfoSectionTitle>
+                                <InfoSectionContent>
+                                    <div className="flex flex-wrap items-center gap-2">
+                                        <span>{userDisplayName}</span>
+                                        {(client.userType ?? "internal") !==
+                                            "internal" && (
+                                            <IdpTypeBadge
+                                                type={client.userType ?? "oidc"}
+                                                name={
+                                                    client.idpName?.trim()
+                                                        ? client.idpName
+                                                        : t("idpNameInternal")
+                                                }
+                                                variant={
+                                                    client.idpVariant ??
+                                                    undefined
+                                                }
+                                            />
+                                        )}
+                                    </div>
+                                </InfoSectionContent>
+                            </InfoSection>
+                        ) : null}
                         <InfoSection>
-                            <InfoSectionTitle>{t("user")}</InfoSectionTitle>
+                            <InfoSectionTitle>{t("status")}</InfoSectionTitle>
                             <InfoSectionContent>
-                                <div className="flex flex-wrap items-center gap-2">
-                                    <span>{userDisplayName}</span>
-                                    {(client.userType ?? "internal") !==
-                                        "internal" && (
-                                        <IdpTypeBadge
-                                            type={client.userType ?? "oidc"}
-                                            name={
-                                                client.idpName?.trim()
-                                                    ? client.idpName
-                                                    : t("idpNameInternal")
-                                            }
-                                            variant={
-                                                client.idpVariant ?? undefined
-                                            }
-                                        />
-                                    )}
-                                </div>
+                                {client.online ? (
+                                    <div className="flex items-center space-x-2">
+                                        <div className="w-2 h-2 bg-green-500 rounded-full"></div>
+                                        <span>{t("connected")}</span>
+                                    </div>
+                                ) : (
+                                    <div className="flex items-center space-x-2">
+                                        <div className="w-2 h-2 bg-neutral-500 rounded-full"></div>
+                                        <span>{t("disconnected")}</span>
+                                    </div>
+                                )}
                             </InfoSectionContent>
                         </InfoSection>
-                    ) : null}
-                    <InfoSection>
-                        <InfoSectionTitle>{t("status")}</InfoSectionTitle>
-                        <InfoSectionContent>
-                            {client.online ? (
-                                <div className="flex items-center space-x-2">
-                                    <div className="w-2 h-2 bg-green-500 rounded-full"></div>
-                                    <span>{t("connected")}</span>
-                                </div>
-                            ) : (
-                                <div className="flex items-center space-x-2">
-                                    <div className="w-2 h-2 bg-neutral-500 rounded-full"></div>
-                                    <span>{t("disconnected")}</span>
-                                </div>
-                            )}
-                        </InfoSectionContent>
-                    </InfoSection>
-                </InfoSections>
+                    </InfoSections>
+                </InfoCardActionsLayout>
             </AlertDescription>
         </Alert>
     );

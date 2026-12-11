@@ -1,5 +1,7 @@
 "use client";
 
+import LearnMoreLink from "@app/components/LearnMoreLink";
+
 import { PaidFeaturesAlert } from "@app/components/PaidFeaturesAlert";
 import {
     SettingsSubsectionDescription,
@@ -37,7 +39,7 @@ import type {
 } from "@server/routers/dnsBlocking/types";
 import { useQuery } from "@tanstack/react-query";
 import type { AxiosResponse } from "axios";
-import { ExternalLink, Plus, Trash2 } from "lucide-react";
+import { Plus, Trash2 } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { useMemo, useState } from "react";
 
@@ -56,19 +58,12 @@ export async function saveRoleDnsBlocking(
 }
 
 /** Section description with a link out to the org's DNS lists. */
-export function RoleDnsBlockingDescription({ orgId }: { orgId: string }) {
+export function RoleDnsBlockingDescription() {
     const t = useTranslations();
     return (
         <>
             {t("accessRoleDnsBlockingDescription")}{" "}
-            <a
-                href={`/${orgId}/settings/dns-lists`}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="text-primary hover:underline inline-flex items-center gap-1"
-            >
-                {t("dnsBlockingManageLists")}
-            </a>
+            <LearnMoreLink href="/manage/internet-security/dns-filtering/enable-on-roles" />
         </>
     );
 }

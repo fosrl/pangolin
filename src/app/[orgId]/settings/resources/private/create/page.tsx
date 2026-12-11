@@ -1,5 +1,8 @@
 "use client";
 
+import LearnMoreLink from "@app/components/LearnMoreLink";
+import { PRIVATE_RESOURCE_MODE_DOCS } from "@app/lib/docsLinks";
+
 import {
     SettingsFormCell,
     SettingsFormGrid,
@@ -358,7 +361,14 @@ export default function CreatePrivateResourcePage() {
                                                     <FormDescription>
                                                         {t(
                                                             "privateResourceTypeDescription"
-                                                        )}
+                                                        )}{" "}
+                                                        <LearnMoreLink
+                                                            href={
+                                                                PRIVATE_RESOURCE_MODE_DOCS[
+                                                                    field.value
+                                                                ]
+                                                            }
+                                                        />
                                                     </FormDescription>
                                                 </FormItem>
                                             )}

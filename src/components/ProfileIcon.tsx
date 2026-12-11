@@ -30,6 +30,8 @@ import Enable2FaDialog from "./Enable2FaDialog";
 import ChangePasswordDialog from "./ChangePasswordDialog";
 import ViewDevicesDialog from "./ViewDevicesDialog";
 import { UserType } from "@server/types/UserTypes";
+import type { LogoutResponse } from "@server/routers/auth";
+import type { AxiosResponse } from "axios";
 import LocaleSwitcher from "@app/components/LocaleSwitcher";
 import { useTranslations } from "next-intl";
 
@@ -63,15 +65,23 @@ export default function ProfileIcon() {
     }
 
     function logout() {
-        api.post("/auth/logout")
+        api.post<AxiosResponse<LogoutResponse>>("/auth/logout")
+            .then((res) => {
+                // the IdP ends its session too, then sends the browser back
+                const idpLogoutUrl = res.data.data?.idpLogoutUrl;
+                if (idpLogoutUrl) {
+                    window.location.href = idpLogoutUrl;
+                    return;
+                }
+                router.push("/auth/login");
+                router.refresh();
+            })
             .catch((e) => {
                 console.error(t("logoutError"), e);
                 toast({
                     title: t("logoutError"),
                     description: formatAxiosError(e, t("logoutError"))
                 });
-            })
-            .then(() => {
                 router.push("/auth/login");
                 router.refresh();
             });

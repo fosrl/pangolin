@@ -6,7 +6,6 @@ import { ExitNodesDataTable } from "@app/components/ExitNodesDataTable";
 import {
     DropdownMenu,
     DropdownMenuContent,
-    DropdownMenuItem,
     DropdownMenuTrigger
 } from "@app/components/ui/dropdown-menu";
 import { Button } from "@app/components/ui/button";
@@ -14,11 +13,9 @@ import { ArrowRight, ArrowUpDown, MoreHorizontal } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, useEffect } from "react";
-import ConfirmDeleteDialog from "@app/components/ConfirmDeleteDialog";
+import ActionMenuItems from "@app/components/ActionMenuItems";
+import { useRemoteExitNodeActions } from "@app/hooks/useRemoteExitNodeActions";
 import { toast } from "@app/hooks/useToast";
-import { formatAxiosError } from "@app/lib/api";
-import { createApiClient } from "@app/lib/api";
-import { useEnvContext } from "@app/hooks/useEnvContext";
 import { useTranslations } from "next-intl";
 import { Badge } from "@app/components/ui/badge";
 import { InfoPopup } from "@app/components/ui/info-popup";
@@ -48,15 +45,17 @@ export default function ExitNodesTable({
 }: ExitNodesTableProps) {
     const router = useRouter();
 
-    const [isDeleteModalOpen, setIsDeleteModalOpen] = useState(false);
-    const [selectedNode, setSelectedNode] = useState<RemoteExitNodeRow | null>(
-        null
-    );
     const [rows, setRows] = useState<RemoteExitNodeRow[]>(remoteExitNodes);
     const [isRefreshing, setIsRefreshing] = useState(false);
 
-    const api = createApiClient(useEnvContext());
     const t = useTranslations();
+
+    const { getActions, dialogs: nodeActionDialogs } = useRemoteExitNodeActions(
+        {
+            onDeleted: (id) =>
+                setRows((prev) => prev.filter((row) => row.id !== id))
+        }
+    );
 
     useEffect(() => {
         setRows(remoteExitNodes);
@@ -77,29 +76,6 @@ export default function ExitNodesTable({
         } finally {
             setIsRefreshing(false);
         }
-    };
-
-    const deleteRemoteExitNode = (remoteExitNodeId: string) => {
-        api.delete(`/org/${orgId}/remote-exit-node/${remoteExitNodeId}`)
-            .catch((e) => {
-                console.error(t("remoteExitNodeErrorDelete"), e);
-                toast({
-                    variant: "destructive",
-                    title: t("remoteExitNodeErrorDelete"),
-                    description: formatAxiosError(
-                        e,
-                        t("remoteExitNodeErrorDelete")
-                    )
-                });
-            })
-            .then(() => {
-                setIsDeleteModalOpen(false);
-
-                const newRows = rows.filter(
-                    (row) => row.id !== remoteExitNodeId
-                );
-                setRows(newRows);
-            });
     };
 
     const columns: ExtendedColumnDef<RemoteExitNodeRow>[] = [
@@ -268,24 +244,16 @@ export default function ExitNodesTable({
                                 </Button>
                             </DropdownMenuTrigger>
                             <DropdownMenuContent align="end">
-                                <Link
-                                    className="block w-full"
-                                    href={`/${nodeRow.orgId}/settings/remote-exit-nodes/${remoteExitNodeId}`}
-                                >
-                                    <DropdownMenuItem>
-                                        {t("viewSettings")}
-                                    </DropdownMenuItem>
-                                </Link>
-                                <DropdownMenuItem
-                                    onClick={() => {
-                                        setSelectedNode(nodeRow);
-                                        setIsDeleteModalOpen(true);
-                                    }}
-                                >
-                                    <span className="text-red-500">
-                                        {t("delete")}
-                                    </span>
-                                </DropdownMenuItem>
+                                <ActionMenuItems
+                                    actions={getActions(
+                                        {
+                                            id: remoteExitNodeId,
+                                            name: nodeRow.name,
+                                            orgId: nodeRow.orgId
+                                        },
+                                        { includeViewSettings: true }
+                                    )}
+                                />
                             </DropdownMenuContent>
                         </DropdownMenu>
                         <Link
@@ -304,28 +272,7 @@ export default function ExitNodesTable({
 
     return (
         <>
-            {selectedNode && (
-                <ConfirmDeleteDialog
-                    open={isDeleteModalOpen}
-                    setOpen={(val) => {
-                        setIsDeleteModalOpen(val);
-                        setSelectedNode(null);
-                    }}
-                    dialog={
-                        <div className="space-y-2">
-                            <p>{t("remoteExitNodeQuestionRemove")}</p>
-
-                            <p>{t("remoteExitNodeMessageRemove")}</p>
-                        </div>
-                    }
-                    buttonText={t("remoteExitNodeConfirmDelete")}
-                    onConfirm={async () =>
-                        deleteRemoteExitNode(selectedNode!.id)
-                    }
-                    string={selectedNode.name}
-                    title={t("remoteExitNodeDelete")}
-                />
-            )}
+            {nodeActionDialogs}
 
             <ExitNodesDataTable
                 columns={columns}

@@ -1063,6 +1063,17 @@ export const sessions = sqliteTable(
     (table) => [index("idx_sessions_userId").on(table.userId)]
 );
 
+export const sessionIdpTokens = sqliteTable("sessionIdpTokens", {
+    sessionId: text("sessionId")
+        .primaryKey()
+        .references(() => sessions.sessionId, { onDelete: "cascade" }),
+    idpId: integer("idpId")
+        .notNull()
+        .references(() => idp.idpId, { onDelete: "cascade" }),
+    // encrypted
+    idToken: text("idToken").notNull()
+});
+
 export const idpGrants = sqliteTable("idpGrants", {
     grantId: text("grantId").primaryKey(),
     idpId: integer("idpId")
@@ -1753,7 +1764,14 @@ export const idpOidcConfig = sqliteTable("idpOidcConfig", {
     identifierPath: text("identifierPath").notNull(), // gives `users.username`, should be an immutable ID (oid/sub)
     emailPath: text("emailPath"),
     namePath: text("namePath"),
-    scopes: text("scopes").notNull()
+    scopes: text("scopes").notNull(),
+    // RP-initiated logout: send the browser to the IdP's end-session endpoint
+    // after a Pangolin logout, so the IdP session ends too
+    rpLogoutEnabled: integer("rpLogoutEnabled", { mode: "boolean" })
+        .notNull()
+        .default(false),
+    // The IdP's `end_session_endpoint`. Null on Azure derives it from authUrl
+    endSessionUrl: text("endSessionUrl")
 });
 
 // Claims of a user's last OIDC login, when the IdP has `storeLoginClaims` on

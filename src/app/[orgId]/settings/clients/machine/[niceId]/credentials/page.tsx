@@ -114,7 +114,7 @@ export default function CredentialsPage() {
                         </SettingsSectionDescription>
                     </SettingsSectionHeader>
                     <SettingsSectionBody>
-                        <InfoSections cols={3}>
+                        <InfoSections cols={3} size="sm">
                             <InfoSection>
                                 <InfoSectionTitle>
                                     {t("olmEndpoint")}

@@ -9,6 +9,11 @@ import {
 } from "@server/auth/sessions/app";
 import { verifySession } from "@server/auth/sessions/verifySession";
 import config from "@server/lib/config";
+import { getIdpLogoutUrl } from "@server/lib/idp/rpLogout";
+
+export type LogoutResponse = {
+    idpLogoutUrl: string | null;
+};
 
 export async function logout(
     req: Request,
@@ -29,8 +34,8 @@ export async function logout(
             );
         }
 
-        return response<null>(res, {
-            data: null,
+        return response<LogoutResponse>(res, {
+            data: { idpLogoutUrl: null },
             success: true,
             error: false,
             message: "Logged out successfully",
@@ -39,14 +44,25 @@ export async function logout(
     }
 
     try {
+        // before invalidating: the session's stored ID token is deleted with it
+        let idpLogoutUrl: string | null = null;
+        try {
+            idpLogoutUrl = await getIdpLogoutUrl(
+                user.userId,
+                session.sessionId
+            );
+        } catch (error) {
+            logger.error("Failed to build the IdP logout URL", error);
+        }
+
         try {
             await invalidateSession(session.sessionId);
         } catch (error) {
             logger.error("Failed to invalidate session", error);
         }
 
-        return response<null>(res, {
-            data: null,
+        return response<LogoutResponse>(res, {
+            data: { idpLogoutUrl },
             success: true,
             error: false,
             message: "Logged out successfully",

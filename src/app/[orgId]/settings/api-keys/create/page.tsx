@@ -267,7 +267,7 @@ export default function Page() {
                     <CredenzaBody>
                         {apiKey && (
                             <div className="space-y-4">
-                                <InfoSections cols={2}>
+                                <InfoSections cols={2} size="sm">
                                     <InfoSection>
                                         <InfoSectionTitle>
                                             {t("name")}

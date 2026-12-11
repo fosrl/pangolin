@@ -1,14 +1,19 @@
 "use client";
 
+import {
+    InfoSection,
+    InfoSectionContent,
+    InfoSections,
+    InfoSectionTitle
+} from "@app/components/InfoSection";
 import { SettingsFormCell } from "@app/components/Settings";
+import LearnMoreLink from "@app/components/LearnMoreLink";
 import {
     StrategySelect,
     type StrategyOption
 } from "@app/components/StrategySelect";
-import { Badge } from "@app/components/ui/badge";
 import { Input } from "@app/components/ui/input";
 import { Label } from "@app/components/ui/label";
-import { ExternalLink } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { useMemo } from "react";
 
@@ -32,6 +37,36 @@ type SshServerSettingsFieldsProps = {
     sshServerModeOptions?: StrategyOption<"standard" | "native">[];
     idPrefix?: string;
 };
+
+const SSH_DOCS = "/manage/ssh";
+
+export type SshDocsAnchor =
+    "mode" | "authentication-method" | "auth-daemon-location" | "daemon-port";
+
+/** Learn-more link to a section of the SSH docs, placed next to a label. */
+export function SshDocsLink({ anchor }: { anchor: SshDocsAnchor }) {
+    return (
+        <span className="text-sm font-normal">
+            <LearnMoreLink href={`${SSH_DOCS}#${anchor}`} />
+        </span>
+    );
+}
+
+/** Section label for an SSH setting, with a learn-more link next to it. */
+export function SshSettingLabel({
+    label,
+    anchor
+}: {
+    label: string;
+    anchor: SshDocsAnchor;
+}) {
+    return (
+        <div className="flex items-center gap-2">
+            <p className="font-semibold text-sm">{label}</p>
+            <SshDocsLink anchor={anchor} />
+        </div>
+    );
+}
 
 export function SshServerSettingsFields({
     pamMode,
@@ -106,17 +141,25 @@ export function SshServerSettingsFields({
     return (
         <>
             <SettingsFormCell span="full">
-                <div className="space-y-2">
-                    <p className="font-semibold text-sm">
-                        {t("sshServerMode")}
-                    </p>
-                    {serverModeDisplay === "badge" ? (
-                        <Badge variant="secondary">
-                            {sshServerMode === "standard"
-                                ? t("sshServerModeStandard")
-                                : t("sshServerModePangolin")}
-                        </Badge>
-                    ) : (
+                {serverModeDisplay === "badge" ? (
+                    <InfoSections size="sm">
+                        <InfoSection>
+                            <InfoSectionTitle>
+                                {t("sshServerMode")}
+                            </InfoSectionTitle>
+                            <InfoSectionContent>
+                                {sshServerMode === "standard"
+                                    ? t("sshServerModeStandard")
+                                    : t("sshServerModePangolin")}
+                            </InfoSectionContent>
+                        </InfoSection>
+                    </InfoSections>
+                ) : (
+                    <div className="space-y-2">
+                        <SshSettingLabel
+                            label={t("sshServerMode")}
+                            anchor="mode"
+                        />
                         <StrategySelect<"standard" | "native">
                             idPrefix={`${idPrefix}-mode`}
                             value={sshServerMode}
@@ -124,15 +167,16 @@ export function SshServerSettingsFields({
                             onChange={(value) => onServerModeChange?.(value)}
                             cols={2}
                         />
-                    )}
-                </div>
+                    </div>
+                )}
             </SettingsFormCell>
 
             <SettingsFormCell span="full">
                 <div className="space-y-2">
-                    <p className="font-semibold text-sm">
-                        {t("sshAuthenticationMethod")}
-                    </p>
+                    <SshSettingLabel
+                        label={t("sshAuthenticationMethod")}
+                        anchor="authentication-method"
+                    />
                     <StrategySelect<"passthrough" | "push">
                         idPrefix={`${idPrefix}-auth`}
                         value={pamMode}
@@ -146,9 +190,10 @@ export function SshServerSettingsFields({
             {showDaemonLocation && (
                 <SettingsFormCell span="full">
                     <div className="space-y-2">
-                        <p className="font-semibold text-sm">
-                            {t("sshAuthDaemonLocation")}
-                        </p>
+                        <SshSettingLabel
+                            label={t("sshAuthDaemonLocation")}
+                            anchor="auth-daemon-location"
+                        />
                         <StrategySelect<"site" | "remote">
                             idPrefix={`${idPrefix}-daemon`}
                             value={standardDaemonLocation}
@@ -157,16 +202,7 @@ export function SshServerSettingsFields({
                             cols={2}
                         />
                         <p className="text-sm text-muted-foreground">
-                            {t("sshDaemonDisclaimer")}{" "}
-                            <a
-                                href="https://docs.pangolin.net/manage/ssh"
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                className="text-primary hover:underline inline-flex items-center gap-1"
-                            >
-                                {t("learnMore")}
-                                <ExternalLink className="size-3.5 shrink-0" />
-                            </a>
+                            {t("sshDaemonDisclaimer")}
                         </p>
                     </div>
                 </SettingsFormCell>
@@ -175,9 +211,12 @@ export function SshServerSettingsFields({
             {showDaemonPort && (
                 <SettingsFormCell span="half">
                     <div className="grid gap-2">
-                        <Label htmlFor={`${idPrefix}-daemon-port`}>
-                            {t("sshDaemonPort")}
-                        </Label>
+                        <div className="flex items-center gap-2">
+                            <Label htmlFor={`${idPrefix}-daemon-port`}>
+                                {t("sshDaemonPort")}
+                            </Label>
+                            <SshDocsLink anchor="daemon-port" />
+                        </div>
                         <Input
                             id={`${idPrefix}-daemon-port`}
                             type="number"

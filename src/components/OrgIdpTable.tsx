@@ -1,6 +1,6 @@
 "use client";
 
-import ConfirmDeleteDialog from "@app/components/ConfirmDeleteDialog";
+import ActionMenuItems from "@app/components/ActionMenuItems";
 import CreateIdpCredenza from "@app/components/idp/CreateIdpCredenza";
 import {
     Credenza,
@@ -30,10 +30,10 @@ import { ExtendedColumnDef } from "@app/components/ui/data-table";
 import {
     DropdownMenu,
     DropdownMenuContent,
-    DropdownMenuItem,
     DropdownMenuTrigger
 } from "@app/components/ui/dropdown-menu";
 import { useEnvContext } from "@app/hooks/useEnvContext";
+import { useOrgIdpActions } from "@app/hooks/useOrgIdpActions";
 import { usePaidStatus } from "@app/hooks/usePaidStatus";
 import { toast } from "@app/hooks/useToast";
 import { useUserContext } from "@app/hooks/useUserContext";
@@ -124,26 +124,12 @@ function IdpImportRowIcon({
     return <IdpTypeIcon type={type} variant={variant} size={20} />;
 }
 
-function isUserMemberOfIdp(
-    userIdpId: number | null | undefined,
-    idpId: number
-) {
-    return userIdpId != null && userIdpId === idpId;
-}
-
 type Props = {
     idps: IdpRow[];
     orgId: string;
 };
 
 export default function IdpTable({ idps, orgId }: Props) {
-    const [isDeleteModalOpen, setIsDeleteModalOpen] = useState(false);
-    const [selectedIdp, setSelectedIdp] = useState<IdpRow | null>(null);
-    const [isUnassociateModalOpen, setIsUnassociateModalOpen] = useState(false);
-    const [selectedUnassociateIdp, setSelectedUnassociateIdp] =
-        useState<IdpRow | null>(null);
-    // Set when delete is clicked on an IdP other orgs still use.
-    const [sharedDeleteIdp, setSharedDeleteIdp] = useState<IdpRow | null>(null);
     const [importDialogOpen, setImportDialogOpen] = useState(false);
     // `?create=1` (the old create page and the command palette) opens the dialog
     const [createOpen, setCreateOpen] = useState(
@@ -159,6 +145,10 @@ export default function IdpTable({ idps, orgId }: Props) {
     const { isPaidUser } = usePaidStatus();
     const router = useRouter();
     const t = useTranslations();
+
+    const { getActions, dialogs: idpActionDialogs } = useOrgIdpActions({
+        onRemoved: () => router.refresh()
+    });
 
     const canImportOrgOidcIdp = isPaidUser(tierMatrix.orgOidc);
     const addIdpDisabled = isIdpGlobalModeBannerVisible(envContext.env);
@@ -198,24 +188,6 @@ export default function IdpTable({ idps, orgId }: Props) {
         });
     }, [importableGrouped, debouncedImportSearch]);
 
-    const deleteIdp = async (idpId: number) => {
-        try {
-            await api.delete(`/org/${orgId}/idp/${idpId}`);
-            toast({
-                title: t("success"),
-                description: t("idpDeletedDescription")
-            });
-            setIsDeleteModalOpen(false);
-            router.refresh();
-        } catch (e) {
-            toast({
-                title: t("error"),
-                description: formatAxiosError(e),
-                variant: "destructive"
-            });
-        }
-    };
-
     const importIdp = async (row: AdminIdpRow) => {
         setImportSubmitting(true);
         try {
@@ -238,24 +210,6 @@ export default function IdpTable({ idps, orgId }: Props) {
             });
         } finally {
             setImportSubmitting(false);
-        }
-    };
-
-    const unassociateIdp = async (idpId: number) => {
-        try {
-            await api.delete(`/org/${orgId}/idp/${idpId}/association`);
-            toast({
-                title: t("success"),
-                description: t("idpUnassociatedDescription")
-            });
-            setIsUnassociateModalOpen(false);
-            router.refresh();
-        } catch (e) {
-            toast({
-                title: t("error"),
-                description: formatAxiosError(e),
-                variant: "destructive"
-            });
         }
     };
 
@@ -317,38 +271,18 @@ export default function IdpTable({ idps, orgId }: Props) {
                                 </Button>
                             </DropdownMenuTrigger>
                             <DropdownMenuContent align="end">
-                                <Link
-                                    className="block w-full"
-                                    href={`/${orgId}/settings/idp/${siteRow.idpId}/general`}
-                                >
-                                    <DropdownMenuItem>
-                                        {t("viewSettings")}
-                                    </DropdownMenuItem>
-                                </Link>
-                                {(siteRow.orgCount ?? 1) > 1 && (
-                                    <DropdownMenuItem
-                                        onClick={() => {
-                                            setSelectedUnassociateIdp(siteRow);
-                                            setIsUnassociateModalOpen(true);
-                                        }}
-                                    >
-                                        {t("idpUnassociateMenu")}
-                                    </DropdownMenuItem>
-                                )}
-                                <DropdownMenuItem
-                                    onClick={() => {
-                                        if ((siteRow.orgCount ?? 1) > 1) {
-                                            setSharedDeleteIdp(siteRow);
-                                            return;
-                                        }
-                                        setSelectedIdp(siteRow);
-                                        setIsDeleteModalOpen(true);
-                                    }}
-                                >
-                                    <span className="text-red-500">
-                                        {t("idpDeleteAllOrgsMenu")}
-                                    </span>
-                                </DropdownMenuItem>
+                                <ActionMenuItems
+                                    actions={getActions(
+                                        {
+                                            idpId: siteRow.idpId,
+                                            name: siteRow.name,
+                                            orgId,
+                                            sharedWithOrgs:
+                                                siteRow.sharedWithOrgs ?? []
+                                        },
+                                        { includeViewSettings: true }
+                                    )}
+                                />
                             </DropdownMenuContent>
                         </DropdownMenu>
                         <Link
@@ -367,108 +301,7 @@ export default function IdpTable({ idps, orgId }: Props) {
 
     return (
         <>
-            {selectedIdp && (
-                <ConfirmDeleteDialog
-                    open={isDeleteModalOpen}
-                    setOpen={(val) => {
-                        setIsDeleteModalOpen(val);
-                        setSelectedIdp(null);
-                    }}
-                    dialog={
-                        <div className="space-y-2">
-                            <p>{t("idpDeleteGlobalQuestion")}</p>
-                            <p>{t("idpDeleteGlobalDescription")}</p>
-                        </div>
-                    }
-                    buttonText={
-                        isUserMemberOfIdp(user.idpId, selectedIdp.idpId)
-                            ? t("idpConfirmDeleteAndRemoveMeFromOrg")
-                            : t("idpConfirmDelete")
-                    }
-                    onConfirm={async () => deleteIdp(selectedIdp.idpId)}
-                    string={
-                        isUserMemberOfIdp(user.idpId, selectedIdp.idpId)
-                            ? t("idpConfirmDeleteAndRemoveMeFromOrg")
-                            : selectedIdp.name
-                    }
-                    title={t("idpDelete")}
-                />
-            )}
-            {selectedUnassociateIdp && (
-                <ConfirmDeleteDialog
-                    open={isUnassociateModalOpen}
-                    setOpen={(val) => {
-                        setIsUnassociateModalOpen(val);
-                        setSelectedUnassociateIdp(null);
-                    }}
-                    dialog={
-                        <div className="space-y-2">
-                            <p>{t("idpUnassociateQuestion")}</p>
-                            <p>{t("idpUnassociateDescription")}</p>
-                        </div>
-                    }
-                    buttonText={
-                        isUserMemberOfIdp(
-                            user.idpId,
-                            selectedUnassociateIdp.idpId
-                        )
-                            ? t("idpUnassociateAndRemoveMeFromOrg")
-                            : t("idpUnassociateConfirm")
-                    }
-                    onConfirm={async () =>
-                        unassociateIdp(selectedUnassociateIdp.idpId)
-                    }
-                    string={
-                        isUserMemberOfIdp(
-                            user.idpId,
-                            selectedUnassociateIdp.idpId
-                        )
-                            ? t("idpUnassociateAndRemoveMeFromOrg")
-                            : selectedUnassociateIdp.name
-                    }
-                    title={t("idpUnassociateTitle")}
-                    warningText={t("idpUnassociateWarning")}
-                />
-            )}
-
-            <Credenza
-                open={sharedDeleteIdp !== null}
-                onOpenChange={(open) => {
-                    if (!open) {
-                        setSharedDeleteIdp(null);
-                    }
-                }}
-            >
-                <CredenzaContent>
-                    <CredenzaHeader>
-                        <CredenzaTitle>
-                            {t("idpDeleteSharedTitle")}
-                        </CredenzaTitle>
-                    </CredenzaHeader>
-                    <CredenzaBody className="space-y-3">
-                        <p>
-                            {t("idpDeleteSharedDescription", {
-                                name: sharedDeleteIdp?.name ?? "",
-                                count: (sharedDeleteIdp?.orgCount ?? 1) - 1
-                            })}
-                        </p>
-                        <ul className="list-disc space-y-1 pl-5">
-                            {(sharedDeleteIdp?.sharedWithOrgs ?? []).map(
-                                (o) => (
-                                    <li key={o.orgId} className="break-all">
-                                        {o.orgName}
-                                    </li>
-                                )
-                            )}
-                        </ul>
-                    </CredenzaBody>
-                    <CredenzaFooter>
-                        <CredenzaClose asChild>
-                            <Button variant="outline">{t("close")}</Button>
-                        </CredenzaClose>
-                    </CredenzaFooter>
-                </CredenzaContent>
-            </Credenza>
+            {idpActionDialogs}
 
             <Credenza
                 open={importDialogOpen}

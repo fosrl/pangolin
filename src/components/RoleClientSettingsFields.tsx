@@ -1,28 +1,11 @@
 "use client";
 
-import {
-    Credenza,
-    CredenzaBody,
-    CredenzaClose,
-    CredenzaContent,
-    CredenzaDescription,
-    CredenzaFooter,
-    CredenzaHeader,
-    CredenzaTitle
-} from "@app/components/Credenza";
-import {
-    InfoSection,
-    InfoSectionContent,
-    InfoSectionTitle,
-    InfoSections
-} from "@app/components/InfoSection";
 import { OptionSelect } from "@app/components/OptionSelect";
 import { PaidFeaturesAlert } from "@app/components/PaidFeaturesAlert";
 import {
-    SettingsSubsectionDescription,
-    SettingsSubsectionHeader,
-    SettingsSubsectionTitle
-} from "@app/components/Settings";
+    SettingsGroupCredenza,
+    SettingsSummaryGroup
+} from "@app/components/SettingsSummaryGroup";
 import { SwitchInput } from "@app/components/SwitchInput";
 import { Button } from "@app/components/ui/button";
 import {
@@ -45,16 +28,14 @@ import {
 } from "@app/components/ui/select";
 import { Textarea } from "@app/components/ui/textarea";
 import { createApiClient } from "@app/lib/api";
-import { cn } from "@app/lib/cn";
 import { orgQueries } from "@app/lib/queries";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { tierMatrix } from "@server/lib/billing/tierMatrix";
 import type { RoleClientSettingsValues } from "@server/routers/role/types";
 import type { ListAllSiteResourcesByOrgResponse } from "@server/routers/siteResource";
 import { useQuery } from "@tanstack/react-query";
-import { ExternalLink } from "lucide-react";
 import { useTranslations } from "next-intl";
-import { useState, type FormEvent, type ReactNode } from "react";
+import { useState, type FormEvent } from "react";
 import {
     useForm,
     useWatch,
@@ -211,7 +192,7 @@ export function RoleClientSettingsFields({
             />
 
             <div className="flex flex-col gap-6">
-                <SettingsCard
+                <SettingsSummaryGroup
                     title={t("clientSettingsSectionDns")}
                     description={t("clientSettingsSectionDnsDescription")}
                     disabled={cardsDisabled}
@@ -244,7 +225,7 @@ export function RoleClientSettingsFields({
                     ]}
                 />
 
-                <SettingsCard
+                <SettingsSummaryGroup
                     title={t("clientSettingsSectionExitNode")}
                     description={t("clientSettingsSectionExitNodeDescription")}
                     disabled={cardsDisabled}
@@ -271,7 +252,7 @@ export function RoleClientSettingsFields({
                     ]}
                 />
 
-                <SettingsCard
+                <SettingsSummaryGroup
                     title={t("clientSettingsSectionAdvanced")}
                     description={t("clientSettingsSectionAdvancedDescription")}
                     disabled={cardsDisabled}
@@ -315,51 +296,6 @@ export function RoleClientSettingsFields({
     );
 }
 
-function SettingsCard({
-    title,
-    description,
-    rows,
-    disabled,
-    onEdit
-}: {
-    title: string;
-    description: string;
-    rows: { label: string; value: string }[];
-    disabled: boolean;
-    onEdit: () => void;
-}) {
-    const t = useTranslations();
-    return (
-        <div className={cn("flex flex-col gap-2", disabled && "opacity-60")}>
-            <SettingsSubsectionHeader>
-                <SettingsSubsectionTitle>{title}</SettingsSubsectionTitle>
-                <SettingsSubsectionDescription>
-                    {description}
-                </SettingsSubsectionDescription>
-            </SettingsSubsectionHeader>
-            <InfoSections cols={3} size="sm">
-                {rows.map((row) => (
-                    <InfoSection key={row.label}>
-                        <InfoSectionTitle>{row.label}</InfoSectionTitle>
-                        <InfoSectionContent>{row.value}</InfoSectionContent>
-                    </InfoSection>
-                ))}
-            </InfoSections>
-            <div className="pt-2">
-                <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    disabled={disabled}
-                    onClick={onEdit}
-                >
-                    {t("edit")}
-                </Button>
-            </div>
-        </div>
-    );
-}
-
 type SectionCredenzaProps = {
     value: RoleClientSettingsValues;
     onApply: (changes: Partial<RoleClientSettingsValues>) => void;
@@ -378,51 +314,11 @@ function isolatedSubmit<T extends FieldValues>(
     };
 }
 
-function SectionCredenza({
-    formId,
-    title,
-    description,
-    onClose,
-    children
-}: {
-    formId: string;
-    title: string;
-    description: string;
-    onClose: () => void;
-    children: ReactNode;
-}) {
-    const t = useTranslations();
+function SectionCredenza(
+    props: Omit<Parameters<typeof SettingsGroupCredenza>[0], "docsUrl">
+) {
     return (
-        <Credenza open onOpenChange={(open) => !open && onClose()}>
-            <CredenzaContent>
-                <CredenzaHeader>
-                    <CredenzaTitle>{title}</CredenzaTitle>
-                    <CredenzaDescription>
-                        {description}{" "}
-                        <a
-                            href={CLIENT_SETTINGS_DOCS_URL}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="text-primary hover:underline inline-flex items-center gap-1"
-                        >
-                            {t("learnMore")}
-                            <ExternalLink className="size-3.5 shrink-0" />
-                        </a>
-                    </CredenzaDescription>
-                </CredenzaHeader>
-                <CredenzaBody>{children}</CredenzaBody>
-                <CredenzaFooter>
-                    <CredenzaClose asChild>
-                        <Button type="button" variant="outline">
-                            {t("cancel")}
-                        </Button>
-                    </CredenzaClose>
-                    <Button type="submit" form={formId}>
-                        {t("done")}
-                    </Button>
-                </CredenzaFooter>
-            </CredenzaContent>
-        </Credenza>
+        <SettingsGroupCredenza {...props} docsUrl={CLIENT_SETTINGS_DOCS_URL} />
     );
 }
 

@@ -50,7 +50,7 @@ async function query(orgId: string) {
         )
         .limit(1);
 
-    if (!res) {
+    if (!res || !res.enabled) {
         return null;
     }
 

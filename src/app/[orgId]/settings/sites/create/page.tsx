@@ -700,7 +700,7 @@ export default function Page() {
                                         </SettingsSectionDescription>
                                     </SettingsSectionHeader>
                                     <SettingsSectionBody>
-                                        <InfoSections cols={3}>
+                                        <InfoSections cols={3} size="sm">
                                             <InfoSection>
                                                 <InfoSectionTitle>
                                                     {t("newtEndpoint")}

@@ -13,6 +13,7 @@ to the detailed docs so you don't have to search for where things live.
 | Public vs private resources, tables, routes, blueprint sync | `docs/resources.md` |
 | Enterprise code: `server/private`, `#private`, `#dynamic`, stubs, private config | `docs/enterprise-private-code.md` |
 | DB schema (SQLite + Postgres parity), migrations, encrypting secrets | `docs/database.md` |
+| Storing a new encrypted value: add it to `rotate-server-secret` | `docs/server-secret-rotation.md` |
 | Dashboard UI conventions (Credenza, banners, tabs, pages vs modals, i18n) | `docs/ui-conventions.md` |
 | Building a CRUD endpoint | `docs/crud-endpoints.md` |
 | Changing memberships, roles, user profiles or clients: which rebuilds and pushes to call, user usage | `docs/client-device-sync.md` |
@@ -36,6 +37,7 @@ to the detailed docs so you don't have to search for where things live.
 - Use only portable column types. No Postgres-only features: no `timestamp`/`date` columns, no `json`/`jsonb`, no enums, no arrays. Store times as epoch numbers (`bigint({mode:"number"})` in pg, `integer` in sqlite) or ISO strings (`varchar`/`text`). Store JSON as `text`.
 - **Never write migrations** (`server/setup/scripts*/`, `migrations*.ts`, SQL). They're generated for each release with drizzle. Instead, write migration notes in `server/setup/migrationNotes/<next-untagged-version>.md`, or update that file if it already exists. The notes cover what drizzle can't do: copying values, generating values for existing rows, renames, backfills, encryption, config changes. See `docs/database.md` § Migration notes.
 - **Encrypt sensitive values** (secrets, API keys, client secrets, passwords that must be recovered) with `encrypt`/`decrypt` from `@server/lib/crypto`, keyed with `config.getRawConfig().server.secret!`. Values that only need verifying get hashed instead.
+- **Every new encrypted column must be re-encrypted by `cli/commands/rotateServerSecret.ts`.** Add it in the same change, or a secret rotation leaves it unreadable. See `docs/server-secret-rotation.md`.
 
 ### Enterprise / private code
 - Everything in `server/private/` ships only in the enterprise and SaaS builds. Every file there needs the Fossorial Commercial License header (see `license_header_checker.py`).

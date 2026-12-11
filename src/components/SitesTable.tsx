@@ -1,6 +1,6 @@
 "use client";
 
-import ConfirmDeleteDialog from "@app/components/ConfirmDeleteDialog";
+import ActionMenuItems from "@app/components/ActionMenuItems";
 import { UptimeMiniBar } from "@app/components/UptimeMiniBar";
 
 import {
@@ -12,21 +12,18 @@ import {
     CredenzaHeader,
     CredenzaTitle
 } from "@app/components/Credenza";
-import SiteResourcesOverview from "@app/components/SiteResourcesOverview";
+import SiteResourcesTable from "@app/components/SiteResourcesTable";
 import { Badge } from "@app/components/ui/badge";
 import { Button } from "@app/components/ui/button";
 import {
     DropdownMenu,
     DropdownMenuContent,
-    DropdownMenuItem,
-    DropdownMenuSeparator,
     DropdownMenuTrigger
 } from "@app/components/ui/dropdown-menu";
 import { InfoPopup } from "@app/components/ui/info-popup";
-import { useEnvContext } from "@app/hooks/useEnvContext";
+import { useSiteActions } from "@app/hooks/useSiteActions";
 import { useNavigationContext } from "@app/hooks/useNavigationContext";
 import { toast } from "@app/hooks/useToast";
-import { createApiClient, formatAxiosError } from "@app/lib/api";
 import { getNextSortOrder, getSortDirection } from "@app/lib/sortColumn";
 import { build } from "@server/build";
 import { type PaginationState } from "@tanstack/react-table";
@@ -106,10 +103,6 @@ export default function SitesTable({
         searchParams
     } = useNavigationContext();
 
-    const [isDeleteModalOpen, setIsDeleteModalOpen] = useState(false);
-    const [deleteWithResources, setDeleteWithResources] = useState(false);
-    const [selectedSite, setSelectedSite] = useState<SiteRow | null>(null);
-    const [restartingSite, setRestartingSite] = useState<SiteRow | null>(null);
     const [resourcesDialogSite, setResourcesDialogSite] =
         useState<SiteRow | null>(null);
     const [isRefreshing, startTransition] = useTransition();
@@ -126,8 +119,11 @@ export default function SitesTable({
         enabled: siteIds.length > 0
     });
 
-    const api = createApiClient(useEnvContext());
     const t = useTranslations();
+
+    const { getActions, dialogs: siteActionDialogs } = useSiteActions({
+        onDeleted: () => router.refresh()
+    });
 
     const { data: latestVersions } = useQuery(
         productUpdatesQueries.latestVersion(true)
@@ -165,48 +161,6 @@ export default function SitesTable({
                     variant: "destructive"
                 });
             }
-        });
-    }
-
-    async function restartSite(siteId: number) {
-        try {
-            await api.post(`/site/${siteId}/restart`);
-            toast({
-                title: t("siteRestarted"),
-                description: t("siteRestartedDescription")
-            });
-        } catch (e) {
-            toast({
-                variant: "destructive",
-                title: t("siteErrorRestart"),
-                description: formatAxiosError(
-                    e,
-                    t("siteErrorRestartDescription")
-                )
-            });
-        } finally {
-            setRestartingSite(null);
-        }
-    }
-
-    function deleteSite(siteId: number, withResources: boolean) {
-        startTransition(async () => {
-            await api
-                .delete(`/site/${siteId}`, {
-                    params: { deleteResources: withResources }
-                })
-                .catch((e) => {
-                    console.error(t("siteErrorDelete"), e);
-                    toast({
-                        variant: "destructive",
-                        title: t("siteErrorDelete"),
-                        description: formatAxiosError(e, t("siteErrorDelete"))
-                    });
-                })
-                .then(() => {
-                    router.refresh();
-                    setIsDeleteModalOpen(false);
-                });
         });
     }
 
@@ -578,71 +532,11 @@ export default function SitesTable({
                                     </Button>
                                 </DropdownMenuTrigger>
                                 <DropdownMenuContent align="end">
-                                    <Link
-                                        className="block w-full"
-                                        href={`/${siteRow.orgId}/settings/sites/${siteRow.nice}`}
-                                    >
-                                        <DropdownMenuItem>
-                                            {t("viewSettings")}
-                                        </DropdownMenuItem>
-                                    </Link>
-                                    <Link
-                                        className="block w-full"
-                                        href={`/${siteRow.orgId}/settings/resources/public?siteId=${siteRow.id}`}
-                                    >
-                                        <DropdownMenuItem>
-                                            {t("sitesTableViewPublicResources")}
-                                        </DropdownMenuItem>
-                                    </Link>
-                                    <Link
-                                        className="block w-full"
-                                        href={`/${siteRow.orgId}/settings/resources/private?siteId=${siteRow.id}`}
-                                    >
-                                        <DropdownMenuItem>
-                                            {t(
-                                                "sitesTableViewPrivateResources"
-                                            )}
-                                        </DropdownMenuItem>
-                                    </Link>
-                                    <DropdownMenuSeparator />
-                                    {siteRow.type === "newt" && (
-                                        <>
-                                            <DropdownMenuItem
-                                                onClick={() =>
-                                                    setRestartingSite(siteRow)
-                                                }
-                                            >
-                                                {t("siteRestartButton")}
-                                            </DropdownMenuItem>
-                                            <DropdownMenuSeparator />
-                                        </>
-                                    )}
-                                    <DropdownMenuItem
-                                        onClick={() => {
-                                            setSelectedSite(siteRow);
-                                            setDeleteWithResources(false);
-                                            setIsDeleteModalOpen(true);
-                                        }}
-                                    >
-                                        <span className="text-red-500">
-                                            {t("sitesTableDeleteSite")}
-                                        </span>
-                                    </DropdownMenuItem>
-                                    {siteRow.resourceCount <= 250 && (
-                                        <DropdownMenuItem
-                                            onClick={() => {
-                                                setSelectedSite(siteRow);
-                                                setDeleteWithResources(true);
-                                                setIsDeleteModalOpen(true);
-                                            }}
-                                        >
-                                            <span className="text-red-500">
-                                                {t(
-                                                    "sitesTableDeleteSiteAndResources"
-                                                )}
-                                            </span>
-                                        </DropdownMenuItem>
-                                    )}
+                                    <ActionMenuItems
+                                        actions={getActions(siteRow, {
+                                            includeViewSettings: true
+                                        })}
+                                    />
                                 </DropdownMenuContent>
                             </DropdownMenu>
                             <Link
@@ -710,13 +604,9 @@ export default function SitesTable({
                     </CredenzaHeader>
                     <CredenzaBody>
                         {resourcesDialogSite != null && (
-                            <SiteResourcesOverview
+                            <SiteResourcesTable
                                 orgIdOverride={orgId}
                                 siteId={resourcesDialogSite.id}
-                                initialPublicData={null}
-                                initialPrivateData={null}
-                                initialPublicForbidden={false}
-                                initialPrivateForbidden={false}
                             />
                         )}
                     </CredenzaBody>
@@ -732,68 +622,7 @@ export default function SitesTable({
                 </CredenzaContent>
             </Credenza>
 
-            {restartingSite && (
-                <ConfirmDeleteDialog
-                    open={Boolean(restartingSite)}
-                    setOpen={(val) => {
-                        if (!val) setRestartingSite(null);
-                    }}
-                    dialog={
-                        <p>
-                            {t.rich("siteRestartDialogMessage", {
-                                name: restartingSite.name,
-                                b: (chunks) => <b>{chunks}</b>
-                            })}
-                        </p>
-                    }
-                    buttonText={t("siteRestartButton")}
-                    onConfirm={() => restartSite(restartingSite.id)}
-                    string={restartingSite.name}
-                    warningText={t("siteRestartWarning")}
-                    title={t("siteRestartTitle")}
-                />
-            )}
-
-            {selectedSite && (
-                <ConfirmDeleteDialog
-                    open={isDeleteModalOpen}
-                    setOpen={(val) => {
-                        setIsDeleteModalOpen(val);
-                        setSelectedSite(null);
-                        setDeleteWithResources(false);
-                    }}
-                    dialog={
-                        <div className="space-y-2">
-                            <p>
-                                {deleteWithResources
-                                    ? t("siteQuestionRemoveAndResources")
-                                    : t("siteQuestionRemove")}
-                            </p>
-                            <p>
-                                {deleteWithResources
-                                    ? t("siteMessageRemoveAndResources")
-                                    : t("siteMessageRemove")}
-                            </p>
-                        </div>
-                    }
-                    buttonText={
-                        deleteWithResources
-                            ? t("siteConfirmDeleteAndResources")
-                            : t("siteConfirmDelete")
-                    }
-                    onConfirm={async () =>
-                        startTransition(() =>
-                            deleteSite(selectedSite!.id, deleteWithResources)
-                        )
-                    }
-                    string={selectedSite.name}
-                    title={
-                        deleteWithResources
-                            ? t("siteDeleteAndResources")
-                            : t("siteDelete")
-                    }
-                />
-            )}
+            {siteActionDialogs}
 
             <ControlledDataTable
                 columns={columns}
