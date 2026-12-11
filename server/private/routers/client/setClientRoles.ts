@@ -27,6 +27,7 @@ import {
     isOrgRebuildRateLimited
 } from "@server/lib/rebuildClientAssociations";
 import { pushBlocklistForClient } from "@server/lib/dnsBlocklist";
+import { callerIsOrgAdmin } from "@server/lib/callerIsOrgAdmin";
 
 const setClientRolesParamsSchema = z.strictObject({
     clientId: z.coerce.number().int().positive()
@@ -131,7 +132,7 @@ export async function setClientRoles(
 
         if (uniqueRoleIds.length > 0) {
             const orgRoles = await db
-                .select({ roleId: roles.roleId })
+                .select({ roleId: roles.roleId, isAdmin: roles.isAdmin })
                 .from(roles)
                 .where(
                     and(
@@ -145,6 +146,30 @@ export async function setClientRoles(
                     createHttpError(
                         HttpCode.BAD_REQUEST,
                         "One or more role IDs are invalid for this organization"
+                    )
+                );
+            }
+
+            // Adding an administrator role the client does not already have
+            // needs an administrator
+            const currentRoles = await db
+                .select({ roleId: clientOrgRoles.roleId })
+                .from(clientOrgRoles)
+                .where(
+                    and(
+                        eq(clientOrgRoles.clientId, clientId),
+                        eq(clientOrgRoles.orgId, orgId)
+                    )
+                );
+            const currentRoleIds = currentRoles.map((r) => r.roleId);
+            const addsAdminRole = orgRoles.some(
+                (r) => r.isAdmin === true && !currentRoleIds.includes(r.roleId)
+            );
+            if (addsAdminRole && !(await callerIsOrgAdmin(req, orgId))) {
+                return next(
+                    createHttpError(
+                        HttpCode.FORBIDDEN,
+                        "Only an administrator can assign an administrator role"
                     )
                 );
             }
