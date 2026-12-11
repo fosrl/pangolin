@@ -1,10 +1,11 @@
 import { Request, Response, NextFunction } from "express";
 import { db } from "@server/db";
 import { userOrgs } from "@server/db";
-import { and, eq, or } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import createHttpError from "http-errors";
 import HttpCode from "@server/types/HttpCode";
 import { checkOrgAccessPolicy } from "#dynamic/lib/checkOrgAccessPolicy";
+import { ownUserOrg } from "@server/lib/requestAuthState";
 
 export async function verifyUserAccess(
     req: Request,
@@ -24,22 +25,31 @@ export async function verifyUserAccess(
         return next(createHttpError(HttpCode.BAD_REQUEST, "Invalid user ID"));
     }
 
-    try {
-        if (!req.userOrg) {
-            const res = await db
-                .select()
-                .from(userOrgs)
-                .where(
-                    and(
-                        eq(userOrgs.userId, reqUserId),
-                        eq(userOrgs.orgId, req.userOrgId!)
-                    )
-                )
-                .limit(1);
-            req.userOrg = res[0];
-        }
+    // The caller's own membership, set by verifyOrgAccess or verifyRoleAccess
+    // earlier in the chain. The target user must belong to that same org.
+    const callerOrgId = ownUserOrg(req)?.orgId;
+    if (!callerOrgId) {
+        return next(
+            createHttpError(
+                HttpCode.FORBIDDEN,
+                "User does not have access to this organization"
+            )
+        );
+    }
 
-        if (!req.userOrg) {
+    try {
+        const [targetUserOrg] = await db
+            .select({ userId: userOrgs.userId })
+            .from(userOrgs)
+            .where(
+                and(
+                    eq(userOrgs.userId, reqUserId),
+                    eq(userOrgs.orgId, callerOrgId)
+                )
+            )
+            .limit(1);
+
+        if (!req.userOrg || !targetUserOrg) {
             return next(
                 createHttpError(
                     HttpCode.FORBIDDEN,

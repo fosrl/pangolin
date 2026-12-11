@@ -1,4 +1,4 @@
-import { db, idp, idpOidcConfig, users } from "@server/db";
+import { db, idp, idpOidcConfig, userOrgs, users } from "@server/db";
 import { getLoginClaims } from "@server/lib/idp/loginClaims";
 import {
     previewIdpLogin,
@@ -7,7 +7,7 @@ import {
 import response from "@server/lib/response";
 import logger from "@server/logger";
 import HttpCode from "@server/types/HttpCode";
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { NextFunction, Request, Response } from "express";
 import createHttpError from "http-errors";
 import { z } from "zod";
@@ -60,6 +60,13 @@ export async function getOrgUserLoginClaims(
             .from(users)
             .innerJoin(idp, eq(idp.idpId, users.idpId))
             .innerJoin(idpOidcConfig, eq(idpOidcConfig.idpId, idp.idpId))
+            .innerJoin(
+                userOrgs,
+                and(
+                    eq(userOrgs.userId, users.userId),
+                    eq(userOrgs.orgId, orgId)
+                )
+            )
             .where(eq(users.userId, userId))
             .limit(1);
 
