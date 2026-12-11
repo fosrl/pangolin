@@ -37,7 +37,7 @@ import type { AiBudget } from "@server/db";
 import type { AxiosInstance } from "axios";
 import { Plus, Trash2 } from "lucide-react";
 import { useTranslations } from "next-intl";
-import { useEffect, useMemo, useState } from "react";
+import { type ReactNode, useEffect, useMemo, useState } from "react";
 
 export type BudgetRow = {
     key: string;
@@ -447,7 +447,7 @@ export function BudgetsEditor({
     scope: AiBudgetScope;
     orgId: string;
     title: string;
-    description: string;
+    description: ReactNode;
     hideCardHeader?: boolean;
 }) {
     const { env } = useEnvContext();

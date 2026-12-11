@@ -1,5 +1,7 @@
 "use client";
 
+import LearnMoreLink from "@app/components/LearnMoreLink";
+
 import {
     BudgetRowsFields,
     getBudgetRowsErrors,
@@ -199,7 +201,12 @@ export function RoleApprovalSettings() {
             >
                 <RoleFormSection
                     title={t("accessRoleApprovals")}
-                    description={t("accessRoleApprovalsDescription")}
+                    description={
+                        <>
+                            {t("accessRoleApprovalsDescription")}{" "}
+                            <LearnMoreLink href="/manage/access-control/approvals" />
+                        </>
+                    }
                     footer={<SaveButton formId={formId} loading={loading} />}
                 >
                     <RoleApprovalFields />
@@ -238,7 +245,12 @@ export function RoleSshSettings() {
             >
                 <RoleFormSection
                     title={t("sshAccess")}
-                    description={t("accessRoleSshAccessDescription")}
+                    description={
+                        <>
+                            {t("accessRoleSshAccessDescription")}{" "}
+                            <LearnMoreLink href="/manage/ssh#configuring-role-permissions" />
+                        </>
+                    }
                     footer={<SaveButton formId={formId} loading={loading} />}
                 >
                     <RoleSshFields />
@@ -464,7 +476,7 @@ export function RoleDnsBlockingSettings({
     return (
         <RoleFormSection
             title={t("accessRoleDnsBlocking")}
-            description={<RoleDnsBlockingDescription orgId={role.orgId} />}
+            description={<RoleDnsBlockingDescription />}
             footer={
                 <SaveButton
                     loading={loading}

@@ -1,5 +1,7 @@
 "use client";
 
+import LearnMoreLink from "@app/components/LearnMoreLink";
+
 import {
     Credenza,
     CredenzaBody,
@@ -23,7 +25,6 @@ import {
 } from "@app/components/Settings";
 import { Button } from "@app/components/ui/button";
 import { cn } from "@app/lib/cn";
-import { ExternalLink } from "lucide-react";
 import { useTranslations } from "next-intl";
 import type { ReactNode } from "react";
 
@@ -108,15 +109,7 @@ export function SettingsGroupCredenza({
                         {docsUrl && (
                             <>
                                 {" "}
-                                <a
-                                    href={docsUrl}
-                                    target="_blank"
-                                    rel="noopener noreferrer"
-                                    className="text-primary hover:underline inline-flex items-center gap-1"
-                                >
-                                    {t("learnMore")}
-                                    <ExternalLink className="size-3.5 shrink-0" />
-                                </a>
+                                <LearnMoreLink href={docsUrl} />
                             </>
                         )}
                     </CredenzaDescription>

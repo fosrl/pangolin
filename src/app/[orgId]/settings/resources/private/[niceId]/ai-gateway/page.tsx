@@ -1,5 +1,7 @@
 "use client";
 
+import LearnMoreLink from "@app/components/LearnMoreLink";
+
 import {
     SettingsContainer,
     SettingsFormCell,
@@ -226,7 +228,8 @@ export default function PrivateResourceInferencePage() {
                         {t("aiResourceProviders")}
                     </SettingsSectionTitle>
                     <SettingsSectionDescription>
-                        {t("aiResourceProvidersDescription")}
+                        {t("aiResourceProvidersDescription")}{" "}
+                        <LearnMoreLink href="/manage/resources/private/ai-gateway" />
                     </SettingsSectionDescription>
                 </SettingsSectionHeader>
 
@@ -327,8 +330,7 @@ export default function PrivateResourceInferencePage() {
                                                                     "httpConfigDomainId",
                                                                     "",
                                                                     {
-                                                                        shouldValidate:
-                                                                            true
+                                                                        shouldValidate: true
                                                                     }
                                                                 );
                                                                 form.setValue(
@@ -346,8 +348,7 @@ export default function PrivateResourceInferencePage() {
                                                                 "httpConfigDomainId",
                                                                 res.domainId,
                                                                 {
-                                                                    shouldValidate:
-                                                                        true
+                                                                    shouldValidate: true
                                                                 }
                                                             );
                                                             form.setValue(

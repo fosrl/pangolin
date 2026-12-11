@@ -1,6 +1,11 @@
 "use client";
 
 import HealthCheckCredenza from "@/components/HealthCheckCredenza";
+import LearnMoreLink from "@app/components/LearnMoreLink";
+import {
+    PUBLIC_RESOURCE_TYPE_DOCS,
+    type PublicResourceType
+} from "@app/lib/docsLinks";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
@@ -61,7 +66,7 @@ import {
     useReactTable
 } from "@tanstack/react-table";
 import { AxiosResponse } from "axios";
-import { ExternalLink, Info, Plus } from "lucide-react";
+import { Info, Plus } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { useRouter } from "next/navigation";
 import {
@@ -935,16 +940,7 @@ export const ProxyResourceTargetsForm = forwardRef<
                 new Set(targets.map((t) => t.siteId)).size > 1 && (
                     <p className="text-sm text-muted-foreground mt-3">
                         {t("proxyMultiSiteRoundRobinNodeHelp")}{" "}
-                        <a
-                            href="https://docs.pangolin.net/manage/resources/public/targets#distributing-sites-load-across-servers"
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="text-primary hover:underline inline-flex items-center gap-1"
-                        >
-                            {t("learnMore")}
-                            <ExternalLink className="size-3.5 shrink-0" />
-                        </a>
-                        .
+                        <LearnMoreLink href="/manage/resources/public/targets#distributing-sites-load-across-servers" />
                     </p>
                 )}
             {build === "saas" && isAiProvider && hasRemoteExitNodes && (
@@ -967,6 +963,19 @@ export const ProxyResourceTargetsForm = forwardRef<
                         </SettingsSectionTitle>
                         <SettingsSectionDescription>
                             {t("targetsDescription")}
+                            {resource &&
+                                resource.mode in PUBLIC_RESOURCE_TYPE_DOCS && (
+                                    <>
+                                        {" "}
+                                        <LearnMoreLink
+                                            href={
+                                                PUBLIC_RESOURCE_TYPE_DOCS[
+                                                    resource.mode as PublicResourceType
+                                                ]
+                                            }
+                                        />
+                                    </>
+                                )}
                         </SettingsSectionDescription>
                     </SettingsSectionHeader>
                     <SettingsSectionBody>{targetsTable}</SettingsSectionBody>

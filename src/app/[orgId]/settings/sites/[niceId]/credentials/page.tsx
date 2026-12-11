@@ -202,7 +202,7 @@ export default function CredentialsPage() {
                             </SettingsSectionHeader>
 
                             <SettingsSectionBody>
-                                <InfoSections cols={3}>
+                                <InfoSections cols={3} size="sm">
                                     <InfoSection>
                                         <InfoSectionTitle>
                                             {t("newtEndpoint")}

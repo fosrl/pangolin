@@ -1,6 +1,7 @@
 "use client";
 
 import UptimeAlertSection from "@app/components/UptimeAlertSection";
+import LearnMoreLink from "@app/components/LearnMoreLink";
 
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
@@ -36,7 +37,6 @@ import { createApiClient } from "@app/lib/api";
 import { useEnvContext } from "@app/hooks/useEnvContext";
 import { useState } from "react";
 import { SwitchInput } from "@app/components/SwitchInput";
-import { ExternalLink } from "lucide-react";
 import { useTranslations } from "next-intl";
 import Link from "next/link";
 import { useOrgContext } from "@app/hooks/useOrgContext";
@@ -227,24 +227,10 @@ export default function GeneralPage() {
                                                 </FormControl>
                                                 <FormMessage />
                                                 <FormDescription>
-                                                    {t.rich(
-                                                        "enableDockerSocketDescription",
-                                                        {
-                                                            docsLink: (
-                                                                chunks
-                                                            ) => (
-                                                                <a
-                                                                    href="https://docs.pangolin.net/manage/sites/configure-site#docker-socket-integration"
-                                                                    target="_blank"
-                                                                    rel="noopener noreferrer"
-                                                                    className="text-primary hover:underline inline-flex items-center gap-1"
-                                                                >
-                                                                    {chunks}
-                                                                    <ExternalLink className="size-3.5 shrink-0" />
-                                                                </a>
-                                                            )
-                                                        }
-                                                    )}
+                                                    {t(
+                                                        "siteDockerSocketDescription"
+                                                    )}{" "}
+                                                    <LearnMoreLink href="/manage/sites/configure-site#docker-socket-integration" />
                                                 </FormDescription>
                                             </FormItem>
                                         )}
@@ -319,15 +305,7 @@ export default function GeneralPage() {
                                                             {t(
                                                                 "siteAutoUpdateDescription"
                                                             )}{" "}
-                                                            <a
-                                                                href="https://docs.pangolin.net/manage/sites/auto-update"
-                                                                target="_blank"
-                                                                rel="noopener noreferrer"
-                                                                className="text-primary hover:underline inline-flex items-center gap-1"
-                                                            >
-                                                                {t("learnMore")}
-                                                                <ExternalLink className="size-3.5 shrink-0" />
-                                                            </a>
+                                                            <LearnMoreLink href="/manage/sites/auto-update" />
                                                         </FormDescription>
                                                         <FormDescription>
                                                             {t.rich(
