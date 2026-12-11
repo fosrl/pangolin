@@ -4,6 +4,8 @@ import SettingsSectionTitle from "@app/components/SettingsSectionTitle";
 import PublicResourcesBanner from "@app/components/PublicResourcesBanner";
 import { internal } from "@app/lib/api";
 import { authCookieHeader } from "@app/lib/api/cookies";
+import { RESOURCE_TABLE_IDS } from "@app/lib/tablePageSize";
+import { applyStoredTablePageSize } from "@app/lib/tablePageSize.server";
 import OrgProvider from "@app/providers/OrgProvider";
 import type { GetBatchedCertificateResponse } from "@server/routers/certificates/types";
 import type { GetOrgResponse } from "@server/routers/org";
@@ -40,6 +42,7 @@ export default async function ProxyResourcesPage(
     const t = await getTranslations();
     const searchParams = new URLSearchParams(await props.searchParams);
     searchParams.set("status", "approved");
+    await applyStoredTablePageSize(RESOURCE_TABLE_IDS.PUBLIC, searchParams);
 
     let resources: ListResourcesResponse["resources"] = [];
     let pagination: ListResourcesResponse["pagination"] = {
