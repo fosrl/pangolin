@@ -86,6 +86,9 @@ export const TargetHealthCheckSchema = z.object({
 
 // Schema for individual target within a resource
 export const TargetSchema = z.object({
+    // Stable identity within the resource: a named target keeps its row when
+    // other targets are added, removed or reordered.
+    name: z.string().min(1).max(255).optional(),
     site: z.string().optional(),
     method: z.enum(["http", "https", "h2c"]).optional(),
     hostname: z.string(),
@@ -395,6 +398,18 @@ export const PublicResourceSchema = z
         "ai-providers": z.array(AiProviderAttachmentSchema).optional(),
         "ai-budget": AiBudgetListSchema
     })
+    .refine(
+        (resource) => {
+            const names = resource.targets
+                .map((target) => target?.name)
+                .filter((name) => name !== undefined);
+            return names.length === new Set(names).size;
+        },
+        {
+            path: ["targets"],
+            error: "Target names must be unique within a resource"
+        }
+    )
     .refine(
         (resource) => {
             if (isTargetsOnlyResource(resource)) {
