@@ -584,6 +584,14 @@ async function syncIdpOrg(
         tierMatrix.fullRbac
     );
 
+    // every user failing is a bug in the provider mapping, not bad entries:
+    // fail loudly rather than report a successful sync of nobody
+    if (directory.users.length === 0 && directory.failedUserCount > 0) {
+        throw new Error(
+            `none of the ${directory.failedUserCount} directory user(s) could be read`
+        );
+    }
+
     for (const user of directory.users) {
         const claims = provider.toClaims(user);
 
@@ -721,11 +729,19 @@ async function syncIdpOrg(
             e.membership.operation === "unchanged" &&
             e.membership.reason === "noMatchingUserIdentifier"
     ).length;
+    // a user the provider couldn't read isn't in `directory.users` at all, same problem
+    const { failedUserCount } = directory;
     if (unidentifiedUserCount > 0) {
         logger.warn(
             `Directory sync: IdP ${idpId}, org ${orgId}: ${unidentifiedUserCount} directory user(s) have no identifier at \`${identifierPath}\`, members missing from the directory are not removed this run`
         );
-    } else {
+    }
+    if (failedUserCount > 0) {
+        logger.warn(
+            `Directory sync: IdP ${idpId}, org ${orgId}: ${failedUserCount} directory user(s) couldn't be read, members missing from the directory are not removed this run`
+        );
+    }
+    if (unidentifiedUserCount === 0 && failedUserCount === 0) {
         for (const { user, userOrgs: membership } of existingUserOrgs) {
             if (directoryUserIds.has(user.userId)) continue;
             if (membership.isOwner || !membership.autoManaged) continue;
