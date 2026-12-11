@@ -104,6 +104,17 @@ const redirectToRootMiddlewareName = "redirect-to-root";
 const badgerMiddlewareName = "badger";
 const landingRateLimitMiddlewareName = "landing-ratelimit";
 
+/**
+ * Builds the Traefik config for one exit node.
+ *
+ * Which exit node gets each router, service or certificate (the site and
+ * exit node filters, siteTypes, org links of remote exit nodes, the kinds
+ * emitted on every node, login pages) is copied by the resolvers in
+ * server/lib/traefik/configUpdates.ts, which decide which nodes reload right
+ * after a change. If you change how a node is picked here, change it there
+ * too, in both copies of this file, and in docs/traefik-config-sync.md.
+ * Lines marked "node selection" are where that happens.
+ */
 export async function getTraefikConfig(
     exitNodeId: number,
     siteTypes: string[],
@@ -205,6 +216,8 @@ export async function getTraefikConfig(
             and(
                 eq(targets.enabled, true),
                 eq(resources.enabled, true),
+                // node selection: keep getExitNodeScopeForResources and
+                // scopeFromSiteRows in configUpdates.ts in step
                 or(
                     eq(sites.exitNodeId, exitNodeId),
                     and(
@@ -420,6 +433,8 @@ export async function getTraefikConfig(
                     isNotNull(siteResources.fullDomain),
                     eq(siteResources.mode, "http"), // important so we dont double get the inference siteResources below
                     eq(siteResources.ssl, true),
+                    // node selection: keep getExitNodeScopeForSiteResources
+                    // in configUpdates.ts in step
                     eq(sites.exitNodeId, exitNodeId),
                     inArray(sites.type, siteTypes)
                 )
@@ -430,6 +445,7 @@ export async function getTraefikConfig(
     // (their "backend" is the central AI gateway, not something on a site),
     // so they can't be reached via the joins above - query them separately
     // and include them on every exit node.
+    // node selection: configUpdates.ts signals every node for these
     const inferenceResources = await db
         .selectDistinct({
             resourceId: resources.resourceId,
@@ -470,6 +486,7 @@ export async function getTraefikConfig(
     // domain; the domain join resolves to whichever one applies.
     // Remote exit nodes belong to specific orgs, so only emit the redirects
     // of those orgs - otherwise every other org's redirect hosts leak to them.
+    // node selection: configUpdates.ts signals every node for these
     const isRemoteExitNode = exitNode?.type === "remoteExitNode";
     const redirectRows = await db
         .select({
@@ -575,6 +592,9 @@ export async function getTraefikConfig(
         privateConfig.getRawPrivateConfig().acme?.cert_mode == "pangolin" &&
         (await license.hasTier(["personal", "tier2", "enterprise"]));
 
+    // A router whose certificate isn't valid yet is left out below. Nodes
+    // add it when the certificate is issued: /cert/sync (pops) and the
+    // certificate service signal every node then (docs/traefik-config-sync.md).
     let validCerts: CertificateResult[] = [];
     if (pangolinCertModeEnabled) {
         // create a list of all domains to get certs for
@@ -1334,6 +1354,8 @@ export async function getTraefikConfig(
         privateConfig.getRawPrivateConfig().flags.use_pangolin_dns;
 
     if (generateLoginPageRouters) {
+        // node selection: the login page routes signal
+        // exitNodeScopeOf(loginPage.exitNodeId)
         const exitNodeLoginPages = await db
             .select({
                 loginPageId: loginPage.loginPageId,

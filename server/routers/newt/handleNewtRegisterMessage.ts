@@ -22,6 +22,10 @@ import {
     shouldWarnDuplicateNewt
 } from "./duplicateNewt";
 import { formatEndpoint } from "@server/lib/ip";
+import {
+    exitNodeScopeOf,
+    notifyTraefikConfigChanged
+} from "@server/lib/traefik/configUpdates";
 
 export const handleNewtRegisterMessage: MessageHandler = async (context) => {
     const { message, client, sendToClient } = context;
@@ -196,6 +200,14 @@ export const handleNewtRegisterMessage: MessageHandler = async (context) => {
             // only release once the subnet is persisted so no other node can pick it
             await releaseSubnetLock();
         }
+
+        // The site's resources are now routed by the new exit node instead
+        // of the old one. If it had none, they were unrouted and every node
+        // already holds their certificates.
+        notifyTraefikConfigChanged(
+            exitNodeScopeOf(oldSite.exitNodeId, exitNodeId),
+            `site ${siteId} moved to exit node ${exitNodeId}`
+        );
     } else {
         await db
             .update(sites)
