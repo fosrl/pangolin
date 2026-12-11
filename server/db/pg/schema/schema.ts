@@ -452,13 +452,17 @@ export const targets = pgTable(
             .notNull()
             .default("http"),
         authToken: varchar("authToken"),
-        // Blueprint identity of the target, unique per resource. Named
-        // targets are matched by name instead of by position on apply.
+        // Blueprint identity of the target, unique per resource and site.
+        // Named targets are matched by name instead of by position on apply.
         name: varchar("name")
     },
     (t) => [
         index("idx_targets_resourceid_siteid").on(t.resourceId, t.siteId),
-        uniqueIndex("idx_targets_resourceid_name").on(t.resourceId, t.name),
+        uniqueIndex("idx_targets_resourceid_siteid_name").on(
+            t.resourceId,
+            t.siteId,
+            t.name
+        ),
         index("idx_targets_providerid_siteid").on(t.providerId, t.siteId),
         index("idx_targets_site_enabled_priority_target_resource")
             .on(t.siteId, t.priority.desc(), t.targetId, t.resourceId)

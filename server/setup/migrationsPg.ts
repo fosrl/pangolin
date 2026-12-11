@@ -38,7 +38,7 @@ import m29 from "./scriptsPg/1.27.0";
 import m30 from "./scriptsPg/1.27.1";
 import m31 from "./scriptsPg/1.28.0";
 import m32 from "./scriptsPg/1.28.2";
-import m33 from "./scriptsPg/1.29.0";
+import m33 from "./scriptsPg/1.28.4";
 
 // THIS CANNOT IMPORT ANYTHING FROM THE SERVER
 // EXCEPT FOR THE DATABASE AND THE SCHEMA
@@ -77,7 +77,7 @@ const migrations = [
     { version: "1.27.1", run: m30 },
     { version: "1.28.0", run: m31 },
     { version: "1.28.2", run: m32 },
-    { version: "1.29.0", run: m33 }
+    { version: "1.28.4", run: m33 }
     // Add new migrations here as they are created
 ] as {
     version: string;

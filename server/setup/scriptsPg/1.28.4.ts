@@ -1,7 +1,7 @@
 import { db } from "@server/db/pg/driver";
 import { sql } from "drizzle-orm";
 
-const version = "1.29.0";
+const version = "1.28.4";
 
 export default async function migration() {
     console.log(`Running setup script ${version}...`);
@@ -11,7 +11,7 @@ export default async function migration() {
 
         await db.execute(sql`ALTER TABLE "targets" ADD COLUMN "name" varchar;`);
         await db.execute(
-            sql`CREATE UNIQUE INDEX "idx_targets_resourceid_name" ON "targets" ("resourceId", "name");`
+            sql`CREATE UNIQUE INDEX "idx_targets_resourceid_siteid_name" ON "targets" ("resourceId", "siteId", "name");`
         );
 
         await db.execute(sql`COMMIT`);
