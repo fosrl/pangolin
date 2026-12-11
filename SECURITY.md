@@ -11,6 +11,9 @@ If you discover a security vulnerability, please report it privately using GitHu
 - Potential impact of the vulnerability.
 - Steps to reproduce the vulnerability.
 - Potential solutions to fix the vulnerability.
+- AI Disclosure of any AI tools used to assist in the discovery of the vulnerability.
 - Your name/handle and a link for recognition (optional).
 
 We aim to address the issue as soon as possible.
+
+If you are using AI and actually want to add value, read the documentation, create a patch too, and add some real value on *top* of what the AI did. Don’t be the drive-by ‘send a random report with no real understanding’ kind of person.
