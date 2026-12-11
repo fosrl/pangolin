@@ -1951,7 +1951,13 @@ export const idpOrg = sqliteTable("idpOrg", {
     // why it failed, for "failed"
     lastSyncError: text("lastSyncError"),
     // users not added because the user limit was reached, for "success"
-    lastSyncUsersSkipped: integer("lastSyncUsersSkipped")
+    lastSyncUsersSkipped: integer("lastSyncUsersSkipped"),
+    // directory users the provider couldn't read, for "success" (removals were
+    // paused that run)
+    lastSyncUsersUnreadable: integer("lastSyncUsersUnreadable"),
+    // directory users with no value at `identifierPath`, for "success"
+    // (removals were paused that run)
+    lastSyncUsersUnidentified: integer("lastSyncUsersUnidentified")
 });
 
 // Blueprint runs

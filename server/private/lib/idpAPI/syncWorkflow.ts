@@ -49,6 +49,7 @@ import { UserType } from "@server/types/UserTypes";
 import { and, eq, inArray, sql, type InferInsertModel } from "drizzle-orm";
 import jmespath from "jmespath";
 import { getIDPAPIProvider } from "./providers";
+import { countSyncEntries } from "./syncSummary";
 import {
     API_INTEGRATION_VARIANTS,
     usesLegacyIdentifier
@@ -115,6 +116,8 @@ export type IdpOrgSyncPlan = {
     idpId: number;
     orgId: string;
     entries: UserSyncEntry[];
+    /** Directory users the provider couldn't read (`IDPDirectoryFetchResult.failedUserCount`). */
+    failedUserCount: number;
 };
 
 let directorySyncInterval: NodeJS.Timeout | null = null;
@@ -322,6 +325,17 @@ export async function runIdpDirectorySync({
 // long provider errors (e.g. a whole response body) are cut to this
 const MAX_SYNC_ERROR_LENGTH = 2000;
 
+function successOutcome(plan: IdpOrgSyncPlan) {
+    const counts = countSyncEntries(plan);
+    return {
+        lastSyncStatus: "success",
+        lastSyncError: null,
+        lastSyncUsersSkipped: counts.membershipsSkippedUserLimit,
+        lastSyncUsersUnreadable: counts.usersUnreadable,
+        lastSyncUsersUnidentified: counts.usersUnidentified
+    };
+}
+
 /**
  * Stores the outcome of an applied sync on the org's `idpOrg` row, where the
  * dashboard reads it. Orgs a global IdP syncs into without a policy row have
@@ -330,25 +344,21 @@ const MAX_SYNC_ERROR_LENGTH = 2000;
 async function recordSyncResult(result: IdpOrgSyncResult): Promise<void> {
     const outcome =
         result.status === "synced"
-            ? {
-                  lastSyncStatus: "success",
-                  lastSyncError: null,
-                  lastSyncUsersSkipped: result.plan.entries.filter(
-                      (e) =>
-                          e.membership.operation === "unchanged" &&
-                          e.membership.reason === "userLimitReached"
-                  ).length
-              }
+            ? successOutcome(result.plan)
             : result.status === "failed"
               ? {
                     lastSyncStatus: "failed",
                     lastSyncError: result.error.slice(0, MAX_SYNC_ERROR_LENGTH),
-                    lastSyncUsersSkipped: null
+                    lastSyncUsersSkipped: null,
+                    lastSyncUsersUnreadable: null,
+                    lastSyncUsersUnidentified: null
                 }
               : {
                     lastSyncStatus: result.reason,
                     lastSyncError: null,
-                    lastSyncUsersSkipped: null
+                    lastSyncUsersSkipped: null,
+                    lastSyncUsersUnreadable: null,
+                    lastSyncUsersUnidentified: null
                 };
 
     try {
@@ -576,7 +586,8 @@ async function syncIdpOrg(
     const syncPlan: IdpOrgSyncPlan = {
         idpId: idpId,
         orgId: orgId,
-        entries: []
+        entries: [],
+        failedUserCount: directory.failedUserCount
     };
 
     const supportsMultiRole = await isLicensedOrSubscribed(

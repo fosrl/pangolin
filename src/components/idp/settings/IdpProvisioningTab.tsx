@@ -6,6 +6,7 @@ import { useIdpApiIntegrationPaywalled } from "@app/components/idp/IdpPaywall";
 import IdpLinkedMappingsFields from "@app/components/IdpLinkedMappingsFields";
 import IdpProvisioningMethodFields from "@app/components/IdpProvisioningMethodFields";
 import IdpSyncNowDialog from "@app/components/IdpSyncNowDialog";
+import IdpSyncRemovalsPausedAlert from "@app/components/IdpSyncRemovalsPausedAlert";
 import IdpIdentifierMigrationCredenza from "@app/components/idp/IdpIdentifierMigrationCredenza";
 import { Alert, AlertDescription, AlertTitle } from "@app/components/ui/alert";
 import { usesLegacyIdentifier } from "@app/lib/idpApiConfig";
@@ -185,10 +186,13 @@ function SyncLegacyIdentifierWarning() {
 
 /** Outcome of the last sync run (scheduled or "Sync now"), from the org's policy. */
 type LastSyncResult = {
+    orgId: string;
     lastSyncAttemptedAt: number | null;
     lastSyncStatus: string | null;
     lastSyncError: string | null;
     lastSyncUsersSkipped: number | null;
+    lastSyncUsersUnreadable: number | null;
+    lastSyncUsersUnidentified: number | null;
 };
 
 /** Under the directory sync option while it's on: last synced (org IdPs) and the preview. */
@@ -271,21 +275,31 @@ function LastSyncProblem({ lastSync }: { lastSync: LastSyncResult }) {
         );
     }
 
-    if (lastSyncStatus === "success" && usersSkipped > 0) {
-        return (
-            <Alert variant="warning">
-                <TriangleAlert className="size-4" />
-                <AlertTitle>{t("idpSyncLastUserLimitTitle")}</AlertTitle>
-                <AlertDescription>
-                    {t("idpSyncLastUserLimitDescription", {
-                        count: usersSkipped
-                    })}
-                </AlertDescription>
-            </Alert>
-        );
+    if (lastSyncStatus !== "success") {
+        return null;
     }
 
-    return null;
+    // a run can hit the user limit and have users it couldn't sync, so both can show
+    return (
+        <>
+            {usersSkipped > 0 && (
+                <Alert variant="warning">
+                    <TriangleAlert className="size-4" />
+                    <AlertTitle>{t("idpSyncLastUserLimitTitle")}</AlertTitle>
+                    <AlertDescription>
+                        {t("idpSyncLastUserLimitDescription", {
+                            count: usersSkipped
+                        })}
+                    </AlertDescription>
+                </Alert>
+            )}
+            <IdpSyncRemovalsPausedAlert
+                usersUnreadable={lastSync.lastSyncUsersUnreadable ?? 0}
+                usersUnidentified={lastSync.lastSyncUsersUnidentified ?? 0}
+                orgId={lastSync.orgId}
+            />
+        </>
+    );
 }
 
 /**

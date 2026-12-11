@@ -213,7 +213,7 @@ export async function syncOrgIdp(
         }
 
         const { entries } = result.plan;
-        const counts = countSyncEntries(entries);
+        const counts = countSyncEntries(result.plan);
         const preview = dryRun ? previewChanges(entries) : undefined;
 
         return response<SyncOrgIdpResponse>(res, {

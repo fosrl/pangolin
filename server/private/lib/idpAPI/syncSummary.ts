@@ -13,7 +13,7 @@
 
 import { db, roles, userOrgRoles, users } from "@server/db";
 import { and, eq, inArray } from "drizzle-orm";
-import type { UserSyncEntry } from "./syncWorkflow";
+import type { IdpOrgSyncPlan, UserSyncEntry } from "./syncWorkflow";
 
 // Turns sync plans into what the "Sync now" endpoints return
 
@@ -40,6 +40,8 @@ export type SyncCounts = {
     membershipsRemoved: number;
     unchanged: number;
     membershipsSkippedUserLimit: number;
+    usersUnreadable: number;
+    usersUnidentified: number;
 };
 
 /** Rows a preview lists per org at most. The counts still cover every entry. */
@@ -75,16 +77,19 @@ export function emptySyncCounts(): SyncCounts {
         membershipsUpdated: 0,
         membershipsRemoved: 0,
         unchanged: 0,
-        membershipsSkippedUserLimit: 0
+        membershipsSkippedUserLimit: 0,
+        usersUnreadable: 0,
+        usersUnidentified: 0
     };
 }
 
-/** Adds the plan's entries to `counts` (pass the same object to total several orgs). */
+/** Adds the plan to `counts` (pass the same object to total several orgs). */
 export function countSyncEntries(
-    entries: UserSyncEntry[],
+    plan: Pick<IdpOrgSyncPlan, "entries" | "failedUserCount">,
     counts: SyncCounts = emptySyncCounts()
 ): SyncCounts {
-    for (const entry of entries) {
+    let usersUnidentified = 0;
+    for (const entry of plan.entries) {
         if (entry.user.operation === "create") counts.usersCreated++;
         if (entry.user.operation === "update") counts.usersUpdated++;
         switch (entry.membership.operation) {
@@ -102,9 +107,20 @@ export function countSyncEntries(
                 if (entry.membership.reason === "userLimitReached") {
                     counts.membershipsSkippedUserLimit++;
                 }
+                if (entry.membership.reason === "noMatchingUserIdentifier") {
+                    usersUnidentified++;
+                }
                 break;
         }
     }
+    counts.usersUnreadable = Math.max(
+        counts.usersUnreadable,
+        plan.failedUserCount
+    );
+    counts.usersUnidentified = Math.max(
+        counts.usersUnidentified,
+        usersUnidentified
+    );
     return counts;
 }
 

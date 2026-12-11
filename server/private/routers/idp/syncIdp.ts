@@ -230,7 +230,7 @@ export async function syncIdp(
             switch (result.status) {
                 case "synced": {
                     const { entries } = result.plan;
-                    countSyncEntries(entries, counts);
+                    countSyncEntries(result.plan, counts);
                     // the preview lists changes only, a global IdP can cover many orgs
                     const preview = dryRun
                         ? previewChanges(entries)
@@ -238,7 +238,7 @@ export async function syncIdp(
                     orgResults.push({
                         ...org,
                         status: "synced",
-                        counts: countSyncEntries(entries),
+                        counts: countSyncEntries(result.plan),
                         entries: preview
                             ? await summarizeEntries(
                                   preview.changes,

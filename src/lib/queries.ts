@@ -192,6 +192,10 @@ export type IdpSyncResponse = {
         unchanged: number;
         /** Not added because there were no seats left (included in `unchanged`). */
         membershipsSkippedUserLimit: number;
+        /** Directory users that couldn't be read: not synced, removals paused. */
+        usersUnreadable: number;
+        /** Directory users with no identifier (included in `unchanged`): removals paused. */
+        usersUnidentified: number;
     };
     /** Dry run only: membership changes only, capped (see `entriesTruncated`). */
     entries?: IdpSyncEntry[];
