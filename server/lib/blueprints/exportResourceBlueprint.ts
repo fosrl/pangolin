@@ -510,6 +510,7 @@ export async function buildPublicResourceBlueprintConfig(
     if (!isInference) {
         const targetRows = await db
             .select({
+                name: targets.name,
                 ip: targets.ip,
                 method: targets.method,
                 port: targets.port,
@@ -548,6 +549,7 @@ export async function buildPublicResourceBlueprintConfig(
 
         resourceConfig.targets = targetRows.map((row) =>
             stripUndefined({
+                name: row.name ?? undefined,
                 site: row.siteNiceId ?? undefined,
                 method: mode === "http" ? row.method ?? undefined : undefined,
                 hostname: row.ip,
