@@ -79,12 +79,12 @@ export async function hydrate() {
 
     const idpItem = {
         name: "Authentik",
-        type: "oidc"
+        type: "oidc" as const
     };
     await db.insert(idp).values(idpItem);
 
     const idpConfigItem = {
-        variant: "oidc",
+        variant: "oidc" as const,
         idpId: 1,
         clientId:
             "U2FsdGVkX1+eZW35qhaRzq/PpfMj0kfGjp7ZjhR3K9XW6lV1BL7YTYP1K9QeTb9Pey381f32t88Z7JSL5thPxA==",
