@@ -1689,7 +1689,11 @@ async function checkRules(
         } else if (
             path &&
             rule.match == "PATH" &&
-            isPathAllowed(rule.value, path)
+            isPathAllowed(
+                rule.value,
+                path,
+                rule.action === "ACCEPT" ? "all" : "any"
+            )
         ) {
             return rule.action as any;
         } else if (
