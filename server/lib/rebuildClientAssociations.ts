@@ -1723,9 +1723,10 @@ export async function handleMessagingForUpdatedSiteResource(
     // of each client that can reach it before targets are sent below. Sites
     // that already served it over HTTP got them when the clients were added,
     // so plain edits of an HTTP resource send nothing here.
+    // An HTTP resource without a scheme has no targets, so it wasn't served yet.
     if (targets && updatedSiteResource.mode === "http") {
         const identitySiteIds =
-            existingSiteResource?.mode === "http"
+            existingSiteResource?.mode === "http" && existingSiteResource.scheme
                 ? updatedSiteIds.filter((id) => !existingSiteIds.includes(id))
                 : updatedSiteIds;
         await sendClientIdentitiesAdd(
@@ -1984,6 +1985,9 @@ export async function handleMessagingForUpdatedSiteResource(
     const sslChanged =
         existingSiteResource &&
         existingSiteResource.ssl !== updatedSiteResource.ssl;
+    const schemeChanged =
+        existingSiteResource &&
+        existingSiteResource.scheme !== updatedSiteResource.scheme;
     const portRangesChanged =
         existingSiteResource &&
         (existingSiteResource.tcpPortRangeString !==
@@ -2004,7 +2008,7 @@ export async function handleMessagingForUpdatedSiteResource(
         existingSiteResource.enabled !== updatedSiteResource.enabled;
 
     logger.debug(
-        `handleMessagingForUpdatedSiteResource: change flags destinationChanged=${Boolean(destinationChanged)} destinationPortChanged=${Boolean(destinationPortChanged)} aliasChanged=${Boolean(aliasChanged)} cidrAliasChanged=${Boolean(cidrAliasChanged)} fullDomainChanged=${Boolean(fullDomainChanged)} sslChanged=${Boolean(sslChanged)} portRangesChanged=${Boolean(portRangesChanged)} enabledChanged=${Boolean(enabledChanged)}`
+        `handleMessagingForUpdatedSiteResource: change flags destinationChanged=${Boolean(destinationChanged)} destinationPortChanged=${Boolean(destinationPortChanged)} aliasChanged=${Boolean(aliasChanged)} cidrAliasChanged=${Boolean(cidrAliasChanged)} fullDomainChanged=${Boolean(fullDomainChanged)} sslChanged=${Boolean(sslChanged)} schemeChanged=${Boolean(schemeChanged)} portRangesChanged=${Boolean(portRangesChanged)} enabledChanged=${Boolean(enabledChanged)}`
     );
 
     // if the existingSiteResource is undefined (new resource) we don't need to do anything here, the rebuild above handled it all
@@ -2015,6 +2019,7 @@ export async function handleMessagingForUpdatedSiteResource(
         cidrAliasChanged ||
         fullDomainChanged ||
         sslChanged ||
+        schemeChanged ||
         portRangesChanged ||
         destinationPortChanged ||
         enabledChanged
@@ -2023,6 +2028,7 @@ export async function handleMessagingForUpdatedSiteResource(
             destinationChanged ||
             cidrAliasChanged ||
             sslChanged ||
+            schemeChanged ||
             portRangesChanged ||
             fullDomainChanged ||
             destinationPortChanged ||
