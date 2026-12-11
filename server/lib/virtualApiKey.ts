@@ -198,16 +198,24 @@ export async function getOrCreateUserVirtualApiKey(params: {
     }
 }
 
+/**
+ * Replaces the secret of a user's personal identity key (kind "user") in
+ * place. The key ID stays the same; the old secret stops working at once.
+ * Manual keys are never touched. Creates the key if the user has none yet.
+ */
 export async function rotateUserVirtualApiKey(params: {
     orgId: string;
     user: User;
-    createdByUserId?: string | null;
 }): Promise<{ key: VirtualApiKey; secret: string }> {
-    const { orgId, user, createdByUserId } = params;
+    const { orgId, user } = params;
     const existing = await selectUserVirtualApiKey(orgId, user.userId);
 
     if (!existing) {
-        return getOrCreateUserVirtualApiKey(params);
+        return getOrCreateUserVirtualApiKey({
+            orgId,
+            user,
+            createdByUserId: user.userId
+        });
     }
 
     const minted = mintVirtualApiKeySecret();
@@ -216,13 +224,21 @@ export async function rotateUserVirtualApiKey(params: {
         .set({
             token: encryptVirtualApiKeyToken(minted.secret),
             lastChars: minted.lastChars,
-            createdByUserId:
-                createdByUserId !== undefined
-                    ? createdByUserId
-                    : existing.createdByUserId
+            lastUsedAt: null
         })
-        .where(eq(virtualApiKeys.virtualApiKeyId, existing.virtualApiKeyId))
+        .where(
+            and(
+                eq(virtualApiKeys.virtualApiKeyId, existing.virtualApiKeyId),
+                eq(virtualApiKeys.orgId, orgId),
+                eq(virtualApiKeys.userId, user.userId),
+                eq(virtualApiKeys.kind, "user")
+            )
+        )
         .returning();
+
+    if (!updated) {
+        throw new Error("Failed to rotate user virtual API key");
+    }
 
     return { key: updated, secret: minted.secret };
 }

@@ -1968,6 +1968,13 @@ authenticated.get(
     virtualApiKey.getMyVirtualApiKey
 );
 
+authenticated.post(
+    "/org/:orgId/my-virtual-api-keys/rotate",
+    verifyOrgAccess,
+    virtualApiKey.rotateMyVirtualApiKeyRateLimit,
+    virtualApiKey.rotateMyVirtualApiKey
+);
+
 authenticated.get(
     "/virtual-api-key/:virtualApiKeyId",
     verifyVirtualApiKeyAccess,

@@ -54,10 +54,9 @@ const CLIENT_LOGOS = {
         light: "/third-party/gemini-dark.svg",
         dark: "/third-party/gemini-light.svg"
     },
-    // Multicolor logo that reads on both themes, so one file serves both.
     antigravity: {
-        light: "/third-party/antigravity.png",
-        dark: "/third-party/antigravity.png"
+        light: "/third-party/antigravity-dark.png",
+        dark: "/third-party/antigravity-light.png"
     }
 } as const;
 
