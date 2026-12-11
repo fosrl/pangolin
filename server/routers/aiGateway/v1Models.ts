@@ -14,7 +14,9 @@ import {
     getAiGatewayResourceType,
     isAiGatewayTrustHeaderValid
 } from "@server/lib/aiGatewayTrust";
+import config from "@server/lib/config";
 import { resolveEffectiveLists } from "@server/lib/aiInferenceResource";
+import { discoverModelsForProviders } from "@server/lib/aiProviderModelDiscovery";
 import { listCatalogEntriesForType } from "@server/lib/aiModelCatalog";
 import {
     listPermittedModels,
@@ -132,7 +134,8 @@ function catalogMetadataForProvider(
 function buildDiscoveryProviders(
     attachments: ProviderAttachment[],
     resourceListsByProvider: Map<number, ProviderPatternLists>,
-    lists: ProviderModelLists
+    lists: ProviderModelLists,
+    discoveredByProvider: Map<number, string[]>
 ): ModelDiscoveryProvider[] {
     return attachments.map((attachment) => {
         const providerId = attachment.provider.providerId;
@@ -153,6 +156,7 @@ function buildDiscoveryProviders(
                 attachment.provider.type as AiProviderType,
                 attachment.provider.niceId
             ),
+            discovered: discoveredByProvider.get(providerId) ?? [],
             configured: lists.configuredByProvider.get(providerId) ?? new Map()
         };
     });
@@ -231,11 +235,16 @@ export async function handleV1Models(
         const lists = await loadProviderModelLists(
             capableAttachments.map((a) => a.provider.providerId)
         );
+        const discoveredByProvider = await discoverModelsForProviders(
+            capableAttachments.map((a) => a.provider),
+            config.getRawConfig().server.secret!
+        );
         const models = listPermittedModels(
             buildDiscoveryProviders(
                 capableAttachments,
                 target.resourceListsByProvider,
-                lists
+                lists,
+                discoveredByProvider
             )
         );
 
