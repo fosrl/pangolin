@@ -7,6 +7,7 @@ import { AdminGetUserResponse } from "@server/routers/user/adminGetUser";
 import { HorizontalTabs } from "@app/components/HorizontalTabs";
 import { cache } from "react";
 import SettingsSectionTitle from "@app/components/SettingsSectionTitle";
+import AdminUserInfoCard from "@app/components/AdminUserInfoCard";
 import { getTranslations } from "next-intl/server";
 
 interface UserLayoutProps {
@@ -56,7 +57,10 @@ export default async function UserLayoutProps(props: UserLayoutProps) {
                 }
                 description={t("userDescription2")}
             />
-            <HorizontalTabs items={navItems}>{children}</HorizontalTabs>
+            <div className="space-y-4">
+                {user && <AdminUserInfoCard user={user} />}
+                <HorizontalTabs items={navItems}>{children}</HorizontalTabs>
+            </div>
         </>
     );
 }

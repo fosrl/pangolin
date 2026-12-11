@@ -1,20 +1,18 @@
 "use client";
 
 import { Timestamp } from "@app/components/Timestamp";
-import ConfirmDeleteDialog from "@app/components/ConfirmDeleteDialog";
+import ActionMenuItems from "@app/components/ActionMenuItems";
+import { useClientActions } from "@app/hooks/useClientActions";
 import { Button } from "@app/components/ui/button";
 import { ExtendedColumnDef } from "@app/components/ui/data-table";
 import {
     DropdownMenu,
     DropdownMenuContent,
-    DropdownMenuItem,
     DropdownMenuTrigger
 } from "@app/components/ui/dropdown-menu";
-import { useEnvContext } from "@app/hooks/useEnvContext";
 import { useNavigationContext } from "@app/hooks/useNavigationContext";
 import { getNextSortOrder, getSortDirection } from "@app/lib/sortColumn";
 import { toast } from "@app/hooks/useToast";
-import { createApiClient, formatAxiosError } from "@app/lib/api";
 import {
     DeviceAgentBadge,
     DeviceOnlineStatus
@@ -95,24 +93,19 @@ export default function UserDevicesTable({
     const router = useRouter();
     const t = useTranslations();
 
-    const [isDeleteModalOpen, setIsDeleteModalOpen] = useState(false);
-    const [selectedClient, setSelectedClient] = useState<ClientRow | null>(
-        null
-    );
-    // Restart or disconnect waiting on the confirm dialog.
-    const [pendingClientAction, setPendingClientAction] = useState<{
-        client: ClientRow;
-        action: "restart" | "disconnect";
-    } | null>(null);
     const [userFilterOpen, setUserFilterOpen] = useState(false);
 
-    const api = createApiClient(useEnvContext());
     const {
         navigate: filter,
         isNavigating: isFiltering,
         searchParams
     } = useNavigationContext();
     const [isRefreshing, startTransition] = useTransition();
+    const { getActions, dialogs: clientActionDialogs } = useClientActions({
+        onChanged: () => startTransition(() => router.refresh()),
+        onDeleted: () => startTransition(() => router.refresh())
+    });
+
     const userIdQ = searchParams.get("userId");
     const selectedUser: SelectedUser | null = useMemo(() => {
         if (!userIdQ) {
@@ -143,227 +136,6 @@ export default function UserDevicesTable({
                 });
             }
         });
-    };
-
-    const deleteClient = (clientId: number) => {
-        api.delete(`/client/${clientId}`)
-            .catch((e) => {
-                console.error("Error deleting client", e);
-                toast({
-                    variant: "destructive",
-                    title: "Error deleting client",
-                    description: formatAxiosError(e, "Error deleting client")
-                });
-            })
-            .then(() => {
-                startTransition(() => {
-                    router.refresh();
-                    setIsDeleteModalOpen(false);
-                });
-            });
-    };
-
-    const archiveClient = (clientId: number) => {
-        api.post(`/client/${clientId}/archive`)
-            .catch((e) => {
-                console.error("Error archiving client", e);
-                toast({
-                    variant: "destructive",
-                    title: "Error archiving client",
-                    description: formatAxiosError(e, "Error archiving client")
-                });
-            })
-            .then(() => {
-                startTransition(() => {
-                    router.refresh();
-                });
-            });
-    };
-
-    const unarchiveClient = (clientId: number) => {
-        api.post(`/client/${clientId}/unarchive`)
-            .catch((e) => {
-                console.error("Error unarchiving client", e);
-                toast({
-                    variant: "destructive",
-                    title: "Error unarchiving client",
-                    description: formatAxiosError(e, "Error unarchiving client")
-                });
-            })
-            .then(() => {
-                startTransition(() => {
-                    router.refresh();
-                });
-            });
-    };
-
-    const blockClient = (clientId: number) => {
-        api.post(`/client/${clientId}/block`)
-            .catch((e) => {
-                console.error("Error blocking client", e);
-                toast({
-                    variant: "destructive",
-                    title: "Error blocking client",
-                    description: formatAxiosError(e, "Error blocking client")
-                });
-            })
-            .then(() => {
-                startTransition(() => {
-                    router.refresh();
-                });
-            });
-    };
-
-    const unblockClient = (clientId: number) => {
-        api.post(`/client/${clientId}/unblock`)
-            .catch((e) => {
-                console.error("Error unblocking client", e);
-                toast({
-                    variant: "destructive",
-                    title: "Error unblocking client",
-                    description: formatAxiosError(e, "Error unblocking client")
-                });
-            })
-            .then(() => {
-                startTransition(() => {
-                    router.refresh();
-                });
-            });
-    };
-
-    const disconnectClient = (clientId: number) =>
-        api
-            .post(`/client/${clientId}/disconnect`)
-            .then(() => {
-                toast({
-                    title: t("success"),
-                    description: t("clientDisconnectedDescription")
-                });
-                startTransition(() => {
-                    router.refresh();
-                });
-            })
-            .catch((e) => {
-                toast({
-                    variant: "destructive",
-                    title: t("error"),
-                    description: formatAxiosError(e)
-                });
-            });
-
-    const restartClient = (clientId: number) =>
-        api
-            .post(`/client/${clientId}/restart`)
-            .then(() => {
-                toast({
-                    title: t("success"),
-                    description: t("clientRestartRequestedDescription")
-                });
-            })
-            .catch((e) => {
-                toast({
-                    variant: "destructive",
-                    title: t("error"),
-                    description: formatAxiosError(e)
-                });
-            });
-
-    const approveDevice = async (clientRow: ClientRow) => {
-        try {
-            // Fetch approvalId for this client using clientId query parameter
-            const approvalsRes = await api.get<{
-                data: {
-                    approvals: Array<{ approvalId: number; clientId: number }>;
-                };
-            }>(
-                `/org/${clientRow.orgId}/approvals?approvalState=pending&clientId=${clientRow.id}`
-            );
-
-            const approval = approvalsRes.data.data.approvals[0];
-
-            if (!approval) {
-                toast({
-                    variant: "destructive",
-                    title: t("error"),
-                    description: t("accessApprovalErrorUpdateDescription")
-                });
-                return;
-            }
-
-            await api.put(
-                `/org/${clientRow.orgId}/approvals/${approval.approvalId}`,
-                {
-                    decision: "approved"
-                }
-            );
-
-            toast({
-                title: t("accessApprovalUpdated"),
-                description: t("accessApprovalApprovedDescription")
-            });
-
-            startTransition(() => {
-                router.refresh();
-            });
-        } catch (e) {
-            toast({
-                variant: "destructive",
-                title: t("accessApprovalErrorUpdate"),
-                description: formatAxiosError(
-                    e,
-                    t("accessApprovalErrorUpdateDescription")
-                )
-            });
-        }
-    };
-
-    const denyDevice = async (clientRow: ClientRow) => {
-        try {
-            // Fetch approvalId for this client using clientId query parameter
-            const approvalsRes = await api.get<{
-                data: {
-                    approvals: Array<{ approvalId: number; clientId: number }>;
-                };
-            }>(
-                `/org/${clientRow.orgId}/approvals?approvalState=pending&clientId=${clientRow.id}`
-            );
-
-            const approval = approvalsRes.data.data.approvals[0];
-
-            if (!approval) {
-                toast({
-                    variant: "destructive",
-                    title: t("error"),
-                    description: t("accessApprovalErrorUpdateDescription")
-                });
-                return;
-            }
-
-            await api.put(
-                `/org/${clientRow.orgId}/approvals/${approval.approvalId}`,
-                {
-                    decision: "denied"
-                }
-            );
-
-            toast({
-                title: t("accessApprovalUpdated"),
-                description: t("accessApprovalDeniedDescription")
-            });
-
-            startTransition(() => {
-                router.refresh();
-            });
-        } catch (e) {
-            toast({
-                variant: "destructive",
-                title: t("accessApprovalErrorUpdate"),
-                description: formatAxiosError(
-                    e,
-                    t("accessApprovalErrorUpdateDescription")
-                )
-            });
-        }
     };
 
     // Check if there are any rows without userIds in the current view's data
@@ -737,88 +509,17 @@ export default function UserDevicesTable({
                                 </Button>
                             </DropdownMenuTrigger>
                             <DropdownMenuContent align="end">
-                                {clientRow.approvalState === "pending" &&
-                                    build !== "oss" && (
-                                        <>
-                                            <DropdownMenuItem
-                                                onClick={() =>
-                                                    approveDevice(clientRow)
-                                                }
-                                            >
-                                                <span>{t("approve")}</span>
-                                            </DropdownMenuItem>
-                                            <DropdownMenuItem
-                                                onClick={() =>
-                                                    denyDevice(clientRow)
-                                                }
-                                            >
-                                                <span>{t("deny")}</span>
-                                            </DropdownMenuItem>
-                                        </>
-                                    )}
-                                <DropdownMenuItem
-                                    onClick={() =>
-                                        setPendingClientAction({
-                                            client: clientRow,
-                                            action: "restart"
-                                        })
-                                    }
-                                >
-                                    <span>{t("clientRestart")}</span>
-                                </DropdownMenuItem>
-                                <DropdownMenuItem
-                                    onClick={() =>
-                                        setPendingClientAction({
-                                            client: clientRow,
-                                            action: "disconnect"
-                                        })
-                                    }
-                                >
-                                    <span>{t("clientDisconnect")}</span>
-                                </DropdownMenuItem>
-                                <DropdownMenuItem
-                                    onClick={() => {
-                                        if (clientRow.archived) {
-                                            unarchiveClient(clientRow.id);
-                                        } else {
-                                            archiveClient(clientRow.id);
-                                        }
-                                    }}
-                                >
-                                    <span>
-                                        {clientRow.archived
-                                            ? t("actionUnarchiveClient")
-                                            : t("actionArchiveClient")}
-                                    </span>
-                                </DropdownMenuItem>
-                                <DropdownMenuItem
-                                    onClick={() => {
-                                        if (clientRow.blocked) {
-                                            unblockClient(clientRow.id);
-                                        } else {
-                                            blockClient(clientRow.id);
-                                        }
-                                    }}
-                                >
-                                    <span>
-                                        {clientRow.blocked
-                                            ? t("actionUnblockClient")
-                                            : t("actionBlockClient")}
-                                    </span>
-                                </DropdownMenuItem>
-                                {!clientRow.userId && (
-                                    // Machine client - also show delete option
-                                    <DropdownMenuItem
-                                        onClick={() => {
-                                            setSelectedClient(clientRow);
-                                            setIsDeleteModalOpen(true);
-                                        }}
-                                    >
-                                        <span className="text-red-500">
-                                            {t("delete")}
-                                        </span>
-                                    </DropdownMenuItem>
-                                )}
+                                <ActionMenuItems
+                                    actions={getActions({
+                                        id: clientRow.id,
+                                        name: clientRow.name,
+                                        orgId: clientRow.orgId,
+                                        userId: clientRow.userId,
+                                        archived: clientRow.archived,
+                                        blocked: clientRow.blocked,
+                                        approvalState: clientRow.approvalState
+                                    })}
+                                />
                             </DropdownMenuContent>
                         </DropdownMenu>
                         <Link
@@ -906,67 +607,7 @@ export default function UserDevicesTable({
 
     return (
         <>
-            {pendingClientAction && (
-                <ConfirmDeleteDialog
-                    open={Boolean(pendingClientAction)}
-                    setOpen={(val) => {
-                        if (!val) setPendingClientAction(null);
-                    }}
-                    dialog={
-                        <p>
-                            {t.rich(
-                                pendingClientAction.action === "restart"
-                                    ? "clientRestartDialogMessage"
-                                    : "clientDisconnectDialogMessage",
-                                {
-                                    name: pendingClientAction.client.name,
-                                    b: (chunks) => <b>{chunks}</b>
-                                }
-                            )}
-                        </p>
-                    }
-                    buttonText={
-                        pendingClientAction.action === "restart"
-                            ? t("clientRestartButton")
-                            : t("clientDisconnectButton")
-                    }
-                    onConfirm={() =>
-                        pendingClientAction.action === "restart"
-                            ? restartClient(pendingClientAction.client.id)
-                            : disconnectClient(pendingClientAction.client.id)
-                    }
-                    string={pendingClientAction.client.name}
-                    warningText={
-                        pendingClientAction.action === "restart"
-                            ? t("clientRestartWarning")
-                            : t("clientDisconnectWarning")
-                    }
-                    title={
-                        pendingClientAction.action === "restart"
-                            ? t("clientRestartTitle")
-                            : t("clientDisconnectTitle")
-                    }
-                />
-            )}
-            {selectedClient && !selectedClient.userId && (
-                <ConfirmDeleteDialog
-                    open={isDeleteModalOpen}
-                    setOpen={(val) => {
-                        setIsDeleteModalOpen(val);
-                        setSelectedClient(null);
-                    }}
-                    dialog={
-                        <div className="space-y-2">
-                            <p>{t("deleteClientQuestion")}</p>
-                            <p>{t("clientMessageRemove")}</p>
-                        </div>
-                    }
-                    buttonText={t("actionDeleteClient")}
-                    onConfirm={async () => deleteClient(selectedClient!.id)}
-                    string={selectedClient.name}
-                    title={t("actionDeleteClient")}
-                />
-            )}
+            {clientActionDialogs}
             <ClientDownloadBanner />
 
             <ControlledDataTable
