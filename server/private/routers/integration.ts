@@ -86,9 +86,17 @@ if (build == "saas") {
     );
 
     authenticated.post(
+        "/cert/sync",
+        verifyApiKeyIsRoot,
+        certificates.syncCertificate
+    );
+
+    // old path, for pops builds deployed before the rename; remove once
+    // every pops worker calls /cert/sync
+    authenticated.post(
         "/cert/sync-to-newts",
         verifyApiKeyIsRoot,
-        certificates.syncCertToNewts
+        certificates.syncCertificate
     );
 
     authenticated.post(

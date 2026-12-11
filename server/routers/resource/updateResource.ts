@@ -65,7 +65,9 @@ import {
 
 function notifyResourceUpdated(resourceId: number) {
     // targets, mode and attached redirects don't change here, so the nodes
-    // serving the resource are the same before and after the update
+    // serving the resource are the same before and after the update. One
+    // that no node routes reaches every node, which also picks up a new
+    // domain for its certificate.
     notifyTraefikConfigChanged(
         getExitNodeScopeForResources([resourceId]),
         `resource ${resourceId} updated`

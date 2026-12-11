@@ -60,6 +60,10 @@ export class TraefikConfigManager {
     private cycleInFlight: Promise<void> | null = null;
     private rerunRequested = false;
     private updateSignalTimer: NodeJS.Timeout | null = null;
+    // Set by an update signal: the next cycle reads the not yet routed
+    // domains from the database instead of the minute-long regional cache,
+    // so a certificate that was just issued reaches every node now.
+    private parkedRefreshRequested = false;
     private subscribedChannels = new Set<TraefikConfigUpdateChannel>();
 
     constructor() {}
@@ -69,6 +73,7 @@ export class TraefikConfigManager {
         logger.debug(`Traefik config update signal received (${reason})`);
         this.updateSignalTimer = setTimeout(() => {
             this.updateSignalTimer = null;
+            this.parkedRefreshRequested = true;
             this.runCycle(true).catch((error) => {
                 logger.error(
                     "Error handling traefik config update signal:",
@@ -678,8 +683,10 @@ export class TraefikConfigManager {
      */
     private lastParkedDomains = new Set<string>();
     private async getParkedDomains(): Promise<Set<string>> {
+        const fresh = this.parkedRefreshRequested;
+        this.parkedRefreshRequested = false;
         try {
-            const parked = await getParkedCertDomains();
+            const parked = await getParkedCertDomains({ fresh });
             if (parked.size !== this.lastParkedDomains.size) {
                 logger.info(
                     `Loading certificates for ${parked.size} not yet routed domains`
@@ -687,6 +694,8 @@ export class TraefikConfigManager {
             }
             this.lastParkedDomains = parked;
         } catch (error) {
+            // try the database again next cycle
+            if (fresh) this.parkedRefreshRequested = true;
             logger.error(
                 "Failed to get not yet routed domains, keeping the last list:",
                 error
@@ -1508,7 +1517,7 @@ export class TraefikConfigManager {
             isRunning: this.isRunning,
             activeDomains: Array.from(this.activeDomains),
             monitorInterval:
-                config.getRawConfig().traefik.monitor_interval || 5000,
+                config.getRawConfig().traefik.monitor_interval || 10000,
             lastCertificateFetch: this.lastCertificateFetch,
             localCertificateCount: this.lastLocalCertificateState.size,
             wildcardCertificates,

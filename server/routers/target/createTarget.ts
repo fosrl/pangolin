@@ -44,7 +44,9 @@ import {
     localSiteTargetOptions
 } from "@server/lib/localSiteTargetPolicy";
 import {
+    getExitNodeScopeForResources,
     getExitNodeScopeForSites,
+    mergeExitNodeScopes,
     notifyTraefikConfigChanged
 } from "@server/lib/traefik/configUpdates";
 
@@ -533,10 +535,15 @@ export async function createTarget(
             }
         }
 
-        // AI provider targets aren't part of the traefik config
+        // AI provider targets aren't part of the traefik config. If the
+        // site isn't on an exit node yet the resource stays unrouted, and
+        // its certificate stays on every node.
         if (resource) {
             notifyTraefikConfigChanged(
-                getExitNodeScopeForSites([site.siteId]),
+                Promise.all([
+                    getExitNodeScopeForSites([site.siteId]),
+                    getExitNodeScopeForResources([resource.resourceId])
+                ]).then((scopes) => mergeExitNodeScopes(...scopes)),
                 `target ${newTarget[0].targetId} created`
             );
         }

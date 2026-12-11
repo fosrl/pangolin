@@ -240,7 +240,7 @@ export class CertificateService {
                 .where(eq(certificates.certId, cert.certId));
 
             await withTimeout(
-                this.obtainCertificate(cert),
+                this.obtainCertificate(cert, { renewal: true }),
                 CERTIFICATE_ISSUANCE_TIMEOUT_MS,
                 `certificate renewal for ${cert.domain}`
             );
@@ -321,7 +321,10 @@ export class CertificateService {
         throw new Error(errorMessage);
     }
 
-    private async obtainCertificate(cert: Certificate): Promise<void> {
+    private async obtainCertificate(
+        cert: Certificate,
+        { renewal = false }: { renewal?: boolean } = {}
+    ): Promise<void> {
         await this.verifyDomainBeforeIssuance(cert);
 
         // Create order
@@ -414,11 +417,15 @@ export class CertificateService {
 
         // In pangolin cert mode a router is left out of the traefik config
         // until its certificate is valid, so the nodes need to pull now to
-        // start serving the domain. The domain can be on any node.
-        notifyTraefikConfigChanged(
-            "all",
-            `certificate issued for ${cert.domain}`
-        );
+        // start serving the domain. The domain can be on any node. A renewed
+        // certificate replaces one that is still valid, so the nodes pick
+        // it up on their regular renewal check.
+        if (!renewal) {
+            notifyTraefikConfigChanged(
+                "all",
+                `certificate issued for ${cert.domain}`
+            );
+        }
 
         await pushCertUpdateToAffectedNewts(
             cert.domain,

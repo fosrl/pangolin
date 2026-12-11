@@ -17,7 +17,9 @@ import {
 import { targetHealthCheck } from "@server/db";
 import { removeBrowserGatewayTarget } from "@server/routers/newt/targets";
 import {
+    getExitNodeScopeForResources,
     getExitNodeScopeForSites,
+    mergeExitNodeScopes,
     notifyTraefikConfigChanged
 } from "@server/lib/traefik/configUpdates";
 
@@ -175,10 +177,15 @@ export async function deleteTarget(
             }
         }
 
-        // AI provider targets aren't part of the traefik config
+        // AI provider targets aren't part of the traefik config. Without
+        // this target the resource may no longer be routed anywhere, and
+        // then every node loads its certificate.
         if (resource) {
             notifyTraefikConfigChanged(
-                getExitNodeScopeForSites([site.siteId]),
+                Promise.all([
+                    getExitNodeScopeForSites([site.siteId]),
+                    getExitNodeScopeForResources([resource.resourceId])
+                ]).then((scopes) => mergeExitNodeScopes(...scopes)),
                 `target ${targetId} deleted`
             );
         }

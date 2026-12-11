@@ -12,18 +12,9 @@
  */
 
 import { regionalCache } from "#private/lib/cache";
-import { certificates, db, resources, sites, targets } from "@server/db";
-import {
-    and,
-    eq,
-    gt,
-    inArray,
-    isNotNull,
-    isNull,
-    notExists,
-    or,
-    sql
-} from "drizzle-orm";
+import { certificates, db, primaryDb, resources } from "@server/db";
+import { and, eq, gt, inArray, isNotNull, isNull, or } from "drizzle-orm";
+import { parkedResourceCondition } from "@server/lib/traefik/parkedResources";
 import {
     certificateCandidates,
     hasCertificateFor,
@@ -35,9 +26,6 @@ const CACHE_TTL_SECONDS = 60;
 
 // Keeps each IN list well under the bound-parameter limits of both drivers
 const QUERY_CHUNK_SIZE = 500;
-
-// Modes whose resources Traefik serves over HTTPS on their own fullDomain
-const HTTPS_RESOURCE_MODES = ["http", "vnc", "ssh", "rdp"] as const;
 
 /**
  * Hosts of resources that no exit node routes yet (no enabled target on a
@@ -52,32 +40,13 @@ const HTTPS_RESOURCE_MODES = ["http", "vnc", "ssh", "rdp"] as const;
  * Domains without a valid certificate are left out, since the certificate
  * monitor re-fetches every cycle for a domain it has no certificate for.
  */
-export async function queryParkedCertDomains(): Promise<string[]> {
-    const rows = await db
+export async function queryParkedCertDomains(
+    dbh: typeof db = db
+): Promise<string[]> {
+    const rows = await dbh
         .selectDistinct({ fullDomain: resources.fullDomain })
         .from(resources)
-        .where(
-            and(
-                eq(resources.enabled, true),
-                eq(resources.ssl, true),
-                isNotNull(resources.fullDomain),
-                isNotNull(resources.domainId),
-                inArray(resources.mode, [...HTTPS_RESOURCE_MODES]),
-                notExists(
-                    db
-                        .select({ one: sql`1` })
-                        .from(targets)
-                        .innerJoin(sites, eq(sites.siteId, targets.siteId))
-                        .where(
-                            and(
-                                eq(targets.resourceId, resources.resourceId),
-                                eq(targets.enabled, true),
-                                isNotNull(sites.exitNodeId)
-                            )
-                        )
-                )
-            )
-        );
+        .where(parkedResourceCondition(dbh));
 
     const domains = rows.map((row) => row.fullDomain!);
     const now = Math.floor(Date.now() / 1000);
@@ -91,7 +60,7 @@ export async function queryParkedCertDomains(): Promise<string[]> {
         const exactNames = chunk.map((c) => c.exact);
         const wildcardNames = [...new Set(chunk.flatMap((c) => c.wildcard))];
 
-        const certs = await db
+        const certs = await dbh
             .select({
                 domain: certificates.domain,
                 wildcard: certificates.wildcard
@@ -133,13 +102,24 @@ export async function queryParkedCertDomains(): Promise<string[]> {
 /**
  * queryParkedCertDomains, cached in the regional cache. The list is the same
  * for every exit node, so the nodes of a region share one query a minute.
+ *
+ * With fresh, skips the cache and reads from the primary, then refreshes the
+ * cache for the rest of the region. The certificate monitor asks for this
+ * after an update signal, which can arrive right after the write that put a
+ * domain on the list (a certificate issued, a target removed).
  */
-export async function getParkedCertDomains(): Promise<Set<string>> {
-    const cached = await regionalCache.get<string[]>(CACHE_KEY);
-    if (cached) {
-        return new Set(cached);
+export async function getParkedCertDomains(
+    options: { fresh?: boolean } = {}
+): Promise<Set<string>> {
+    if (!options.fresh) {
+        const cached = await regionalCache.get<string[]>(CACHE_KEY);
+        if (cached) {
+            return new Set(cached);
+        }
     }
-    const domains = await queryParkedCertDomains();
+    const domains = await queryParkedCertDomains(
+        options.fresh ? primaryDb : db
+    );
     await regionalCache.set(CACHE_KEY, domains, CACHE_TTL_SECONDS);
     return new Set(domains);
 }

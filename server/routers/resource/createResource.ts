@@ -629,8 +629,9 @@ async function createHttpResource(
 
     await createCertificate(domainId, fullDomain, db);
 
-    // a new resource has no targets yet, so this only reaches nodes for
-    // modes that are served everywhere (inference)
+    // a new resource has no targets yet, so no node routes it: once it has
+    // a valid certificate every node loads it, and inference resources are
+    // served everywhere
     notifyTraefikConfigChanged(
         getExitNodeScopeForResources([resource.resourceId]),
         `resource ${resource.resourceId} created`

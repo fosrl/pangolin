@@ -28,7 +28,9 @@ import {
     localSiteTargetOptions
 } from "@server/lib/localSiteTargetPolicy";
 import {
+    getExitNodeScopeForResources,
     getExitNodeScopeForSites,
+    mergeExitNodeScopes,
     notifyTraefikConfigChanged
 } from "@server/lib/traefik/configUpdates";
 
@@ -483,9 +485,17 @@ export async function updateTarget(
 
         // AI provider targets aren't part of the traefik config. The target
         // may have moved sites, so both the old and new site's nodes reload.
+        // Disabling it may leave the resource unrouted, and then every node
+        // loads its certificate.
         if (resource) {
             notifyTraefikConfigChanged(
-                getExitNodeScopeForSites([target.siteId, updatedTarget.siteId]),
+                Promise.all([
+                    getExitNodeScopeForSites([
+                        target.siteId,
+                        updatedTarget.siteId
+                    ]),
+                    getExitNodeScopeForResources([resource.resourceId])
+                ]).then((scopes) => mergeExitNodeScopes(...scopes)),
                 `target ${targetId} updated`
             );
         }

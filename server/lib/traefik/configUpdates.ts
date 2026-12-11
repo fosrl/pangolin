@@ -10,6 +10,7 @@ import {
 } from "@server/db";
 import logger from "@server/logger";
 import { publishTraefikConfigUpdate } from "#dynamic/lib/traefik/configUpdateTransport";
+import { parkedResourceCondition } from "./parkedResources";
 
 /**
  * Which exit nodes need to reload their traefik config after a change.
@@ -18,6 +19,9 @@ import { publishTraefikConfigUpdate } from "#dynamic/lib/traefik/configUpdateTra
  *  - local sites without an exit node are served by every node
  *  - inference resources, redirects and resources with redirects attached
  *    are emitted on every node
+ *  - in pangolin cert mode, every node loads the certificate of an HTTPS
+ *    resource that no node routes yet, so visitors get the 404 page
+ *    instead of a TLS error wherever DNS sends them
  *  - site resource (alias) placeholders go to the exit nodes of the sites
  *    in their network
  *  - login pages go to the exit node stored on the login page
@@ -109,6 +113,21 @@ export function getExitNodeScopeForResources(
             .where(inArray(redirects.resourceId, resourceIds))
             .limit(1);
         if (attachedRedirect) {
+            return "all";
+        }
+
+        // not routed by any node: its certificate is on every node
+        const [parked] = await primaryDb
+            .select({ resourceId: resources.resourceId })
+            .from(resources)
+            .where(
+                and(
+                    inArray(resources.resourceId, resourceIds),
+                    parkedResourceCondition(primaryDb)
+                )
+            )
+            .limit(1);
+        if (parked) {
             return "all";
         }
 
