@@ -16,6 +16,10 @@ import {
 } from "@server/lib/openapi/createApiResponseSchema";
 import { targetHealthCheck } from "@server/db";
 import { removeBrowserGatewayTarget } from "@server/routers/newt/targets";
+import {
+    getExitNodeScopeForSites,
+    notifyTraefikConfigChanged
+} from "@server/lib/traefik/configUpdates";
 
 const deleteTargetSchema = z.strictObject({
     targetId: z.coerce.number().int().positive()
@@ -169,6 +173,14 @@ export async function deleteTarget(
                     );
                 }
             }
+        }
+
+        // AI provider targets aren't part of the traefik config
+        if (resource) {
+            notifyTraefikConfigChanged(
+                getExitNodeScopeForSites([site.siteId]),
+                `target ${targetId} deleted`
+            );
         }
 
         return response(res, {

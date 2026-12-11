@@ -43,6 +43,10 @@ import {
     isLocalSiteServedByPangolin,
     localSiteTargetOptions
 } from "@server/lib/localSiteTargetPolicy";
+import {
+    getExitNodeScopeForSites,
+    notifyTraefikConfigChanged
+} from "@server/lib/traefik/configUpdates";
 
 const resourceTargetParamsSchema = z.strictObject({
     resourceId: z.coerce.number().int().positive()
@@ -527,6 +531,14 @@ export async function createTarget(
                     );
                 }
             }
+        }
+
+        // AI provider targets aren't part of the traefik config
+        if (resource) {
+            notifyTraefikConfigChanged(
+                getExitNodeScopeForSites([site.siteId]),
+                `target ${newTarget[0].targetId} created`
+            );
         }
 
         return response<CreateTargetResponse>(res, {

@@ -12,6 +12,7 @@ import {
     NullDataSchema
 } from "@server/lib/openapi/createApiResponseSchema";
 import { and, eq } from "drizzle-orm";
+import { notifyTraefikConfigChanged } from "@server/lib/traefik/configUpdates";
 
 const paramsSchema = z.strictObject({
     orgId: z.string().nonempty(),
@@ -75,6 +76,9 @@ export async function deleteRedirect(
                     eq(redirects.orgId, orgId)
                 )
             );
+
+        // redirects are emitted on every exit node
+        notifyTraefikConfigChanged("all", `redirect ${redirectId} deleted`);
 
         return response(res, {
             data: null,
