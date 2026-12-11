@@ -17,10 +17,16 @@ import { sendToExitNode } from "#dynamic/lib/exitNodes";
 import { build } from "@server/build";
 import license from "#dynamic/license/license";
 import { domainsFromHostRule } from "./rule";
+import { isDomainCoveredByWildcard } from "./wildcardCoverage";
 import {
-    findCoveringWildcard,
-    isDomainCoveredByWildcard
-} from "./wildcardCoverage";
+    certificateDirForDomain,
+    certificateDirsInUse,
+    CERT_CLEANUP_GRACE_CYCLES,
+    CERT_CLEANUP_GRACE_MS,
+    isCleanupGraceOver,
+    isLocalCertificateExpired,
+    type PendingDeletion
+} from "./certCleanup";
 import {
     subscribeTraefikConfigUpdates,
     unsubscribeTraefikConfigUpdates,
@@ -36,6 +42,10 @@ const MTLS_CA_FILE_PREFIX = "mtls-ca-";
 // write has time to reach any read replica the config query hits.
 const UPDATE_SIGNAL_DEBOUNCE_MS = 500;
 
+// How often a certificate close to expiry is checked for a renewed one. The
+// certificate services renew well ahead of expiry, so this is plenty.
+const RENEWAL_CHECK_INTERVAL_MS = 6 * 60 * 60 * 1000;
+
 export class TraefikConfigManager {
     private intervalId: NodeJS.Timeout | null = null;
     private isRunning = false;
@@ -43,7 +53,9 @@ export class TraefikConfigManager {
     private timeoutId: NodeJS.Timeout | null = null;
     private lastCertificateFetch: Date | null = null;
     private lastKnownDomains = new Set<string>();
-    private pendingDeletion = new Map<string, number>(); // domain -> cycles remaining before delete
+    private pendingDeletion = new Map<string, PendingDeletion>(); // certificate dir -> when it went unused
+    // expiring wildcard certificate -> when it was last checked for a renewal
+    private wildcardRenewalCheckedAt = new Map<string, number>();
     private lastLocalCertificateState = new Map<
         string,
         {
@@ -331,7 +343,13 @@ export class TraefikConfigManager {
                 }
 
                 state.set(domain, {
-                    exists: certExists && keyExists,
+                    exists:
+                        certExists &&
+                        keyExists &&
+                        !isLocalCertificateExpired(
+                            expiresAt,
+                            Math.floor(Date.now() / 1000)
+                        ),
                     lastModified: lastModified
                         ? Math.floor(lastModified.getTime() / 1000)
                         : null,
@@ -418,8 +436,7 @@ export class TraefikConfigManager {
         // API/DB on every monitor loop. The certificate-service renews certs
         // 45 days before expiry, so checking every 6 hours is plenty frequent
         // to pick up renewed certs promptly.
-        const renewalCheckIntervalMs = 6 * 60 * 60 * 1000; // 6 hours
-        if (timeSinceLastFetch > renewalCheckIntervalMs) {
+        if (timeSinceLastFetch > RENEWAL_CHECK_INTERVAL_MS) {
             // Check non-wildcard certs for expiry (within 45 days to match
             // the server-side renewal window in certificate-service)
             for (const domain of domainsNeedingCerts) {
@@ -477,15 +494,23 @@ export class TraefikConfigManager {
 
             const { domains, traefikConfig } = getTraefikConfig;
 
-            // Log if domains changed
-            if (
-                this.lastActiveDomains.size !== domains.size ||
-                !Array.from(this.lastActiveDomains).every((domain) =>
-                    domains.has(domain)
-                )
-            ) {
+            // Log if domains changed: only the difference, since a node
+            // routes thousands of domains
+            const added = [...domains].filter(
+                (domain) => !this.lastActiveDomains.has(domain)
+            );
+            const removed = [...this.lastActiveDomains].filter(
+                (domain) => !domains.has(domain)
+            );
+            if (added.length > 0 || removed.length > 0) {
+                const sample = (list: string[]) =>
+                    list.length > 10
+                        ? `${list.slice(0, 10).join(", ")} and ${list.length - 10} more`
+                        : list.join(", ");
                 logger.info(
-                    `Active domains changed for exit node: ${Array.from(domains).join(", ")}`
+                    `Active domains changed for exit node (${domains.size} total)` +
+                        (added.length ? `, added: ${sample(added)}` : "") +
+                        (removed.length ? `, removed: ${sample(removed)}` : "")
                 );
                 this.lastActiveDomains = new Set(domains);
             }
@@ -539,23 +564,39 @@ export class TraefikConfigManager {
                     }
 
                     // Also include wildcard cert base domains that are
-                    // expiring or expired so they get re-fetched even though
-                    // their subdomains were filtered out above.
+                    // expiring so a renewed one is picked up even though
+                    // their subdomains were filtered out above. Each is
+                    // checked at most every RENEWAL_CHECK_INTERVAL_MS: one
+                    // that is never renewed (failed domain, inactive org)
+                    // would otherwise be asked for on every fetch.
+                    const now = Date.now();
+                    let expiringWildcards = 0;
                     for (const [certDomain, state] of this
                         .lastLocalCertificateState) {
                         if (state.exists && state.wildcard && state.expiresAt) {
-                            const nowInSeconds = Math.floor(Date.now() / 1000);
-                            const secondsUntilExpiry =
-                                state.expiresAt - nowInSeconds;
                             const daysUntilExpiry =
-                                secondsUntilExpiry / (60 * 60 * 24);
-                            if (daysUntilExpiry < 45) {
-                                domainsToFetch.add(certDomain);
-                                logger.info(
-                                    `Including expiring wildcard cert domain ${certDomain} in fetch (${Math.round(daysUntilExpiry)} days remaining)`
-                                );
+                                (state.expiresAt - now / 1000) / (60 * 60 * 24);
+                            if (daysUntilExpiry >= 45) continue;
+                            const lastChecked =
+                                this.wildcardRenewalCheckedAt.get(certDomain);
+                            if (
+                                lastChecked &&
+                                now - lastChecked < RENEWAL_CHECK_INTERVAL_MS
+                            ) {
+                                continue;
                             }
+                            this.wildcardRenewalCheckedAt.set(certDomain, now);
+                            domainsToFetch.add(certDomain);
+                            expiringWildcards++;
+                            logger.debug(
+                                `Including expiring wildcard cert domain ${certDomain} in fetch (${Math.round(daysUntilExpiry)} days remaining)`
+                            );
                         }
+                    }
+                    if (expiringWildcards > 0) {
+                        logger.info(
+                            `Checking ${expiringWildcards} expiring wildcard certificates for renewals`
+                        );
                     }
 
                     if (domainsToFetch.size > 0) {
@@ -1026,48 +1067,26 @@ export class TraefikConfigManager {
         const addedCertPaths = new Set<string>();
 
         for (const domain of domains) {
-            // First, try to find an exact match certificate
-            const localState = this.lastLocalCertificateState.get(domain);
-            if (localState && localState.exists) {
-                const domainDir = path.join(
-                    config.getRawConfig().traefik.certificates_path,
-                    domain
-                );
-                const certPath = path.join(domainDir, "cert.pem");
-                const keyPath = path.join(domainDir, "key.pem");
-
-                if (!addedCertPaths.has(certPath)) {
-                    const certEntry = {
-                        certFile: certPath,
-                        keyFile: keyPath
-                    };
-                    dynamicConfig.tls.certificates.push(certEntry);
-                    addedCertPaths.add(certPath);
-                }
-                continue;
-            }
-
-            // If no exact match, use the wildcard certificate covering it
-            const certDomain = findCoveringWildcard(
+            // the domain's own certificate, otherwise the covering wildcard
+            const certDomain = certificateDirForDomain(
                 domain,
                 this.lastLocalCertificateState
             );
-            if (certDomain) {
-                const domainDir = path.join(
-                    config.getRawConfig().traefik.certificates_path,
-                    certDomain
-                );
-                const certPath = path.join(domainDir, "cert.pem");
-                const keyPath = path.join(domainDir, "key.pem");
+            if (!certDomain) continue;
 
-                if (!addedCertPaths.has(certPath)) {
-                    const certEntry = {
-                        certFile: certPath,
-                        keyFile: keyPath
-                    };
-                    dynamicConfig.tls.certificates.push(certEntry);
-                    addedCertPaths.add(certPath);
-                }
+            const domainDir = path.join(
+                config.getRawConfig().traefik.certificates_path,
+                certDomain
+            );
+            const certPath = path.join(domainDir, "cert.pem");
+            const keyPath = path.join(domainDir, "key.pem");
+
+            if (!addedCertPaths.has(certPath)) {
+                dynamicConfig.tls.certificates.push({
+                    certFile: certPath,
+                    keyFile: keyPath
+                });
+                addedCertPaths.add(certPath);
             }
         }
 
@@ -1322,27 +1341,22 @@ export class TraefikConfigManager {
 
             let configChanged = false;
 
-            // Every active domain plus each name it ends with after a dot,
-            // so a certificate directory is in use when its name is in here
-            // (the domain itself, or a parent a wildcard may cover it from)
-            const namesInUse = new Set<string>();
-            for (const domain of currentActiveDomains) {
-                namesInUse.add(domain);
-                for (let i = domain.indexOf("."); i !== -1;) {
-                    namesInUse.add(domain.slice(i + 1));
-                    i = domain.indexOf(".", i + 1);
-                }
-            }
+            // Only the directories Traefik loads for an active domain are in
+            // use: a domain's own certificate, or the wildcard covering it.
+            // Expired ones count as missing (see scanLocalCertificateState).
+            const dirsInUse = certificateDirsInUse(
+                currentActiveDomains,
+                this.lastLocalCertificateState
+            );
+            const now = Date.now();
 
             for (const dirent of certDirs) {
                 if (!dirent.isDirectory()) continue;
 
                 const dirName = dirent.name;
-                // Only delete if NO current domain is exactly the same or ends with `.${dirName}`
-                const isUnused = !namesInUse.has(dirName);
 
-                if (!isUnused) {
-                    // Domain is still active - remove from pending deletion if it was queued
+                if (dirsInUse.has(dirName)) {
+                    // Still in use - remove from pending deletion if it was queued
                     if (this.pendingDeletion.has(dirName)) {
                         logger.info(
                             `Certificate ${dirName} is active again, cancelling pending deletion`
@@ -1352,23 +1366,26 @@ export class TraefikConfigManager {
                     continue;
                 }
 
-                // Domain is unused - add to pending deletion or decrement its counter
-                if (!this.pendingDeletion.has(dirName)) {
-                    const graceCycles = 3;
+                // Unused - start the grace period or count another cycle
+                const pending = this.pendingDeletion.get(dirName);
+                if (!pending) {
                     logger.info(
-                        `Certificate ${dirName} is no longer in use. Will delete after ${graceCycles} more cycles.`
+                        `Certificate ${dirName} is no longer in use. Will delete after ${CERT_CLEANUP_GRACE_MS / 1000}s and ${CERT_CLEANUP_GRACE_CYCLES} cycles.`
                     );
-                    this.pendingDeletion.set(dirName, graceCycles);
+                    this.pendingDeletion.set(dirName, {
+                        since: now,
+                        cycles: 1
+                    });
                 } else {
-                    const remaining = this.pendingDeletion.get(dirName)! - 1;
-                    if (remaining > 0) {
-                        logger.info(
-                            `Certificate ${dirName} pending deletion: ${remaining} cycle(s) remaining`
+                    pending.cycles++;
+                    if (!isCleanupGraceOver(pending, now)) {
+                        logger.debug(
+                            `Certificate ${dirName} pending deletion: unused for ${pending.cycles} cycles`
                         );
-                        this.pendingDeletion.set(dirName, remaining);
                     } else {
-                        // Grace period expired - actually delete now
+                        // Grace period over - actually delete now
                         this.pendingDeletion.delete(dirName);
+                        this.wildcardRenewalCheckedAt.delete(dirName);
 
                         const domainDir = path.join(certsPath, dirName);
                         logger.info(
