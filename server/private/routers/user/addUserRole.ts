@@ -40,6 +40,7 @@ import {
     isAdminRoleEditError,
     planAdminRoleEdit
 } from "@server/lib/userOrgRoleSources";
+import { callerIsOrgAdmin } from "@server/lib/callerIsOrgAdmin";
 
 const addUserRoleParamsSchema = z.strictObject({
     userId: z.string(),
@@ -94,6 +95,15 @@ export async function addUserRole(
         if (!role) {
             return next(
                 createHttpError(HttpCode.BAD_REQUEST, "Invalid role ID")
+            );
+        }
+
+        if (role.isAdmin && !(await callerIsOrgAdmin(req, role.orgId))) {
+            return next(
+                createHttpError(
+                    HttpCode.FORBIDDEN,
+                    "Only an administrator can assign an administrator role"
+                )
             );
         }
 

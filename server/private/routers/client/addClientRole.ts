@@ -27,6 +27,7 @@ import {
     isOrgRebuildRateLimited
 } from "@server/lib/rebuildClientAssociations";
 import { pushBlocklistForClient } from "@server/lib/dnsBlocklist";
+import { callerIsOrgAdmin } from "@server/lib/callerIsOrgAdmin";
 
 const addClientRoleParamsSchema = z.strictObject({
     clientId: z.coerce.number().int().positive(),
@@ -90,6 +91,15 @@ export async function addClientRole(
         if (!role) {
             return next(
                 createHttpError(HttpCode.BAD_REQUEST, "Invalid role ID")
+            );
+        }
+
+        if (role.isAdmin && !(await callerIsOrgAdmin(req, role.orgId))) {
+            return next(
+                createHttpError(
+                    HttpCode.FORBIDDEN,
+                    "Only an administrator can assign an administrator role"
+                )
             );
         }
 
