@@ -19,7 +19,7 @@ import { eq, and } from "drizzle-orm";
 import { fromError } from "zod-validation-error";
 import moment from "moment";
 import { hashPassword } from "@server/auth/password";
-import { isValidIP } from "@server/lib/validators";
+import { commandSafeIdSchema, isValidIP } from "@server/lib/validators";
 import { isIpInCidr } from "@server/lib/ip";
 import { listExitNodes } from "#dynamic/lib/exitNodes";
 import { generateId } from "@server/auth/sessions/app";
@@ -41,7 +41,7 @@ const createClientParamsSchema = z.strictObject({
 
 const createClientSchema = z.strictObject({
     name: z.string().min(1).max(255),
-    olmId: z.string(),
+    olmId: commandSafeIdSchema,
     secret: z.string(),
     subnet: z.string(),
     type: z.enum(["olm"])

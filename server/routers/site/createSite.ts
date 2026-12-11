@@ -15,7 +15,7 @@ import moment from "moment";
 import { OpenAPITags, registry } from "@server/openApi";
 import { createApiSuccessResponses } from "@server/lib/openapi/createApiResponseSchema";
 import { hashPassword } from "@server/auth/password";
-import { isValidIP } from "@server/lib/validators";
+import { commandSafeIdSchema, isValidIP } from "@server/lib/validators";
 import { getNextAvailableClientSubnet, isIpInCidr } from "@server/lib/ip";
 import { verifyExitNodeOrgAccess } from "#dynamic/lib/exitNodes";
 import { build } from "@server/build";
@@ -41,7 +41,7 @@ const createSiteSchema = z.strictObject({
     //     .optional(),
     pubKey: z.string().optional(),
     subnet: z.string().optional(),
-    newtId: z.string().optional(),
+    newtId: commandSafeIdSchema.optional(),
     secret: z.string().optional(),
     address: z.string().optional(),
     type: z.enum(["newt", "wireguard", "local"])

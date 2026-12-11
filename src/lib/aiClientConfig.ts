@@ -1,3 +1,5 @@
+import { isCommandSafeId } from "@server/lib/validators";
+
 export const AI_CLIENT_IDS = [
     "claude",
     "codex",
@@ -17,8 +19,7 @@ export const AI_CLIENT_NAMES: Record<AiClientId, string> = {
 
 /** Auth as supplied by callers: the real key isn't fetched yet. */
 export type AiClientAuthInput =
-    | { mode: "keyed"; getKeyText: () => Promise<string> }
-    | { mode: "keyless" };
+    { mode: "keyed"; getKeyText: () => Promise<string> } | { mode: "keyless" };
 
 /** Auth once the real key (if any) has been resolved. */
 export type AiClientAuth = { mode: "keyed"; key: string } | { mode: "keyless" };
@@ -80,6 +81,7 @@ function block(
 }
 
 const EXAMPLE_RESOURCE_HOST = "example.resource.url.com";
+const RESOURCE_PLACEHOLDER = "RESOURCE_ID";
 
 export function aiConfigBlockHasPlaceholders(block: AiConfigBlock): boolean {
     return (
@@ -93,12 +95,20 @@ function buildCli(
     auth: AiClientAuth,
     resourceNiceId?: string
 ): AiConfigBlock[] {
-    const resourceFlag = resourceNiceId ? ` --resource ${resourceNiceId}` : "";
+    // The niceId is chosen by whoever created the resource, so it only goes
+    // into the command when it can't carry shell syntax
+    const niceIdIsSafe =
+        resourceNiceId !== undefined && isCommandSafeId(resourceNiceId);
+    const resourceFlag = resourceNiceId
+        ? ` --resource ${niceIdIsSafe ? resourceNiceId : RESOURCE_PLACEHOLDER}`
+        : "";
+    const hasPlaceholders = !!resourceNiceId && !niceIdIsSafe;
 
     const configure: AiConfigBlock = {
         id: `cli-configure-${clientArg}`,
         label: "Configure",
-        displayText: `pangolin configure ${clientArg}${resourceFlag}`
+        displayText: `pangolin configure ${clientArg}${resourceFlag}`,
+        hasPlaceholders
     };
 
     if (auth.mode !== "keyed") {
@@ -110,7 +120,8 @@ function buildCli(
         {
             id: `cli-configure-key-${clientArg}`,
             label: "Configure with an API key",
-            displayText: `pangolin configure ${clientArg} ${auth.key}${resourceFlag}`
+            displayText: `pangolin configure ${clientArg} ${auth.key}${resourceFlag}`,
+            hasPlaceholders
         }
     ];
 }
