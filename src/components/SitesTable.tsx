@@ -12,7 +12,7 @@ import {
     CredenzaHeader,
     CredenzaTitle
 } from "@app/components/Credenza";
-import SiteResourcesOverview from "@app/components/SiteResourcesOverview";
+import SiteResourcesTable from "@app/components/SiteResourcesTable";
 import { Badge } from "@app/components/ui/badge";
 import { Button } from "@app/components/ui/button";
 import {
@@ -710,13 +710,9 @@ export default function SitesTable({
                     </CredenzaHeader>
                     <CredenzaBody>
                         {resourcesDialogSite != null && (
-                            <SiteResourcesOverview
+                            <SiteResourcesTable
                                 orgIdOverride={orgId}
                                 siteId={resourcesDialogSite.id}
-                                initialPublicData={null}
-                                initialPrivateData={null}
-                                initialPublicForbidden={false}
-                                initialPrivateForbidden={false}
                             />
                         )}
                     </CredenzaBody>

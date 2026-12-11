@@ -1,4 +1,4 @@
-import SiteResourcesOverview from "@app/components/SiteResourcesOverview";
+import SiteResourcesTable from "@app/components/SiteResourcesTable";
 import { internal } from "@app/lib/api";
 import { authCookieHeader } from "@app/lib/api/cookies";
 import type { ListResourcesResponse } from "@server/routers/resource";
@@ -21,7 +21,8 @@ export default async function SiteResourcesPage(props: SiteResourcesPageProps) {
 
     const baseSearch = new URLSearchParams({
         page: "1",
-        pageSize: "5",
+        // Matches the page size of SiteResourcesTable.
+        pageSize: "20",
         siteId: String(site.siteId)
     });
 
@@ -53,7 +54,7 @@ export default async function SiteResourcesPage(props: SiteResourcesPageProps) {
     }
 
     return (
-        <SiteResourcesOverview
+        <SiteResourcesTable
             siteId={site.siteId}
             initialPublicData={initialPublicData}
             initialPrivateData={initialPrivateData}

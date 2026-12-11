@@ -106,6 +106,8 @@ type ControlledDataTableProps<TData, TValue> = {
     renderExpandedRow?: (row: TData) => ReactNode;
     /** Stable row ids keep rows expanded across refreshes. */
     getRowId?: (row: TData) => string;
+    /** Shown when there are no rows, in place of the default "No results". */
+    emptyMessage?: string;
 };
 
 const EXPAND_COLUMN_ID = "expand";
@@ -133,6 +135,7 @@ export function ControlledDataTable<TData, TValue>({
     searchQuery,
     onPaginationChange,
     stickyRightColumn,
+    emptyMessage,
     rowCount,
     isNavigatingToAddPage,
     renderExpandedRow,
@@ -706,6 +709,7 @@ export function ControlledDataTable<TData, TValue>({
                             ) : (
                                 <DataTableEmptyState
                                     colSpan={tableColumns.length}
+                                    message={emptyMessage}
                                     action={
                                         showAddActionInEmptyState ? (
                                             <div className="hidden sm:block">
