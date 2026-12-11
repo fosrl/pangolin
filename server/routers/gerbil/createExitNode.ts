@@ -45,7 +45,8 @@ export async function createExitNode(
             await release();
         }
     } else {
-        // update the existing exit node
+        // update the existing exit node. There is only one, so match it by id:
+        // a Gerbil that lost its saved key comes back with a new public key.
         [exitNode] = await db
             .update(exitNodes)
             .set({
@@ -53,7 +54,7 @@ export async function createExitNode(
                 publicKey,
                 online: true
             })
-            .where(eq(exitNodes.publicKey, publicKey))
+            .where(eq(exitNodes.exitNodeId, exitNodeQuery.exitNodeId))
             .returning();
 
         logger.info(`Updated exit node with reachableAt to ${reachableAt}`);
