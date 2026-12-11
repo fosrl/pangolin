@@ -295,6 +295,12 @@ async function computeRekey(idpId: number): Promise<ComputedRekey> {
         }
         provider = loaded;
         directory = await provider.fetchAllDirectoryUsers();
+        // an unread user would be planned as `notFound` and miss the migration
+        if (directory.failedUserCount > 0) {
+            throw new Error(
+                `${directory.failedUserCount} directory user(s) couldn't be read`
+            );
+        }
     } catch (e) {
         const message = e instanceof Error ? e.message : String(e);
         logger.warn(

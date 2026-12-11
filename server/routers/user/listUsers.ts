@@ -12,6 +12,7 @@ import {
     eq,
     exists,
     inArray,
+    isNull,
     like,
     or,
     sql
@@ -129,6 +130,16 @@ const listUsersSchema = z.strictObject({
         .openapi({
             description:
                 'Filter users who have any of these role ids in the organization, or "owner" for organization owners (repeat query param)'
+        }),
+    auto_managed: z
+        .enum(["true", "false"])
+        .transform((v) => v === "true")
+        .optional()
+        .catch(undefined)
+        .openapi({
+            type: "boolean",
+            description:
+                "Filter by whether the identity provider manages the user's membership and roles"
         })
 });
 
@@ -144,6 +155,7 @@ function queryUsersBase() {
             name: users.name,
             type: users.type,
             isOwner: userOrgs.isOwner,
+            autoManaged: userOrgs.autoManaged,
             idpName: idp.name,
             idpId: users.idpId,
             idpType: idp.type,
@@ -204,6 +216,13 @@ const OrgUserListItemSchema = createSelectSchema(users, {
                 description: "Whether the user owns the organization."
             })
             .nullable(),
+        autoManaged: z
+            .boolean()
+            .openapi({
+                description:
+                    "Whether the identity provider manages this user's membership and roles."
+            })
+            .nullable(),
         idpName: z.string().nullable().openapi({
             description:
                 "Name of the identity provider the user belongs to. Null for internal users."
@@ -260,8 +279,16 @@ export async function listUsers(
                 )
             );
         }
-        const { page, pageSize, sort_by, order, query, idp_id, role_id } =
-            parsedQuery.data;
+        const {
+            page,
+            pageSize,
+            sort_by,
+            order,
+            query,
+            idp_id,
+            role_id,
+            auto_managed
+        } = parsedQuery.data;
         const roleIds = role_id?.roleIds ?? [];
         const includeOwner = role_id?.includeOwner ?? false;
 
@@ -335,6 +362,17 @@ export async function listUsers(
             conditions.push(eq(users.type, UserType.Internal));
         } else if (typeof idp_id === "number") {
             conditions.push(eq(users.idpId, idp_id));
+        }
+
+        if (auto_managed === true) {
+            conditions.push(eq(userOrgs.autoManaged, true));
+        } else if (auto_managed === false) {
+            conditions.push(
+                or(
+                    eq(userOrgs.autoManaged, false),
+                    isNull(userOrgs.autoManaged)
+                )
+            );
         }
 
         if (roleIds.length > 0 || includeOwner) {

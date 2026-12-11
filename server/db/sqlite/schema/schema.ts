@@ -480,11 +480,19 @@ export const targets = sqliteTable(
             .$type<"http" | "tcp" | "udp" | "ssh" | "rdp" | "vnc">()
             .notNull()
             .default("http"),
-        authToken: text("authToken")
+        authToken: text("authToken"),
+        // Blueprint identity of the target, unique per resource and site.
+        // Named targets are matched by name instead of by position on apply.
+        name: text("name")
     },
     (table) => [
         index("idx_targets_resourceId").on(table.resourceId),
-        index("idx_targets_siteId").on(table.siteId)
+        index("idx_targets_siteId").on(table.siteId),
+        uniqueIndex("idx_targets_resourceid_siteid_name").on(
+            table.resourceId,
+            table.siteId,
+            table.name
+        )
     ]
 );
 
@@ -1915,7 +1923,13 @@ export const idpOrg = sqliteTable("idpOrg", {
     // why it failed, for "failed"
     lastSyncError: text("lastSyncError"),
     // users not added because the user limit was reached, for "success"
-    lastSyncUsersSkipped: integer("lastSyncUsersSkipped")
+    lastSyncUsersSkipped: integer("lastSyncUsersSkipped"),
+    // directory users the provider couldn't read, for "success" (removals were
+    // paused that run)
+    lastSyncUsersUnreadable: integer("lastSyncUsersUnreadable"),
+    // directory users with no value at `identifierPath`, for "success"
+    // (removals were paused that run)
+    lastSyncUsersUnidentified: integer("lastSyncUsersUnidentified")
 });
 
 // Blueprint runs

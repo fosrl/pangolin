@@ -42,6 +42,7 @@ export type IDPDirectoryUser = {
 
 export type IDPDirectoryFetchResult = {
     users: IDPDirectoryUser[];
+    failedUserCount: number;
 };
 
 export type DirectoryFetchContext = {
@@ -112,4 +113,27 @@ export function uniqueLowercase(
                 .map((v) => v.toLowerCase())
         )
     ];
+}
+
+/**
+ * Turns the provider's users into directory users one by one, keyed by
+ * provider ID. A user that throws is passed to `onError` and counted instead
+ * of failing the whole read, so one bad entry doesn't stop sync for everyone.
+ */
+export function mapDirectoryUsers<T extends { id: string }>(
+    providerUsers: T[],
+    toDirectoryUser: (user: T) => IDPDirectoryUser,
+    onError: (user: T, error: unknown) => void
+): { users: Record<string, IDPDirectoryUser>; failedUserCount: number } {
+    const users: Record<string, IDPDirectoryUser> = {};
+    let failedUserCount = 0;
+    for (const user of providerUsers) {
+        try {
+            users[user.id] = toDirectoryUser(user);
+        } catch (error) {
+            failedUserCount++;
+            onError(user, error);
+        }
+    }
+    return { users, failedUserCount };
 }

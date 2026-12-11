@@ -451,10 +451,18 @@ export const targets = pgTable(
             .$type<"http" | "tcp" | "udp" | "ssh" | "rdp" | "vnc">()
             .notNull()
             .default("http"),
-        authToken: varchar("authToken")
+        authToken: varchar("authToken"),
+        // Blueprint identity of the target, unique per resource and site.
+        // Named targets are matched by name instead of by position on apply.
+        name: varchar("name")
     },
     (t) => [
         index("idx_targets_resourceid_siteid").on(t.resourceId, t.siteId),
+        uniqueIndex("idx_targets_resourceid_siteid_name").on(
+            t.resourceId,
+            t.siteId,
+            t.name
+        ),
         index("idx_targets_providerid_siteid").on(t.providerId, t.siteId),
         index("idx_targets_site_enabled_priority_target_resource")
             .on(t.siteId, t.priority.desc(), t.targetId, t.resourceId)
@@ -1562,7 +1570,13 @@ export const idpOrg = pgTable("idpOrg", {
     // why it failed, for "failed"
     lastSyncError: text("lastSyncError"),
     // users not added because the user limit was reached, for "success"
-    lastSyncUsersSkipped: integer("lastSyncUsersSkipped")
+    lastSyncUsersSkipped: integer("lastSyncUsersSkipped"),
+    // directory users the provider couldn't read, for "success" (removals were
+    // paused that run)
+    lastSyncUsersUnreadable: integer("lastSyncUsersUnreadable"),
+    // directory users with no value at `identifierPath`, for "success"
+    // (removals were paused that run)
+    lastSyncUsersUnidentified: integer("lastSyncUsersUnidentified")
 });
 
 export const clients = pgTable(

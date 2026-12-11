@@ -17,9 +17,9 @@ import logger from "@server/logger";
 import z from "zod";
 import { fromError } from "zod-validation-error";
 import type { IDPAPIProviderIdp } from "./types";
-import { IDPAPIProvider, uniqueLowercase } from "./types";
+import { IDPAPIProvider, mapDirectoryUsers, uniqueLowercase } from "./types";
 import { readOrThrow, runApiIntegrationTest } from "./testConnection";
-import { assertEntraTokenUrl } from "./tokenEndpoints";
+import { assertEntraTokenUrl, entraGraphBaseUrl } from "./tokenEndpoints";
 import type {
     IdpApiTestResult,
     DirectoryFetchContext,
@@ -94,7 +94,9 @@ const tokenBodySchema = z.object({
     access_token: z.string()
 });
 
-type MicrosoftGraphUser = z.output<typeof userBodySchema>["value"][number];
+export type MicrosoftGraphUser = z.output<
+    typeof userBodySchema
+>["value"][number];
 type MicrosoftGraphGroup = z.output<typeof groupBodySchema>["value"][number];
 
 type GraphGroupNode = {
@@ -189,7 +191,9 @@ export class AzureDirectorySyncProvider extends IDPAPIProvider {
             groupNames: user.groups.map((g) => g.displayName)
         };
     }
-    #microsoftGraphBaseUrl = "https://graph.microsoft.com/v1.0";
+    get #microsoftGraphBaseUrl() {
+        return entraGraphBaseUrl();
+    }
 
     get #tenantId() {
         let tenantId = "";
@@ -202,47 +206,6 @@ export class AzureDirectorySyncProvider extends IDPAPIProvider {
             }
         }
         return tenantId;
-    }
-
-    #toDirectoryUser(user: MicrosoftGraphUser): IDPDirectoryUser {
-        let email = user.mail ?? user.otherMails?.[0];
-
-        if (!email && user.userPrincipalName) {
-            // uPn is formatted with `#EXT#<something>` at the end, we remove that
-            const extSuffixRegex = /(\#EXT\#.*$)/;
-            const uPnWithoutEXT = user.userPrincipalName.replaceAll(
-                extSuffixRegex,
-                ""
-            );
-
-            // split uPn with `_` (Entra `_` replaces `@`)
-            let splitted = uPnWithoutEXT.split("_");
-            if (splitted.length === 2) {
-                email = splitted.join("@");
-            }
-        }
-
-        // kept without an email rather than dropped: a dropped user would look
-        // like they left the directory and lose their memberships
-        if (!email) {
-            logger.debug(
-                `Directory sync: Entra user ${user.userPrincipalName} (id: ${user.id}) for IdP ${this.idp.idp.idpId} has no email in \`mail\`, \`otherMails\` or \`userPrincipalName\``
-            );
-        }
-        return {
-            email: email ?? null,
-            emailAliases: uniqueLowercase([
-                email,
-                user.mail,
-                ...(user.otherMails ?? []),
-                user.userPrincipalName
-            ]),
-            externalId: user.id,
-            enabled: user.accountEnabled ?? true,
-            name: user.displayName ?? null,
-            username: email ?? user.userPrincipalName ?? user.id,
-            groups: []
-        };
     }
 
     async findDirectoryUserByEmail(
@@ -298,11 +261,10 @@ export class AzureDirectorySyncProvider extends IDPAPIProvider {
                 `Several users in the directory have the email ${email}`
             );
         }
-        return found[0] ? this.#toDirectoryUser(found[0]) : null;
+        return found[0] ? toEntraDirectoryUser(found[0], idpId) : null;
     }
 
     async fetchAllDirectoryUsers(): Promise<IDPDirectoryFetchResult> {
-        const directoryUsers: Record<string, IDPDirectoryUser> = {};
         // 0. fetch idp and check that it is valid
         const idpRes = this.idp;
 
@@ -315,9 +277,16 @@ export class AzureDirectorySyncProvider extends IDPAPIProvider {
             this.#fetchAllGroups(token, idpRes.idp.idpId)
         ]);
 
-        for (const user of userResponse.users) {
-            directoryUsers[user.id] = this.#toDirectoryUser(user);
-        }
+        const { users: directoryUsers, failedUserCount } = mapDirectoryUsers(
+            userResponse.users,
+            (user) => toEntraDirectoryUser(user, idpRes.idp.idpId),
+            (user, error) =>
+                logger.error(
+                    `Directory sync: couldn't read Entra user ${user.userPrincipalName ?? ""} (id: ${user.id}) for IdP ${idpRes.idp.idpId}: ${
+                        error instanceof Error ? error.message : String(error)
+                    }`
+                )
+        );
 
         // 3. build the group tree, merging the repeated entries of large groups
         const groupNodes = new Map<string, GraphGroupNode>();
@@ -416,8 +385,8 @@ export class AzureDirectorySyncProvider extends IDPAPIProvider {
         }
 
         return {
-            users: Object.values(directoryUsers)
-            // nextCursor: null
+            users: Object.values(directoryUsers),
+            failedUserCount
         };
     }
 
@@ -674,4 +643,45 @@ export class AzureDirectorySyncProvider extends IDPAPIProvider {
             deltaLink
         };
     }
+}
+
+/** Entra user -> directory user. Exported for tests. */
+export function toEntraDirectoryUser(
+    user: MicrosoftGraphUser,
+    idpId: number
+): IDPDirectoryUser {
+    let email = user.mail ?? user.otherMails?.[0];
+
+    if (!email && user.userPrincipalName) {
+        // uPn is formatted with `#EXT#<something>` at the end, we remove that
+        const uPnWithoutEXT = user.userPrincipalName.replace(/#EXT#.*$/, "");
+
+        // split uPn with `_` (Entra `_` replaces `@`)
+        let splitted = uPnWithoutEXT.split("_");
+        if (splitted.length === 2) {
+            email = splitted.join("@");
+        }
+    }
+
+    // kept without an email rather than dropped: a dropped user would look
+    // like they left the directory and lose their memberships
+    if (!email) {
+        logger.debug(
+            `Directory sync: Entra user ${user.userPrincipalName} (id: ${user.id}) for IdP ${idpId} has no email in \`mail\`, \`otherMails\` or \`userPrincipalName\``
+        );
+    }
+    return {
+        email: email ?? null,
+        emailAliases: uniqueLowercase([
+            email,
+            user.mail,
+            ...(user.otherMails ?? []),
+            user.userPrincipalName
+        ]),
+        externalId: user.id,
+        enabled: user.accountEnabled ?? true,
+        name: user.displayName ?? null,
+        username: email ?? user.userPrincipalName ?? user.id,
+        groups: []
+    };
 }

@@ -13,7 +13,7 @@
 
 import { db, roles, userOrgRoles, users } from "@server/db";
 import { and, eq, inArray } from "drizzle-orm";
-import type { UserSyncEntry } from "./syncWorkflow";
+import type { IdpOrgSyncPlan, UserSyncEntry } from "./syncWorkflow";
 
 // Turns sync plans into what the "Sync now" endpoints return
 
@@ -40,30 +40,48 @@ export type SyncCounts = {
     membershipsRemoved: number;
     unchanged: number;
     membershipsSkippedUserLimit: number;
+    usersUnreadable: number;
+    usersUnidentified: number;
 };
 
-/** Rows a preview lists per org at most. The counts still cover every entry. */
-export const MAX_PREVIEW_ENTRIES = 1000;
+/**
+ * Rows a preview lists per org at most. Removals are the riskiest changes to
+ * review, so they get a much larger share than additions and role changes,
+ * which keeps the response small for large directories. The counts still
+ * cover every entry.
+ */
+export const MAX_PREVIEW_REMOVALS = 1000;
+export const MAX_PREVIEW_OTHER_CHANGES = 200;
 
 /**
- * The membership changes of a plan, the rows a preview lists, capped at
- * `MAX_PREVIEW_ENTRIES` (removals first, the riskiest changes to review).
+ * The membership changes of a plan, the rows a preview lists: removals first,
+ * up to `MAX_PREVIEW_REMOVALS`, then role changes and additions, up to
+ * `MAX_PREVIEW_OTHER_CHANGES`.
  */
 export function previewChanges(entries: UserSyncEntry[]): {
     changes: UserSyncEntry[];
-    /** Changes left out by the cap. */
+    /** Changes left out by the caps. */
     truncated: boolean;
 } {
-    const order = { remove: 0, updateRoles: 1, add: 2, unchanged: 3 } as const;
-    const changes = entries
-        .filter((e) => e.membership.operation !== "unchanged")
-        .sort(
-            (a, b) =>
-                order[a.membership.operation] - order[b.membership.operation]
-        );
+    const removals = entries.filter((e) => e.membership.operation === "remove");
+    const order = { updateRoles: 0, add: 1 } as const;
+    const otherChanges = entries
+        .flatMap((e) =>
+            e.membership.operation === "updateRoles" ||
+            e.membership.operation === "add"
+                ? [{ entry: e, rank: order[e.membership.operation] }]
+                : []
+        )
+        .sort((a, b) => a.rank - b.rank)
+        .map((c) => c.entry);
     return {
-        changes: changes.slice(0, MAX_PREVIEW_ENTRIES),
-        truncated: changes.length > MAX_PREVIEW_ENTRIES
+        changes: [
+            ...removals.slice(0, MAX_PREVIEW_REMOVALS),
+            ...otherChanges.slice(0, MAX_PREVIEW_OTHER_CHANGES)
+        ],
+        truncated:
+            removals.length > MAX_PREVIEW_REMOVALS ||
+            otherChanges.length > MAX_PREVIEW_OTHER_CHANGES
     };
 }
 
@@ -75,16 +93,19 @@ export function emptySyncCounts(): SyncCounts {
         membershipsUpdated: 0,
         membershipsRemoved: 0,
         unchanged: 0,
-        membershipsSkippedUserLimit: 0
+        membershipsSkippedUserLimit: 0,
+        usersUnreadable: 0,
+        usersUnidentified: 0
     };
 }
 
-/** Adds the plan's entries to `counts` (pass the same object to total several orgs). */
+/** Adds the plan to `counts` (pass the same object to total several orgs). */
 export function countSyncEntries(
-    entries: UserSyncEntry[],
+    plan: Pick<IdpOrgSyncPlan, "entries" | "failedUserCount">,
     counts: SyncCounts = emptySyncCounts()
 ): SyncCounts {
-    for (const entry of entries) {
+    let usersUnidentified = 0;
+    for (const entry of plan.entries) {
         if (entry.user.operation === "create") counts.usersCreated++;
         if (entry.user.operation === "update") counts.usersUpdated++;
         switch (entry.membership.operation) {
@@ -102,9 +123,20 @@ export function countSyncEntries(
                 if (entry.membership.reason === "userLimitReached") {
                     counts.membershipsSkippedUserLimit++;
                 }
+                if (entry.membership.reason === "noMatchingUserIdentifier") {
+                    usersUnidentified++;
+                }
                 break;
         }
     }
+    counts.usersUnreadable = Math.max(
+        counts.usersUnreadable,
+        plan.failedUserCount
+    );
+    counts.usersUnidentified = Math.max(
+        counts.usersUnidentified,
+        usersUnidentified
+    );
     return counts;
 }
 

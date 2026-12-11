@@ -43,6 +43,7 @@ import { UserType } from "@server/types/UserTypes";
 import { and, eq, inArray, sql, type InferInsertModel } from "drizzle-orm";
 import jmespath from "jmespath";
 import { getIDPAPIProvider } from "./providers";
+import { countSyncEntries } from "./syncSummary";
 import {
     API_INTEGRATION_VARIANTS,
     usesLegacyIdentifier
@@ -103,6 +104,8 @@ export type IdpOrgSyncPlan = {
     idpId: number;
     orgId: string;
     entries: UserSyncEntry[];
+    /** Directory users the provider couldn't read (`IDPDirectoryFetchResult.failedUserCount`). */
+    failedUserCount: number;
 };
 
 let directorySyncInterval: NodeJS.Timeout | null = null;
@@ -310,6 +313,17 @@ export async function runIdpDirectorySync({
 // long provider errors (e.g. a whole response body) are cut to this
 const MAX_SYNC_ERROR_LENGTH = 2000;
 
+function successOutcome(plan: IdpOrgSyncPlan) {
+    const counts = countSyncEntries(plan);
+    return {
+        lastSyncStatus: "success",
+        lastSyncError: null,
+        lastSyncUsersSkipped: counts.membershipsSkippedUserLimit,
+        lastSyncUsersUnreadable: counts.usersUnreadable,
+        lastSyncUsersUnidentified: counts.usersUnidentified
+    };
+}
+
 /**
  * Stores the outcome of an applied sync on the org's `idpOrg` row, where the
  * dashboard reads it. Orgs a global IdP syncs into without a policy row have
@@ -318,25 +332,21 @@ const MAX_SYNC_ERROR_LENGTH = 2000;
 async function recordSyncResult(result: IdpOrgSyncResult): Promise<void> {
     const outcome =
         result.status === "synced"
-            ? {
-                  lastSyncStatus: "success",
-                  lastSyncError: null,
-                  lastSyncUsersSkipped: result.plan.entries.filter(
-                      (e) =>
-                          e.membership.operation === "unchanged" &&
-                          e.membership.reason === "userLimitReached"
-                  ).length
-              }
+            ? successOutcome(result.plan)
             : result.status === "failed"
               ? {
                     lastSyncStatus: "failed",
                     lastSyncError: result.error.slice(0, MAX_SYNC_ERROR_LENGTH),
-                    lastSyncUsersSkipped: null
+                    lastSyncUsersSkipped: null,
+                    lastSyncUsersUnreadable: null,
+                    lastSyncUsersUnidentified: null
                 }
               : {
                     lastSyncStatus: result.reason,
                     lastSyncError: null,
-                    lastSyncUsersSkipped: null
+                    lastSyncUsersSkipped: null,
+                    lastSyncUsersUnreadable: null,
+                    lastSyncUsersUnidentified: null
                 };
 
     try {
@@ -564,13 +574,22 @@ async function syncIdpOrg(
     const syncPlan: IdpOrgSyncPlan = {
         idpId: idpId,
         orgId: orgId,
-        entries: []
+        entries: [],
+        failedUserCount: directory.failedUserCount
     };
 
     const supportsMultiRole = await isLicensedOrSubscribed(
         orgId,
         tierMatrix.fullRbac
     );
+
+    // every user failing is a bug in the provider mapping, not bad entries:
+    // fail loudly rather than report a successful sync of nobody
+    if (directory.users.length === 0 && directory.failedUserCount > 0) {
+        throw new Error(
+            `none of the ${directory.failedUserCount} directory user(s) could be read`
+        );
+    }
 
     for (const user of directory.users) {
         const claims = provider.toClaims(user);
@@ -703,11 +722,19 @@ async function syncIdpOrg(
             e.membership.operation === "unchanged" &&
             e.membership.reason === "noMatchingUserIdentifier"
     ).length;
+    // a user the provider couldn't read isn't in `directory.users` at all, same problem
+    const { failedUserCount } = directory;
     if (unidentifiedUserCount > 0) {
         logger.warn(
             `Directory sync: IdP ${idpId}, org ${orgId}: ${unidentifiedUserCount} directory user(s) have no identifier at \`${identifierPath}\`, members missing from the directory are not removed this run`
         );
-    } else {
+    }
+    if (failedUserCount > 0) {
+        logger.warn(
+            `Directory sync: IdP ${idpId}, org ${orgId}: ${failedUserCount} directory user(s) couldn't be read, members missing from the directory are not removed this run`
+        );
+    }
+    if (unidentifiedUserCount === 0 && failedUserCount === 0) {
         for (const { user, userOrgs: membership } of existingUserOrgs) {
             if (directoryUserIds.has(user.userId)) continue;
             if (membership.isOwner || !membership.autoManaged) continue;

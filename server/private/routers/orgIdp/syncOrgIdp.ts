@@ -49,7 +49,6 @@ const bodySchema = z.strictObject({
 export type SyncOrgIdpResponse = {
     dryRun: boolean;
     counts: SyncCounts;
-    /** Only for a dry run: the membership changes, at most `MAX_PREVIEW_ENTRIES`. */
     entries?: SyncEntrySummary[];
     /** Only for a dry run: some changes aren't in `entries` (the counts still include them). */
     entriesTruncated?: boolean;
@@ -213,7 +212,7 @@ export async function syncOrgIdp(
         }
 
         const { entries } = result.plan;
-        const counts = countSyncEntries(entries);
+        const counts = countSyncEntries(result.plan);
         const preview = dryRun ? previewChanges(entries) : undefined;
 
         return response<SyncOrgIdpResponse>(res, {

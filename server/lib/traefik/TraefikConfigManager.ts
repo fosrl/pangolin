@@ -11,17 +11,30 @@ import {
     getCurrentExitNodeId,
     hasExitNodeCheckedIn
 } from "@server/lib/exitNodes";
-import { getTraefikConfig } from "#dynamic/lib/traefik";
+import { getParkedCertDomains, getTraefikConfig } from "#dynamic/lib/traefik";
 import { getValidCertificatesForDomains } from "@server/lib/certificates";
 import { sendToExitNode } from "#dynamic/lib/exitNodes";
 import { build } from "@server/build";
 import license from "#dynamic/license/license";
 import { domainsFromHostRule } from "./rule";
-import { isDomainCoveredByWildcard } from "./wildcardCoverage";
+import {
+    findCoveringWildcard,
+    isDomainCoveredByWildcard
+} from "./wildcardCoverage";
+import {
+    subscribeTraefikConfigUpdates,
+    unsubscribeTraefikConfigUpdates,
+    type TraefikConfigUpdateChannel
+} from "#dynamic/lib/traefik/configUpdateTransport";
 
 // Flat files in the certificates dir; the per-domain directory scan and
 // cleanup only look at directories, so these don't collide with them.
 const MTLS_CA_FILE_PREFIX = "mtls-ca-";
+
+// Wait a moment after an update signal before pulling the config, so a burst
+// of changes (e.g. a blueprint apply) collapses into one reload and the
+// write has time to reach any read replica the config query hits.
+const UPDATE_SIGNAL_DEBOUNCE_MS = 500;
 
 export class TraefikConfigManager {
     private intervalId: NodeJS.Timeout | null = null;
@@ -41,7 +54,93 @@ export class TraefikConfigManager {
         }
     >();
 
+    // An update signal or poll that arrives while a cycle is running
+    // joins it; a signal also forces one more cycle afterwards, since the
+    // running one may have read the config before the change was written.
+    private cycleInFlight: Promise<void> | null = null;
+    private rerunRequested = false;
+    private updateSignalTimer: NodeJS.Timeout | null = null;
+    // Set by an update signal: the next cycle reads the not yet routed
+    // domains from the database instead of the minute-long regional cache,
+    // so a certificate that was just issued reaches every node now.
+    private parkedRefreshRequested = false;
+    private subscribedChannels = new Set<TraefikConfigUpdateChannel>();
+
     constructor() {}
+
+    private readonly handleUpdateSignal = (reason: string): void => {
+        if (!this.isRunning || this.updateSignalTimer) return;
+        logger.debug(`Traefik config update signal received (${reason})`);
+        this.updateSignalTimer = setTimeout(() => {
+            this.updateSignalTimer = null;
+            this.parkedRefreshRequested = true;
+            this.runCycle(true).catch((error) => {
+                logger.error(
+                    "Error handling traefik config update signal:",
+                    error
+                );
+            });
+        }, UPDATE_SIGNAL_DEBOUNCE_MS);
+    };
+
+    private runCycle(forceRerun: boolean): Promise<void> {
+        if (this.cycleInFlight) {
+            if (forceRerun) this.rerunRequested = true;
+            return this.cycleInFlight;
+        }
+
+        this.cycleInFlight = (async () => {
+            try {
+                do {
+                    this.rerunRequested = false;
+                    await this.HandleTraefikConfig();
+                } while (this.rerunRequested && this.isRunning);
+            } finally {
+                this.cycleInFlight = null;
+            }
+        })();
+        return this.cycleInFlight;
+    }
+
+    /**
+     * Subscribe to update signals for this exit node and for all nodes.
+     * Retried every cycle until it sticks: the exit node may not be
+     * registered yet at startup, and a subscribe can fail while Redis is
+     * unavailable.
+     */
+    private async ensureUpdateSubscriptions(): Promise<void> {
+        const channels: TraefikConfigUpdateChannel[] = ["all"];
+        try {
+            const exitNodeId = await getCurrentExitNodeId();
+            if (exitNodeId) channels.push(exitNodeId);
+        } catch (error) {
+            logger.debug(
+                "Could not resolve exit node for config update signals yet:",
+                error
+            );
+        }
+
+        for (const channel of channels) {
+            if (this.subscribedChannels.has(channel)) continue;
+            try {
+                const ok = await subscribeTraefikConfigUpdates(
+                    channel,
+                    this.handleUpdateSignal
+                );
+                if (ok) {
+                    this.subscribedChannels.add(channel);
+                    logger.debug(
+                        `Subscribed to traefik config update signals for ${channel === "all" ? "all exit nodes" : `exit node ${channel}`}`
+                    );
+                }
+            } catch (error) {
+                logger.warn(
+                    `Failed to subscribe to traefik config update signals for ${channel}:`,
+                    error
+                );
+            }
+        }
+    }
 
     /**
      * Start monitoring certificates
@@ -54,7 +153,8 @@ export class TraefikConfigManager {
 
         this.timeoutId = setTimeout(async () => {
             try {
-                await this.HandleTraefikConfig();
+                await this.ensureUpdateSubscriptions();
+                await this.runCycle(false);
             } catch (error) {
                 logger.error("Error during certificate monitoring:", error);
             }
@@ -84,8 +184,10 @@ export class TraefikConfigManager {
             `Found ${this.lastLocalCertificateState.size} existing certificate directories`
         );
 
+        await this.ensureUpdateSubscriptions();
+
         // Run initial check
-        await this.HandleTraefikConfig();
+        await this.runCycle(false);
 
         // Start synchronized scheduling
         this.scheduleNextExecution();
@@ -109,6 +211,29 @@ export class TraefikConfigManager {
             clearInterval(this.intervalId);
             this.intervalId = null;
         }
+
+        if (this.timeoutId) {
+            clearTimeout(this.timeoutId);
+            this.timeoutId = null;
+        }
+
+        if (this.updateSignalTimer) {
+            clearTimeout(this.updateSignalTimer);
+            this.updateSignalTimer = null;
+        }
+
+        for (const channel of this.subscribedChannels) {
+            unsubscribeTraefikConfigUpdates(
+                channel,
+                this.handleUpdateSignal
+            ).catch((error) => {
+                logger.warn(
+                    `Failed to unsubscribe from traefik config update signals for ${channel}:`,
+                    error
+                );
+            });
+        }
+        this.subscribedChannels.clear();
 
         this.isRunning = false;
         logger.info("Certificate monitor stopped");
@@ -365,11 +490,21 @@ export class TraefikConfigManager {
                 this.lastActiveDomains = new Set(domains);
             }
 
-            if (
+            const pangolinCertMode =
                 process.env.CERT_MODE === "pangolin" &&
                 build != "oss" &&
-                (await license.hasTier(["personal", "tier2", "enterprise"]))
-            ) {
+                (await license.hasTier(["personal", "tier2", "enterprise"]));
+
+            if (pangolinCertMode) {
+                // Resources no exit node routes yet still get their
+                // certificate here, so visitors see the catch-all 404 page
+                // instead of a TLS error. Added after the change log above
+                // so it keeps listing only routed domains.
+                const parkedDomains = await this.getParkedDomains();
+                for (const domain of parkedDomains) {
+                    domains.add(domain);
+                }
+
                 // Scan current local certificate state
                 this.lastLocalCertificateState =
                     await this.scanLocalCertificateState();
@@ -539,6 +674,34 @@ export class TraefikConfigManager {
         } catch (error) {
             logger.error("Error in traefik config monitoring cycle:", error);
         }
+    }
+
+    /**
+     * Hosts of not-yet-routed resources that have a valid certificate. On
+     * error, keeps the last good list, so a database blip doesn't start
+     * the grace period that deletes their certificates.
+     */
+    private lastParkedDomains = new Set<string>();
+    private async getParkedDomains(): Promise<Set<string>> {
+        const fresh = this.parkedRefreshRequested;
+        this.parkedRefreshRequested = false;
+        try {
+            const parked = await getParkedCertDomains({ fresh });
+            if (parked.size !== this.lastParkedDomains.size) {
+                logger.info(
+                    `Loading certificates for ${parked.size} not yet routed domains`
+                );
+            }
+            this.lastParkedDomains = parked;
+        } catch (error) {
+            // try the database again next cycle
+            if (fresh) this.parkedRefreshRequested = true;
+            logger.error(
+                "Failed to get not yet routed domains, keeping the last list:",
+                error
+            );
+        }
+        return this.lastParkedDomains;
     }
 
     /**
@@ -884,36 +1047,26 @@ export class TraefikConfigManager {
                 continue;
             }
 
-            // If no exact match, check for wildcard certificates that cover this domain
-            for (const [certDomain, certState] of this
-                .lastLocalCertificateState) {
-                if (certState.exists && certState.wildcard) {
-                    // Check if this wildcard certificate covers the domain
-                    if (domain.endsWith("." + certDomain)) {
-                        // Verify it's only one level deep (wildcard only covers one level)
-                        const prefix = domain.substring(
-                            0,
-                            domain.length - ("." + certDomain).length
-                        );
-                        if (!prefix.includes(".")) {
-                            const domainDir = path.join(
-                                config.getRawConfig().traefik.certificates_path,
-                                certDomain
-                            );
-                            const certPath = path.join(domainDir, "cert.pem");
-                            const keyPath = path.join(domainDir, "key.pem");
+            // If no exact match, use the wildcard certificate covering it
+            const certDomain = findCoveringWildcard(
+                domain,
+                this.lastLocalCertificateState
+            );
+            if (certDomain) {
+                const domainDir = path.join(
+                    config.getRawConfig().traefik.certificates_path,
+                    certDomain
+                );
+                const certPath = path.join(domainDir, "cert.pem");
+                const keyPath = path.join(domainDir, "key.pem");
 
-                            if (!addedCertPaths.has(certPath)) {
-                                const certEntry = {
-                                    certFile: certPath,
-                                    keyFile: keyPath
-                                };
-                                dynamicConfig.tls.certificates.push(certEntry);
-                                addedCertPaths.add(certPath);
-                            }
-                            break; // Found a wildcard that covers this domain
-                        }
-                    }
+                if (!addedCertPaths.has(certPath)) {
+                    const certEntry = {
+                        certFile: certPath,
+                        keyFile: keyPath
+                    };
+                    dynamicConfig.tls.certificates.push(certEntry);
+                    addedCertPaths.add(certPath);
                 }
             }
         }
@@ -1169,15 +1322,24 @@ export class TraefikConfigManager {
 
             let configChanged = false;
 
+            // Every active domain plus each name it ends with after a dot,
+            // so a certificate directory is in use when its name is in here
+            // (the domain itself, or a parent a wildcard may cover it from)
+            const namesInUse = new Set<string>();
+            for (const domain of currentActiveDomains) {
+                namesInUse.add(domain);
+                for (let i = domain.indexOf("."); i !== -1;) {
+                    namesInUse.add(domain.slice(i + 1));
+                    i = domain.indexOf(".", i + 1);
+                }
+            }
+
             for (const dirent of certDirs) {
                 if (!dirent.isDirectory()) continue;
 
                 const dirName = dirent.name;
                 // Only delete if NO current domain is exactly the same or ends with `.${dirName}`
-                const isUnused = !Array.from(currentActiveDomains).some(
-                    (domain) =>
-                        domain === dirName || domain.endsWith(`.${dirName}`)
-                );
+                const isUnused = !namesInUse.has(dirName);
 
                 if (!isUnused) {
                     // Domain is still active - remove from pending deletion if it was queued
@@ -1314,7 +1476,7 @@ export class TraefikConfigManager {
         logger.info("Forcing certificate refresh");
         this.lastCertificateFetch = null;
         this.lastKnownDomains = new Set();
-        await this.HandleTraefikConfig();
+        await this.runCycle(true);
     }
 
     /**
@@ -1355,7 +1517,7 @@ export class TraefikConfigManager {
             isRunning: this.isRunning,
             activeDomains: Array.from(this.activeDomains),
             monitorInterval:
-                config.getRawConfig().traefik.monitor_interval || 5000,
+                config.getRawConfig().traefik.monitor_interval || 10000,
             lastCertificateFetch: this.lastCertificateFetch,
             localCertificateCount: this.lastLocalCertificateState.size,
             wildcardCertificates,

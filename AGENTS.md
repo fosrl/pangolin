@@ -17,6 +17,7 @@ to the detailed docs so you don't have to search for where things live.
 | Building a CRUD endpoint | `docs/crud-endpoints.md` |
 | Changing memberships, roles, user profiles or clients: which rebuilds and pushes to call, user usage | `docs/client-device-sync.md` |
 | Writing and running tests, tests that touch the DB | `docs/testing.md` |
+| Changing what goes onto an exit node's Traefik config, signalling nodes to reload | `docs/traefik-config-sync.md` |
 | Translating `messages/*.json` (scripts, runbook) | `docs/translations.md` |
 
 ## Hard rules
@@ -56,6 +57,10 @@ to the detailed docs so you don't have to search for where things live.
 - Use `node:test` and `node:assert/strict` in a `<name>.test.ts` next to the code. No other test framework, no custom assert helpers, no `console.log` progress or `process.exit` in tests.
 - Test the real code. Never paste a copy of the function under test into the test file. If it can't be imported because of an import cycle, move it into a small module with few imports.
 - Tests use the existing dev database and **never create, migrate or delete a database** (no temp dirs with their own `config/`, no child processes running `migrate.ts`). Insert your own rows with `testId()` / `createTestOrg()` from `@test/db`, scope assertions to those rows, and delete them in `after()`. See `docs/testing.md`.
+
+### Traefik config sync
+- `server/lib/traefik/configUpdates.ts` decides which exit nodes reload after a change, and copies how `getTraefikConfig` (`server/lib/traefik/` and `server/private/lib/traefik/`) picks what goes onto each node. If you change node selection in `getTraefikConfig`, update `configUpdates.ts` to match.
+- A route or job that writes data `getTraefikConfig` reads must call `notifyTraefikConfigChanged` after commit. See `docs/traefik-config-sync.md`.
 
 ### Devices and memberships
 - A change to org membership, roles, a user's name, email or username, or clients must also update the devices: call the follow-up helpers listed in `docs/client-device-sync.md`, after commit. IdP login, directory sync and rekey must make the same calls as the CRUD routes.

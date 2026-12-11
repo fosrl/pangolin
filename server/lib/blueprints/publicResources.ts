@@ -63,6 +63,7 @@ import {
     TargetData
 } from "./types";
 import { getOrCreateLabelIds, syncResourceLabels } from "./labels";
+import { matchTargets, TargetMatchKey } from "./matchTargets";
 import { findOrgUsersByIdentifier } from "./findOrgUser";
 import { LimitId } from "../billing";
 import { usageService } from "../billing/usageService";
@@ -202,6 +203,7 @@ export async function updatePublicResources(
                     enabled: targetData.enabled,
                     internalPort: internalPortToCreate,
                     authToken: authToken,
+                    name: targetData.name,
                     path: targetData.path,
                     pathMatchType: targetData["path-match"],
                     rewritePath:
@@ -818,6 +820,40 @@ export async function updatePublicResources(
             // targets) has no mode, so use the existing resource's mode.
             const targetMode = resourceData.mode ?? existingResource.mode;
 
+            // Named targets are matched per site, so resolve each target's
+            // site the same way the update and create paths below do.
+            const siteIdsByNiceId = new Map<string, number | undefined>();
+            const matchKeys: TargetMatchKey[] = [];
+            for (const targetData of resourceData.targets) {
+                if (!targetData || Object.keys(targetData).length === 0) {
+                    matchKeys.push(null);
+                    continue;
+                }
+                let targetSiteId = siteId;
+                if (targetData.site) {
+                    if (!siteIdsByNiceId.has(targetData.site)) {
+                        const [site] = await trx
+                            .select({ siteId: sites.siteId })
+                            .from(sites)
+                            .where(
+                                and(
+                                    eq(sites.niceId, targetData.site),
+                                    eq(sites.orgId, orgId)
+                                )
+                            )
+                            .limit(1);
+                        siteIdsByNiceId.set(targetData.site, site?.siteId);
+                    }
+                    targetSiteId = siteIdsByNiceId.get(targetData.site);
+                }
+                matchKeys.push({ name: targetData.name, siteId: targetSiteId });
+            }
+
+            const { matches, unmatched } = matchTargets(
+                matchKeys,
+                existingResourceTargets
+            );
+
             // Create new targets
             for (const [index, targetData] of resourceData.targets.entries()) {
                 if (
@@ -828,7 +864,7 @@ export async function updatePublicResources(
                     // If targetData is null or an empty object, we can skip it
                     continue;
                 }
-                const existingTarget = existingResourceTargets[index];
+                const existingTarget = matches[index];
 
                 if (existingTarget) {
                     const targetSiteId = targetData.site;
@@ -906,12 +942,13 @@ export async function updatePublicResources(
                                     : null,
                             port: targetData.port,
                             enabled: targetData.enabled,
-                            // Targets are matched to existing rows by
-                            // position, so every optional field must be
+                            // Unnamed targets are matched to existing rows
+                            // by position, so every optional field must be
                             // written explicitly (null when omitted).
                             // Drizzle skips `undefined` keys in .set(),
                             // which would otherwise make a target inherit
                             // the previous target's value at this index.
+                            name: targetData.name ?? null,
                             path: targetData.path ?? null,
                             pathMatchType: targetData["path-match"] ?? null,
                             rewritePath:
@@ -1054,17 +1091,9 @@ export async function updatePublicResources(
                 }
             }
 
-            if (existingResourceTargets.length > resourceData.targets.length) {
-                const targetsToDelete = existingResourceTargets.slice(
-                    resourceData.targets.length
-                );
-                logger.debug(
-                    `Targets to delete: ${JSON.stringify(targetsToDelete)}`
-                );
-                for (const target of targetsToDelete) {
-                    if (!target) {
-                        continue;
-                    }
+            if (unmatched.length > 0) {
+                logger.debug(`Targets to delete: ${JSON.stringify(unmatched)}`);
+                for (const target of unmatched) {
                     if (siteId && target.siteId !== siteId) {
                         logger.debug(
                             `Skipping target ${target.targetId} for deletion. Site ID does not match filter.`

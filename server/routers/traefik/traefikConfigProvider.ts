@@ -18,9 +18,9 @@ function isAuthorizedConfigRequest(req: Request): boolean {
     if (!token) {
         if (!warnedMissingToken) {
             warnedMissingToken = true;
-            logger.warn(
-                "traefik.config_token is not set: GET /api/v1/traefik-config is readable by anything that can reach the internal port. Set it and add the same bearer token to Traefik's HTTP provider headers."
-            );
+            // logger.warn(
+            // "traefik.config_token is not set: GET /api/v1/traefik-config is readable by anything that can reach the internal port. Set it and add the same bearer token to Traefik's HTTP provider headers."
+            // );
         }
         return true;
     }

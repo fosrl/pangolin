@@ -6,6 +6,7 @@ import type { AiProviderType } from "@app/lib/aiProviderDefaults";
 import type { LauncherQueryFilters } from "@app/lib/launcherSearchParams";
 import { buildLauncherSearchParams } from "@app/lib/launcherSearchParams";
 import { build } from "@server/build";
+import { DIRECTORY_SYNC_REQUEST_TIMEOUT_MS } from "@server/lib/idp/directorySyncTimeout";
 import {
     StatusHistoryResponse,
     type BatchedStatusHistoryResponse
@@ -192,6 +193,10 @@ export type IdpSyncResponse = {
         unchanged: number;
         /** Not added because there were no seats left (included in `unchanged`). */
         membershipsSkippedUserLimit: number;
+        /** Directory users that couldn't be read: not synced, removals paused. */
+        usersUnreadable: number;
+        /** Directory users with no identifier (included in `unchanged`): removals paused. */
+        usersUnidentified: number;
     };
     /** Dry run only: membership changes only, capped (see `entriesTruncated`). */
     entries?: IdpSyncEntry[];
@@ -269,7 +274,11 @@ export const globalIdpQueries = {
             queryFn: async ({ signal, meta }) => {
                 const res = await meta!.api.post<
                     AxiosResponse<IdpGlobalSyncResponse>
-                >(`/idp/${idpId}/sync`, { dryRun: true, draft }, { signal });
+                >(
+                    `/idp/${idpId}/sync`,
+                    { dryRun: true, draft },
+                    { signal, timeout: DIRECTORY_SYNC_REQUEST_TIMEOUT_MS }
+                );
                 return res.data.data;
             },
             staleTime: 0,
@@ -696,7 +705,7 @@ export const orgQueries = {
                 >(
                     `/org/${orgId}/idp/${idpId}/sync`,
                     { dryRun: true, draft },
-                    { signal }
+                    { signal, timeout: DIRECTORY_SYNC_REQUEST_TIMEOUT_MS }
                 );
                 return res.data.data;
             },

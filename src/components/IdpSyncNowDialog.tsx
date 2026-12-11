@@ -14,6 +14,7 @@ import {
 } from "@app/components/Credenza";
 import CopyTextBox from "@app/components/CopyTextBox";
 import IdpLastSyncedAt from "@app/components/IdpLastSyncedAt";
+import IdpSyncRemovalsPausedAlert from "@app/components/IdpSyncRemovalsPausedAlert";
 import UserRoleBadges from "@app/components/UserRoleBadges";
 import { Alert, AlertDescription, AlertTitle } from "@app/components/ui/alert";
 import { Button } from "@app/components/ui/button";
@@ -39,6 +40,8 @@ import {
 } from "@app/lib/queries";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Fragment, useState } from "react";
+import { useShowAfterDelay } from "@app/hooks/useShowAfterDelay";
+import { DIRECTORY_SYNC_REQUEST_TIMEOUT_MS } from "@server/lib/idp/directorySyncTimeout";
 import { areArraysEqual } from "@app/lib/areArraysEqual";
 import { Loader2, Search } from "lucide-react";
 import { Input } from "@app/components/ui/input";
@@ -94,6 +97,8 @@ const CHANGE_FILTERS: { value: ChangeFilter; labelKey: string }[] = [
 // rows rendered at once, search or filter to reach the others
 const MAX_RENDERED_ROWS = 200;
 
+const SLOW_SYNC_HINT_DELAY_MS = 5000;
+
 function matchesSearch(entry: IdpSyncEntry, query: string): boolean {
     return [entry.name, entry.email, entry.username].some((value) =>
         value?.toLowerCase().includes(query)
@@ -142,6 +147,11 @@ export default function IdpSyncNowDialog({
     const { error: previewError, isFetching: loadingPreview } = isGlobal
         ? globalPreview
         : orgPreview;
+    // a large directory can take minutes to read: say so once it's been a while
+    const showSlowHint = useShowAfterDelay(
+        loadingPreview || applying,
+        SLOW_SYNC_HINT_DELAY_MS
+    );
     // nothing from an earlier preview while the new one loads: it may be for other settings
     const counts = loadingPreview
         ? undefined
@@ -248,7 +258,11 @@ export default function IdpSyncNowDialog({
             if (isGlobal) {
                 const res = await api.post<
                     AxiosResponse<IdpGlobalSyncResponse>
-                >(`/idp/${idpId}/sync`, {});
+                >(
+                    `/idp/${idpId}/sync`,
+                    {},
+                    { timeout: DIRECTORY_SYNC_REQUEST_TIMEOUT_MS }
+                );
                 appliedCounts = res.data.data.counts;
                 const failed = res.data.data.orgs.filter(
                     (org) => org.status === "failed"
@@ -265,9 +279,21 @@ export default function IdpSyncNowDialog({
             } else {
                 const res = await api.post<AxiosResponse<IdpSyncResponse>>(
                     `/org/${orgId}/idp/${idpId}/sync`,
-                    {}
+                    {},
+                    { timeout: DIRECTORY_SYNC_REQUEST_TIMEOUT_MS }
                 );
                 appliedCounts = res.data.data.counts;
+            }
+            const usersNotSynced =
+                appliedCounts.usersUnreadable + appliedCounts.usersUnidentified;
+            if (usersNotSynced > 0) {
+                toast({
+                    title: t("warning"),
+                    description: t("idpSyncRemovalsPausedToast", {
+                        count: usersNotSynced
+                    }),
+                    variant: "destructive"
+                });
             }
             if (appliedCounts.membershipsSkippedUserLimit > 0) {
                 toast({
@@ -340,6 +366,12 @@ export default function IdpSyncNowDialog({
                             </div>
                         )}
 
+                        {showSlowHint && (
+                            <p className="text-center text-sm text-muted-foreground">
+                                {t("idpSyncSlowHint")}
+                            </p>
+                        )}
+
                         {previewError &&
                             !loadingPreview &&
                             // 424: the directory couldn't be read
@@ -379,6 +411,13 @@ export default function IdpSyncNowDialog({
                                         unchanged: counts.unchanged
                                     })}
                                 </p>
+
+                                <IdpSyncRemovalsPausedAlert
+                                    usersUnreadable={counts.usersUnreadable}
+                                    usersUnidentified={counts.usersUnidentified}
+                                    orgId={orgId}
+                                    preview
+                                />
 
                                 {globalIssues.length > 0 && (
                                     <Alert variant="warning">
@@ -511,7 +550,9 @@ export default function IdpSyncNowDialog({
 
                                         {entriesTruncated && (
                                             <p className="text-sm text-muted-foreground">
-                                                {t("idpSyncPreviewTruncated")}
+                                                {t(
+                                                    "idpSyncPreviewTruncatedLarge"
+                                                )}
                                             </p>
                                         )}
 
