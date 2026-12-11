@@ -40,7 +40,7 @@ import {
 import { Alert, AlertDescription, AlertTitle } from "@app/components/ui/alert";
 import { generateKeypair } from "../[niceId]/wireguardConfig";
 import { createApiClient, formatAxiosError } from "@app/lib/api";
-import { generateWireGuardConfig } from "@app/lib/wireguard";
+import { generateSiteClientWireGuardConfig } from "@app/lib/wireguard";
 import { useEnvContext } from "@app/hooks/useEnvContext";
 import {
     CreateSiteBody,
@@ -341,13 +341,9 @@ export default function Page() {
                         setNewtEndpoint(newtEndpoint);
                         setClientAddress(clientAddress);
 
-                        const wgConfig = generateWireGuardConfig(
+                        const wgConfig = generateSiteClientWireGuardConfig(
                             privateKey,
-                            data.publicKey,
-                            data.subnet,
-                            data.address,
-                            data.endpoint,
-                            data.listenPort
+                            data
                         );
                         setWgConfig(wgConfig);
 
