@@ -27,6 +27,7 @@ import { toast } from "@app/hooks/useToast";
 import { createApiClient, formatAxiosError } from "@app/lib/api";
 import { orgQueries } from "@app/lib/queries";
 import { getNextSortOrder, getSortDirection } from "@app/lib/sortColumn";
+import { RESOURCE_TABLE_IDS } from "@app/lib/tablePageSize";
 import type { GetBatchedCertificateResponse } from "@server/routers/certificates/types";
 import { UpdateResourceResponse } from "@server/routers/resource";
 import { useQuery } from "@tanstack/react-query";
@@ -754,7 +755,8 @@ export default function PublicResourcesTable({
             <ControlledDataTable
                 columns={proxyColumns}
                 rows={resources}
-                tableId="proxy-resources"
+                tableId={RESOURCE_TABLE_IDS.PUBLIC}
+                persistPageSize
                 searchPlaceholder={t("resourcesSearch")}
                 pagination={pagination}
                 rowCount={rowCount}
