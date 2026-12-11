@@ -1,8 +1,7 @@
 "use client";
 
-import ConfirmDeleteDialog from "@app/components/ConfirmDeleteDialog";
+import ActionMenuItems from "@app/components/ActionMenuItems";
 import CopyToClipboard from "@app/components/CopyToClipboard";
-import ExportBlueprintModal from "@app/components/ExportBlueprintModal";
 import { ResourceAccessCertIndicator } from "@app/components/ResourceAccessCertIndicator";
 import {
     ResourceSitesStatusCell,
@@ -15,7 +14,6 @@ import { ExtendedColumnDef } from "@app/components/ui/data-table";
 import {
     DropdownMenu,
     DropdownMenuContent,
-    DropdownMenuItem,
     DropdownMenuTrigger
 } from "@app/components/ui/dropdown-menu";
 import { InfoPopup } from "@app/components/ui/info-popup";
@@ -30,6 +28,7 @@ import { useNavigationContext } from "@app/hooks/useNavigationContext";
 import { useOptimisticLabels } from "@app/hooks/useOptimisticLabels";
 import { usePaidStatus } from "@app/hooks/usePaidStatus";
 import { toast } from "@app/hooks/useToast";
+import { useResourceActions } from "@app/hooks/useResourceActions";
 import { createApiClient, formatAxiosError } from "@app/lib/api";
 import { cn } from "@app/lib/cn";
 import { dataTableFilterPopoverContentClassName } from "@app/lib/dataTableFilterPopover";
@@ -164,19 +163,17 @@ export default function PrivateResourcesTable({
 
     const api = createApiClient({ env });
 
-    const [isDeleteModalOpen, setIsDeleteModalOpen] = useState(false);
     const [isNavigatingToAddPage, startNavigation] = useTransition();
 
-    const [selectedInternalResource, setSelectedInternalResource] =
-        useState<PrivateResourceRow | null>(null);
     const [isEditDialogOpen, setIsEditDialogOpen] = useState(false);
     const [editingResource, setEditingResource] =
         useState<PrivateResourceRow | null>();
     const [isCreateDialogOpen, setIsCreateDialogOpen] = useState(false);
 
-    const [isExportModalOpen, setIsExportModalOpen] = useState(false);
-    const [exportResource, setExportResource] =
-        useState<PrivateResourceRow | null>(null);
+    const { getActions, dialogs: resourceActionDialogs } = useResourceActions({
+        kind: "private",
+        onDeleted: () => router.refresh()
+    });
 
     const [isRefreshing, startRefreshTransition] = useTransition();
 
@@ -226,27 +223,6 @@ export default function PrivateResourcesTable({
             });
         }
     }
-
-    const deleteInternalResource = async (
-        resourceId: number,
-        siteId: number
-    ) => {
-        try {
-            startTransition(async () => {
-                await api.delete(`/site-resource/${resourceId}`).then(() => {
-                    router.refresh();
-                    setIsDeleteModalOpen(false);
-                });
-            });
-        } catch (e) {
-            console.error(t("resourceErrorDelte"), e);
-            toast({
-                variant: "destructive",
-                title: t("resourceErrorDelte"),
-                description: formatAxiosError(e, t("resourceErrorDelte"))
-            });
-        }
-    };
 
     const internalColumns = useMemo<
         ExtendedColumnDef<PrivateResourceRow>[]
@@ -586,37 +562,19 @@ export default function PrivateResourcesTable({
                                     </Button>
                                 </DropdownMenuTrigger>
                                 <DropdownMenuContent align="end">
-                                    <Link
-                                        className="block w-full"
-                                        href={getPrivateResourceSettingsHref(
-                                            resourceRow.orgId,
-                                            resourceRow.niceId
+                                    <ActionMenuItems
+                                        actions={getActions(
+                                            {
+                                                id: resourceRow.id,
+                                                nice: resourceRow.niceId,
+                                                name: resourceRow.name,
+                                                orgId: resourceRow.orgId
+                                            },
+                                            {
+                                                includeViewSettings: true
+                                            }
                                         )}
-                                    >
-                                        <DropdownMenuItem>
-                                            {t("viewSettings")}
-                                        </DropdownMenuItem>
-                                    </Link>
-                                    <DropdownMenuItem
-                                        onClick={() => {
-                                            setExportResource(resourceRow);
-                                            setIsExportModalOpen(true);
-                                        }}
-                                    >
-                                        {t("exportAsBlueprint")}
-                                    </DropdownMenuItem>
-                                    <DropdownMenuItem
-                                        onClick={() => {
-                                            setSelectedInternalResource(
-                                                resourceRow
-                                            );
-                                            setIsDeleteModalOpen(true);
-                                        }}
-                                    >
-                                        <span className="text-red-500">
-                                            {t("delete")}
-                                        </span>
-                                    </DropdownMenuItem>
+                                    />
                                 </DropdownMenuContent>
                             </DropdownMenu>
                             <Link
@@ -682,44 +640,7 @@ export default function PrivateResourcesTable({
 
     return (
         <>
-            {selectedInternalResource && (
-                <ConfirmDeleteDialog
-                    open={isDeleteModalOpen}
-                    setOpen={(val) => {
-                        setIsDeleteModalOpen(val);
-                        setSelectedInternalResource(null);
-                    }}
-                    dialog={
-                        <div className="space-y-2">
-                            <p>{t("resourceQuestionRemove")}</p>
-                            <p>{t("resourceMessageRemove")}</p>
-                        </div>
-                    }
-                    buttonText={t("resourceDeleteConfirm")}
-                    onConfirm={async () =>
-                        deleteInternalResource(
-                            selectedInternalResource!.id,
-                            selectedInternalResource!.siteIds[0]
-                        )
-                    }
-                    string={selectedInternalResource.name}
-                    title={t("resourceDelete")}
-                />
-            )}
-
-            {exportResource && (
-                <ExportBlueprintModal
-                    open={isExportModalOpen}
-                    setOpen={(val) => {
-                        setIsExportModalOpen(val);
-                        if (!val) {
-                            setExportResource(null);
-                        }
-                    }}
-                    endpoint={`/site-resource/${exportResource.id}/blueprint`}
-                    resourceName={exportResource.niceId || exportResource.name}
-                />
-            )}
+            {resourceActionDialogs}
 
             <ControlledDataTable
                 columns={internalColumns}

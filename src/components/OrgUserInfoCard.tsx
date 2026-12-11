@@ -2,6 +2,8 @@
 
 import CopyToClipboard from "@app/components/CopyToClipboard";
 import IdpTypeBadge from "@app/components/IdpTypeBadge";
+import { InfoCardActionsLayout } from "@app/components/EntityActions";
+import OrgUserActionButtons from "@app/components/OrgUserActionButtons";
 import {
     InfoSection,
     InfoSectionContent,
@@ -23,36 +25,38 @@ export default function OrgUserInfoCard() {
     return (
         <Alert>
             <AlertDescription>
-                <InfoSections cols={3}>
-                    <InfoSection>
-                        <InfoSectionTitle>{t("username")}</InfoSectionTitle>
-                        <InfoSectionContent>
-                            <CopyableValue value={user.username} />
-                        </InfoSectionContent>
-                    </InfoSection>
-                    <InfoSection>
-                        <InfoSectionTitle>{t("email")}</InfoSectionTitle>
-                        <InfoSectionContent>
-                            <CopyableValue value={user.email} />
-                        </InfoSectionContent>
-                    </InfoSection>
-                    <InfoSection>
-                        <InfoSectionTitle>
-                            {t("userInfoIdentityProvider")}
-                        </InfoSectionTitle>
-                        <InfoSectionContent>
-                            {isIdpUser ? (
-                                <IdpTypeBadge
-                                    type={user.idpType!}
-                                    variant={user.idpVariant || undefined}
-                                    name={user.idpName || undefined}
-                                />
-                            ) : (
-                                t("internal")
-                            )}
-                        </InfoSectionContent>
-                    </InfoSection>
-                </InfoSections>
+                <InfoCardActionsLayout actions={<OrgUserActionButtons />}>
+                    <InfoSections cols={3}>
+                        <InfoSection>
+                            <InfoSectionTitle>{t("username")}</InfoSectionTitle>
+                            <InfoSectionContent>
+                                <CopyableValue value={user.username} />
+                            </InfoSectionContent>
+                        </InfoSection>
+                        <InfoSection>
+                            <InfoSectionTitle>{t("email")}</InfoSectionTitle>
+                            <InfoSectionContent>
+                                <CopyableValue value={user.email} />
+                            </InfoSectionContent>
+                        </InfoSection>
+                        <InfoSection>
+                            <InfoSectionTitle>
+                                {t("userInfoIdentityProvider")}
+                            </InfoSectionTitle>
+                            <InfoSectionContent>
+                                {isIdpUser ? (
+                                    <IdpTypeBadge
+                                        type={user.idpType!}
+                                        variant={user.idpVariant || undefined}
+                                        name={user.idpName || undefined}
+                                    />
+                                ) : (
+                                    t("internal")
+                                )}
+                            </InfoSectionContent>
+                        </InfoSection>
+                    </InfoSections>
+                </InfoCardActionsLayout>
             </AlertDescription>
         </Alert>
     );

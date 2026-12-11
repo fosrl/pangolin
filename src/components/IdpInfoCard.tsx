@@ -1,7 +1,9 @@
 "use client";
 
 import CopyToClipboard from "@app/components/CopyToClipboard";
+import IdpActionButtons from "@app/components/IdpActionButtons";
 import IdpTypeBadge from "@app/components/IdpTypeBadge";
+import { InfoCardActionsLayout } from "@app/components/EntityActions";
 import {
     InfoSection,
     InfoSectionContent,
@@ -26,29 +28,33 @@ export default function IdpInfoCard() {
     return (
         <Alert>
             <AlertDescription>
-                <InfoSections cols={2}>
-                    <InfoSection>
-                        <InfoSectionTitle>{t("idpTypeLabel")}</InfoSectionTitle>
-                        <InfoSectionContent>
-                            <IdpTypeBadge type={variant} />
-                        </InfoSectionContent>
-                    </InfoSection>
-                    <InfoSection>
-                        <InfoSectionTitle>
-                            {t("orgIdpRedirectUrls")}
-                        </InfoSectionTitle>
-                        <InfoSectionContent>
-                            <div className="space-y-1">
-                                <CopyToClipboard text={redirectUrl} />
-                                {redirectUrl !== dashboardRedirectUrl && (
-                                    <CopyToClipboard
-                                        text={dashboardRedirectUrl}
-                                    />
-                                )}
-                            </div>
-                        </InfoSectionContent>
-                    </InfoSection>
-                </InfoSections>
+                <InfoCardActionsLayout actions={<IdpActionButtons />}>
+                    <InfoSections cols={2}>
+                        <InfoSection>
+                            <InfoSectionTitle>
+                                {t("idpTypeLabel")}
+                            </InfoSectionTitle>
+                            <InfoSectionContent>
+                                <IdpTypeBadge type={variant} />
+                            </InfoSectionContent>
+                        </InfoSection>
+                        <InfoSection>
+                            <InfoSectionTitle>
+                                {t("orgIdpRedirectUrls")}
+                            </InfoSectionTitle>
+                            <InfoSectionContent>
+                                <div className="space-y-1">
+                                    <CopyToClipboard text={redirectUrl} />
+                                    {redirectUrl !== dashboardRedirectUrl && (
+                                        <CopyToClipboard
+                                            text={dashboardRedirectUrl}
+                                        />
+                                    )}
+                                </div>
+                            </InfoSectionContent>
+                        </InfoSection>
+                    </InfoSections>
+                </InfoCardActionsLayout>
             </AlertDescription>
         </Alert>
     );
