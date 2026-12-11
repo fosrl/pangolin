@@ -301,7 +301,8 @@ export const loginPageBranding = pgTable("loginPageBranding", {
     resourceSubtitle: text("resourceSubtitle"),
     orgTitle: text("orgTitle"),
     orgSubtitle: text("orgSubtitle"),
-    customCss: text("customCss")
+    customCss: text("customCss"),
+    enabled: boolean("enabled").notNull().default(true)
 });
 
 export const loginPageBrandingOrg = pgTable("loginPageBrandingOrg", {

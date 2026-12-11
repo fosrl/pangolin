@@ -292,7 +292,8 @@ export const loginPageBranding = sqliteTable("loginPageBranding", {
     resourceSubtitle: text("resourceSubtitle"),
     orgTitle: text("orgTitle"),
     orgSubtitle: text("orgSubtitle"),
-    customCss: text("customCss")
+    customCss: text("customCss"),
+    enabled: integer("enabled", { mode: "boolean" }).notNull().default(true)
 });
 
 export const loginPageBrandingOrg = sqliteTable("loginPageBrandingOrg", {
