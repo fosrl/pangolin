@@ -484,15 +484,16 @@ export const targets = sqliteTable(
             .notNull()
             .default("http"),
         authToken: text("authToken"),
-        // Blueprint identity of the target, unique per resource. Named
-        // targets are matched by name instead of by position on apply.
+        // Blueprint identity of the target, unique per resource and site.
+        // Named targets are matched by name instead of by position on apply.
         name: text("name")
     },
     (table) => [
         index("idx_targets_resourceId").on(table.resourceId),
         index("idx_targets_siteId").on(table.siteId),
-        uniqueIndex("idx_targets_resourceid_name").on(
+        uniqueIndex("idx_targets_resourceid_siteid_name").on(
             table.resourceId,
+            table.siteId,
             table.name
         )
     ]

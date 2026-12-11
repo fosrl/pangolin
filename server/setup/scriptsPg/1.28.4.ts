@@ -15,6 +15,10 @@ export default async function migration() {
         await db.execute(
             sql`ALTER TABLE "idpOrg" ADD COLUMN "lastSyncUsersUnidentified" integer;`
         );
+        await db.execute(sql`ALTER TABLE "targets" ADD COLUMN "name" varchar;`);
+        await db.execute(
+            sql`CREATE UNIQUE INDEX "idx_targets_resourceid_siteid_name" ON "targets" ("resourceId", "siteId", "name");`
+        );
 
         await db.execute(sql`COMMIT`);
         console.log("Migrated database");

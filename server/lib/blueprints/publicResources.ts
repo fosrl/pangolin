@@ -63,7 +63,7 @@ import {
     TargetData
 } from "./types";
 import { getOrCreateLabelIds, syncResourceLabels } from "./labels";
-import { matchTargets } from "./matchTargets";
+import { matchTargets, TargetMatchKey } from "./matchTargets";
 import { findOrgUsersByIdentifier } from "./findOrgUser";
 import { LimitId } from "../billing";
 import { usageService } from "../billing/usageService";
@@ -824,8 +824,37 @@ export async function updatePublicResources(
             // targets) has no mode, so use the existing resource's mode.
             const targetMode = resourceData.mode ?? existingResource.mode;
 
+            // Named targets are matched per site, so resolve each target's
+            // site the same way the update and create paths below do.
+            const siteIdsByNiceId = new Map<string, number | undefined>();
+            const matchKeys: TargetMatchKey[] = [];
+            for (const targetData of resourceData.targets) {
+                if (!targetData || Object.keys(targetData).length === 0) {
+                    matchKeys.push(null);
+                    continue;
+                }
+                let targetSiteId = siteId;
+                if (targetData.site) {
+                    if (!siteIdsByNiceId.has(targetData.site)) {
+                        const [site] = await trx
+                            .select({ siteId: sites.siteId })
+                            .from(sites)
+                            .where(
+                                and(
+                                    eq(sites.niceId, targetData.site),
+                                    eq(sites.orgId, orgId)
+                                )
+                            )
+                            .limit(1);
+                        siteIdsByNiceId.set(targetData.site, site?.siteId);
+                    }
+                    targetSiteId = siteIdsByNiceId.get(targetData.site);
+                }
+                matchKeys.push({ name: targetData.name, siteId: targetSiteId });
+            }
+
             const { matches, unmatched } = matchTargets(
-                resourceData.targets,
+                matchKeys,
                 existingResourceTargets
             );
 

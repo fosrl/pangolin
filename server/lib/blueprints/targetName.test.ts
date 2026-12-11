@@ -135,3 +135,41 @@ test("duplicate target names in one resource are rejected", () => {
     );
     assert.equal(result.success, false);
 });
+
+test("two sites adding a target of the same name each keep their own row", async () => {
+    const [siteB] = await db
+        .insert(sites)
+        .values({
+            orgId,
+            niceId: testId("site"),
+            name: "site b",
+            type: "newt"
+        })
+        .returning();
+    const niceId = testId("res");
+    await apply(blueprint(niceId, [{ name: "web", path: "/" }]));
+    // The second site adds its own "web" target to the same resource.
+    const targetsOnly = {
+        "public-resources": {
+            [niceId]: {
+                targets: [
+                    { name: "web", hostname: "b", port: 80, method: "http" }
+                ]
+            }
+        }
+    };
+    const applyAsB = async () => {
+        const parsed = ConfigSchema.parse(targetsOnly);
+        await db.transaction((trx) =>
+            updatePublicResources(orgId, parsed, trx, siteB.siteId)
+        );
+    };
+    await applyAsB();
+    const first = await rows(niceId);
+    assert.equal(first.length, 2);
+
+    // Applying again from either site changes nothing.
+    await apply(blueprint(niceId, [{ name: "web", path: "/" }]));
+    await applyAsB();
+    assert.deepEqual(await rows(niceId), first);
+});
