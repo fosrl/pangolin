@@ -19,7 +19,7 @@ import { fromError } from "zod-validation-error";
 import type { IDPAPIProviderIdp } from "./types";
 import { IDPAPIProvider, mapDirectoryUsers, uniqueLowercase } from "./types";
 import { readOrThrow, runApiIntegrationTest } from "./testConnection";
-import { assertEntraTokenUrl } from "./tokenEndpoints";
+import { assertEntraTokenUrl, entraGraphBaseUrl } from "./tokenEndpoints";
 import type {
     IdpApiTestResult,
     DirectoryFetchContext,
@@ -191,7 +191,9 @@ export class AzureDirectorySyncProvider extends IDPAPIProvider {
             groupNames: user.groups.map((g) => g.displayName)
         };
     }
-    #microsoftGraphBaseUrl = "https://graph.microsoft.com/v1.0";
+    get #microsoftGraphBaseUrl() {
+        return entraGraphBaseUrl();
+    }
 
     get #tenantId() {
         let tenantId = "";
