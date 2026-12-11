@@ -1,5 +1,9 @@
 "use client";
 
+import { AI_PROVIDER_SECTION_DOCS } from "@app/lib/docsLinks";
+
+import LearnMoreLink from "@app/components/LearnMoreLink";
+
 import {
     ProxyResourceTargetsForm,
     type ProxyResourceTargetsFormHandle
@@ -163,7 +167,10 @@ export default function AiProviderNetworkPage() {
                         {t("aiProviderNetworkSettings")}
                     </SettingsSectionTitle>
                     <SettingsSectionDescription>
-                        {t("aiProviderNetworkSettingsDescription")}
+                        {t("aiProviderNetworkSettingsDescription")}{" "}
+                        <LearnMoreLink
+                            href={AI_PROVIDER_SECTION_DOCS.network}
+                        />
                     </SettingsSectionDescription>
                 </SettingsSectionHeader>
 

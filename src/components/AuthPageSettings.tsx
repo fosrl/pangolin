@@ -1,6 +1,7 @@
 "use client";
 
 import CertificateStatus from "@app/components/CertificateStatus";
+import LearnMoreLink from "@app/components/LearnMoreLink";
 import DomainPicker from "@app/components/DomainPicker";
 import { PaidFeaturesAlert } from "@app/components/PaidFeaturesAlert";
 import {
@@ -38,7 +39,6 @@ import type {
     UpdateLoginPageResponse
 } from "@server/routers/loginPage/types";
 import type { AxiosResponse } from "axios";
-import { ExternalLink } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
@@ -176,15 +176,7 @@ function AuthPageSettings({
                 <SettingsSectionTitle>{t("customDomain")}</SettingsSectionTitle>
                 <SettingsSectionDescription>
                     {t("authPageDomainSectionDescription")}{" "}
-                    <a
-                        href={CUSTOM_DOMAIN_DOCS_URL}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="text-primary hover:underline inline-flex items-center gap-1"
-                    >
-                        {t("learnMore")}
-                        <ExternalLink className="size-3.5 shrink-0" />
-                    </a>
+                    <LearnMoreLink href={CUSTOM_DOMAIN_DOCS_URL} />
                 </SettingsSectionDescription>
             </SettingsSectionHeader>
             <SettingsSectionBody>

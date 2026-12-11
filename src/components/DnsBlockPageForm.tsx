@@ -1,6 +1,7 @@
 "use client";
 
 import { PaidFeaturesAlert } from "@app/components/PaidFeaturesAlert";
+import LearnMoreLink from "@app/components/LearnMoreLink";
 import {
     SettingsContainer,
     SettingsSection,
@@ -43,7 +44,7 @@ import {
     DNS_BLOCK_PAGE_TITLE_MAX,
     type DnsBlockPageValues
 } from "@server/routers/dnsBlocking/types";
-import { ExternalLink, ShieldBan } from "lucide-react";
+import { ShieldBan } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { useRouter } from "next/navigation";
 import { useState, useTransition, type ReactNode } from "react";
@@ -139,15 +140,7 @@ export default function DnsBlockPageForm({
                     </SettingsSectionTitle>
                     <SettingsSectionDescription>
                         {t("dnsBlockPageDescription")}{" "}
-                        <a
-                            href={PLACEHOLDER_PAGE_DOCS_URL}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="text-primary hover:underline inline-flex items-center gap-1"
-                        >
-                            {t("learnMore")}
-                            <ExternalLink className="size-3.5 shrink-0" />
-                        </a>
+                        <LearnMoreLink href={PLACEHOLDER_PAGE_DOCS_URL} />
                     </SettingsSectionDescription>
                 </SettingsSectionHeader>
                 <SettingsSectionBody>

@@ -1,6 +1,7 @@
 "use client";
 
 import ConfirmDeleteDialog from "@app/components/ConfirmDeleteDialog";
+import LearnMoreLink from "@app/components/LearnMoreLink";
 import { PaidFeaturesAlert } from "@app/components/PaidFeaturesAlert";
 import {
     SettingsFormCell,
@@ -38,7 +39,7 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { build } from "@server/build";
 import { tierMatrix } from "@server/lib/billing/tierMatrix";
 import type { GetLoginPageBrandingResponse } from "@server/routers/loginPage/types";
-import { ExternalLink, XIcon } from "lucide-react";
+import { XIcon } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
@@ -409,17 +410,7 @@ export default function AuthPageBrandingForm({
 
 function DocsLink() {
     const t = useTranslations();
-    return (
-        <a
-            href={BRANDING_DOCS_URL}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="text-primary hover:underline inline-flex items-center gap-1"
-        >
-            {t("learnMore")}
-            <ExternalLink className="size-3.5 shrink-0" />
-        </a>
-    );
+    return <LearnMoreLink href={BRANDING_DOCS_URL} />;
 }
 
 function SectionCredenza(

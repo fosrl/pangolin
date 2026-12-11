@@ -1,5 +1,7 @@
 "use client";
 
+import LearnMoreLink from "@app/components/LearnMoreLink";
+
 import {
     SettingsContainer,
     SettingsFormCell,
@@ -201,7 +203,8 @@ export default function PublicResourceInferencePage() {
                         {t("aiResourceProviders")}
                     </SettingsSectionTitle>
                     <SettingsSectionDescription>
-                        {t("aiResourceProvidersDescription")}
+                        {t("aiResourceProvidersDescription")}{" "}
+<LearnMoreLink href="/manage/resources/public/ai-gateway" />
                     </SettingsSectionDescription>
                 </SettingsSectionHeader>
 

@@ -1,5 +1,8 @@
 "use client";
 
+import LearnMoreLink from "@app/components/LearnMoreLink";
+import { AI_PROVIDER_SECTION_DOCS } from "@app/lib/docsLinks";
+
 import { SettingsContainer } from "@app/components/Settings";
 import { BudgetsEditor } from "@app/components/BudgetsEditor";
 import { useAiProviderContext } from "@app/hooks/useAiProviderContext";
@@ -15,7 +18,12 @@ export default function AiProviderBudgetPage() {
                 orgId={provider.orgId}
                 scope={{ type: "provider", id: provider.providerId }}
                 title={t("aiProviderBudgetSettings")}
-                description={t("aiProviderBudgetSettingsDescription")}
+                description={
+                    <>
+                        {t("aiProviderBudgetSettingsDescription")}{" "}
+                        <LearnMoreLink href={AI_PROVIDER_SECTION_DOCS.budget} />
+                    </>
+                }
             />
         </SettingsContainer>
     );

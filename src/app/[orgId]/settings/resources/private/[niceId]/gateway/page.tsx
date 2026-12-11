@@ -1,5 +1,7 @@
 "use client";
 
+import LearnMoreLink from "@app/components/LearnMoreLink";
+
 import {
     SettingsContainer,
     SettingsFormCell,
@@ -63,7 +65,8 @@ export default function PrivateResourceGatewayPage() {
                     <SettingsSectionDescription>
                         {t(
                             "editInternalResourceDialogDestinationGatewayDescription"
-                        )}
+                        )}{" "}
+                        <LearnMoreLink href="/manage/resources/private/exit-node" />
                     </SettingsSectionDescription>
                 </SettingsSectionHeader>
 

@@ -1,5 +1,9 @@
 "use client";
 
+import { AI_PROVIDER_SECTION_DOCS } from "@app/lib/docsLinks";
+
+import LearnMoreLink from "@app/components/LearnMoreLink";
+
 import {
     SettingsContainer,
     SettingsFormCell,
@@ -125,7 +129,10 @@ export default function AiProviderAuthenticationPage() {
                         {t("aiProviderAuthSettings")}
                     </SettingsSectionTitle>
                     <SettingsSectionDescription>
-                        {t("aiProviderAuthSettingsDescription")}
+                        {t("aiProviderAuthSettingsDescription")}{" "}
+                        <LearnMoreLink
+                            href={AI_PROVIDER_SECTION_DOCS.authentication}
+                        />
                     </SettingsSectionDescription>
                 </SettingsSectionHeader>
 
