@@ -23,6 +23,7 @@ import { build } from "@server/build";
 import { assignUserToOrg } from "@server/lib/userOrg";
 import { isOrgRebuildRateLimited } from "@server/lib/rebuildClientAssociations";
 import { UserType } from "@server/types/UserTypes";
+import config from "@server/lib/config";
 
 const acceptInviteBodySchema = z.strictObject({
     token: z.string(),
@@ -145,6 +146,18 @@ export async function acceptInvite(
                 existingInvite.orgId,
                 "oidc_not_allowed",
                 "Invites can only be accepted by internal users."
+            );
+        }
+
+        // This route is unauthenticated, so verifyUser's check doesn't run.
+        // Without it, anyone who signs up with the invited address could
+        // accept the invite without proving they own it.
+        if (
+            !user.emailVerified &&
+            config.getRawConfig().flags?.require_email_verification
+        ) {
+            return next(
+                createHttpError(HttpCode.FORBIDDEN, "Email is not verified")
             );
         }
 
