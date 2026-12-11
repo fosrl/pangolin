@@ -26,6 +26,10 @@ import { parkedResourceCondition } from "./parkedResources";
  *    in their network
  *  - login pages go to the exit node stored on the login page
  *
+ * Keep this in step with both copies of getTraefikConfig
+ * (server/lib/traefik/ and server/private/lib/traefik/), at the lines
+ * marked "node selection". docs/traefik-config-sync.md has the full rules.
+ *
  * The resolvers below read from the primary because they usually run
  * right after the write that triggered them. They never throw: if the
  * lookup fails they fall back to "all", which is always safe.
