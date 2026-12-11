@@ -14,6 +14,7 @@ import {
 } from "@app/components/Credenza";
 import CopyTextBox from "@app/components/CopyTextBox";
 import IdpLastSyncedAt from "@app/components/IdpLastSyncedAt";
+import IdpSyncRemovalsPausedAlert from "@app/components/IdpSyncRemovalsPausedAlert";
 import UserRoleBadges from "@app/components/UserRoleBadges";
 import { Alert, AlertDescription, AlertTitle } from "@app/components/ui/alert";
 import { Button } from "@app/components/ui/button";
@@ -269,6 +270,17 @@ export default function IdpSyncNowDialog({
                 );
                 appliedCounts = res.data.data.counts;
             }
+            const usersNotSynced =
+                appliedCounts.usersUnreadable + appliedCounts.usersUnidentified;
+            if (usersNotSynced > 0) {
+                toast({
+                    title: t("warning"),
+                    description: t("idpSyncRemovalsPausedToast", {
+                        count: usersNotSynced
+                    }),
+                    variant: "destructive"
+                });
+            }
             if (appliedCounts.membershipsSkippedUserLimit > 0) {
                 toast({
                     title: t("warning"),
@@ -379,6 +391,13 @@ export default function IdpSyncNowDialog({
                                         unchanged: counts.unchanged
                                     })}
                                 </p>
+
+                                <IdpSyncRemovalsPausedAlert
+                                    usersUnreadable={counts.usersUnreadable}
+                                    usersUnidentified={counts.usersUnidentified}
+                                    orgId={orgId}
+                                    preview
+                                />
 
                                 {globalIssues.length > 0 && (
                                     <Alert variant="warning">
