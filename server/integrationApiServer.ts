@@ -45,11 +45,13 @@ export function createIntegrationApiServer() {
 
     const openApiDocumentation = getOpenApiDocumentation();
 
-    apiServer.use(
-        "/v1/docs",
-        swaggerUi.serve,
-        swaggerUi.setup(openApiDocumentation)
-    );
+    if (!config.getRawConfig().flags?.disable_integration_api_docs) {
+        apiServer.use(
+            "/v1/docs",
+            swaggerUi.serve,
+            swaggerUi.setup(openApiDocumentation)
+        );
+    }
 
     // Unauthenticated OpenAPI spec endpoints
     apiServer.get("/v1/openapi.json", (_req, res) => {

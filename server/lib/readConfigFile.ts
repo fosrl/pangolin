@@ -437,6 +437,7 @@ export const configSchema = z
                 disable_user_create_org: z.boolean().optional(),
                 allow_raw_resources: z.boolean().optional(),
                 enable_integration_api: z.boolean().optional(),
+                disable_integration_api_docs: z.boolean().optional(),
                 enable_api_create_user_sessions: z
                     .boolean()
                     .optional()
