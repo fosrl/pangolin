@@ -1,6 +1,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { isDomainCoveredByWildcard } from "./wildcardCoverage";
+import {
+    findCoveringWildcard,
+    isDomainCoveredByWildcard
+} from "./wildcardCoverage";
 
 test("wildcard domain coverage", () => {
     // Test case 1: Basic wildcard certificate at example.com
@@ -227,4 +230,20 @@ test("wildcard domain coverage", () => {
         false,
         "Should NOT match multi-level subdomain with hyphens and numbers"
     );
+});
+
+test("findCoveringWildcard returns the certificate covering a domain", () => {
+    const state = new Map([
+        ["example.com", { exists: true, wildcard: true }],
+        ["exact.example.org", { exists: true, wildcard: false }],
+        ["missing.example.net", { exists: false, wildcard: true }]
+    ]);
+
+    assert.equal(findCoveringWildcard("app.example.com", state), "example.com");
+    assert.equal(findCoveringWildcard("*.example.com", state), "example.com");
+    assert.equal(findCoveringWildcard("a.app.example.com", state), null);
+    // Not a wildcard certificate, or one that isn't on disk
+    assert.equal(findCoveringWildcard("app.exact.example.org", state), null);
+    assert.equal(findCoveringWildcard("app.missing.example.net", state), null);
+    assert.equal(findCoveringWildcard("localhost", state), null);
 });

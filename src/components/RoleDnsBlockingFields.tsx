@@ -60,6 +60,10 @@ export async function saveRoleDnsBlocking(
 /** Section description with a link out to the org's DNS lists. */
 export function RoleDnsBlockingDescription() {
     const t = useTranslations();
+    const { env } = useEnvContext();
+    if (env.flags.disableEnterpriseFeatures) {
+        return <>{t("accessRoleDnsBlockingDescription")}</>;
+    }
     return (
         <>
             {t("accessRoleDnsBlockingDescription")}{" "}
@@ -82,7 +86,9 @@ export function RoleDnsBlockingFields({
     disabled = false
 }: RoleDnsBlockingFieldsProps) {
     const t = useTranslations();
-    const api = createApiClient(useEnvContext());
+    const { env } = useEnvContext();
+    const api = createApiClient({ env });
+    const hidePaid = env.flags.disableEnterpriseFeatures;
 
     // Ads and malware blocking is open to everyone; the other categories and
     // custom lists need a license, and the server says which the org has.
@@ -114,8 +120,12 @@ export function RoleDnsBlockingFields({
     const lists = customListsAvailable ? (listsQuery.data ?? []) : [];
     const categories = categoriesQuery.data?.categories ?? [];
     const availableCategories = categories.filter((c) => c.available);
-    const lockedCategories = categories.filter((c) => !c.available);
+    const lockedCategories = hidePaid
+        ? []
+        : categories.filter((c) => !c.available);
+    const showCustomLists = !hidePaid || customListsAvailable;
     const showPaidAlert =
+        !hidePaid &&
         categoriesQuery.data !== undefined &&
         (!customListsAvailable || lockedCategories.length > 0);
     // Everything below the paid banner is grayed out without a license.
@@ -230,36 +240,40 @@ export function RoleDnsBlockingFields({
                     )}
                     {lockedCategories.map(renderCategory)}
                     {selectedLists("block").map(renderCustomList)}
-                    <DnsListPicker
-                        buttonText={t("dnsBlockingAddBlockList")}
-                        emptyText={t("dnsBlockingNoBlockListsToAdd")}
-                        lists={unselectedLists("block")}
-                        disabled={customDisabled}
-                        onAdd={addLists}
-                    />
+                    {showCustomLists && (
+                        <DnsListPicker
+                            buttonText={t("dnsBlockingAddBlockList")}
+                            emptyText={t("dnsBlockingNoBlockListsToAdd")}
+                            lists={unselectedLists("block")}
+                            disabled={customDisabled}
+                            onAdd={addLists}
+                        />
+                    )}
                 </div>
             </div>
 
-            <div>
-                <SettingsSubsectionHeader>
-                    <SettingsSubsectionTitle>
-                        {t("dnsBlockingAllowLists")}
-                    </SettingsSubsectionTitle>
-                    <SettingsSubsectionDescription>
-                        {t("dnsBlockingAllowListsDescription")}
-                    </SettingsSubsectionDescription>
-                </SettingsSubsectionHeader>
-                <div className="space-y-2">
-                    {allowSelected.map(renderCustomList)}
-                    <DnsListPicker
-                        buttonText={t("dnsBlockingAddAllowList")}
-                        emptyText={t("dnsBlockingNoAllowListsToAdd")}
-                        lists={unselectedLists("allow")}
-                        disabled={customDisabled}
-                        onAdd={addLists}
-                    />
+            {showCustomLists && (
+                <div>
+                    <SettingsSubsectionHeader>
+                        <SettingsSubsectionTitle>
+                            {t("dnsBlockingAllowLists")}
+                        </SettingsSubsectionTitle>
+                        <SettingsSubsectionDescription>
+                            {t("dnsBlockingAllowListsDescription")}
+                        </SettingsSubsectionDescription>
+                    </SettingsSubsectionHeader>
+                    <div className="space-y-2">
+                        {allowSelected.map(renderCustomList)}
+                        <DnsListPicker
+                            buttonText={t("dnsBlockingAddAllowList")}
+                            emptyText={t("dnsBlockingNoAllowListsToAdd")}
+                            lists={unselectedLists("allow")}
+                            disabled={customDisabled}
+                            onAdd={addLists}
+                        />
+                    </div>
                 </div>
-            </div>
+            )}
         </div>
     );
 }

@@ -51,6 +51,13 @@ func TestCreateConfigFilesProtectsConfigYml(t *testing.T) {
 	if err := createConfigFiles(cfg); err != nil {
 		t.Fatal(err)
 	}
+	dirInfo, err = os.Stat("config")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if perm := dirInfo.Mode().Perm(); perm != 0o750 {
+		t.Errorf("after re-run config directory mode = %o, want the admin's 750", perm)
+	}
 	for _, f := range []string{"config/config.yml", "config/privateConfig.yml"} {
 		info, err := os.Stat(f)
 		if err != nil {

@@ -20,13 +20,9 @@ import {
 import logger from "@server/logger";
 import { fromZodError } from "zod-validation-error";
 import { OpenAPITags, registry } from "@server/openApi";
-import {
-    PaginationSchema,
-    LimitOffsetPaginationSchema
-} from "@server/lib/openapi/pagination";
+import { PaginationSchema } from "@server/lib/openapi/pagination";
 import { roleManagementValues } from "@server/lib/userOrgRoleSources";
 import { createApiSuccessResponses } from "@server/lib/openapi/createApiResponseSchema";
-import type { PaginatedResponse } from "@server/types/Pagination";
 import { UserType } from "@server/types/UserTypes";
 import { createSelectSchema } from "drizzle-zod";
 
@@ -306,8 +302,8 @@ export async function listUsers(
             query,
             idp_id,
             role_id,
-            auto_managed,
-            role_management
+            role_management,
+            auto_managed
         } = parsedQuery.data;
         const roleIds = role_id?.roleIds ?? [];
         const includeOwner = role_id?.includeOwner ?? false;

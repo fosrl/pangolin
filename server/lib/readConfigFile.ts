@@ -272,7 +272,7 @@ export const configSchema = z
                 cert_resolver: z.string().optional().default("letsencrypt"),
                 prefer_wildcard_cert: z.boolean().optional().default(false),
                 certificates_path: z.string().default("/var/certificates"),
-                monitor_interval: z.number().default(5000),
+                monitor_interval: z.number().default(10000),
                 dynamic_cert_config_path: z
                     .string()
                     .optional()
@@ -281,6 +281,17 @@ export const configSchema = z
                     .string()
                     .optional()
                     .default("/var/dynamic/router_config.yml"),
+                // Split the router config written in file_mode into this many
+                // files next to dynamic_router_config_path
+                // (router_config_000.yml, ...). Traefik must load the whole
+                // directory (providers.file.directory). 0 writes one file.
+                dynamic_router_config_chunks: z
+                    .number()
+                    .int()
+                    .min(0)
+                    .max(999)
+                    .optional()
+                    .default(0),
                 static_domains: z.array(z.string()).optional().default([]),
                 site_types: z
                     .array(z.string())

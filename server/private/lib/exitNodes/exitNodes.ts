@@ -28,6 +28,8 @@ import logger from "@server/logger";
 import { eq, and, or, ne, isNull, inArray } from "drizzle-orm";
 import axios from "axios";
 import config from "../config";
+import { resourceHostCondition } from "@server/db/queries/verifySessionQueries";
+import { pickResourceForHost } from "@server/lib/traefik/rule";
 
 /**
  * Checks if an exit node is actually online by making HTTP requests to its endpoint/ping
@@ -512,8 +514,10 @@ export async function checkExitNodeOrg(
 }
 
 export async function resolveExitNodes(hostname: string, publicKey: string) {
-    const resourceExitNodes = await db
+    const rows = await db
         .select({
+            resourceId: resources.resourceId,
+            fullDomain: resources.fullDomain,
             endpoint: exitNodes.endpoint,
             publicKey: exitNodes.publicKey,
             orgId: resources.orgId
@@ -528,11 +532,24 @@ export async function resolveExitNodes(hostname: string, publicKey: string) {
         .innerJoin(exitNodes, eq(sites.exitNodeId, exitNodes.exitNodeId))
         .where(
             and(
-                eq(resources.fullDomain, hostname),
+                resourceHostCondition(hostname),
                 ne(exitNodes.publicKey, publicKey),
                 ne(targetHealthCheck.hcHealth, "unhealthy")
             )
         );
 
-    return resourceExitNodes;
+    // a wildcard and an exact resource can both match.
+    // use the one traefik would route to.
+    const picked = pickResourceForHost(rows, hostname, (r) => r.fullDomain);
+    if (!picked) {
+        return [];
+    }
+
+    return rows
+        .filter((r) => r.resourceId === picked.resourceId)
+        .map(({ endpoint, publicKey, orgId }) => ({
+            endpoint,
+            publicKey,
+            orgId
+        }));
 }
