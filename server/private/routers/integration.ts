@@ -110,6 +110,13 @@ if (build == "saas") {
         verifyApiKeyIsRoot,
         org.sendTrialNotification
     );
+
+    // exit nodes without SMTP relay whitelist codes here (email_relay)
+    authenticated.post(
+        `/resource/:resourceId/send-whitelist-otp`,
+        verifyApiKeyIsRoot,
+        resource.sendWhitelistOtp
+    );
 }
 
 authenticated.delete(

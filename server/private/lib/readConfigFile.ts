@@ -182,6 +182,19 @@ export const privateConfigSchema = z
                     .default("http://gerbil:3004")
             })
             .prefault({}),
+        // For instances without SMTP (exit nodes serving login pages): ask
+        // the main server to send email through its integration API.
+        // api_key must be a root API key.
+        email_relay: z
+            .object({
+                integration_api_url: z.url(), // e.g. https://api.example.com/v1
+                api_key: z
+                    .string()
+                    .optional()
+                    .transform(getEnvOrYaml("EMAIL_RELAY_API_KEY"))
+                    .pipe(z.string().min(1))
+            })
+            .optional(),
         flags: z
             .object({
                 enable_redis: z.boolean().optional().default(false),
