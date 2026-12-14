@@ -19,6 +19,11 @@ import license from "#dynamic/license/license";
 import { domainsFromHostRule } from "./rule";
 import { isDomainCoveredByWildcard } from "./wildcardCoverage";
 import {
+    isRouterConfigFile,
+    routerConfigChunkPath,
+    splitRouterConfig
+} from "./routerConfigChunks";
+import {
     certificateDirForDomain,
     certificateDirsInUse,
     CERT_CLEANUP_GRACE_CYCLES,
@@ -77,6 +82,13 @@ export class TraefikConfigManager {
     // so a certificate that was just issued reaches every node now.
     private parkedRefreshRequested = false;
     private subscribedChannels = new Set<TraefikConfigUpdateChannel>();
+    // Router config files as last written or read: what they hold, and the
+    // file's size and mtime then. A file whose stat still matches isn't read
+    // and parsed again every cycle.
+    private routerConfigOnDisk = new Map<
+        string,
+        { json: string; size: number; mtimeMs: number }
+    >();
 
     constructor() {}
 
@@ -652,7 +664,8 @@ export class TraefikConfigManager {
             // Swap inline mTLS CA PEMs for files in the certificates dir
             const mtlsCaFiles = this.writeMtlsCaFiles(traefikConfig);
 
-            // Write traefik config as YAML to a second dynamic config file if changed
+            // Write the traefik config to the router config file (or its
+            // chunks) if changed
             const dynamicConfigWritten =
                 await this.writeTraefikDynamicConfig(traefikConfig);
 
@@ -788,9 +801,7 @@ export class TraefikConfigManager {
                     traefikConfig.http.routers
                 )) {
                     if (router.rule && typeof router.rule === "string") {
-                        for (const domain of domainsFromHostRule(
-                            router.rule
-                        )) {
+                        for (const domain of domainsFromHostRule(router.rule)) {
                             domains.add(domain);
                         }
                     }
@@ -899,45 +910,148 @@ export class TraefikConfigManager {
     }
 
     /**
-     * Write traefik config as YAML to a second dynamic config file if changed
+     * Write the traefik config as YAML to the router config file, or split
+     * into chunk files when dynamic_router_config_chunks is set. Only the
+     * files whose content changed are written. Returns false if a file could
+     * not be written or removed, so what is on disk may still reference old
+     * files.
      */
     private async writeTraefikDynamicConfig(
         traefikConfig: any
     ): Promise<boolean> {
-        const traefikDynamicConfigPath =
+        const basePath =
             config.getRawConfig().traefik.dynamic_router_config_path;
-        let shouldWrite = false;
-        let oldJson = "";
-        if (fs.existsSync(traefikDynamicConfigPath)) {
-            try {
-                const oldContent = fs.readFileSync(
-                    traefikDynamicConfigPath,
-                    "utf8"
-                );
-                // Try to parse as YAML then JSON.stringify for comparison
-                const oldObj = yaml.load(oldContent);
-                oldJson = JSON.stringify(oldObj);
-            } catch {
-                oldJson = "";
-            }
+        const chunks =
+            config.getRawConfig().traefik.dynamic_router_config_chunks;
+
+        const files = new Map<string, any>();
+        if (chunks > 0) {
+            splitRouterConfig(traefikConfig, chunks).forEach((chunk, index) =>
+                files.set(routerConfigChunkPath(basePath, index), chunk)
+            );
+        } else {
+            files.set(basePath, traefikConfig);
         }
-        const newJson = JSON.stringify(traefikConfig);
-        if (oldJson !== newJson) {
-            shouldWrite = true;
-        }
-        if (shouldWrite) {
+
+        let ok = true;
+        let written = 0;
+        for (const [filePath, content] of files) {
+            const json = JSON.stringify(content);
+            if (this.readRouterConfigJson(filePath) === json) continue;
             try {
                 this.atomicWriteFileSync(
-                    traefikDynamicConfigPath,
-                    yaml.dump(traefikConfig, { noRefs: true })
+                    filePath,
+                    yaml.dump(content, { noRefs: true })
                 );
-                logger.info("Traefik dynamic config updated");
+                const stats = fs.statSync(filePath);
+                this.routerConfigOnDisk.set(filePath, {
+                    json,
+                    size: stats.size,
+                    mtimeMs: stats.mtimeMs
+                });
+                written++;
             } catch (err) {
-                logger.error("Failed to write traefik dynamic config:", err);
-                return false;
+                this.routerConfigOnDisk.delete(filePath);
+                logger.error(
+                    `Failed to write traefik dynamic config ${filePath}:`,
+                    err
+                );
+                ok = false;
             }
         }
-        return true;
+
+        // Removed after the new files are written: Traefik keeps the first
+        // copy of a name defined in two files, so switching layouts never
+        // leaves a router undefined.
+        if (!this.removeStaleRouterConfigFiles(basePath, files)) {
+            ok = false;
+        }
+
+        if (written > 0) {
+            logger.info(
+                chunks > 0
+                    ? `Traefik dynamic config updated (${written} of ${chunks} files)`
+                    : "Traefik dynamic config updated"
+            );
+        }
+        return ok;
+    }
+
+    /**
+     * JSON of the config in a router config file, or "" if it is missing or
+     * unreadable.
+     */
+    private readRouterConfigJson(filePath: string): string {
+        let stats: fs.Stats;
+        try {
+            stats = fs.statSync(filePath);
+        } catch {
+            this.routerConfigOnDisk.delete(filePath);
+            return "";
+        }
+
+        const known = this.routerConfigOnDisk.get(filePath);
+        if (
+            known &&
+            known.size === stats.size &&
+            known.mtimeMs === stats.mtimeMs
+        ) {
+            return known.json;
+        }
+
+        try {
+            const json = JSON.stringify(
+                yaml.load(fs.readFileSync(filePath, "utf8"))
+            );
+            this.routerConfigOnDisk.set(filePath, {
+                json,
+                size: stats.size,
+                mtimeMs: stats.mtimeMs
+            });
+            return json;
+        } catch {
+            this.routerConfigOnDisk.delete(filePath);
+            return "";
+        }
+    }
+
+    /**
+     * Remove router config files of another layout: the single file once
+     * chunks are on, chunks once they are off, and chunks past the count.
+     */
+    private removeStaleRouterConfigFiles(
+        basePath: string,
+        current: Map<string, any>
+    ): boolean {
+        const dir = path.dirname(basePath);
+        let ok = true;
+        let entries: fs.Dirent[];
+        try {
+            entries = fs.readdirSync(dir, { withFileTypes: true });
+        } catch (err) {
+            logger.error(`Failed to list ${dir}:`, err);
+            return false;
+        }
+
+        for (const entry of entries) {
+            if (!entry.isFile() || !isRouterConfigFile(basePath, entry.name)) {
+                continue;
+            }
+            const filePath = path.join(dir, entry.name);
+            if (current.has(filePath)) continue;
+            try {
+                fs.rmSync(filePath, { force: true });
+                this.routerConfigOnDisk.delete(filePath);
+                logger.info(`Removed old traefik dynamic config ${entry.name}`);
+            } catch (err) {
+                logger.error(
+                    `Failed to remove old traefik dynamic config ${filePath}:`,
+                    err
+                );
+                ok = false;
+            }
+        }
+        return ok;
     }
 
     /**
@@ -956,9 +1070,7 @@ export class TraefikConfigManager {
 
         const certsPath = config.getRawConfig().traefik.certificates_path;
 
-        for (const [optionsName, options] of Object.entries<any>(
-            tlsOptions
-        )) {
+        for (const [optionsName, options] of Object.entries<any>(tlsOptions)) {
             const caFiles = options?.clientAuth?.caFiles;
             if (!Array.isArray(caFiles)) continue;
 
