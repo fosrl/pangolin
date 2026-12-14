@@ -11,6 +11,7 @@ import {
 } from "@server/db";
 import config from "@server/lib/config";
 import { decrypt } from "@server/lib/crypto";
+import { getRedisRelayName } from "@server/lib/exitNodes/relayAddress";
 import { localCache } from "@server/lib/cache";
 import {
     AiProviderAuthType,
@@ -120,6 +121,11 @@ async function fetchProviderTargets(
         // Sites not yet connected to an exit node (no subnet assigned) or
         // whose exit node has no known HTTP address can't be routed to.
         if (!row.exitNodeSubnet || !row.reachableAt) {
+            continue;
+        }
+        // "redis://<name>" means the gerbil's HTTP API is only reachable from
+        // the Pangolin next to it, so its /router/* proxy can't be used here.
+        if (getRedisRelayName(row.reachableAt)) {
             continue;
         }
         // Sites connected to a remote exit node aren't reachable via a
