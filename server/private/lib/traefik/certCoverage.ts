@@ -21,29 +21,6 @@ export function normalizeWildcardDomain(domain: string): string {
 }
 
 /**
- * The certificate domains that could cover `domain`: its own name, plus the
- * names a wildcard certificate covering it can be stored under (with or
- * without the leading "*.").
- */
-export function certificateCandidates(domain: string): {
-    exact: string;
-    wildcard: string[];
-} {
-    const name = normalizeWildcardDomain(domain);
-    const parents = [name];
-    if (!domain.startsWith("*.")) {
-        const dot = name.indexOf(".");
-        if (dot > 0) {
-            parents.push(name.slice(dot + 1));
-        }
-    }
-    return {
-        exact: domain,
-        wildcard: parents.flatMap((p) => [p, `*.${p}`])
-    };
-}
-
-/**
  * Whether `domain` has a certificate among the given valid ones, using the
  * same rules as TraefikConfigManager's local coverage check, so a domain
  * reported as covered never makes the monitor re-fetch on every cycle:

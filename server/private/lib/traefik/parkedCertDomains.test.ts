@@ -24,7 +24,7 @@ import {
 } from "@server/db";
 import { eq, inArray } from "drizzle-orm";
 import { createTestOrg, deleteTestOrg, testId } from "@test/db";
-import { queryParkedCertDomains } from "./parkedCertDomains";
+import { queryParkedCertPlacements } from "./parkedCertDomains";
 
 // Every name hangs off a random test id, so nothing collides with real
 // resources or certificates in the dev database.
@@ -172,7 +172,7 @@ after(async () => {
 });
 
 async function parked(): Promise<Set<string>> {
-    const all = await queryParkedCertDomains();
+    const all = (await queryParkedCertPlacements()).map((p) => p.domain);
     return new Set(
         all.filter((d) => d.endsWith(base) || d.endsWith(wildcardBase))
     );

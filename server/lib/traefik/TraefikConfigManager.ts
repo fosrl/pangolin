@@ -77,10 +77,14 @@ export class TraefikConfigManager {
     private cycleInFlight: Promise<void> | null = null;
     private rerunRequested = false;
     private updateSignalTimer: NodeJS.Timeout | null = null;
-    // Set by an update signal: the next cycle reads the not yet routed
-    // domains from the database instead of the minute-long regional cache,
-    // so a certificate that was just issued reaches every node now.
+    // Set by an update signal for all nodes: the next cycle reads the not
+    // yet routed domains from the database instead of the minute-long
+    // regional cache, so a certificate that was just issued reaches every
+    // node now. Only an all-node signal can add a domain to that list (see
+    // getExitNodeScopeForResources); a signal for this node alone can at
+    // most drop one, which the cache catches up with on its own.
     private parkedRefreshRequested = false;
+    private parkedRefreshOnSignal = false;
     private subscribedChannels = new Set<TraefikConfigUpdateChannel>();
     // Router config files as last written or read: what they hold, and the
     // file's size and mtime then. A file whose stat still matches isn't read
@@ -92,12 +96,18 @@ export class TraefikConfigManager {
 
     constructor() {}
 
-    private readonly handleUpdateSignal = (reason: string): void => {
-        if (!this.isRunning || this.updateSignalTimer) return;
+    private handleUpdateSignal(reason: string, allNodes: boolean): void {
+        if (!this.isRunning) return;
+        // an all-node signal joining a pending one still refreshes the list
+        if (allNodes) this.parkedRefreshOnSignal = true;
+        if (this.updateSignalTimer) return;
         logger.debug(`Traefik config update signal received (${reason})`);
         this.updateSignalTimer = setTimeout(() => {
             this.updateSignalTimer = null;
-            this.parkedRefreshRequested = true;
+            if (this.parkedRefreshOnSignal) {
+                this.parkedRefreshOnSignal = false;
+                this.parkedRefreshRequested = true;
+            }
             this.runCycle(true).catch((error) => {
                 logger.error(
                     "Error handling traefik config update signal:",
@@ -105,7 +115,20 @@ export class TraefikConfigManager {
                 );
             });
         }, UPDATE_SIGNAL_DEBOUNCE_MS);
-    };
+    }
+
+    private readonly handleAllNodesSignal = (reason: string): void =>
+        this.handleUpdateSignal(reason, true);
+    private readonly handleThisNodeSignal = (reason: string): void =>
+        this.handleUpdateSignal(reason, false);
+
+    private signalHandlerFor(
+        channel: TraefikConfigUpdateChannel
+    ): (reason: string) => void {
+        return channel === "all"
+            ? this.handleAllNodesSignal
+            : this.handleThisNodeSignal;
+    }
 
     private runCycle(forceRerun: boolean): Promise<void> {
         if (this.cycleInFlight) {
@@ -149,7 +172,7 @@ export class TraefikConfigManager {
             try {
                 const ok = await subscribeTraefikConfigUpdates(
                     channel,
-                    this.handleUpdateSignal
+                    this.signalHandlerFor(channel)
                 );
                 if (ok) {
                     this.subscribedChannels.add(channel);
@@ -249,7 +272,7 @@ export class TraefikConfigManager {
         for (const channel of this.subscribedChannels) {
             unsubscribeTraefikConfigUpdates(
                 channel,
-                this.handleUpdateSignal
+                this.signalHandlerFor(channel)
             ).catch((error) => {
                 logger.warn(
                     `Failed to unsubscribe from traefik config update signals for ${channel}:`,
@@ -731,16 +754,19 @@ export class TraefikConfigManager {
     }
 
     /**
-     * Hosts of not-yet-routed resources that have a valid certificate. On
-     * error, keeps the last good list, so a database blip doesn't start
-     * the grace period that deletes their certificates.
+     * Hosts of not-yet-routed resources that have a valid certificate and
+     * that DNS sends to this exit node. On error, keeps the last good list,
+     * so a database blip doesn't start the grace period that deletes their
+     * certificates.
      */
     private lastParkedDomains = new Set<string>();
     private async getParkedDomains(): Promise<Set<string>> {
         const fresh = this.parkedRefreshRequested;
         this.parkedRefreshRequested = false;
         try {
-            const parked = await getParkedCertDomains({ fresh });
+            // Without its own id the node loads every parked certificate
+            const exitNodeId = await getCurrentExitNodeId().catch(() => null);
+            const parked = await getParkedCertDomains({ fresh, exitNodeId });
             if (parked.size !== this.lastParkedDomains.size) {
                 logger.info(
                     `Loading certificates for ${parked.size} not yet routed domains`

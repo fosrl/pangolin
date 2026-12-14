@@ -15,12 +15,13 @@ export const HTTPS_RESOURCE_MODES = ["http", "vnc", "ssh", "rdp"] as const;
 /**
  * Matches HTTPS resources that no exit node routes yet: no enabled target on
  * a site attached to an exit node. DNS still answers for their names, so in
- * pangolin cert mode every node loads their certificate (see
- * getParkedCertDomains) and a change to one of them concerns every node.
+ * pangolin cert mode the node DNS picks for each name loads its certificate
+ * (see getParkedCertDomains), and a change to one of them is signalled to
+ * every node.
  *
  * Used by both getExitNodeScopeForResources (which nodes reload) and
- * queryParkedCertDomains (which certs every node loads), so a change here
- * changes both. See docs/traefik-config-sync.md.
+ * queryParkedCertPlacements (which node loads each certificate), so a change
+ * here changes both. See docs/traefik-config-sync.md.
  *
  * Pass the database handle the outer query runs on, so the subquery is
  * built from the same one.

@@ -13,7 +13,6 @@
 
 import * as dgram from "dgram";
 import * as dns from "dns-packet";
-import { createHash } from "crypto";
 import {
     createLocalCache,
     type LocalCache
@@ -37,6 +36,10 @@ import { privateConfig as config } from "#private/lib/config";
 import * as dnsResolver from "dns";
 import logger from "@server/logger";
 import { listExitNodesAcrossRegions } from "../exitNodes/exitNodes";
+import {
+    regionalCandidates,
+    selectDeterministicExitNode
+} from "../exitNodes/regionalExitNode";
 import { parseCustomDnsRecordValues } from "@server/routers/customDnsRecord/types";
 import {
     matchCustomRecords,
@@ -958,20 +961,14 @@ export class AuthoritativeDNSServer {
             return null;
         }
 
-        // Prefer exit nodes in the same region as this DNS server, if any exist.
-        const dnsRegion = config.getRawConfig().app.region;
-        const regionExitNodes = dnsRegion
-            ? exitNodesList.filter((node) => node.region === dnsRegion)
-            : [];
-        const candidateExitNodes =
-            regionExitNodes.length > 0 ? regionExitNodes : exitNodesList;
-
-        // Deterministically pick a node based on the queried name so repeated
-        // queries for the same name keep resolving to the same exit node
-        // instead of changing on every cache miss.
-        const selectedExitNode = this.selectDeterministicExitNode(
+        // Prefer exit nodes in the same region as this DNS server, if any
+        // exist, then pick one by hashing the name so repeated queries keep
+        // resolving to the same node. The parked certificate placement makes
+        // the same choice to put the name's certificate on that node, so
+        // change both together (see regionalExitNode.ts).
+        const selectedExitNode = selectDeterministicExitNode(
             name,
-            candidateExitNodes
+            regionalCandidates(exitNodesList, config.getRawConfig().app.region)
         );
 
         return this.createRecordsFromEndpoint(
@@ -979,22 +976,6 @@ export class AuthoritativeDNSServer {
             name,
             queryType
         );
-    }
-
-    // Deterministically picks a node for `name` out of `nodes` by hashing the
-    // queried name, so the same resource keeps resolving to the same exit
-    // node across cache misses and across independently-caching DNS server
-    // processes, instead of a fresh random pick every time.
-    private selectDeterministicExitNode<T extends { exitNodeId: number }>(
-        name: string,
-        nodes: T[]
-    ): T {
-        // Sort by id so the hash-to-index mapping doesn't depend on the order
-        // rows happen to come back from the database.
-        const sorted = [...nodes].sort((a, b) => a.exitNodeId - b.exitNodeId);
-        const hash = createHash("sha1").update(name).digest();
-        const index = hash.readUInt32BE(0) % sorted.length;
-        return sorted[index];
     }
 
     private async getLoginPageRecordsByFullDomain(

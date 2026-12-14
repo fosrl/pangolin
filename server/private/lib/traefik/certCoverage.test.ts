@@ -13,7 +13,7 @@
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { certificateCandidates, hasCertificateFor } from "./certCoverage";
+import { hasCertificateFor } from "./certCoverage";
 
 const none = new Set<string>();
 
@@ -40,20 +40,4 @@ test("a wildcard host needs a wildcard certificate for its own parent", () => {
         hasCertificateFor("*.app.example.com", none, new Set(["example.com"])),
         false
     );
-});
-
-test("candidates include both stored forms of a covering wildcard", () => {
-    assert.deepEqual(certificateCandidates("app.example.com"), {
-        exact: "app.example.com",
-        wildcard: [
-            "app.example.com",
-            "*.app.example.com",
-            "example.com",
-            "*.example.com"
-        ]
-    });
-    assert.deepEqual(certificateCandidates("*.example.com"), {
-        exact: "*.example.com",
-        wildcard: ["example.com", "*.example.com"]
-    });
 });

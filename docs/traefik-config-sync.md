@@ -14,8 +14,11 @@ It pulls its config from `getTraefikConfig` in two ways:
 - **Signal:** right after a change, so a new resource works in the browser
   straight away. A signal goes to one exit node's channel or to `"all"`. The
   manager waits 500 ms (to collapse bursts and let the write reach read
-  replicas) and then runs one cycle. A signal also makes that cycle read the
-  not yet routed (parked) cert domains fresh instead of from their 60 s cache.
+  replicas) and then runs one cycle. A signal to `"all"` also makes that
+  cycle read the not yet routed (parked) cert domains fresh instead of from
+  their 60 s cache. A signal to one node doesn't: only an `"all"` change can
+  add a parked domain, and every node runs the query when it gets one, so
+  keep `"all"` signals to changes that need them.
 
 Transport, picked with `#dynamic/lib/traefik/configUpdateTransport`:
 
@@ -71,12 +74,22 @@ response, and the resolvers fall back to `"all"` if their lookup fails.
 | Redirects, and resources with a redirect attached: every node | `"all"` in the redirect routes and `getExitNodeScopeForResources` |
 | HTTP site resource alias cert placeholders: the exit nodes of the sites in their network | `getExitNodeScopeForSiteResources` |
 | Login pages: the exit node stored on the login page | `exitNodeScopeOf(loginPage.exitNodeId)` |
-| Parked certs (pangolin cert mode): every node loads the cert of an HTTPS resource no node routes yet | `parkedResourceCondition` in `getExitNodeScopeForResources` returns `"all"` |
+| Parked certs (pangolin cert mode): the cert of an HTTPS resource no node routes yet goes on the node DNS answers with for its name, one per region (every node for a wildcard resource) | `parkedResourceCondition` in `getExitNodeScopeForResources` returns `"all"` |
 
 The parked rule lives in `server/lib/traefik/parkedResources.ts` and is shared
-by `getExitNodeScopeForResources` and `queryParkedCertDomains`
+by `getExitNodeScopeForResources` and `queryParkedCertPlacements`
 (`server/private/lib/traefik/parkedCertDomains.ts`), so changing it changes
 both.
+
+Which node loads a parked cert follows the DNS server: the node it answers
+with for that name (`exitNodesForParkedResource` in
+`server/private/lib/traefik/parkedCertPlacement.ts`). The DNS server and the
+placement pick the node with the same functions
+(`server/private/lib/exitNodes/regionalExitNode.ts`), so a change to how DNS
+picks a node for a name with no routed exit node has to go through those
+functions or into `exitNodesForParkedResource` as well. Otherwise visitors to
+those names get a TLS error instead of the 404 page. The scope resolver still
+signals `"all"` for a parked resource, which covers whichever node it lands on.
 
 ## Who sends signals today
 
