@@ -1,8 +1,15 @@
 "use client";
 
+import LearnMoreLink from "@app/components/LearnMoreLink";
+import { useIdpApiIntegrationPaywalled } from "@app/components/idp/IdpPaywall";
+
 import IdpLinkedMappingsFields from "@app/components/IdpLinkedMappingsFields";
 import IdpProvisioningMethodFields from "@app/components/IdpProvisioningMethodFields";
 import IdpSyncNowDialog from "@app/components/IdpSyncNowDialog";
+import IdpSyncRemovalsPausedAlert from "@app/components/IdpSyncRemovalsPausedAlert";
+import IdpIdentifierMigrationCredenza from "@app/components/idp/IdpIdentifierMigrationCredenza";
+import { Alert, AlertDescription, AlertTitle } from "@app/components/ui/alert";
+import { usesLegacyIdentifier } from "@app/lib/idpApiConfig";
 import IdpUserProvisioningFields from "@app/components/IdpUserProvisioningFields";
 import type { RoleMappingRoleOption } from "@app/components/RoleMappingConfigFields";
 import {
@@ -47,7 +54,7 @@ import {
 import { tierMatrix } from "@server/lib/billing/tierMatrix";
 import type { ListRolesResponse } from "@server/routers/role";
 import type { AxiosResponse } from "axios";
-import { RefreshCwIcon } from "lucide-react";
+import { RefreshCwIcon, TriangleAlert } from "lucide-react";
 import { useTranslations } from "next-intl";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -129,6 +136,65 @@ function SyncNeedsApiHint() {
     );
 }
 
+/**
+ * Google and Azure IdPs created before 1.28 recognize users by their email.
+ * Sync can't be turned on until they're migrated to permanent IDs: before it,
+ * sync could miss users stored under another of their addresses and create a
+ * second account for them, which the migration then can't link (see
+ * `syncBlockedByLegacyIdentifier`).
+ */
+function SyncLegacyIdentifierWarning() {
+    const t = useTranslations();
+    const { idp, variant } = useIdpContext();
+    const [open, setOpen] = useState(false);
+
+    const paywalled = useIdpApiIntegrationPaywalled();
+
+    // like the banner: only once the API integration is on, which sync needs
+    // anyway and the migration reads the directory with
+    if (
+        paywalled ||
+        !idp.idp.apiIntegrationEnabled ||
+        !usesLegacyIdentifier(variant, idp.idpOidcConfig?.identifierPath)
+    ) {
+        return null;
+    }
+
+    return (
+        <>
+            <Alert variant="warning">
+                <TriangleAlert className="size-4" />
+                <AlertTitle>
+                    {t("idpDirectorySyncMigrateFirstTitle")}
+                </AlertTitle>
+                <AlertDescription className="space-y-3">
+                    <p>{t("idpDirectorySyncMigrateFirstDescription")}</p>
+                    <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        onClick={() => setOpen(true)}
+                    >
+                        {t("idpIdentifierMigrationReview")}
+                    </Button>
+                </AlertDescription>
+            </Alert>
+            <IdpIdentifierMigrationCredenza open={open} setOpen={setOpen} />
+        </>
+    );
+}
+
+/** Outcome of the last sync run (scheduled or "Sync now"), from the org's policy. */
+type LastSyncResult = {
+    orgId: string;
+    lastSyncAttemptedAt: number | null;
+    lastSyncStatus: string | null;
+    lastSyncError: string | null;
+    lastSyncUsersSkipped: number | null;
+    lastSyncUsersUnreadable: number | null;
+    lastSyncUsersUnidentified: number | null;
+};
+
 /** Under the directory sync option while it's on: last synced (org IdPs) and the preview. */
 function SyncExtra({
     available,
@@ -157,6 +223,82 @@ function SyncExtra({
                 </span>
             )}
         </div>
+    );
+}
+
+/**
+ * Why the last sync didn't fully apply, so a sync failing in the background
+ * (e.g. the API integration's credentials stopped working) doesn't go unseen.
+ * Nothing when it succeeded. The legacy identifier and a missing role mapping
+ * already have their own messages on this page.
+ */
+function LastSyncProblem({ lastSync }: { lastSync: LastSyncResult }) {
+    const t = useTranslations();
+    const { lastSyncAttemptedAt, lastSyncStatus, lastSyncError } = lastSync;
+    const usersSkipped = lastSync.lastSyncUsersSkipped ?? 0;
+    if (!lastSyncAttemptedAt) {
+        return null;
+    }
+
+    const attemptedAt = <Timestamp value={lastSyncAttemptedAt} />;
+
+    if (lastSyncStatus === "failed") {
+        return (
+            <Alert variant="destructive">
+                <TriangleAlert className="size-4" />
+                <AlertTitle>{t("idpSyncLastFailedTitle")}</AlertTitle>
+                <AlertDescription className="space-y-2">
+                    <p>
+                        {t.rich("idpSyncLastFailedDescription", {
+                            time: () => attemptedAt
+                        })}
+                    </p>
+                    {lastSyncError && (
+                        <p className="break-words font-mono text-xs">
+                            {lastSyncError}
+                        </p>
+                    )}
+                </AlertDescription>
+            </Alert>
+        );
+    }
+
+    if (lastSyncStatus === "notEntitled") {
+        return (
+            <Alert variant="warning">
+                <TriangleAlert className="size-4" />
+                <AlertTitle>{t("idpSyncLastSkippedTitle")}</AlertTitle>
+                <AlertDescription>
+                    {t("idpSyncLastNotEntitledDescription")}
+                </AlertDescription>
+            </Alert>
+        );
+    }
+
+    if (lastSyncStatus !== "success") {
+        return null;
+    }
+
+    // a run can hit the user limit and have users it couldn't sync, so both can show
+    return (
+        <>
+            {usersSkipped > 0 && (
+                <Alert variant="warning">
+                    <TriangleAlert className="size-4" />
+                    <AlertTitle>{t("idpSyncLastUserLimitTitle")}</AlertTitle>
+                    <AlertDescription>
+                        {t("idpSyncLastUserLimitDescription", {
+                            count: usersSkipped
+                        })}
+                    </AlertDescription>
+                </Alert>
+            )}
+            <IdpSyncRemovalsPausedAlert
+                usersUnreadable={lastSync.lastSyncUsersUnreadable ?? 0}
+                usersUnidentified={lastSync.lastSyncUsersUnidentified ?? 0}
+                orgId={lastSync.orgId}
+            />
+        </>
     );
 }
 
@@ -243,7 +385,7 @@ function OrgProvisioning({ orgId }: { orgId: string }) {
     const router = useRouter();
     const { env } = useEnvContext();
     const api = createApiClient({ env });
-    const { idp, variant, apiBase } = useIdpContext();
+    const { idp, variant, apiBase, settingsPath } = useIdpContext();
     const { save, saving } = useSaveIdp();
     const policy = idp.idpOrg;
 
@@ -344,7 +486,8 @@ function OrgProvisioning({ orgId }: { orgId: string }) {
                         {t("idpUserProvisioning")}
                     </SettingsSectionTitle>
                     <SettingsSectionDescription>
-                        {t("idpUserProvisioningDescription")}
+                        {t("idpUserProvisioningDescription")}{" "}
+                        <LearnMoreLink href="/manage/identity-providers/add-an-idp#how-users-get-into-an-organization" />
                     </SettingsSectionDescription>
                 </SettingsSectionHeader>
                 <SettingsSectionBody>
@@ -359,6 +502,20 @@ function OrgProvisioning({ orgId }: { orgId: string }) {
                                 syncAvailable={supportsApiIntegration(variant)}
                                 syncNeedsApiHint={<SyncNeedsApiHint />}
                                 syncPaused={syncPaused}
+                                syncWarning={
+                                    <>
+                                        <SyncLegacyIdentifierWarning />
+                                        {preview.available && policy && (
+                                            <LastSyncProblem
+                                                lastSync={policy}
+                                            />
+                                        )}
+                                    </>
+                                }
+                                syncBlocked={usesLegacyIdentifier(
+                                    variant,
+                                    idp.idpOidcConfig?.identifierPath
+                                )}
                                 syncExtra={
                                     <SyncExtra
                                         available={preview.available}
@@ -399,6 +556,7 @@ function OrgProvisioning({ orgId }: { orgId: string }) {
                 onSynced={() => router.refresh()}
                 draft={preview.draft}
                 applyBlockedReason={preview.blockedReason}
+                integrationHref={`${settingsPath}/integration`}
             />
         </SettingsContainer>
     );
@@ -409,7 +567,7 @@ function GlobalProvisioning() {
     const t = useTranslations();
     const router = useRouter();
     const queryClient = useQueryClient();
-    const { idp, idpId, variant, apiBase } = useIdpContext();
+    const { idp, idpId, variant, apiBase, settingsPath } = useIdpContext();
     const { save, saving } = useSaveIdp();
 
     // the default mappings, used for orgs without a policy (see IdpGlobalPolicies)
@@ -507,7 +665,8 @@ function GlobalProvisioning() {
                         {t("idpUserProvisioning")}
                     </SettingsSectionTitle>
                     <SettingsSectionDescription>
-                        {t("idpUserProvisioningDescription")}
+                        {t("idpUserProvisioningDescription")}{" "}
+                        <LearnMoreLink href="/manage/identity-providers/add-an-idp#how-users-get-into-an-organization" />
                     </SettingsSectionDescription>
                 </SettingsSectionHeader>
                 <SettingsSectionBody>
@@ -522,6 +681,11 @@ function GlobalProvisioning() {
                                 jitPaywalled={false}
                                 syncNeedsApiHint={<SyncNeedsApiHint />}
                                 syncPaused={syncPaused}
+                                syncWarning={<SyncLegacyIdentifierWarning />}
+                                syncBlocked={usesLegacyIdentifier(
+                                    variant,
+                                    idp.idpOidcConfig?.identifierPath
+                                )}
                                 syncExtra={
                                     <SyncExtra
                                         available={preview.available}
@@ -649,6 +813,7 @@ function GlobalProvisioning() {
                 onSynced={() => router.refresh()}
                 draft={preview.draft}
                 applyBlockedReason={preview.blockedReason}
+                integrationHref={`${settingsPath}/integration`}
             />
         </SettingsContainer>
     );

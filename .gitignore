@@ -30,6 +30,7 @@ config/config.saas.yml
 config/config.oss.yml
 config/config.enterprise.yml
 config/privateConfig.yml
+config/blocklists
 config/postgres
 config/postgres*
 config/openapi.yaml
@@ -48,6 +49,7 @@ server/build.ts
 postgres/
 *.mmdb
 scratch/
+.translations/
 tsconfig.json
 hydrateSaas.ts
 CLAUDE.md
@@ -55,3 +57,4 @@ drizzle.config.ts
 server/setup/migrations.ts
 solo.yml
 allowedDevOrigins.json
+.translations

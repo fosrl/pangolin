@@ -8,8 +8,9 @@ Read `docs/ui-conventions.md` before writing UI code. The rules:
 - **Translate every user-facing string** with `t("key")` (`useTranslations()` /
   `await getTranslations()`). No hard-coded English in JSX, toasts,
   placeholders, tab titles or user-facing validation messages.
-- **Never write translations.** Add keys only to `messages/en-US.json`. Don't
-  touch the other `messages/*.json` files. Reuse existing keys where they fit.
+- **Never write translations as part of UI work.** Add keys only to
+  `messages/en-US.json`. Don't touch the other `messages/*.json` files; the
+  `translations` skill handles those. Reuse existing keys where they fit.
 - **Modals are always `Credenza`** (`@app/components/Credenza`). Never use
   `Dialog`/`Sheet`/`Drawer`/`AlertDialog` directly. Use `ConfirmDeleteDialog` for
   deletes.

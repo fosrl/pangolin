@@ -11,6 +11,7 @@ import { fromError } from "zod-validation-error";
 import { getAllowedIps } from "../target/helpers";
 import { createExitNode } from "#dynamic/routers/gerbil/createExitNode";
 import { markExitNodeCheckedIn } from "@server/lib/exitNodes";
+import { resolveRelayPort } from "@server/lib/relayPort";
 
 // Define Zod schema for request validation
 const getConfigSchema = z.object({
@@ -144,7 +145,7 @@ export async function generateGerbilConfig(exitNode: ExitNode) {
 
     const configResponse: GetConfigResponse = {
         listenPort: exitNode.listenPort || 51820,
-        relayPort: exitNode.relayPort || 21820,
+        relayPort: resolveRelayPort(exitNode.relayPort),
         ipAddress: exitNode.address,
         peers
     };

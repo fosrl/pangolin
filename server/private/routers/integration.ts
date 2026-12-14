@@ -27,6 +27,8 @@ import * as resource from "#private/routers/resource";
 import * as customDnsRecord from "#private/routers/customDnsRecord";
 import * as roleClientSettings from "#private/routers/roleClientSettings";
 import * as loginPage from "#private/routers/loginPage";
+import * as dnsBlocking from "#private/routers/dnsBlocking";
+import * as remoteExitNode from "#private/routers/remoteExitNode";
 import {
     verifyApiKeyHasAction,
     verifyApiKeyDomainAccess,
@@ -45,7 +47,8 @@ import * as user from "#private/routers/user";
 import * as client from "#private/routers/client";
 import {
     verifyValidSubscription,
-    verifyValidLicense
+    verifyValidLicense,
+    verifyApiKeyRemoteExitNodeAccess
 } from "#private/middlewares";
 import { ActionsEnum } from "@server/auth/actions";
 import {
@@ -83,9 +86,17 @@ if (build == "saas") {
     );
 
     authenticated.post(
+        "/cert/sync",
+        verifyApiKeyIsRoot,
+        certificates.syncCertificate
+    );
+
+    // old path, for pops builds deployed before the rename; remove once
+    // every pops worker calls /cert/sync
+    authenticated.post(
         "/cert/sync-to-newts",
         verifyApiKeyIsRoot,
-        certificates.syncCertToNewts
+        certificates.syncCertificate
     );
 
     authenticated.post(
@@ -426,6 +437,43 @@ authenticated.put(
     siteProvisioning.createSiteProvisioningKey
 );
 
+authenticated.put(
+    "/org/:orgId/remote-exit-node",
+    verifyValidLicense,
+    verifyApiKeyOrgAccess,
+    verifyLimits,
+    verifyApiKeyHasAction(ActionsEnum.createRemoteExitNode),
+    logActionAudit(ActionsEnum.createRemoteExitNode),
+    remoteExitNode.createRemoteExitNode
+);
+
+authenticated.get(
+    "/org/:orgId/remote-exit-nodes",
+    verifyValidLicense,
+    verifyApiKeyOrgAccess,
+    verifyApiKeyHasAction(ActionsEnum.listRemoteExitNode),
+    remoteExitNode.listRemoteExitNodes
+);
+
+authenticated.get(
+    "/org/:orgId/remote-exit-node/:remoteExitNodeId",
+    verifyValidLicense,
+    verifyApiKeyOrgAccess,
+    verifyApiKeyRemoteExitNodeAccess,
+    verifyApiKeyHasAction(ActionsEnum.getRemoteExitNode),
+    remoteExitNode.getRemoteExitNode
+);
+
+authenticated.delete(
+    "/org/:orgId/remote-exit-node/:remoteExitNodeId",
+    verifyValidLicense,
+    verifyApiKeyOrgAccess,
+    verifyApiKeyRemoteExitNodeAccess,
+    verifyApiKeyHasAction(ActionsEnum.deleteRemoteExitNode),
+    logActionAudit(ActionsEnum.deleteRemoteExitNode),
+    remoteExitNode.deleteRemoteExitNode
+);
+
 authenticated.get(
     "/org/:orgId/site-provisioning-keys",
     verifyValidLicense,
@@ -524,6 +572,13 @@ authenticated.get(
     verifyApiKeyOrgAccess,
     verifyApiKeyHasAction(ActionsEnum.listEventStreamingDestinations),
     eventStreamingDestination.listEventStreamingDestinations
+);
+
+authenticated.post(
+    "/org/:orgId/event-streaming-destinations/test",
+    verifyApiKeyOrgAccess,
+    verifyApiKeyHasAction(ActionsEnum.createEventStreamingDestination),
+    eventStreamingDestination.testEventStreamingDestination
 );
 
 authenticated.put(
@@ -669,4 +724,111 @@ authenticated.post(
     verifyApiKeyHasAction(ActionsEnum.updateRoleClientSettings),
     logActionAudit(ActionsEnum.updateRoleClientSettings),
     roleClientSettings.updateRoleClientSettings
+);
+
+// DNS blocking: categories, custom lists, per-role selections and the query log
+authenticated.get(
+    "/org/:orgId/dns-block-lists",
+    verifyValidLicense,
+    verifyValidSubscription(tierMatrix.dnsBlocking),
+    verifyApiKeyOrgAccess,
+    verifyApiKeyHasAction(ActionsEnum.listDnsBlockLists),
+    dnsBlocking.listDnsBlockLists
+);
+
+authenticated.get(
+    "/org/:orgId/dns-block-list/:listId",
+    verifyValidLicense,
+    verifyValidSubscription(tierMatrix.dnsBlocking),
+    verifyApiKeyOrgAccess,
+    verifyApiKeyHasAction(ActionsEnum.getDnsBlockList),
+    dnsBlocking.getDnsBlockList
+);
+
+authenticated.put(
+    "/org/:orgId/dns-block-list",
+    verifyValidLicense,
+    verifyValidSubscription(tierMatrix.dnsBlocking),
+    verifyApiKeyOrgAccess,
+    verifyApiKeyHasAction(ActionsEnum.createDnsBlockList),
+    logActionAudit(ActionsEnum.createDnsBlockList),
+    dnsBlocking.createDnsBlockList
+);
+
+authenticated.post(
+    "/org/:orgId/dns-block-list/:listId",
+    verifyValidLicense,
+    verifyValidSubscription(tierMatrix.dnsBlocking),
+    verifyApiKeyOrgAccess,
+    verifyApiKeyHasAction(ActionsEnum.updateDnsBlockList),
+    logActionAudit(ActionsEnum.updateDnsBlockList),
+    dnsBlocking.updateDnsBlockList
+);
+
+authenticated.post(
+    "/org/:orgId/dns-block-list/:listId/refresh",
+    verifyValidLicense,
+    verifyValidSubscription(tierMatrix.dnsBlocking),
+    verifyApiKeyOrgAccess,
+    verifyApiKeyHasAction(ActionsEnum.updateDnsBlockList),
+    logActionAudit(ActionsEnum.updateDnsBlockList),
+    dnsBlocking.refreshDnsBlockList
+);
+
+authenticated.delete(
+    "/org/:orgId/dns-block-list/:listId",
+    verifyValidLicense,
+    verifyValidSubscription(tierMatrix.dnsBlocking),
+    verifyApiKeyOrgAccess,
+    verifyApiKeyHasAction(ActionsEnum.deleteDnsBlockList),
+    logActionAudit(ActionsEnum.deleteDnsBlockList),
+    dnsBlocking.deleteDnsBlockList
+);
+
+authenticated.get(
+    "/org/:orgId/dns-block-page",
+    verifyValidLicense,
+    verifyValidSubscription(tierMatrix.dnsBlocking),
+    verifyApiKeyOrgAccess,
+    verifyApiKeyHasAction(ActionsEnum.getDnsBlockPage),
+    dnsBlocking.getDnsBlockPage
+);
+
+authenticated.post(
+    "/org/:orgId/dns-block-page",
+    verifyValidLicense,
+    verifyValidSubscription(tierMatrix.dnsBlocking),
+    verifyApiKeyOrgAccess,
+    verifyApiKeyHasAction(ActionsEnum.updateDnsBlockPage),
+    logActionAudit(ActionsEnum.updateDnsBlockPage),
+    dnsBlocking.updateDnsBlockPage
+);
+
+authenticated.get(
+    "/org/:orgId/logs/dns",
+    verifyValidLicense,
+    verifyValidSubscription(tierMatrix.dnsBlocking),
+    verifyApiKeyOrgAccess,
+    verifyApiKeyHasAction(ActionsEnum.viewLogs),
+    dnsBlocking.queryDnsQueryLogs
+);
+
+authenticated.get(
+    "/org/:orgId/logs/dns/export",
+    verifyValidLicense,
+    verifyValidSubscription(tierMatrix.dnsBlocking),
+    verifyValidSubscription(tierMatrix.logExport),
+    verifyApiKeyOrgAccess,
+    verifyApiKeyHasAction(ActionsEnum.exportLogs),
+    logActionAudit(ActionsEnum.exportLogs),
+    dnsBlocking.exportDnsQueryLogs
+);
+
+authenticated.get(
+    "/org/:orgId/logs/dns/analytics",
+    verifyValidLicense,
+    verifyValidSubscription(tierMatrix.dnsBlocking),
+    verifyApiKeyOrgAccess,
+    verifyApiKeyHasAction(ActionsEnum.viewLogs),
+    dnsBlocking.queryDnsAnalytics
 );

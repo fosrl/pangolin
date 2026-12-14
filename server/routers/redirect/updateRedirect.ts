@@ -22,6 +22,8 @@ import {
     isAllowedSsl
 } from "@server/routers/redirect/validation";
 import { createCertificate } from "../certificates";
+import { checkRedirectHostAvailable } from "@server/lib/reservedHosts";
+import { notifyTraefikConfigChanged } from "@server/lib/traefik/configUpdates";
 
 export type UpdateRedirectResponse = {
     redirect: Redirect;
@@ -189,6 +191,24 @@ export async function updateRedirect(
             }
         }
 
+        if (domain) {
+            const effectiveSubdomain =
+                body.subdomain !== undefined
+                    ? body.subdomain
+                    : existing.subdomain;
+            const fullDomain = [effectiveSubdomain ?? null, domain.baseDomain]
+                .filter(Boolean)
+                .join(".");
+            const hostError = await checkRedirectHostAvailable(
+                fullDomain,
+                existing.orgId,
+                existing.redirectId
+            );
+            if (hostError) {
+                return next(createHttpError(HttpCode.CONFLICT, hostError));
+            }
+        }
+
         if (body.niceId) {
             const [existingNiceId] = await db
                 .select()
@@ -307,6 +327,9 @@ export async function updateRedirect(
                 .join(".");
             await createCertificate(domain.domainId, fullDomain, db);
         }
+
+        // redirects are emitted on every exit node
+        notifyTraefikConfigChanged("all", `redirect ${redirectId} updated`);
 
         return response<UpdateRedirectResponse>(res, {
             data: {

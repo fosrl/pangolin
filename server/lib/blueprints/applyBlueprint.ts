@@ -15,6 +15,7 @@ import {
     updatePublicResources
 } from "./publicResources";
 import { fromError } from "zod-validation-error";
+import { describeDbError, withRetry } from "@server/lib/dbRetry";
 import logger from "@server/logger";
 import { sites } from "@server/db";
 import { eq, and, isNotNull } from "drizzle-orm";
@@ -27,9 +28,17 @@ import {
     updatePrivateResources
 } from "./privateResources";
 import { updateResourcePolicies } from "./resourcePolicies";
+import {
+    getExitNodeScopeForOrg,
+    getExitNodeScopeForResources,
+    getExitNodeScopeForSiteResources,
+    mergeExitNodeScopes,
+    notifyTraefikConfigChanged
+} from "@server/lib/traefik/configUpdates";
 import { BlueprintSource } from "@server/routers/blueprints/types";
 import { stringify as stringifyYaml } from "yaml";
 import { generateName } from "@server/db/names";
+import { invalidateResourceRequestLoggingCache } from "@server/lib/resourceRequestLogging";
 import {
     handleMessagingForUpdatedSiteResource,
     rebuildClientAssociationsFromSiteResource,
@@ -66,22 +75,51 @@ export async function applyBlueprint({
         let publicResourcesResults: PublicResourcesResults = [];
         let privateResourcesResults: ClientResourcesResults = [];
 
-        await db.transaction(async (trx) => {
-            await updateResourcePolicies(orgId, config, trx);
+        // A deadlock or dropped connection rolls the whole transaction back,
+        // so it is safe to run it again from the start. This matters most
+        // right after a newt connects, when it is also reporting health
+        // check status for the same targets.
+        await withRetry(async () => {
+            publicResourcesResults = [];
+            privateResourcesResults = [];
 
-            publicResourcesResults = await updatePublicResources(
-                orgId,
-                config,
-                trx,
-                siteId
-            );
-            privateResourcesResults = await updatePrivateResources(
-                orgId,
-                config,
-                trx,
-                siteId
-            );
-        });
+            await db.transaction(async (trx) => {
+                await updateResourcePolicies(orgId, config, trx);
+
+                publicResourcesResults = await updatePublicResources(
+                    orgId,
+                    config,
+                    trx,
+                    siteId
+                );
+                privateResourcesResults = await updatePrivateResources(
+                    orgId,
+                    config,
+                    trx,
+                    siteId
+                );
+            });
+        }, `apply blueprint for org ${orgId}`);
+
+        // A blueprint can only touch the org's own sites, so every exit node
+        // those sites are on covers it, plus whatever the touched resources
+        // add on top (inference resources are served on every node).
+        notifyTraefikConfigChanged(
+            Promise.all([
+                getExitNodeScopeForOrg(orgId),
+                getExitNodeScopeForResources(
+                    publicResourcesResults.map(
+                        (r) => r.proxyResource.resourceId
+                    )
+                ),
+                getExitNodeScopeForSiteResources(
+                    privateResourcesResults.map(
+                        (r) => r.newSiteResource.siteResourceId
+                    )
+                )
+            ]).then((scopes) => mergeExitNodeScopes(...scopes)),
+            `blueprint applied for org ${orgId}`
+        );
 
         // Push updates to newts/clients only after the transaction has
         // committed. Doing this while the transaction is still open can
@@ -91,6 +129,10 @@ export async function applyBlueprint({
 
         // We need to update the targets on the newts from the successfully updated information
         for (const result of publicResourcesResults) {
+            await invalidateResourceRequestLoggingCache(
+                result.proxyResource.resourceId
+            );
+
             for (const target of result.targetsToUpdate) {
                 // read from the primary: this determines whether/how we push
                 // the just-created target to the newt, so a lagging replica
@@ -164,9 +206,7 @@ export async function applyBlueprint({
 
         // We need to update the targets on the newts from the successfully updated information
         for (const result of privateResourcesResults) {
-            rebuildClientAssociationsFromSiteResource(
-                result.newSiteResource
-            )
+            rebuildClientAssociationsFromSiteResource(result.newSiteResource)
                 .then(() =>
                     waitForSiteResourceRebuildIdle(
                         result.newSiteResource.siteResourceId
@@ -195,10 +235,10 @@ export async function applyBlueprint({
         blueprintMessage = "Blueprint applied successfully";
     } catch (err) {
         blueprintSucceeded = false;
-        blueprintMessage = `Blueprint applied with errors: ${err}`;
-        logger.debug(
-            `Org ${orgId} blueprint apply issues: ${blueprintMessage}`
-        );
+        // drizzle's message is only the query text; add the Postgres reason
+        const reason = (err as any)?.cause ? ` (${describeDbError(err)})` : "";
+        blueprintMessage = `Blueprint applied with errors: ${err}${reason}`;
+        logger.warn(`Org ${orgId} blueprint apply issues: ${blueprintMessage}`);
         error = err;
     }
 

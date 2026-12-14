@@ -17,7 +17,7 @@ import type { ReactNode } from "react";
  * - Org IdPs (any type) need the org's plan.
  * - Global Google and Entra ID IdPs need a license (always unlocked on saas).
  */
-function useIdpPaywalled(): boolean {
+export function useIdpPaywalled(): boolean {
     const { idp, orgId } = useIdpContext();
     const { isPaidUser, hasEnterpriseLicense } = usePaidStatus();
     if (orgId) {
@@ -27,6 +27,17 @@ function useIdpPaywalled(): boolean {
         return false;
     }
     return !(build === "saas" || hasEnterpriseLicense);
+}
+
+/**
+ * The IdP can't use the API integration (directory sync, the identifier
+ * migration): the IdP is locked, or the plan doesn't include the integration.
+ * Same check as the integration's own settings.
+ */
+export function useIdpApiIntegrationPaywalled(): boolean {
+    const paywalled = useIdpPaywalled();
+    const { isPaidUser } = usePaidStatus();
+    return paywalled || !isPaidUser(tierMatrix.idpAPIIntegration);
 }
 
 /** The one paid feature banner of a locked IdP, at the top of its pages. */

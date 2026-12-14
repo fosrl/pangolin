@@ -37,6 +37,8 @@ import {
     wildcardSubdomainSchema
 } from "@server/lib/schemas";
 import { registry } from "@server/openApi";
+import { ResourceSchema } from "@server/routers/resource/types";
+import { createApiSuccessResponses } from "@server/lib/openapi/createApiResponseSchema";
 import { OpenAPITags } from "@server/openApi";
 import { createCertificate } from "@server/routers/certificates/createCertificate";
 import {
@@ -55,6 +57,23 @@ import {
     isMtlsEnabled
 } from "@server/lib/mtls";
 import { resourceModeSupportsMtls } from "@server/lib/mtlsModes";
+import { checkReservedHost } from "@server/lib/reservedHosts";
+import { invalidateResourceRequestLoggingCache } from "@server/lib/resourceRequestLogging";
+import {
+    getExitNodeScopeForResources,
+    notifyTraefikConfigChanged
+} from "@server/lib/traefik/configUpdates";
+
+function notifyResourceUpdated(resourceId: number) {
+    // targets, mode and attached redirects don't change here, so the nodes
+    // serving the resource are the same before and after the update. One
+    // that no node routes reaches every node, which also picks up a new
+    // domain for its certificate.
+    notifyTraefikConfigChanged(
+        getExitNodeScopeForResources([resourceId]),
+        `resource ${resourceId} updated`
+    );
+}
 
 const updateResourceParamsSchema = z.strictObject({
     resourceId: z.coerce.number().int().positive()
@@ -149,6 +168,12 @@ const updateHttpResourceBodySchema = z
                 "Require clients to present a certificate signed by one of the resource's trusted CA certificates. Requires SSL and at least one CA certificate. When no shared resource policy is assigned (resourcePolicyId is null), updates the resource's inline policy. When a shared policy is assigned, this applies to this resource only if the shared policy does not enable mTLS itself."
             ),
         postAuthPath: z.string().nullable().optional(),
+        requestLogging: z
+            .boolean()
+            .optional()
+            .describe(
+                "Whether to write HTTP request logs for this resource. Request analytics are built from these logs, so turning this off also removes the resource from analytics. Traefik's own access log is not affected."
+            ),
         // SSH settings
         pamMode: z.enum(["passthrough", "push"]).optional(),
         authDaemonMode: z.enum(["site", "remote", "native"]).optional(),
@@ -247,7 +272,7 @@ const updateHttpResourceBodySchema = z
         }
     );
 
-export type UpdateResourceResponse = Resource;
+export type UpdateResourceResponse = z.infer<typeof ResourceSchema>;
 
 const updateRawResourceBodySchema = z
     .strictObject({
@@ -295,22 +320,7 @@ registry.registerPath({
             }
         }
     },
-    responses: {
-        200: {
-            description: "Successful response",
-            content: {
-                "application/json": {
-                    schema: z.object({
-                        data: z.record(z.string(), z.any()).nullable(),
-                        success: z.boolean(),
-                        error: z.boolean(),
-                        message: z.string(),
-                        status: z.number()
-                    })
-                }
-            }
-        }
-    }
+    responses: createApiSuccessResponses(ResourceSchema)
 });
 
 registry.registerPath({
@@ -331,22 +341,7 @@ registry.registerPath({
             }
         }
     },
-    responses: {
-        200: {
-            description: "Successful response",
-            content: {
-                "application/json": {
-                    schema: z.object({
-                        data: z.record(z.string(), z.any()).nullable(),
-                        success: z.boolean(),
-                        error: z.boolean(),
-                        message: z.string(),
-                        status: z.number()
-                    })
-                }
-            }
-        }
-    }
+    responses: createApiSuccessResponses(ResourceSchema)
 });
 
 export async function updateResource(
@@ -776,34 +771,16 @@ async function updateHttpResource(
                 );
             }
 
-            // Prevent updating resource with same domain as dashboard
-            const dashboardUrl = config.getRawConfig().app.dashboard_url;
-            if (dashboardUrl) {
-                const dashboardHost = new URL(dashboardUrl).hostname;
-                if (fullDomain === dashboardHost) {
-                    return next(
-                        createHttpError(
-                            HttpCode.CONFLICT,
-                            "Resource domain cannot be the same as the dashboard domain"
-                        )
-                    );
-                }
-            }
-
-            if (build != "oss") {
-                const existingLoginPages = await db
-                    .select()
-                    .from(loginPage)
-                    .where(eq(loginPage.fullDomain, fullDomain));
-
-                if (existingLoginPages.length > 0) {
-                    return next(
-                        createHttpError(
-                            HttpCode.CONFLICT,
-                            "Login page with that domain already exists"
-                        )
-                    );
-                }
+            // Dashboard host and login page domains are reserved
+            const reservedHostError = await checkReservedHost(
+                fullDomain,
+                db,
+                matchBaseDomain
+            );
+            if (reservedHostError) {
+                return next(
+                    createHttpError(HttpCode.CONFLICT, reservedHostError)
+                );
             }
         }
 
@@ -925,6 +902,10 @@ async function updateHttpResource(
             .where(eq(resources.resourceId, resource.resourceId))
             .returning();
 
+        if (updateData.requestLogging !== undefined) {
+            await invalidateResourceRequestLoggingCache(resource.resourceId);
+        }
+
         if (updatedResource.length === 0) {
             return next(
                 createHttpError(
@@ -934,7 +915,9 @@ async function updateHttpResource(
             );
         }
 
-        return response(res, {
+        notifyResourceUpdated(resource.resourceId);
+
+        return response<UpdateResourceResponse>(res, {
             data: applyInlinePolicyFields(updatedResource[0], inlinePolicy),
             success: true,
             error: false,
@@ -949,6 +932,10 @@ async function updateHttpResource(
         .where(eq(resources.resourceId, resource.resourceId))
         .returning();
 
+    if (updateData.requestLogging !== undefined) {
+        await invalidateResourceRequestLoggingCache(resource.resourceId);
+    }
+
     if (updatedResource.length === 0) {
         return next(
             createHttpError(
@@ -958,7 +945,9 @@ async function updateHttpResource(
         );
     }
 
-    return response(res, {
+    notifyResourceUpdated(resource.resourceId);
+
+    return response<UpdateResourceResponse>(res, {
         data: updatedResource[0],
         success: true,
         error: false,
@@ -1085,7 +1074,9 @@ async function updateRawResource(
         );
     }
 
-    return response(res, {
+    notifyResourceUpdated(resource.resourceId);
+
+    return response<UpdateResourceResponse>(res, {
         data: updatedResource,
         success: true,
         error: false,

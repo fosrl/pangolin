@@ -13,9 +13,8 @@
 
 import { Request, Response, NextFunction } from "express";
 import { z } from "zod";
-import stoi from "@server/lib/stoi";
-import { db, primaryDb, Client } from "@server/db";
-import { userOrgRoles, userOrgs, roles, clients } from "@server/db";
+import { db, Client } from "@server/db";
+import { userOrgs, roles, clients } from "@server/db";
 import { eq, and } from "drizzle-orm";
 import response from "@server/lib/response";
 import HttpCode from "@server/types/HttpCode";
@@ -23,12 +22,27 @@ import createHttpError from "http-errors";
 import logger from "@server/logger";
 import { fromError } from "zod-validation-error";
 import { OpenAPITags, registry } from "@server/openApi";
+import { UserOrgRoleSchema } from "@server/routers/user/types";
+import { createApiSuccessResponses } from "@server/lib/openapi/createApiResponseSchema";
 import { rebuildClientAssociationsFromClient } from "@server/lib/rebuildClientAssociations";
+import { pushBlocklistForUser } from "@server/lib/dnsBlocklist";
+import {
+    applyRoleRowChanges,
+    getUserOrgRoleRows
+} from "@server/lib/userOrgRoles";
+import {
+    adminRoleEditErrorMessage,
+    getRoleManagement,
+    isAdminRoleEditError,
+    planAdminRoleEdit
+} from "@server/lib/userOrgRoleSources";
 
 const removeUserRoleParamsSchema = z.strictObject({
     userId: z.string(),
     roleId: z.coerce.number()
 });
+
+export type RemoveUserRoleResponse = z.infer<typeof UserOrgRoleSchema>;
 
 registry.registerPath({
     method: "delete",
@@ -39,22 +53,7 @@ registry.registerPath({
     request: {
         params: removeUserRoleParamsSchema
     },
-    responses: {
-        200: {
-            description: "Successful response",
-            content: {
-                "application/json": {
-                    schema: z.object({
-                        data: z.record(z.string(), z.any()).nullable(),
-                        success: z.boolean(),
-                        error: z.boolean(),
-                        message: z.string(),
-                        status: z.number()
-                    })
-                }
-            }
-        }
-    }
+    responses: createApiSuccessResponses(UserOrgRoleSchema)
 });
 
 export async function removeUserRole(
@@ -122,15 +121,7 @@ export async function removeUserRole(
             );
         }
 
-        const remainingRoles = await db
-            .select({ roleId: userOrgRoles.roleId })
-            .from(userOrgRoles)
-            .where(
-                and(
-                    eq(userOrgRoles.userId, userId),
-                    eq(userOrgRoles.orgId, role.orgId)
-                )
-            );
+        const remainingRoles = await getUserOrgRoleRows(userId, role.orgId);
 
         if (remainingRoles.length <= 1) {
             const hasThisRole = remainingRoles.some((r) => r.roleId === roleId);
@@ -144,17 +135,23 @@ export async function removeUserRole(
             }
         }
 
+        const plan = planAdminRoleEdit(
+            remainingRoles,
+            remainingRoles.map((r) => r.roleId).filter((id) => id !== roleId),
+            getRoleManagement(existingUser)
+        );
+        if (isAdminRoleEditError(plan)) {
+            return next(
+                createHttpError(
+                    HttpCode.BAD_REQUEST,
+                    adminRoleEditErrorMessage(plan)
+                )
+            );
+        }
+
         let orgClientsToRebuild: Client[] = [];
         await db.transaction(async (trx) => {
-            await trx
-                .delete(userOrgRoles)
-                .where(
-                    and(
-                        eq(userOrgRoles.userId, userId),
-                        eq(userOrgRoles.orgId, role.orgId),
-                        eq(userOrgRoles.roleId, roleId)
-                    )
-                );
+            await applyRoleRowChanges(trx, userId, role.orgId, plan);
 
             const orgClients = await trx
                 .select()
@@ -177,8 +174,18 @@ export async function removeUserRole(
             });
         }
 
-        return response(res, {
-            data: { userId, orgId: role.orgId, roleId },
+        // The user's devices pick up the new blocklist right away.
+        pushBlocklistForUser(role.orgId, userId);
+
+        return response<RemoveUserRoleResponse>(res, {
+            data: {
+                userId,
+                orgId: role.orgId,
+                roleId,
+                manuallyAssigned:
+                    remainingRoles.find((r) => r.roleId === roleId)
+                        ?.manuallyAssigned ?? false
+            },
             success: true,
             error: false,
             message: "Role removed from user successfully",

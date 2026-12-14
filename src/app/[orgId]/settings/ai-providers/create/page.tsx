@@ -1,6 +1,13 @@
 "use client";
 
 import {
+    AI_PROVIDER_SECTION_DOCS,
+    AI_PROVIDER_TYPE_DOCS
+} from "@app/lib/docsLinks";
+
+import LearnMoreLink from "@app/components/LearnMoreLink";
+
+import {
     ProxyResourceTargetsForm,
     type LocalTarget
 } from "@app/app/[orgId]/settings/resources/public/ProxyResourceTargetsForm";
@@ -316,7 +323,10 @@ export default function CreateAiProviderPage() {
                                 {t("aiProviderGeneral")}
                             </SettingsSectionTitle>
                             <SettingsSectionDescription>
-                                {t("aiProviderGeneralDescription")}
+                                {t("aiProviderGeneralDescription")}{" "}
+                                <LearnMoreLink
+                                    href={AI_PROVIDER_TYPE_DOCS[providerType]}
+                                />
                             </SettingsSectionDescription>
                         </SettingsSectionHeader>
 
@@ -495,7 +505,10 @@ export default function CreateAiProviderPage() {
                                 {t("aiProviderNetworkSettings")}
                             </SettingsSectionTitle>
                             <SettingsSectionDescription>
-                                {t("aiProviderNetworkSettingsDescription")}
+                                {t("aiProviderNetworkSettingsDescription")}{" "}
+                                <LearnMoreLink
+                                    href={AI_PROVIDER_SECTION_DOCS.network}
+                                />
                             </SettingsSectionDescription>
                         </SettingsSectionHeader>
 
@@ -701,7 +714,12 @@ export default function CreateAiProviderPage() {
                                 {t("aiProviderAuthSettings")}
                             </SettingsSectionTitle>
                             <SettingsSectionDescription>
-                                {t("aiProviderAuthSettingsDescription")}
+                                {t("aiProviderAuthSettingsDescription")}{" "}
+                                <LearnMoreLink
+                                    href={
+                                        AI_PROVIDER_SECTION_DOCS.authentication
+                                    }
+                                />
                             </SettingsSectionDescription>
                         </SettingsSectionHeader>
 
@@ -788,7 +806,10 @@ export default function CreateAiProviderPage() {
                                 {t("aiProviderModels")}
                             </SettingsSectionTitle>
                             <SettingsSectionDescription>
-                                {t("aiProviderCreateModelsDescription")}
+                                {t("aiProviderCreateModelsDescription")}{" "}
+                                <LearnMoreLink
+                                    href={AI_PROVIDER_SECTION_DOCS.models}
+                                />
                             </SettingsSectionDescription>
                         </SettingsSectionHeader>
 

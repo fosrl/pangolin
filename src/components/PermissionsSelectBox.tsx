@@ -120,6 +120,15 @@ function getActionsCategories(root: boolean) {
             [t("actionUpdateRole")]: "updateRole",
             [t("actionGetRoleClientSettings")]: "getRoleClientSettings",
             [t("actionUpdateRoleClientSettings")]: "updateRoleClientSettings",
+            [t("actionGetRoleDnsBlocking")]: "getRoleDnsBlocking",
+            [t("actionUpdateRoleDnsBlocking")]: "updateRoleDnsBlocking",
+            [t("actionListDnsBlockLists")]: "listDnsBlockLists",
+            [t("actionGetDnsBlockList")]: "getDnsBlockList",
+            [t("actionCreateDnsBlockList")]: "createDnsBlockList",
+            [t("actionUpdateDnsBlockList")]: "updateDnsBlockList",
+            [t("actionDeleteDnsBlockList")]: "deleteDnsBlockList",
+            [t("actionGetDnsBlockPage")]: "getDnsBlockPage",
+            [t("actionUpdateDnsBlockPage")]: "updateDnsBlockPage",
             [t("actionListAllowedRoleResources")]: "listRoleResources",
             [t("actionAddUserRole")]: "addUserRole",
             [t("actionRemoveUserRole")]: "removeUserRole",
@@ -255,6 +264,13 @@ function getActionsCategories(root: boolean) {
     };
 
     if (build !== "oss") {
+        actionsByCategory["Remote Node"] = {
+            [t("actionCreateRemoteExitNode")]: "createRemoteExitNode",
+            [t("actionListRemoteExitNodes")]: "listRemoteExitNode",
+            [t("actionGetRemoteExitNode")]: "getRemoteExitNode",
+            [t("actionDeleteRemoteExitNode")]: "deleteRemoteExitNode"
+        };
+
         actionsByCategory["Login Page"] = {
             [t("actionGetLoginPageBranding")]: "getLoginPage",
             [t("actionUpdateLoginPageBranding")]: "updateLoginPage",

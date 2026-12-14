@@ -27,12 +27,21 @@ import createHttpError from "http-errors";
 import logger from "@server/logger";
 import { fromError } from "zod-validation-error";
 import { OpenAPITags, registry } from "@server/openApi";
+import {
+    LimitOffsetPaginationSchema,
+    PaginationSchema
+} from "@server/lib/openapi/pagination";
+import { createApiSuccessResponses } from "@server/lib/openapi/createApiResponseSchema";
 import { and, asc, desc, eq, inArray, like, or, sql } from "drizzle-orm";
 import { ListAlertRulesResponse } from "@server/routers/alertRule/types";
 import {
     getAlertRuleIdsForLabels,
     getAlertSourceLabelIds
 } from "#private/lib/alerts/sourceLabels";
+import {
+    AlertEventTypeSchema,
+    ListAlertRulesResponseDataSchema
+} from "@server/routers/alertRule/types";
 
 const paramsSchema = z.strictObject({
     orgId: z.string().nonempty()
@@ -67,6 +76,7 @@ const querySchema = z.strictObject({
         .optional()
         .transform((v) => (v !== undefined ? Number(v) : undefined))
         .pipe(z.number().int().positive().optional()),
+    eventType: AlertEventTypeSchema.optional(),
     sort_by: z.enum(["name", "last_triggered_at"]).optional(),
     order: z.enum(["asc", "desc"]).optional().default("asc"),
     enabled: z.enum(["true", "false"]).optional()
@@ -100,22 +110,7 @@ registry.registerPath({
         query: querySchema,
         params: paramsSchema
     },
-    responses: {
-        200: {
-            description: "Successful response",
-            content: {
-                "application/json": {
-                    schema: z.object({
-                        data: z.record(z.string(), z.any()).nullable(),
-                        success: z.boolean(),
-                        error: z.boolean(),
-                        message: z.string(),
-                        status: z.number()
-                    })
-                }
-            }
-        }
-    }
+    responses: createApiSuccessResponses(ListAlertRulesResponseDataSchema)
 });
 
 export async function listAlertRules(
@@ -151,6 +146,7 @@ export async function listAlertRules(
             siteId,
             resourceId,
             healthCheckId,
+            eventType: eventTypeFilter,
             sort_by,
             order,
             enabled: enabledFilter
@@ -291,6 +287,9 @@ export async function listAlertRules(
             siteScopeClause,
             resourceScopeClause,
             healthCheckScopeClause,
+            eventTypeFilter !== undefined
+                ? eq(alertRules.eventType, eventTypeFilter)
+                : undefined,
             enabledFilter !== undefined
                 ? eq(alertRules.enabled, enabledFilter === "true")
                 : undefined

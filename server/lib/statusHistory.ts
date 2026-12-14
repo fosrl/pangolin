@@ -100,6 +100,27 @@ export async function getCachedStatusHistory(
     return result;
 }
 
+// The status recorded by the most recent status history event, or null if
+// the entity has none
+export async function getLatestStatus(
+    entityType: string,
+    entityId: number
+): Promise<string | null> {
+    const [latest] = await logsDb
+        .select({ status: statusHistory.status })
+        .from(statusHistory)
+        .where(
+            and(
+                eq(statusHistory.entityType, entityType),
+                eq(statusHistory.entityId, entityId)
+            )
+        )
+        .orderBy(desc(statusHistory.timestamp), desc(statusHistory.id))
+        .limit(1);
+
+    return latest?.status ?? null;
+}
+
 export async function invalidateStatusHistoryCache(
     entityType: string,
     entityId: number

@@ -2,6 +2,10 @@ import { db } from "@server/db";
 import response from "@server/lib/response";
 import logger from "@server/logger";
 import { OpenAPITags, registry } from "@server/openApi";
+import {
+    createApiSuccessResponses,
+    NullDataSchema
+} from "@server/lib/openapi/createApiResponseSchema";
 import HttpCode from "@server/types/HttpCode";
 import { NextFunction, Request, Response } from "express";
 import createHttpError from "http-errors";
@@ -13,6 +17,10 @@ import {
 } from "@server/lib/deleteResource";
 import { LimitId } from "@server/lib/billing";
 import { usageService } from "@server/lib/billing/usageService";
+import {
+    getExitNodeScopeForResources,
+    notifyTraefikConfigChanged
+} from "@server/lib/traefik/configUpdates";
 
 const deleteResourceSchema = z.strictObject({
     resourceId: z.coerce.number().int().positive()
@@ -26,22 +34,7 @@ registry.registerPath({
     request: {
         params: deleteResourceSchema
     },
-    responses: {
-        200: {
-            description: "Successful response",
-            content: {
-                "application/json": {
-                    schema: z.object({
-                        data: z.record(z.string(), z.any()).nullable(),
-                        success: z.boolean(),
-                        error: z.boolean(),
-                        message: z.string(),
-                        status: z.number()
-                    })
-                }
-            }
-        }
-    }
+    responses: createApiSuccessResponses(NullDataSchema)
 });
 
 registry.registerPath({
@@ -52,22 +45,7 @@ registry.registerPath({
     request: {
         params: deleteResourceSchema
     },
-    responses: {
-        200: {
-            description: "Successful response",
-            content: {
-                "application/json": {
-                    schema: z.object({
-                        data: z.record(z.string(), z.any()).nullable(),
-                        success: z.boolean(),
-                        error: z.boolean(),
-                        message: z.string(),
-                        status: z.number()
-                    })
-                }
-            }
-        }
-    }
+    responses: createApiSuccessResponses(NullDataSchema)
 });
 
 export async function deleteResource(
@@ -89,6 +67,10 @@ export async function deleteResource(
         const { resourceId } = parsedParams.data;
 
         let deleteResult = null;
+
+        // resolve before deleting: afterwards the targets and attached
+        // redirects that decide which nodes served it are gone
+        const exitNodeScope = await getExitNodeScopeForResources([resourceId]);
 
         await db.transaction(async (trx) => {
             deleteResult = await performDeleteResource(resourceId, trx);
@@ -112,6 +94,11 @@ export async function deleteResource(
         }
 
         await runResourceDeleteSideEffects(deleteResult);
+
+        notifyTraefikConfigChanged(
+            exitNodeScope,
+            `resource ${resourceId} deleted`
+        );
 
         return response(res, {
             data: null,

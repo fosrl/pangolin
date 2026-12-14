@@ -10,6 +10,14 @@ import createHttpError from "http-errors";
 import logger from "@server/logger";
 import { fromError } from "zod-validation-error";
 import { OpenAPITags, registry } from "@server/openApi";
+import {
+    createApiSuccessResponses,
+    NullDataSchema
+} from "@server/lib/openapi/createApiResponseSchema";
+import {
+    pushBlocklistForRoles,
+    pushBlocklistForClient
+} from "@server/lib/dnsBlocklist";
 
 const deleteRoleSchema = z.strictObject({
     roleId: z.coerce.number().int().positive()
@@ -34,22 +42,7 @@ registry.registerPath({
             }
         }
     },
-    responses: {
-        200: {
-            description: "Successful response",
-            content: {
-                "application/json": {
-                    schema: z.object({
-                        data: z.record(z.string(), z.any()).nullable(),
-                        success: z.boolean(),
-                        error: z.boolean(),
-                        message: z.string(),
-                        status: z.number()
-                    })
-                }
-            }
-        }
-    }
+    responses: createApiSuccessResponses(NullDataSchema)
 });
 
 export async function deleteRole(
@@ -129,12 +122,21 @@ export async function deleteRole(
             );
         }
 
-        let machineClientsToRebuild: Client[] = [];
+        if (newRole[0].orgId !== role[0].orgId) {
+            return next(
+                createHttpError(
+                    HttpCode.BAD_REQUEST,
+                    `Replacement role must belong to the same organization`
+                )
+            );
+        }
+
+        let clientsToRebuild: Client[] = [];
         await db.transaction(async (trx) => {
             // machine clients in this role lose it when the role is deleted
             // (clientOrgRoles cascades) and are not moved to the new role, so
             // their associations need to be rebuilt afterwards
-            machineClientsToRebuild = await trx
+            const machineClients = await trx
                 .select({ client: clients })
                 .from(clientOrgRoles)
                 .innerJoin(
@@ -143,6 +145,31 @@ export async function deleteRole(
                 )
                 .where(eq(clientOrgRoles.roleId, roleId))
                 .then((rows) => rows.map((row) => row.client));
+
+            // user devices of members of this role lose the resource grants
+            // the role carried (roleSiteResources cascades), so they need a
+            // rebuild too
+            const userDevices = await trx
+                .select({ client: clients })
+                .from(userOrgRoles)
+                .innerJoin(
+                    clients,
+                    and(
+                        eq(clients.userId, userOrgRoles.userId),
+                        eq(clients.orgId, userOrgRoles.orgId)
+                    )
+                )
+                .where(eq(userOrgRoles.roleId, roleId))
+                .then((rows) => rows.map((row) => row.client));
+
+            clientsToRebuild = [
+                ...new Map(
+                    [...machineClients, ...userDevices].map((c) => [
+                        c.clientId,
+                        c
+                    ])
+                ).values()
+            ];
 
             const uorNewRole = aliasedTable(userOrgRoles, "user_org_roles_new");
 
@@ -173,12 +200,19 @@ export async function deleteRole(
             await trx.delete(roles).where(eq(roles.roleId, roleId));
         });
 
-        for (const machineClient of machineClientsToRebuild) {
-            rebuildClientAssociationsFromClient(machineClient).catch((e) => {
+        for (const client of clientsToRebuild) {
+            rebuildClientAssociationsFromClient(client).catch((e) => {
                 logger.error(
-                    `Failed to rebuild client associations for client ${machineClient.clientId} after deleting role ${roleId}: ${e}`
+                    `Failed to rebuild client associations for client ${client.clientId} after deleting role ${roleId}: ${e}`
                 );
             });
+        }
+
+        // Users who had the deleted role now hold the replacement role, and
+        // machine clients lost it, so their devices need new blocklists.
+        pushBlocklistForRoles(role[0].orgId, [newRoleId]);
+        for (const client of clientsToRebuild) {
+            pushBlocklistForClient(client.clientId);
         }
 
         return response(res, {

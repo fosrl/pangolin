@@ -6,6 +6,8 @@ export * from "./handleOlmRelayMessage";
 export * from "./handleOlmPingMessage";
 export * from "./archiveUserOlm";
 export * from "./unarchiveUserOlm";
+export * from "./blockUserOlm";
+export * from "./unblockUserOlm";
 export * from "./listUserOlms";
 export * from "./getUserOlm";
 export * from "./handleOlmServerPeerAddMessage";

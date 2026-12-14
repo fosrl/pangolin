@@ -9,6 +9,7 @@ import * as target from "./target";
 import * as user from "./user";
 import * as auth from "./auth";
 import * as role from "./role";
+import * as dnsBlocking from "./dnsBlocking";
 import * as client from "./client";
 import * as siteResource from "./siteResource";
 import * as supporterKey from "./supporterKey";
@@ -52,7 +53,6 @@ import {
     verifyAiModelAccess,
     verifyAiBudgetAccess,
     verifyVirtualApiKeyAccess,
-    logActionAudit,
     verifyCertificateAccess
 } from "@server/middlewares";
 import { ActionsEnum } from "@server/auth/actions";
@@ -60,6 +60,7 @@ import rateLimit, { ipKeyGenerator } from "express-rate-limit";
 import createHttpError from "http-errors";
 import { build } from "@server/build";
 import { createStore } from "#dynamic/lib/rateLimitStore";
+import { logActionAudit } from "#dynamic/middlewares";
 import { checkRoundTripMessage } from "./ws";
 import * as labels from "@server/routers/labels";
 import * as aiProvider from "@server/routers/aiProvider";
@@ -154,6 +155,15 @@ authenticated.get(
     verifySiteAccess,
     verifyUserHasAction(ActionsEnum.getSite),
     site.getSite
+);
+
+authenticated.get(
+    "/site/:siteId/blueprint",
+    verifySiteAccess,
+    verifyUserHasAction(ActionsEnum.getSite),
+    verifyUserHasAction(ActionsEnum.getResource),
+    verifyUserHasAction(ActionsEnum.getSiteResource),
+    site.exportSiteBlueprint
 );
 
 authenticated.get(
@@ -907,6 +917,28 @@ authenticated.get(
 );
 
 authenticated.get(
+    "/org/:orgId/dns-block-categories",
+    verifyOrgAccess,
+    verifyUserHasAction(ActionsEnum.getRoleDnsBlocking),
+    dnsBlocking.listDnsBlockCategories
+);
+
+authenticated.get(
+    "/role/:roleId/dns-blocking",
+    verifyRoleAccess,
+    verifyUserHasAction(ActionsEnum.getRoleDnsBlocking),
+    dnsBlocking.getRoleDnsBlocking
+);
+
+authenticated.post(
+    "/role/:roleId/dns-blocking",
+    verifyRoleAccess,
+    verifyUserHasAction(ActionsEnum.updateRoleDnsBlocking),
+    logActionAudit(ActionsEnum.updateRoleDnsBlocking),
+    dnsBlocking.updateRoleDnsBlocking
+);
+
+authenticated.get(
     "/org/:orgId/my-client-settings",
     verifyOrgAccess,
     role.getMyClientSettings
@@ -1345,6 +1377,20 @@ authenticated.post(
     verifyIsLoggedInUser,
     verifyOlmAccess,
     olm.unarchiveUserOlm
+);
+
+authenticated.post(
+    "/user/:userId/olm/:olmId/block",
+    verifyIsLoggedInUser,
+    verifyOlmAccess,
+    olm.blockUserOlm
+);
+
+authenticated.post(
+    "/user/:userId/olm/:olmId/unblock",
+    verifyIsLoggedInUser,
+    verifyOlmAccess,
+    olm.unblockUserOlm
 );
 
 authenticated.get(
@@ -1920,6 +1966,13 @@ authenticated.get(
     "/org/:orgId/my-virtual-api-keys/:virtualApiKeyId",
     verifyOrgAccess,
     virtualApiKey.getMyVirtualApiKey
+);
+
+authenticated.post(
+    "/org/:orgId/my-virtual-api-keys/rotate",
+    verifyOrgAccess,
+    virtualApiKey.rotateMyVirtualApiKeyRateLimit,
+    virtualApiKey.rotateMyVirtualApiKey
 );
 
 authenticated.get(

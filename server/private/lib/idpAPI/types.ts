@@ -28,6 +28,11 @@ export type IDPDirectoryUser = {
     /** Provider default (the email). Sync computes `users.username` from `identifierPath` on the claims instead. */
     username: string;
     email: string | null;
+    /**
+     * Every address the user is known by (primary email, aliases, UPN...),
+     * lower-cased. Used to find users stored under their email before 1.28.
+     */
+    emailAliases?: string[];
     name: string | null;
     /** False when the account is disabled or suspended in the directory. */
     enabled: boolean;
@@ -37,6 +42,7 @@ export type IDPDirectoryUser = {
 
 export type IDPDirectoryFetchResult = {
     users: IDPDirectoryUser[];
+    failedUserCount: number;
 };
 
 export type DirectoryFetchContext = {
@@ -75,6 +81,16 @@ export abstract class IDPAPIProvider {
     abstract toClaims(user: IDPDirectoryUser): object;
 
     /**
+     * The directory user known by `email` (primary address or an alias), for
+     * adding a user manually without their permanent ID. `null` when no user
+     * has that address. Throws when the address matches several users. The
+     * returned user has no `groups`.
+     */
+    abstract findDirectoryUserByEmail(
+        email: string
+    ): Promise<IDPDirectoryUser | null>;
+
+    /**
      * Checks the saved credentials: a fresh access token (never the cached one),
      * then reading one user and one group, the permissions sync needs.
      */
@@ -84,4 +100,40 @@ export abstract class IDPAPIProvider {
     abstract externalIdFromClaims(
         claims: Record<string, unknown>
     ): string | null;
+}
+
+/** For `IDPDirectoryUser.emailAliases`: the non-empty values, lower-cased, without repeats. */
+export function uniqueLowercase(
+    values: (string | null | undefined)[]
+): string[] {
+    return [
+        ...new Set(
+            values
+                .filter((v): v is string => typeof v === "string" && v !== "")
+                .map((v) => v.toLowerCase())
+        )
+    ];
+}
+
+/**
+ * Turns the provider's users into directory users one by one, keyed by
+ * provider ID. A user that throws is passed to `onError` and counted instead
+ * of failing the whole read, so one bad entry doesn't stop sync for everyone.
+ */
+export function mapDirectoryUsers<T extends { id: string }>(
+    providerUsers: T[],
+    toDirectoryUser: (user: T) => IDPDirectoryUser,
+    onError: (user: T, error: unknown) => void
+): { users: Record<string, IDPDirectoryUser>; failedUserCount: number } {
+    const users: Record<string, IDPDirectoryUser> = {};
+    let failedUserCount = 0;
+    for (const user of providerUsers) {
+        try {
+            users[user.id] = toDirectoryUser(user);
+        } catch (error) {
+            failedUserCount++;
+            onError(user, error);
+        }
+    }
+    return { users, failedUserCount };
 }

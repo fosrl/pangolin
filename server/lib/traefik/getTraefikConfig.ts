@@ -58,11 +58,24 @@ import {
 } from "./rule";
 import { buildSiteResourceAliasCertPlaceholders } from "./siteResourceAlias";
 import { TargetWithSite } from "./types";
-import { encodePath, sanitize, validatePathRewriteConfig } from "./utils";
+import { sanitize, targetMapKey, validatePathRewriteConfig } from "./utils";
+import { localSiteTargetErrors } from "@server/lib/localSiteTargets";
+import { localSiteTargetOptions } from "@server/lib/localSiteTargetPolicy";
 
 const redirectHttpsMiddlewareName = "redirect-to-https";
 const badgerMiddlewareName = "badger";
 
+/**
+ * Builds the Traefik config for one exit node.
+ *
+ * Which exit node gets each router, service or certificate (the site and
+ * exit node filters, siteTypes, the kinds emitted on every node) is copied
+ * by the resolvers in server/lib/traefik/configUpdates.ts, which decide
+ * which nodes reload right after a change. If you change how a node is
+ * picked here, change it there too, in both copies of this file, and in
+ * docs/traefik-config-sync.md. Lines marked "node selection" are where that
+ * happens.
+ */
 export async function getTraefikConfig(
     exitNodeId: number,
     siteTypes: string[],
@@ -156,6 +169,8 @@ export async function getTraefikConfig(
             and(
                 eq(targets.enabled, true),
                 eq(resources.enabled, true),
+                // node selection: keep getExitNodeScopeForResources and
+                // scopeFromSiteRows in configUpdates.ts in step
                 or(
                     eq(sites.exitNodeId, exitNodeId),
                     and(
@@ -179,6 +194,16 @@ export async function getTraefikConfig(
         )
         .orderBy(desc(targets.priority), targets.targetId); // stable ordering
 
+    // Local-site targets that would reach Pangolin itself are not served,
+    // even if they were created before validation existed or their name
+    // now resolves somewhere else.
+    const localTargetErrors = await localSiteTargetErrors(
+        resourcesWithTargetsAndSites
+            .filter((row) => row.siteType === "local")
+            .map((row) => row.ip ?? ""),
+        localSiteTargetOptions()
+    );
+
     // Group by resource and include targets with their unique site data
     const resourcesMap = new Map();
 
@@ -188,22 +213,18 @@ export async function getTraefikConfig(
         }
         const resourceId = row.resourceId;
         const resourceName = sanitize(row.resourceName) || "";
-        const targetPath = encodePath(row.path); // Use encodePath to avoid collisions (e.g. "/a/b" vs "/a-b")
         const pathMatchType = row.pathMatchType || "";
         const rewritePath = row.rewritePath || "";
         const rewritePathType = row.rewritePathType || "";
         const priority = row.priority ?? 100;
 
-        // Create a unique key combining resourceId, path config, and rewrite config
-        const pathKey = [
-            targetPath,
+        const mapKey = targetMapKey(
+            resourceId,
+            row.path,
             pathMatchType,
             rewritePath,
             rewritePathType
-        ]
-            .filter(Boolean)
-            .join("-");
-        const mapKey = [resourceId, pathKey].filter(Boolean).join("-");
+        );
         const key = sanitize(mapKey);
 
         if (!resourcesMap.has(mapKey)) {
@@ -251,6 +272,13 @@ export async function getTraefikConfig(
                 domainCertResolver: row.domainCertResolver,
                 preferWildcardCert: row.preferWildcardCert
             });
+        }
+
+        if (row.siteType === "local" && localTargetErrors.get(row.ip ?? "")) {
+            logger.debug(
+                `Skipping local site target ${row.targetId} on resource ${row.resourceId}: ${localTargetErrors.get(row.ip ?? "")}`
+            );
+            return;
         }
 
         resourcesMap.get(mapKey).targets.push({
@@ -301,6 +329,8 @@ export async function getTraefikConfig(
                 isNotNull(siteResources.fullDomain),
                 eq(siteResources.mode, "http"), // important so we dont double get the inference siteResources below
                 eq(siteResources.ssl, true),
+                // node selection: keep getExitNodeScopeForSiteResources in
+                // configUpdates.ts in step
                 eq(sites.exitNodeId, exitNodeId),
                 inArray(sites.type, siteTypes)
             )
@@ -309,6 +339,7 @@ export async function getTraefikConfig(
     // Inference-mode resources have no targets/sites (their "backend" is the
     // central AI gateway), so they can't be reached via the targets->sites
     // join above - query them separately and include them on every exit node.
+    // node selection: configUpdates.ts signals every node for these
     const inferenceResources = await db
         .selectDistinct({
             resourceId: resources.resourceId,
@@ -344,6 +375,7 @@ export async function getTraefikConfig(
     // queried separately and emitted on every exit node. A redirect listens
     // either on a resource's fullDomain or on subdomain.baseDomain of a
     // domain; the domain join resolves to whichever one applies.
+    // node selection: configUpdates.ts signals every node for these
     const redirectRows = await db
         .select({
             name: redirects.name,

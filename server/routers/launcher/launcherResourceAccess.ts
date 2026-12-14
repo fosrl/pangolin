@@ -90,6 +90,7 @@ function launcherListQueryHash(
         labelIds: query.labelIds ?? "",
         sort_by: query.sort_by,
         order: query.order,
+        resourceType: query.resourceType ?? "all",
         ...extra
     });
     return createHash("sha256").update(payload).digest("hex").slice(0, 16);
@@ -1236,6 +1237,7 @@ async function mapSiteResources(
             fullDomain: siteResources.fullDomain,
             alias: siteResources.alias,
             aliasAddress: siteResources.aliasAddress,
+            pamMode: siteResources.pamMode,
             enabled: siteResources.enabled,
             siteId: sites.siteId,
             siteName: sites.name,
@@ -1288,6 +1290,8 @@ async function mapSiteResources(
                 iconUrl: null,
                 enabled: row.enabled,
                 mode: row.mode,
+                alias: row.alias,
+                pamMode: row.pamMode,
                 labels:
                     labelMaps.bySiteResourceId.get(row.siteResourceId) ?? [],
                 sites: []
@@ -1376,24 +1380,27 @@ async function listLauncherResourcesForUserUncached(
     const siteFilterIds = parseIdListParam(query.siteIds);
     const labelFilterIds = parseIdListParam(query.labelIds);
 
-    let filteredResourceIds = accessible.resourceIds;
-    let filteredSiteResourceIds = accessible.siteResourceIds;
+    const resourceType = query.resourceType ?? "all";
+    let filteredResourceIds =
+        resourceType === "site" ? [] : accessible.resourceIds;
+    let filteredSiteResourceIds =
+        resourceType === "public" ? [] : accessible.siteResourceIds;
 
-    if (siteFilterIds.length > 0 && accessible.resourceIds.length > 0) {
+    if (siteFilterIds.length > 0 && filteredResourceIds.length > 0) {
         const publicOnSites = await db
             .select({ resourceId: resources.resourceId })
             .from(targets)
             .innerJoin(resources, eq(targets.resourceId, resources.resourceId))
             .where(
                 and(
-                    inArray(resources.resourceId, accessible.resourceIds),
+                    inArray(resources.resourceId, filteredResourceIds),
                     inArray(targets.siteId, siteFilterIds)
                 )
             );
         filteredResourceIds = publicOnSites.map((r) => r.resourceId);
     }
 
-    if (siteFilterIds.length > 0 && accessible.siteResourceIds.length > 0) {
+    if (siteFilterIds.length > 0 && filteredSiteResourceIds.length > 0) {
         const privateOnSites = await db
             .select({ siteResourceId: siteResources.siteResourceId })
             .from(siteResources)
@@ -1405,7 +1412,7 @@ async function listLauncherResourcesForUserUncached(
                 and(
                     inArray(
                         siteResources.siteResourceId,
-                        accessible.siteResourceIds
+                        filteredSiteResourceIds
                     ),
                     inArray(siteNetworks.siteId, siteFilterIds)
                 )

@@ -11,7 +11,9 @@
  * This file is not licensed under the AGPLv3.
  */
 
+import { IDPAPIProvider, mapDirectoryUsers, uniqueLowercase } from "./types";
 import { readOrThrow, runApiIntegrationTest } from "./testConnection";
+import { GOOGLE_TOKEN_URL } from "./tokenEndpoints";
 import type {
     IDPAPIProviderIdp,
     IdpApiTestResult,
@@ -19,7 +21,6 @@ import type {
     IDPDirectoryUser,
     IDPGroup
 } from "./types";
-import { IDPAPIProvider } from "./types";
 
 import { b64url } from "@app/lib/b64url";
 import {
@@ -44,20 +45,21 @@ const tokenBodySchema = z.object({
     access_token: z.string()
 });
 
+const googleUserSchema = z.object({
+    id: z.string(),
+    primaryEmail: z.string(),
+    // old primary addresses stay as aliases after a rename
+    aliases: z.array(z.string()).nullish(),
+    nonEditableAliases: z.array(z.string()).nullish(),
+    name: z.object({ fullName: z.string().nullish() }).nullish(),
+    suspended: z.boolean().nullish(),
+    archived: z.boolean().nullish()
+});
+
 const userBodySchema = z.object({
     nextPageToken: z.string().optional(),
     // omitted when the page is empty
-    users: z
-        .array(
-            z.object({
-                id: z.string(),
-                primaryEmail: z.string(),
-                name: z.object({ fullName: z.string().nullish() }).nullish(),
-                suspended: z.boolean().nullish(),
-                archived: z.boolean().nullish()
-            })
-        )
-        .default([])
+    users: z.array(googleUserSchema).default([])
 });
 
 const groupBodySchema = z.object({
@@ -86,7 +88,7 @@ const memberBodySchema = z.object({
         .default([])
 });
 
-type GoogleUser = z.output<typeof userBodySchema>["users"][number];
+type GoogleUser = z.output<typeof googleUserSchema>;
 type GoogleGroup = z.output<typeof groupBodySchema>["groups"][number];
 type GoogleMember = z.output<typeof memberBodySchema>["members"][number];
 
@@ -184,8 +186,53 @@ export class GoogleDirectorySyncProvider extends IDPAPIProvider {
         return `${this.#googleAPIBaseUrl}/groups?${sp.toString()}`;
     }
 
+    async findDirectoryUserByEmail(
+        email: string
+    ): Promise<IDPDirectoryUser | null> {
+        const idpId = this.idp.idp.idpId;
+        const token = await this.#getToken(
+            this.idp,
+            this.#getAPIConfig(this.idp)
+        );
+
+        // `userKey` accepts the primary email or any alias
+        const sp = new URLSearchParams({
+            fields: "id,primaryEmail,aliases,nonEditableAliases,name/fullName,suspended,archived"
+        });
+        const res = await this.#fetchWithRetry(
+            new URL(
+                `${this.#googleAPIBaseUrl}/users/${encodeURIComponent(email)}?${sp.toString()}`
+            ),
+            token
+        );
+        const body: any = await res.json().catch(() => ({}));
+        if (res.status === 404) {
+            return null;
+        }
+        if (!res.ok) {
+            const reason =
+                body.error?.message ??
+                res.statusText ??
+                "no error details in response";
+            throw new Error(
+                `IdP API: Google Workspace user lookup for IdP ${idpId} failed (HTTP ${res.status}): ${reason}`
+            );
+        }
+
+        let user: GoogleUser;
+        try {
+            user = googleUserSchema.parse(body);
+        } catch (e) {
+            throw new Error(
+                `IdP API: unexpected Google Workspace user response for IdP ${idpId}: ${fromError(e).toString()}`,
+                { cause: e }
+            );
+        }
+
+        return toDirectoryUser(user);
+    }
+
     async fetchAllDirectoryUsers(): Promise<IDPDirectoryFetchResult> {
-        const directoryUsers: Record<string, IDPDirectoryUser> = {};
         // 0. fetch idp and check that it is valid
         const idpRes = this.idp;
 
@@ -200,7 +247,7 @@ export class GoogleDirectorySyncProvider extends IDPAPIProvider {
         const usersSearchParams = new URLSearchParams({
             customer,
             maxResults: "500",
-            fields: "nextPageToken,users(id,primaryEmail,name/fullName,suspended,archived)"
+            fields: "nextPageToken,users(id,primaryEmail,aliases,nonEditableAliases,name/fullName,suspended,archived)"
         });
         const groupsSearchParams = new URLSearchParams({
             customer,
@@ -236,17 +283,16 @@ export class GoogleDirectorySyncProvider extends IDPAPIProvider {
             })
         ]);
 
-        for (const user of users) {
-            directoryUsers[user.id] = {
-                email: user.primaryEmail,
-                externalId: user.id,
-                // archived users can't sign in, same as suspended ones
-                enabled: !user.suspended && !user.archived,
-                name: user.name?.fullName ?? null,
-                username: user.primaryEmail,
-                groups: []
-            };
-        }
+        const { users: directoryUsers, failedUserCount } = mapDirectoryUsers(
+            users,
+            toDirectoryUser,
+            (user, error) =>
+                logger.error(
+                    `Directory sync: couldn't read Google Workspace user ${user.primaryEmail} (id: ${user.id}) for IdP ${idpId}: ${
+                        error instanceof Error ? error.message : String(error)
+                    }`
+                )
+        );
 
         // 3. get the members of each group, `includeDerivedMembership` makes google
         //    expand nested groups so users get every group above their direct ones
@@ -290,7 +336,8 @@ export class GoogleDirectorySyncProvider extends IDPAPIProvider {
         });
 
         return {
-            users: Object.values(directoryUsers)
+            users: Object.values(directoryUsers),
+            failedUserCount
         };
     }
 
@@ -386,7 +433,7 @@ export class GoogleDirectorySyncProvider extends IDPAPIProvider {
                 iss: key.client_email,
                 sub: apiConfig.adminEmail, // only with domain-wide delegation
                 scope: SCOPES,
-                aud: key.token_uri,
+                aud: GOOGLE_TOKEN_URL,
                 iat: now,
                 exp: now + 3600 // max 1h
             })
@@ -395,7 +442,7 @@ export class GoogleDirectorySyncProvider extends IDPAPIProvider {
             .update(`${header}.${claims}`)
             .sign(key.private_key, "base64url");
 
-        const res = await fetch(key.token_uri, {
+        const res = await fetch(GOOGLE_TOKEN_URL, {
             method: "POST",
             headers: { "Content-Type": "application/x-www-form-urlencoded" },
             body: new URLSearchParams({
@@ -508,4 +555,21 @@ export class GoogleDirectorySyncProvider extends IDPAPIProvider {
             await new Promise((resolve) => setTimeout(resolve, delayMs));
         }
     }
+}
+
+function toDirectoryUser(user: GoogleUser): IDPDirectoryUser {
+    return {
+        email: user.primaryEmail,
+        emailAliases: uniqueLowercase([
+            user.primaryEmail,
+            ...(user.aliases ?? []),
+            ...(user.nonEditableAliases ?? [])
+        ]),
+        externalId: user.id,
+        // archived users can't sign in, same as suspended ones
+        enabled: !user.suspended && !user.archived,
+        name: user.name?.fullName ?? null,
+        username: user.primaryEmail,
+        groups: []
+    };
 }

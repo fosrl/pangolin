@@ -23,7 +23,11 @@ import { sendToClient } from "#dynamic/routers/ws";
 import { deletePeer } from "@server/routers/gerbil/peers";
 import { OlmErrorCodes } from "@server/routers/olm/error";
 import { sendTerminateClient } from "@server/routers/client/terminate";
-import { cleanupSiteAssociations } from "@server/lib/rebuildClientAssociations";
+import {
+    cleanupSiteAssociations,
+    runSiteAssociationCleanupSideEffects,
+    type SiteAssociationCleanup
+} from "@server/lib/rebuildClientAssociations";
 import { usageService } from "./billing/usageService";
 import { LimitId } from "./billing";
 
@@ -74,6 +78,7 @@ export async function deleteOrgById(
     // a partially failed account deletion). Writing usage for it would
     // violate the usage FK and abort the transaction.
     let billingOrgExists = false;
+    const associationCleanups: SiteAssociationCleanup[] = [];
 
     await db.transaction(async (trx) => {
         for (const site of orgSites) {
@@ -85,7 +90,9 @@ export async function deleteOrgById(
                 // Same per-site cleanup deleteSite.ts performs, so that
                 // removing an org does not leave other orgs' clients
                 // holding stale associations for these sites.
-                await cleanupSiteAssociations(site, trx);
+                associationCleanups.push(
+                    await cleanupSiteAssociations(site, trx)
+                );
                 const [deletedNewt] = await trx
                     .delete(newts)
                     .where(eq(newts.siteId, site.siteId))
@@ -218,6 +225,13 @@ export async function deleteOrgById(
             }
         }
     });
+
+    // Not awaited, as in deleteSite: tell other orgs' clients that shared
+    // these sites to drop them. Each client is recomputed once, however many
+    // of the deleted sites it was associated with.
+    if (associationCleanups.length > 0) {
+        void runSiteAssociationCleanupSideEffects(associationCleanups);
+    }
 
     if (
         org.billingOrgId &&

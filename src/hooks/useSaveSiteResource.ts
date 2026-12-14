@@ -53,6 +53,10 @@ export function useSaveSiteResource() {
                 mode: merged.mode,
                 destination: merged.destination ?? null,
                 alias: merged.alias ?? null,
+                cidrAlias:
+                    merged.mode === "cidr"
+                        ? merged.cidrAlias?.trim() || null
+                        : null,
                 destinationPort: merged.destinationPort ?? null,
                 scheme: merged.scheme ?? siteResource.scheme,
                 ssl: merged.ssl ?? siteResource.ssl,
@@ -62,6 +66,7 @@ export function useSaveSiteResource() {
                 tcpPortRangeString: merged.tcpPortRangeString ?? null,
                 udpPortRangeString: merged.udpPortRangeString ?? null,
                 disableIcmp: merged.disableIcmp ?? false,
+                jit: merged.jit ?? false,
                 authDaemonMode: merged.authDaemonMode ?? null,
                 authDaemonPort: merged.authDaemonPort ?? null,
                 pamMode: merged.pamMode ?? null

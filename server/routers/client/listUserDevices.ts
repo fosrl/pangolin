@@ -1,5 +1,6 @@
 import { build } from "@server/build";
 import {
+    alias,
     clients,
     currentFingerprint,
     db,
@@ -15,6 +16,8 @@ import { getUserDeviceName } from "@server/db/names";
 import response from "@server/lib/response";
 import logger from "@server/logger";
 import { OpenAPITags, registry } from "@server/openApi";
+import { PaginationSchema } from "@server/lib/openapi/pagination";
+import { createApiSuccessResponses } from "@server/lib/openapi/createApiResponseSchema";
 import HttpCode from "@server/types/HttpCode";
 import type { PaginatedResponse } from "@server/types/Pagination";
 import {
@@ -35,6 +38,7 @@ import createHttpError from "http-errors";
 import semver from "semver";
 import { z } from "zod";
 import { fromError } from "zod-validation-error";
+import { createSelectSchema } from "drizzle-zod";
 
 const listUserDevicesParamsSchema = z.strictObject({
     orgId: z.string()
@@ -154,6 +158,8 @@ const listUserDevicesSchema = z.strictObject({
     )
 });
 
+const deviceOlms = alias(olms, "deviceOlms");
+
 function queryUserDevicesBase() {
     return db
         .select({
@@ -179,6 +185,7 @@ function queryUserDevicesBase() {
             agentVersion: olms.agentVersion,
             approvalState: clients.approvalState,
             olmArchived: olms.archived,
+            olmBlocked: deviceOlms.blocked,
             archived: clients.archived,
             blocked: clients.blocked,
             deviceModel: currentFingerprint.deviceModel,
@@ -195,6 +202,7 @@ function queryUserDevicesBase() {
         .from(clients)
         .leftJoin(orgs, eq(clients.orgId, orgs.orgId))
         .leftJoin(olms, eq(clients.clientId, olms.clientId))
+        .leftJoin(deviceOlms, eq(clients.olmId, deviceOlms.olmId))
         .leftJoin(users, eq(clients.userId, users.userId))
         .leftJoin(idp, eq(users.idpId, idp.idpId))
         .leftJoin(idpOidcConfig, eq(idpOidcConfig.idpId, idp.idpId))
@@ -207,9 +215,161 @@ type OlmWithUpdateAvailable = Awaited<
     olmUpdateAvailable?: boolean;
 };
 
-export type ListUserDevicesResponse = PaginatedResponse<{
-    devices: Array<OlmWithUpdateAvailable>;
-}>;
+export type ListUserDevicesResponse = z.infer<
+    typeof ListUserDevicesResponseDataSchema
+>;
+
+const UserDeviceListItemSchema = createSelectSchema(clients, {
+    clientId: (s) => s.openapi({ description: "Numeric ID of the client." }),
+    orgId: (s) =>
+        s.openapi({
+            description: "ID of the organization the client belongs to."
+        }),
+    niceId: (s) =>
+        s.openapi({
+            description:
+                "Human readable ID of the client, unique within the organization."
+        }),
+    name: (s) => s.openapi({ description: "Client name." }),
+    pubKey: (s) =>
+        s.openapi({ description: "WireGuard public key of the client." }),
+    subnet: (s) =>
+        s.openapi({
+            description:
+                "Address assigned to the client inside the overlay network."
+        }),
+    megabytesIn: (s) =>
+        s.openapi({ description: "Megabytes received from the client." }),
+    megabytesOut: (s) =>
+        s.openapi({ description: "Megabytes sent to the client." }),
+    type: (s) => s.openapi({ description: "Kind of client, for example olm." }),
+    online: (s) =>
+        s.openapi({
+            description: "Whether the client is currently connected."
+        }),
+    userId: (s) =>
+        s.openapi({
+            description:
+                "ID of the user that owns the client. Null for machine clients."
+        }),
+    approvalState: z
+        .enum(["approved", "denied", "pending"])
+        .nullable()
+        .openapi({
+            description:
+                "Whether the client was approved by an admin. Only set when the owner's role requires device approval."
+        }),
+    archived: (s) =>
+        s.openapi({
+            description: "Whether the client is archived and hidden from lists."
+        }),
+    blocked: (s) =>
+        s.openapi({
+            description: "Whether the client is blocked from connecting."
+        })
+})
+    .pick({
+        clientId: true,
+        orgId: true,
+        niceId: true,
+        name: true,
+        pubKey: true,
+        subnet: true,
+        megabytesIn: true,
+        megabytesOut: true,
+        type: true,
+        online: true,
+        userId: true,
+        approvalState: true,
+        archived: true,
+        blocked: true
+    })
+    .extend({
+        orgName: z.string().nullable().openapi({
+            description: "Name of the organization the device belongs to."
+        }),
+        olmVersion: z
+            .string()
+            .nullable()
+            .openapi({ description: "Version of the Olm agent." }),
+        username: z
+            .string()
+            .nullable()
+            .openapi({ description: "Username of the owning user." }),
+        userEmail: z
+            .string()
+            .nullable()
+            .openapi({ description: "Email of the owning user." }),
+        userType: z.string().nullable().openapi({
+            description: "Sign-in type of the owning user."
+        }),
+        idpName: z.string().nullable().openapi({
+            description:
+                "Name of the identity provider the owning user belongs to."
+        }),
+        idpVariant: z.string().nullable().openapi({
+            description: "Variant of the identity provider."
+        }),
+        agent: z
+            .string()
+            .nullable()
+            .openapi({ description: "Name of the agent software." }),
+        agentVersion: z.string().nullable().openapi({
+            description: "Version of the agent software."
+        }),
+        olmArchived: z.boolean().nullable().openapi({
+            description: "Whether the device's Olm agent is archived."
+        }),
+        olmBlocked: z.boolean().nullable().openapi({
+            description:
+                "Whether the device's owner blocked it from their profile. A device blocked this way is refused in every organization, and only its owner can unblock it."
+        }),
+        deviceModel: z
+            .string()
+            .nullable()
+            .openapi({ description: "Device model." }),
+        fingerprintPlatform: z
+            .string()
+            .nullable()
+            .openapi({ description: "Operating system platform." }),
+        fingerprintOsVersion: z
+            .string()
+            .nullable()
+            .openapi({ description: "Operating system version." }),
+        fingerprintKernelVersion: z
+            .string()
+            .nullable()
+            .openapi({ description: "Kernel version." }),
+        fingerprintArch: z
+            .string()
+            .nullable()
+            .openapi({ description: "CPU architecture." }),
+        fingerprintSerialNumber: z
+            .string()
+            .nullable()
+            .openapi({ description: "Device serial number." }),
+        fingerprintUsername: z.string().nullable().openapi({
+            description: "OS username the client runs as."
+        }),
+        fingerprintHostname: z
+            .string()
+            .nullable()
+            .openapi({ description: "Device hostname." }),
+        firstSeen: z.number().int().nullable().openapi({
+            description: "Epoch seconds when the device was first seen."
+        }),
+        lastSeen: z.number().int().nullable().openapi({
+            description: "Epoch seconds when the device was last seen."
+        }),
+        olmUpdateAvailable: z.boolean().optional().openapi({
+            description: "Whether a newer Olm version is available."
+        })
+    });
+
+const ListUserDevicesResponseDataSchema = z.object({
+    devices: z.array(UserDeviceListItemSchema),
+    pagination: PaginationSchema
+});
 
 registry.registerPath({
     method: "get",
@@ -220,22 +380,7 @@ registry.registerPath({
         query: listUserDevicesSchema,
         params: listUserDevicesParamsSchema
     },
-    responses: {
-        200: {
-            description: "Successful response",
-            content: {
-                "application/json": {
-                    schema: z.object({
-                        data: z.record(z.string(), z.any()).nullable(),
-                        success: z.boolean(),
-                        error: z.boolean(),
-                        message: z.string(),
-                        status: z.number()
-                    })
-                }
-            }
-        }
-    }
+    responses: createApiSuccessResponses(ListUserDevicesResponseDataSchema)
 });
 
 export async function listUserDevices(
@@ -376,6 +521,10 @@ export async function listUserDevices(
                     and(
                         eq(clients.archived, false),
                         eq(clients.blocked, false),
+                        or(
+                            isNull(deviceOlms.blocked),
+                            eq(deviceOlms.blocked, false)
+                        ),
                         build !== "oss"
                             ? or(
                                   eq(clients.approvalState, "approved"),
@@ -390,7 +539,9 @@ export async function listUserDevices(
                 filterAggregates.push(eq(clients.archived, true));
             }
             if (status.includes("blocked")) {
-                filterAggregates.push(eq(clients.blocked, true));
+                filterAggregates.push(
+                    or(eq(clients.blocked, true), eq(deviceOlms.blocked, true))
+                );
             }
 
             if (build !== "oss") {

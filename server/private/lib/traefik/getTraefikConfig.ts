@@ -37,6 +37,7 @@ import {
     getValidCertificatesForDomains
 } from "@server/lib/certificates";
 import config from "@server/lib/config";
+import { buildPHostHeaders } from "@server/lib/browserGatewayTrust";
 import {
     AI_GATEWAY_CLIENT_IP_MIDDLEWARE_NAME,
     AI_GATEWAY_TRUST_MIDDLEWARE_RESOURCE,
@@ -78,8 +79,8 @@ import {
 import { buildSiteResourceAliasCertPlaceholders } from "@server/lib/traefik/siteResourceAlias";
 import { ResourceWithTargets } from "@server/lib/traefik/types";
 import {
-    encodePath,
     sanitize,
+    targetMapKey,
     validatePathRewriteConfig
 } from "@server/lib/traefik/utils";
 import logger from "@server/logger";
@@ -91,15 +92,29 @@ import {
     isNotNull,
     isNull,
     not,
+    notExists,
     or,
     sql
 } from "drizzle-orm";
+import { localSiteTargetErrors } from "@server/lib/localSiteTargets";
+import { localSiteTargetOptions } from "@server/lib/localSiteTargetPolicy";
 
 const redirectHttpsMiddlewareName = "redirect-to-https";
 const redirectToRootMiddlewareName = "redirect-to-root";
 const badgerMiddlewareName = "badger";
 const landingRateLimitMiddlewareName = "landing-ratelimit";
 
+/**
+ * Builds the Traefik config for one exit node.
+ *
+ * Which exit node gets each router, service or certificate (the site and
+ * exit node filters, siteTypes, org links of remote exit nodes, the kinds
+ * emitted on every node, login pages) is copied by the resolvers in
+ * server/lib/traefik/configUpdates.ts, which decide which nodes reload right
+ * after a change. If you change how a node is picked here, change it there
+ * too, in both copies of this file, and in docs/traefik-config-sync.md.
+ * Lines marked "node selection" are where that happens.
+ */
 export async function getTraefikConfig(
     exitNodeId: number,
     siteTypes: string[],
@@ -201,6 +216,8 @@ export async function getTraefikConfig(
             and(
                 eq(targets.enabled, true),
                 eq(resources.enabled, true),
+                // node selection: keep getExitNodeScopeForResources and
+                // scopeFromSiteRows in configUpdates.ts in step
                 or(
                     eq(sites.exitNodeId, exitNodeId),
                     and(
@@ -211,6 +228,30 @@ export async function getTraefikConfig(
                     )
                 ),
                 inArray(sites.type, siteTypes),
+                // A remote exit node only serves sites of the orgs it is
+                // linked to. Nodes with no org links keep the old behaviour
+                // so existing sites on them keep routing.
+                exitNode?.type === "remoteExitNode"
+                    ? or(
+                          inArray(
+                              sites.orgId,
+                              db
+                                  .select({ orgId: exitNodeOrgs.orgId })
+                                  .from(exitNodeOrgs)
+                                  .where(
+                                      eq(exitNodeOrgs.exitNodeId, exitNodeId)
+                                  )
+                          ),
+                          notExists(
+                              db
+                                  .select({ orgId: exitNodeOrgs.orgId })
+                                  .from(exitNodeOrgs)
+                                  .where(
+                                      eq(exitNodeOrgs.exitNodeId, exitNodeId)
+                                  )
+                          )
+                      )
+                    : undefined,
                 allowRawResources
                     ? inArray(resources.mode, [
                           "http",
@@ -225,6 +266,20 @@ export async function getTraefikConfig(
         )
         .orderBy(desc(targets.priority), targets.targetId); // stable ordering
 
+    // Local-site targets that would reach Pangolin itself are not served,
+    // even if they were created before validation existed or their name
+    // now resolves somewhere else.
+    const localTargetErrors = await localSiteTargetErrors(
+        resourcesWithTargetsAndSites
+            .filter(
+                (row) =>
+                    row.siteType === "local" &&
+                    exitNode?.type !== "remoteExitNode"
+            )
+            .map((row) => row.ip ?? ""),
+        localSiteTargetOptions()
+    );
+
     // Group by resource and include targets with their unique site data
     const resourcesMap = new Map<string, ResourceWithTargets>();
 
@@ -234,7 +289,6 @@ export async function getTraefikConfig(
         }
         const resourceId = row.resourceId;
         const resourceName = sanitize(row.resourceName) || "";
-        const targetPath = encodePath(row.path); // Use encodePath to avoid collisions (e.g. "/a/b" vs "/a-b")
         const pathMatchType = row.pathMatchType || "";
         const rewritePath = row.rewritePath || "";
         const rewritePathType = row.rewritePathType || "";
@@ -244,16 +298,13 @@ export async function getTraefikConfig(
             continue;
         }
 
-        // Create a unique key combining resourceId, path config, and rewrite config
-        const pathKey = [
-            targetPath,
+        const mapKey = targetMapKey(
+            resourceId,
+            row.path,
             pathMatchType,
             rewritePath,
             rewritePathType
-        ]
-            .filter(Boolean)
-            .join("-");
-        const mapKey = [resourceId, pathKey].filter(Boolean).join("-");
+        );
         const key = sanitize(mapKey) ?? "";
 
         if (!resourcesMap.has(mapKey)) {
@@ -308,6 +359,21 @@ export async function getTraefikConfig(
                 maintenanceMessage: row.maintenanceMessage,
                 maintenanceEstimatedTime: row.maintenanceEstimatedTime
             });
+        }
+
+        // Existing local-site targets that point at Pangolin itself are not
+        // served, even if they were created before validation existed. A
+        // remote exit node's config is dialled by that node, so it is left
+        // alone.
+        if (
+            row.siteType === "local" &&
+            exitNode?.type !== "remoteExitNode" &&
+            localTargetErrors.get(row.ip ?? "")
+        ) {
+            logger.debug(
+                `Skipping local site target ${row.targetId} on resource ${row.resourceId}: ${localTargetErrors.get(row.ip ?? "")}`
+            );
+            continue;
         }
 
         // Add target with its associated site data
@@ -367,6 +433,8 @@ export async function getTraefikConfig(
                     isNotNull(siteResources.fullDomain),
                     eq(siteResources.mode, "http"), // important so we dont double get the inference siteResources below
                     eq(siteResources.ssl, true),
+                    // node selection: keep getExitNodeScopeForSiteResources
+                    // in configUpdates.ts in step
                     eq(sites.exitNodeId, exitNodeId),
                     inArray(sites.type, siteTypes)
                 )
@@ -377,6 +445,7 @@ export async function getTraefikConfig(
     // (their "backend" is the central AI gateway, not something on a site),
     // so they can't be reached via the joins above - query them separately
     // and include them on every exit node.
+    // node selection: configUpdates.ts signals every node for these
     const inferenceResources = await db
         .selectDistinct({
             resourceId: resources.resourceId,
@@ -417,6 +486,7 @@ export async function getTraefikConfig(
     // domain; the domain join resolves to whichever one applies.
     // Remote exit nodes belong to specific orgs, so only emit the redirects
     // of those orgs - otherwise every other org's redirect hosts leak to them.
+    // node selection: configUpdates.ts signals every node for these
     const isRemoteExitNode = exitNode?.type === "remoteExitNode";
     const redirectRows = await db
         .select({
@@ -522,6 +592,9 @@ export async function getTraefikConfig(
         privateConfig.getRawPrivateConfig().acme?.cert_mode == "pangolin" &&
         (await license.hasTier(["personal", "tier2", "enterprise"]));
 
+    // A router whose certificate isn't valid yet is left out below. Nodes
+    // add it when the certificate is issued: /cert/sync (pops) and the
+    // certificate service signal every node then (docs/traefik-config-sync.md).
     let validCerts: CertificateResult[] = [];
     if (pangolinCertModeEnabled) {
         // create a list of all domains to get certs for
@@ -827,7 +900,10 @@ export async function getTraefikConfig(
                     headers: {
                         customRequestHeaders: {
                             Host: "app.pangolin.net", // if we are sending to the cloud the host needs to be this but we will pull the p-host to find the resource
-                            "p-host": fullDomain
+                            ...buildPHostHeaders(
+                                config.getRawConfig().server.secret,
+                                fullDomain
+                            )
                         }
                     }
                 };
@@ -1278,6 +1354,8 @@ export async function getTraefikConfig(
         privateConfig.getRawPrivateConfig().flags.use_pangolin_dns;
 
     if (generateLoginPageRouters) {
+        // node selection: the login page routes signal
+        // exitNodeScopeOf(loginPage.exitNodeId)
         const exitNodeLoginPages = await db
             .select({
                 loginPageId: loginPage.loginPageId,

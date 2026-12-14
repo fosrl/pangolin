@@ -12,6 +12,7 @@ import {
     eq,
     exists,
     inArray,
+    isNull,
     like,
     or,
     sql
@@ -19,8 +20,11 @@ import {
 import logger from "@server/logger";
 import { fromZodError } from "zod-validation-error";
 import { OpenAPITags, registry } from "@server/openApi";
-import type { PaginatedResponse } from "@server/types/Pagination";
+import { PaginationSchema } from "@server/lib/openapi/pagination";
+import { roleManagementValues } from "@server/lib/userOrgRoleSources";
+import { createApiSuccessResponses } from "@server/lib/openapi/createApiResponseSchema";
 import { UserType } from "@server/types/UserTypes";
+import { createSelectSchema } from "drizzle-zod";
 
 const listUsersParamsSchema = z.strictObject({
     orgId: z.string()
@@ -123,6 +127,26 @@ const listUsersSchema = z.strictObject({
         .openapi({
             description:
                 'Filter users who have any of these role ids in the organization, or "owner" for organization owners (repeat query param)'
+        }),
+    auto_managed: z
+        .enum(["true", "false"])
+        .transform((v) => v === "true")
+        .optional()
+        .catch(undefined)
+        .openapi({
+            type: "boolean",
+            description:
+                "Filter by whether the identity provider manages the user's membership and roles"
+        }),
+    role_management: z
+        .enum(roleManagementValues)
+        .optional()
+        .catch(undefined)
+        .openapi({
+            type: "string",
+            enum: [...roleManagementValues],
+            description:
+                "Filter by who manages the user's roles: the identity provider (idp), the identity provider with manual additions (idpWithManual), or admins (manual)"
         })
 });
 
@@ -138,6 +162,8 @@ function queryUsersBase() {
             name: users.name,
             type: users.type,
             isOwner: userOrgs.isOwner,
+            autoManaged: userOrgs.autoManaged,
+            allowManualRoles: userOrgs.allowManualRoles,
             idpName: idp.name,
             idpId: users.idpId,
             idpType: idp.type,
@@ -150,16 +176,96 @@ function queryUsersBase() {
         .leftJoin(idpOidcConfig, eq(idpOidcConfig.idpId, idp.idpId));
 }
 
-export type ListUsersResponse = PaginatedResponse<{
-    users: Array<
-        NonNullable<Awaited<ReturnType<typeof queryUsersBase>>>[number] & {
-            roles: Array<{
-                roleId: number;
-                roleName: string;
-            }>;
-        }
-    >;
-}>;
+export type ListUsersResponse = z.infer<typeof ListUsersResponseDataSchema>;
+
+const OrgUserListItemSchema = createSelectSchema(users, {
+    email: (s) => s.openapi({ description: "Email of the user." }),
+    emailVerified: (s) =>
+        s.openapi({ description: "Whether the user's email is verified." }),
+    dateCreated: (s) =>
+        s.openapi({ description: "ISO timestamp when the user was created." }),
+    username: (s) => s.openapi({ description: "Username of the user." }),
+    name: (s) => s.openapi({ description: "Display name of the user." }),
+    type: (s) =>
+        s.openapi({
+            description:
+                "How the user signs in, either an internal account or an identity provider type (e.g. oidc)."
+        }),
+    idpId: (s) =>
+        s.openapi({
+            description:
+                "ID of the identity provider the user belongs to. Null for internal users."
+        }),
+    twoFactorEnabled: (s) =>
+        s.openapi({
+            description:
+                "Whether the user has two-factor authentication enabled."
+        })
+})
+    .pick({
+        email: true,
+        emailVerified: true,
+        dateCreated: true,
+        username: true,
+        name: true,
+        type: true,
+        idpId: true,
+        twoFactorEnabled: true
+    })
+    .extend({
+        id: z.string().openapi({ description: "ID of the user." }),
+        orgId: z
+            .string()
+            .nullable()
+            .openapi({ description: "ID of the organization." }),
+        isOwner: z
+            .boolean()
+            .openapi({
+                description: "Whether the user owns the organization."
+            })
+            .nullable(),
+        autoManaged: z
+            .boolean()
+            .openapi({
+                description:
+                    "Whether the identity provider manages this user's membership and roles."
+            })
+            .nullable(),
+        allowManualRoles: z
+            .boolean()
+            .openapi({
+                description:
+                    "With autoManaged: whether admins can add roles on top of the ones the identity provider assigns."
+            })
+            .nullable(),
+        idpName: z.string().nullable().openapi({
+            description:
+                "Name of the identity provider the user belongs to. Null for internal users."
+        }),
+        idpType: z.string().nullable().openapi({
+            description: "Type of the identity provider the user belongs to."
+        }),
+        idpVariant: z.string().nullable().openapi({
+            description:
+                "Variant of the identity provider (for example the OIDC flavor)."
+        }),
+        roles: z
+            .array(
+                z.object({
+                    roleId: z
+                        .number()
+                        .int()
+                        .openapi({ description: "Numeric ID of the role." }),
+                    roleName: z.string().openapi({ description: "Role name." })
+                })
+            )
+            .openapi({ description: "Roles the user has in the organization." })
+    });
+
+const ListUsersResponseDataSchema = z.object({
+    users: z.array(OrgUserListItemSchema),
+    pagination: PaginationSchema
+});
 
 registry.registerPath({
     method: "get",
@@ -170,22 +276,7 @@ registry.registerPath({
         params: listUsersParamsSchema,
         query: listUsersSchema
     },
-    responses: {
-        200: {
-            description: "Successful response",
-            content: {
-                "application/json": {
-                    schema: z.object({
-                        data: z.record(z.string(), z.any()).nullable(),
-                        success: z.boolean(),
-                        error: z.boolean(),
-                        message: z.string(),
-                        status: z.number()
-                    })
-                }
-            }
-        }
-    }
+    responses: createApiSuccessResponses(ListUsersResponseDataSchema)
 });
 
 export async function listUsers(
@@ -203,8 +294,17 @@ export async function listUsers(
                 )
             );
         }
-        const { page, pageSize, sort_by, order, query, idp_id, role_id } =
-            parsedQuery.data;
+        const {
+            page,
+            pageSize,
+            sort_by,
+            order,
+            query,
+            idp_id,
+            role_id,
+            role_management,
+            auto_managed
+        } = parsedQuery.data;
         const roleIds = role_id?.roleIds ?? [];
         const includeOwner = role_id?.includeOwner ?? false;
 
@@ -278,6 +378,36 @@ export async function listUsers(
             conditions.push(eq(users.type, UserType.Internal));
         } else if (typeof idp_id === "number") {
             conditions.push(eq(users.idpId, idp_id));
+        }
+
+        if (auto_managed === true) {
+            conditions.push(eq(userOrgs.autoManaged, true));
+        } else if (auto_managed === false) {
+            conditions.push(
+                or(
+                    eq(userOrgs.autoManaged, false),
+                    isNull(userOrgs.autoManaged)
+                )
+            );
+        }
+
+        if (role_management === "manual") {
+            conditions.push(
+                or(
+                    eq(userOrgs.autoManaged, false),
+                    isNull(userOrgs.autoManaged)
+                )
+            );
+        } else if (role_management) {
+            conditions.push(
+                and(
+                    eq(userOrgs.autoManaged, true),
+                    eq(
+                        userOrgs.allowManualRoles,
+                        role_management === "idpWithManual"
+                    )
+                )
+            );
         }
 
         if (roleIds.length > 0 || includeOwner) {

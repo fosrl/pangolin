@@ -282,7 +282,7 @@ export function AiUsageAnalyticsData(props: AiUsageAnalyticsDataProps) {
     );
 }
 
-type FilterSelectProps = {
+export type FilterSelectProps = {
     id: string;
     label: string;
     value?: string;
@@ -291,7 +291,7 @@ type FilterSelectProps = {
     onValueChange: (value?: string) => void;
 };
 
-function FilterSelect(props: FilterSelectProps) {
+export function FilterSelect(props: FilterSelectProps) {
     const t = useTranslations();
     const [open, setOpen] = useState(false);
     const selected = props.options.find(

@@ -14,7 +14,7 @@
 import { logsDb, sshCommandLog, sshSessionLog } from "@server/db";
 import logger from "@server/logger";
 import { and, eq, lt, sql } from "drizzle-orm";
-import { calculateCutoffTimestamp } from "@server/lib/cleanupLogs";
+import { calculateCutoffTimestamp } from "@server/lib/logRetention";
 
 /** Maximum number of command rows to insert in a single statement. */
 const INSERT_BATCH_SIZE = 100;
@@ -59,13 +59,22 @@ export interface SshSessionLogRecord {
  */
 export async function logSshSession(record: SshSessionLogRecord) {
     const { commands, ...session } = record;
+    // Log streaming sends a session once it has ended, in the order the server
+    // learned of the end (newt's endedAt can arrive late), so stamp that once.
+    const ended = session.endedAt !== null && session.endedAt !== undefined;
+    const now = Math.floor(Date.now() / 1000);
 
     const updateExisting = () =>
         logsDb
             .update(sshSessionLog)
             .set({
                 endedAt: sql`coalesce(${session.endedAt}, ${sshSessionLog.endedAt})`,
-                commandCount: sql`${sshSessionLog.commandCount} + ${commands.length}`
+                commandCount: sql`${sshSessionLog.commandCount} + ${commands.length}`,
+                ...(ended
+                    ? {
+                          endedLoggedAt: sql`coalesce(${sshSessionLog.endedLoggedAt}, ${now})`
+                      }
+                    : {})
             })
             .where(
                 and(
@@ -81,7 +90,11 @@ export async function logSshSession(record: SshSessionLogRecord) {
     if (!row) {
         [row] = await logsDb
             .insert(sshSessionLog)
-            .values({ ...session, commandCount: commands.length })
+            .values({
+                ...session,
+                commandCount: commands.length,
+                endedLoggedAt: ended ? now : null
+            })
             .onConflictDoNothing()
             .returning({ id: sshSessionLog.id });
     }

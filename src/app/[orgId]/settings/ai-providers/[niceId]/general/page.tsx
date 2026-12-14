@@ -1,5 +1,11 @@
 "use client";
 
+import type { AiProviderType } from "@app/lib/aiProviderDefaults";
+
+import { AI_PROVIDER_TYPE_DOCS } from "@app/lib/docsLinks";
+
+import LearnMoreLink from "@app/components/LearnMoreLink";
+
 import {
     SettingsContainer,
     SettingsFormCell,
@@ -140,7 +146,14 @@ export default function AiProviderGeneralPage() {
                         {t("aiProviderGeneral")}
                     </SettingsSectionTitle>
                     <SettingsSectionDescription>
-                        {t("aiProviderGeneralDescription")}
+                        {t("aiProviderGeneralDescription")}{" "}
+                        <LearnMoreLink
+                            href={
+                                AI_PROVIDER_TYPE_DOCS[
+                                    provider.type as AiProviderType
+                                ]
+                            }
+                        />
                     </SettingsSectionDescription>
                 </SettingsSectionHeader>
 

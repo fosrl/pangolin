@@ -93,6 +93,15 @@ export async function getOlmToken(
             );
         }
 
+        if (existingOlm.blocked) {
+            return next(
+                createHttpError(
+                    HttpCode.FORBIDDEN,
+                    "This device has been blocked by its user"
+                )
+            );
+        }
+
         if (userToken) {
             const { session: userSession, user } =
                 await validateSessionToken(userToken);
@@ -243,7 +252,10 @@ export async function getOlmToken(
         }
 
         if (clientSites.length > org.settingsJitModeLimit && build == "saas") {
-            // set all of the cache rows isJitMode to true
+            // set all of the cache rows isJitMode to true. This runs before
+            // the olm says whether it wants JIT mode for this session; if its
+            // register message sets disableJit, the register handler clears
+            // these flags again.
             await db
                 .update(clientSitesAssociationsCache)
                 .set({ isJitMode: true })

@@ -24,6 +24,8 @@ import logger from "@server/logger";
 import { subdomainSchema, wildcardSubdomainSchema } from "@server/lib/schemas";
 import config from "@server/lib/config";
 import { OpenAPITags, registry } from "@server/openApi";
+import { ResourceSchema } from "@server/routers/resource/types";
+import { createApiSuccessResponses } from "@server/lib/openapi/createApiResponseSchema";
 import { createCertificate } from "@server/routers/certificates";
 import {
     validateAndConstructDomain,
@@ -45,6 +47,11 @@ import {
     setPublicResourceAiProviders,
     type ResourceAiProviderAttachment
 } from "@server/lib/aiInferenceResource";
+import { checkReservedHost } from "@server/lib/reservedHosts";
+import {
+    getExitNodeScopeForResources,
+    notifyTraefikConfigChanged
+} from "@server/lib/traefik/configUpdates";
 
 const createResourceParamsSchema = z.strictObject({
     orgId: z.string()
@@ -103,6 +110,12 @@ const createHttpResourceSchema = z
             ),
         stickySession: z.boolean().optional(),
         postAuthPath: z.string().nullable().optional(),
+        requestLogging: z
+            .boolean()
+            .optional()
+            .describe(
+                "Whether to write HTTP request logs for this resource (default true). Request analytics are built from these logs. Traefik's own access log is not affected."
+            ),
         mode: z
             .enum(["http", "ssh", "rdp", "vnc", "tcp", "udp", "inference"])
             .optional(),
@@ -169,7 +182,7 @@ const createRawResourceSchema = z
         }
     );
 
-export type CreateResourceResponse = Resource;
+export type CreateResourceResponse = z.infer<typeof ResourceSchema>;
 
 registry.registerPath({
     method: "put",
@@ -186,22 +199,7 @@ registry.registerPath({
             }
         }
     },
-    responses: {
-        200: {
-            description: "Successful response",
-            content: {
-                "application/json": {
-                    schema: z.object({
-                        data: z.record(z.string(), z.any()).nullable(),
-                        success: z.boolean(),
-                        error: z.boolean(),
-                        message: z.string(),
-                        status: z.number()
-                    })
-                }
-            }
-        }
-    }
+    responses: createApiSuccessResponses(ResourceSchema, 201)
 });
 
 registry.registerPath({
@@ -219,22 +217,7 @@ registry.registerPath({
             }
         }
     },
-    responses: {
-        200: {
-            description: "Successful response",
-            content: {
-                "application/json": {
-                    schema: z.object({
-                        data: z.record(z.string(), z.any()).nullable(),
-                        success: z.boolean(),
-                        error: z.boolean(),
-                        message: z.string(),
-                        status: z.number()
-                    })
-                }
-            }
-        }
-    }
+    responses: createApiSuccessResponses(ResourceSchema, 201)
 });
 
 export async function createResource(
@@ -388,6 +371,7 @@ async function createHttpResource(
         authDaemonPort,
         authDaemonMode,
         pamMode,
+        requestLogging,
         aiProviders: aiProviderInputs
     } = parsedBody.data;
     const subdomain = parsedBody.data.subdomain;
@@ -539,34 +523,14 @@ async function createHttpResource(
         );
     }
 
-    // Prevent creating resource with same domain as dashboard
-    const dashboardUrl = config.getRawConfig().app.dashboard_url;
-    if (dashboardUrl) {
-        const dashboardHost = new URL(dashboardUrl).hostname;
-        if (fullDomain === dashboardHost) {
-            return next(
-                createHttpError(
-                    HttpCode.CONFLICT,
-                    "Resource domain cannot be the same as the dashboard domain"
-                )
-            );
-        }
-    }
-
-    if (build != "oss") {
-        const existingLoginPages = await db
-            .select()
-            .from(loginPage)
-            .where(eq(loginPage.fullDomain, fullDomain));
-
-        if (existingLoginPages.length > 0) {
-            return next(
-                createHttpError(
-                    HttpCode.CONFLICT,
-                    "Login page with that domain already exists"
-                )
-            );
-        }
+    // Dashboard host and login page domains are reserved
+    const reservedHostError = await checkReservedHost(
+        fullDomain,
+        db,
+        matchBaseDomain
+    );
+    if (reservedHostError) {
+        return next(createHttpError(HttpCode.CONFLICT, reservedHostError));
     }
 
     let resource: Resource | undefined;
@@ -628,6 +592,7 @@ async function createHttpResource(
                 ssl: true,
                 stickySession: stickySession,
                 postAuthPath: postAuthPath,
+                requestLogging: requestLogging ?? true,
                 wildcard,
                 matchBaseDomain,
                 health: "unknown",
@@ -671,6 +636,14 @@ async function createHttpResource(
     }
 
     await createCertificate(domainId, fullDomain, db);
+
+    // a new resource has no targets yet, so no node routes it: once it has
+    // a valid certificate every node loads it, and inference resources are
+    // served everywhere
+    notifyTraefikConfigChanged(
+        getExitNodeScopeForResources([resource.resourceId]),
+        `resource ${resource.resourceId} created`
+    );
 
     return response<CreateResourceResponse>(res, {
         data: resource,

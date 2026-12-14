@@ -15,7 +15,11 @@ import { encrypt } from "@server/lib/crypto";
 import config from "@server/lib/config";
 import { resolveIDPAPIConfig } from "#dynamic/lib/idpAPI/config";
 import license from "#dynamic/license/license";
-import { supportsApiIntegration } from "@app/lib/idpApiConfig";
+import {
+    supportsApiIntegration,
+    LEGACY_IDENTIFIER_SYNC_ERROR,
+    syncBlockedByLegacyIdentifier
+} from "@app/lib/idpApiConfig";
 import { oidcClientDefaults } from "@server/lib/idp/oidcClientDefaults";
 
 const bodySchema = z.strictObject({
@@ -45,10 +49,7 @@ const bodySchema = z.strictObject({
         .default("oidc")
 });
 
-export type CreateIdpResponse = {
-    idpId: number;
-    redirectUrl: string;
-};
+export type CreateIdpResponse = z.infer<typeof CreateIdpResponseDataSchema>;
 const CreateIdpResponseDataSchema = z.object({
     idpId: z.number(),
     redirectUrl: z.string()
@@ -137,6 +138,21 @@ export async function createOidcIdp(
             apiIntegrationSupported && !!apiIntegrationEnabled;
         const effectiveDirectorySyncEnabled =
             apiIntegrationSupported && !!directorySyncEnabled;
+
+        if (
+            syncBlockedByLegacyIdentifier({
+                variant,
+                syncEnabled: effectiveDirectorySyncEnabled,
+                identifierPath
+            })
+        ) {
+            return next(
+                createHttpError(
+                    HttpCode.BAD_REQUEST,
+                    LEGACY_IDENTIFIER_SYNC_ERROR
+                )
+            );
+        }
 
         if (effectiveDirectorySyncEnabled && !effectiveApiIntegrationEnabled) {
             return next(

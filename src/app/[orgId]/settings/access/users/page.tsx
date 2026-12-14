@@ -14,6 +14,7 @@ import { verifySession } from "@app/lib/auth/verifySession";
 import SettingsSectionTitle from "@app/components/SettingsSectionTitle";
 import { getTranslations } from "next-intl/server";
 import type { Metadata } from "next";
+import { getRoleManagement } from "@server/lib/userOrgRoleSources";
 
 export const metadata: Metadata = {
     title: "Users"
@@ -134,7 +135,8 @@ export default async function UsersPage(props: UsersPageProps) {
                     .filter((n): n is string => Boolean(n?.length));
                 return names.length ? names : [t("accessRoleMember")];
             })(),
-            isOwner: user.isOwner || false
+            isOwner: user.isOwner || false,
+            roleManagement: getRoleManagement(user)
         };
     });
 

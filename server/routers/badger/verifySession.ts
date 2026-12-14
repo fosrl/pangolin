@@ -68,7 +68,7 @@ import {
 } from "#dynamic/lib/checkOrgAccessPolicy";
 import { logRequestAudit } from "./logRequestAudit";
 import { logAccessAudit } from "#dynamic/lib/logAccessAudit";
-import { REGIONS } from "@server/db/regions";
+import { isCountryInRegion } from "@server/lib/regionMatch";
 import { localCache } from "#dynamic/lib/cache";
 import { APP_VERSION } from "@server/lib/consts";
 import { isLicensedOrSubscribed } from "#dynamic/lib/isLicencedOrSubscribed";
@@ -1810,51 +1810,15 @@ async function isIpInAsn(
     return match;
 }
 
-export async function isIpInRegion(
+async function isIpInRegion(
     ipCountryCode: string | undefined,
     checkRegionCode: string
 ): Promise<boolean> {
-    if (!ipCountryCode) {
-        return false;
-    }
-
-    const upperCode = ipCountryCode.toUpperCase();
-
-    for (const region of REGIONS) {
-        // Check if it's a top-level region (continent)
-        if (region.id === checkRegionCode) {
-            for (const subregion of region.includes) {
-                if (subregion.countries.includes(upperCode)) {
-                    logger.debug(
-                        `Country ${upperCode} is in region ${region.id} (${region.name})`
-                    );
-                    return true;
-                }
-            }
-            logger.debug(
-                `Country ${upperCode} is not in region ${region.id} (${region.name})`
-            );
-            return false;
-        }
-
-        // Check subregions
-        for (const subregion of region.includes) {
-            if (subregion.id === checkRegionCode) {
-                if (subregion.countries.includes(upperCode)) {
-                    logger.debug(
-                        `Country ${upperCode} is in region ${subregion.id} (${subregion.name})`
-                    );
-                    return true;
-                }
-                logger.debug(
-                    `Country ${upperCode} is not in region ${subregion.id} (${subregion.name})`
-                );
-                return false;
-            }
-        }
-    }
-
-    return false;
+    const match = isCountryInRegion(ipCountryCode, checkRegionCode);
+    logger.debug(
+        `Country ${ipCountryCode} is ${match ? "" : "not "}in region ${checkRegionCode}`
+    );
+    return match;
 }
 
 async function getAsnFromIp(ip: string): Promise<number | undefined> {

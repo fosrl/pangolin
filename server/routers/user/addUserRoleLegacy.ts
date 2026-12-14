@@ -1,19 +1,35 @@
 import { Request, Response, NextFunction } from "express";
 import { z } from "zod";
-import stoi from "@server/lib/stoi";
 import { clients, db, primaryDb, Client } from "@server/db";
-import { userOrgRoles, userOrgs, roles } from "@server/db";
+import { userOrgs, roles } from "@server/db";
 import { eq, and } from "drizzle-orm";
 import response from "@server/lib/response";
 import HttpCode from "@server/types/HttpCode";
 import createHttpError from "http-errors";
 import logger from "@server/logger";
 import { fromError } from "zod-validation-error";
+import { callerIsOrgAdmin } from "@server/lib/callerIsOrgAdmin";
 import { OpenAPITags, registry } from "@server/openApi";
+import {
+    AddUserRoleLegacyResponseDataSchema,
+    AddUserRoleLegacyResponse
+} from "@server/routers/user/types";
+import { createApiSuccessResponses } from "@server/lib/openapi/createApiResponseSchema";
 import {
     rebuildClientAssociationsFromClient,
     isOrgRebuildRateLimited
 } from "@server/lib/rebuildClientAssociations";
+import { pushBlocklistForUser } from "@server/lib/dnsBlocklist";
+import {
+    applyRoleRowChanges,
+    getUserOrgRoleRows
+} from "@server/lib/userOrgRoles";
+import {
+    adminRoleEditErrorMessage,
+    getRoleManagement,
+    isAdminRoleEditError,
+    planAdminRoleEdit
+} from "@server/lib/userOrgRoleSources";
 
 /** Legacy path param order: /role/:roleId/add/:userId */
 const addUserRoleLegacyParamsSchema = z.strictObject({
@@ -30,22 +46,7 @@ registry.registerPath({
     request: {
         params: addUserRoleLegacyParamsSchema
     },
-    responses: {
-        200: {
-            description: "Successful response",
-            content: {
-                "application/json": {
-                    schema: z.object({
-                        data: z.record(z.string(), z.any()).nullable(),
-                        success: z.boolean(),
-                        error: z.boolean(),
-                        message: z.string(),
-                        status: z.number()
-                    })
-                }
-            }
-        }
-    }
+    responses: createApiSuccessResponses(AddUserRoleLegacyResponseDataSchema)
 });
 
 export async function addUserRoleLegacy(
@@ -86,6 +87,15 @@ export async function addUserRoleLegacy(
         if (!role) {
             return next(
                 createHttpError(HttpCode.BAD_REQUEST, "Invalid role ID")
+            );
+        }
+
+        if (role.isAdmin && !(await callerIsOrgAdmin(req, role.orgId))) {
+            return next(
+                createHttpError(
+                    HttpCode.FORBIDDEN,
+                    "Only an administrator can assign an administrator role"
+                )
             );
         }
 
@@ -139,23 +149,25 @@ export async function addUserRoleLegacy(
             );
         }
 
+        // this route sets the user's only role
+        const plan = planAdminRoleEdit(
+            await getUserOrgRoleRows(userId, role.orgId),
+            [roleId],
+            getRoleManagement(existingUser)
+        );
+        if (isAdminRoleEditError(plan)) {
+            return next(
+                createHttpError(
+                    HttpCode.BAD_REQUEST,
+                    adminRoleEditErrorMessage(plan)
+                )
+            );
+        }
+
         let orgClientsToRebuild: Client[] = [];
 
         await db.transaction(async (trx) => {
-            await trx
-                .delete(userOrgRoles)
-                .where(
-                    and(
-                        eq(userOrgRoles.userId, userId),
-                        eq(userOrgRoles.orgId, role.orgId)
-                    )
-                );
-
-            await trx.insert(userOrgRoles).values({
-                userId,
-                orgId: role.orgId,
-                roleId
-            });
+            await applyRoleRowChanges(trx, userId, role.orgId, plan);
 
             const orgClients = await trx
                 .select()
@@ -178,7 +190,10 @@ export async function addUserRoleLegacy(
             });
         }
 
-        return response(res, {
+        // The user's devices pick up the new blocklist right away.
+        pushBlocklistForUser(role.orgId, userId);
+
+        return response<AddUserRoleLegacyResponse>(res, {
             data: { ...existingUser, roleId },
             success: true,
             error: false,

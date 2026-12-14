@@ -2,7 +2,8 @@ export const AI_CLIENT_IDS = [
     "claude",
     "codex",
     "opencode",
-    "gemini"
+    "gemini",
+    "antigravity"
 ] as const;
 export type AiClientId = (typeof AI_CLIENT_IDS)[number];
 
@@ -10,7 +11,8 @@ export const AI_CLIENT_NAMES: Record<AiClientId, string> = {
     claude: "Claude Code",
     codex: "Codex",
     opencode: "OpenCode",
-    gemini: "Gemini CLI"
+    gemini: "Gemini CLI",
+    antigravity: "Antigravity CLI"
 };
 
 /** Auth as supplied by callers: the real key isn't fetched yet. */
@@ -87,7 +89,7 @@ export function aiConfigBlockHasPlaceholders(block: AiConfigBlock): boolean {
 }
 
 function buildCli(
-    clientArg: "claude" | "codex" | "opencode" | "gemini",
+    clientArg: AiClientId,
     auth: AiClientAuth,
     resourceNiceId?: string
 ): AiConfigBlock[] {
@@ -407,6 +409,49 @@ function buildGeminiGuide(
     };
 }
 
+function buildAntigravityGuide(
+    endpoint: string,
+    auth: AiClientAuth,
+    resourceNiceId?: string
+): AiClientGuide {
+    // agy has no settings key for the endpoint or key and doesn't read .env
+    // files, so those two come from the shell. settings.json only switches it
+    // from Google sign-in to the Gemini API, which is the route that honors a
+    // custom endpoint.
+    const settings = block(
+        "antigravity-settings",
+        "~/.gemini/antigravity-cli/settings.json",
+        () => ["{", '    "modelProvider": "gemini"', "}"].join("\n"),
+        auth
+    );
+
+    const shell = block(
+        "antigravity-shell",
+        "Shell",
+        (key) =>
+            [
+                `export GOOGLE_GEMINI_BASE_URL=${endpoint}`,
+                `export GEMINI_API_KEY=${key}`,
+                "agy"
+            ].join("\n"),
+        auth
+    );
+
+    return {
+        id: "antigravity",
+        name: AI_CLIENT_NAMES.antigravity,
+        cli: buildCli("antigravity", auth, resourceNiceId),
+        presets: [
+            {
+                id: "default",
+                label: "Default",
+                relation: "steps",
+                blocks: [settings, shell]
+            }
+        ]
+    };
+}
+
 const GUIDE_BUILDERS: Record<
     AiClientId,
     (
@@ -418,7 +463,8 @@ const GUIDE_BUILDERS: Record<
     claude: buildClaudeGuide,
     codex: buildCodexGuide,
     opencode: buildOpencodeGuide,
-    gemini: buildGeminiGuide
+    gemini: buildGeminiGuide,
+    antigravity: buildAntigravityGuide
 };
 
 export function buildAiClientGuide(

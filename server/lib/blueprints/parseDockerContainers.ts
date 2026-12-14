@@ -66,7 +66,16 @@ export function processContainerLabels(containers: Container[]): {
 
     // Process each container
     containers.forEach((container) => {
-        if (container.state !== "running") {
+        if (container?.state !== "running") {
+            return;
+        }
+
+        // Containers come straight from the Newt websocket message
+        if (
+            typeof container.labels !== "object" ||
+            container.labels === null ||
+            Array.isArray(container.labels)
+        ) {
             return;
         }
 
@@ -77,6 +86,9 @@ export function processContainerLabels(containers: Container[]): {
 
         // Filter and separate proxy-resources, client-resources, public-resources, and private-resources labels
         Object.entries(container.labels).forEach(([key, value]) => {
+            if (typeof value !== "string") {
+                return;
+            }
             if (key.startsWith("pangolin.proxy-resources.")) {
                 // remove the pangolin.proxy- prefix to get "resources.xxx"
                 const strippedKey = key.replace("pangolin.proxy-", "");
@@ -142,9 +154,13 @@ function processResourceLabels(
     targetResult: { [key: string]: ResourceConfig }
 ) {
     // Parse the labels using the existing parseDockerLabels logic
-    const tempResult: ParsedObject = {};
+    const tempResult: ParsedObject = Object.create(null);
     Object.entries(resourceLabels).forEach(([key, value]) => {
-        setNestedProperty(tempResult, key, value);
+        if (!setNestedProperty(tempResult, key, value)) {
+            logger.warn(
+                `Ignoring Docker label with a reserved key in container ${container.name}`
+            );
+        }
     });
 
     // Merge into target result
@@ -178,23 +194,22 @@ function processResourceLabels(
 
                         resourceConfig.targets.forEach(
                             (target: any, targetIndex: number) => {
-                                // check if the target is an empty object
+                                // An empty object is a placeholder for an index
+                                // this container does not set
                                 if (
                                     typeof target === "object" &&
                                     Object.keys(target).length === 0
                                 ) {
-                                    logger.debug(
-                                        `Skipping null target at index ${targetIndex} for resource ${resourceKey}`
-                                    );
-                                    resource.targets!.push(null);
                                     return;
                                 }
 
-                                // Ensure targets array is long enough
+                                // Ensure targets array is long enough. Unused
+                                // indexes stay null so the others keep their
+                                // position.
                                 while (
                                     resource.targets!.length <= targetIndex
                                 ) {
-                                    resource.targets!.push({});
+                                    resource.targets!.push(null);
                                 }
 
                                 // Set default hostname and port if not provided

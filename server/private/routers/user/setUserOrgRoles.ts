@@ -14,17 +14,30 @@
 import { Request, Response, NextFunction } from "express";
 import { z } from "zod";
 import { clients, db, primaryDb, Client } from "@server/db";
-import { userOrgRoles, userOrgs, roles } from "@server/db";
+import { userOrgs, roles } from "@server/db";
 import { eq, and, inArray } from "drizzle-orm";
 import response from "@server/lib/response";
 import HttpCode from "@server/types/HttpCode";
 import createHttpError from "http-errors";
 import logger from "@server/logger";
 import { fromError } from "zod-validation-error";
+import { callerIsOrgAdmin } from "@server/lib/callerIsOrgAdmin";
+import {
+    applyRoleRowChanges,
+    getUserOrgRoleIds,
+    getUserOrgRoleRows
+} from "@server/lib/userOrgRoles";
+import {
+    adminRoleEditErrorMessage,
+    getRoleManagement,
+    isAdminRoleEditError,
+    planAdminRoleEdit
+} from "@server/lib/userOrgRoleSources";
 import {
     rebuildClientAssociationsFromClient,
     isOrgRebuildRateLimited
 } from "@server/lib/rebuildClientAssociations";
+import { pushBlocklistForUser } from "@server/lib/dnsBlocklist";
 
 const setUserOrgRolesParamsSchema = z.strictObject({
     orgId: z.string(),
@@ -118,6 +131,21 @@ export async function setUserOrgRoles(
             );
         }
 
+        // Adding an administrator role the user does not already have needs
+        // an administrator
+        const currentRoleIds = await getUserOrgRoleIds(userId, orgId);
+        const addsAdminRole = orgRoles.some(
+            (r) => r.isAdmin === true && !currentRoleIds.includes(r.roleId)
+        );
+        if (addsAdminRole && !(await callerIsOrgAdmin(req, orgId))) {
+            return next(
+                createHttpError(
+                    HttpCode.FORBIDDEN,
+                    "Only an administrator can assign an administrator role"
+                )
+            );
+        }
+
         if (existingUser.isOwner) {
             const hasAdminRole = orgRoles.some((r) => r.isAdmin === true);
             if (!hasAdminRole) {
@@ -130,26 +158,23 @@ export async function setUserOrgRoles(
             }
         }
 
+        const plan = planAdminRoleEdit(
+            await getUserOrgRoleRows(userId, orgId),
+            uniqueRoleIds,
+            getRoleManagement(existingUser)
+        );
+        if (isAdminRoleEditError(plan)) {
+            return next(
+                createHttpError(
+                    HttpCode.BAD_REQUEST,
+                    adminRoleEditErrorMessage(plan)
+                )
+            );
+        }
+
         let orgClientsToRebuild: Client[] = [];
         await db.transaction(async (trx) => {
-            await trx
-                .delete(userOrgRoles)
-                .where(
-                    and(
-                        eq(userOrgRoles.userId, userId),
-                        eq(userOrgRoles.orgId, orgId)
-                    )
-                );
-
-            if (uniqueRoleIds.length > 0) {
-                await trx.insert(userOrgRoles).values(
-                    uniqueRoleIds.map((roleId) => ({
-                        userId,
-                        orgId,
-                        roleId
-                    }))
-                );
-            }
+            await applyRoleRowChanges(trx, userId, orgId, plan);
 
             const orgClients = await trx
                 .select()
@@ -168,6 +193,9 @@ export async function setUserOrgRoles(
                 );
             });
         }
+
+        // The user's devices pick up the new blocklist right away.
+        void pushBlocklistForUser(orgId, userId);
 
         return response(res, {
             data: { userId, orgId, roleIds: uniqueRoleIds },

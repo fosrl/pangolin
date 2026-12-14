@@ -27,9 +27,10 @@ const bodySchema = z.strictObject({
     mappingsLinked: z.boolean().optional()
 });
 
-export type CreateIdpOrgPolicyResponse = {};
+export type CreateIdpOrgPolicyResponse = z.infer<
+    typeof CreateIdpOrgPolicyResponseDataSchema
+>;
 const CreateIdpOrgPolicyResponseDataSchema = z.object({});
-
 
 registry.registerPath({
     method: "put",
@@ -51,7 +52,9 @@ registry.registerPath({
             description: "Successful response",
             content: {
                 "application/json": {
-                    schema: createApiResponseSchema(CreateIdpOrgPolicyResponseDataSchema)
+                    schema: createApiResponseSchema(
+                        CreateIdpOrgPolicyResponseDataSchema
+                    )
                 }
             }
         }

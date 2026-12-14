@@ -205,6 +205,15 @@ export function cidrToRange(cidr: string): IPRange {
 }
 
 /**
+ * Rewrites a CIDR to its network address, e.g. 192.168.1.7/24 -> 192.168.1.0/24.
+ */
+export function normalizeCidr(cidr: string): string {
+    const [ip, prefix] = cidr.split("/");
+    const { start } = cidrToRange(cidr);
+    return `${bigIntToIp(start, detectIpVersion(ip))}/${parseInt(prefix)}`;
+}
+
+/**
  * Finds the next available CIDR block given existing allocations
  * @param existingCidrs Array of existing CIDR blocks
  * @param blockSize Desired prefix length for the new block
@@ -516,16 +525,73 @@ export function generateRemoteSubnets(
             }
             return false;
         })
-        .map((sr) => {
-            if (sr.mode === "cidr") return sr.destination;
-            if (sr.mode === "host" || sr.mode === "ssh") {
-                return `${sr.destination}/32`;
+        .flatMap((sr) => {
+            if (sr.mode === "cidr") {
+                // the client routes the cidr alias to the same site as the
+                // destination; newt maps it back onto the destination
+                if (
+                    sr.cidrAlias &&
+                    cidrSchema.safeParse(sr.cidrAlias).success
+                ) {
+                    return [sr.destination, sr.cidrAlias];
+                }
+                return [sr.destination];
             }
-            return ""; // This should never be reached due to filtering, but satisfies TypeScript
+            if (sr.mode === "host" || sr.mode === "ssh") {
+                return [`${sr.destination}/32`];
+            }
+            return []; // This should never be reached due to filtering, but satisfies TypeScript
         })
-        .filter((subnet): subnet is string => subnet !== "" && subnet !== null); // Remove invalid values just to be safe
+        .filter((subnet): subnet is string => !!subnet); // Remove invalid values just to be safe
     // remove duplicates
     return Array.from(new Set(remoteSubnets));
+}
+
+/**
+ * Remote subnets to take off a client that loses access to a site resource.
+ * When another resource on the same site still uses the destination, the
+ * destination stays but the cidr alias, which belongs to this resource
+ * alone, is still removed.
+ */
+export function generateRemoteSubnetsToRemove(
+    siteResource: SiteResource,
+    destinationStillInUse: boolean
+): string[] {
+    const subnets = generateRemoteSubnets([siteResource]);
+    if (!destinationStillInUse) {
+        return subnets;
+    }
+    return subnets.filter(
+        (subnet) =>
+            !!siteResource.cidrAlias &&
+            subnet === siteResource.cidrAlias &&
+            subnet !== siteResource.destination
+    );
+}
+
+/**
+ * The remote subnet changes to send a client when a site resource is updated
+ * in place. Olm adds the new subnets before removing the old ones, so a
+ * subnet in both lists would end up removed; only the real differences are
+ * sent.
+ */
+export function diffRemoteSubnetsForUpdate(
+    existingSiteResource: SiteResource,
+    updatedSiteResource: SiteResource,
+    oldDestinationStillInUse: boolean
+): { oldRemoteSubnets: string[]; newRemoteSubnets: string[] } {
+    const oldSubnets = generateRemoteSubnetsToRemove(
+        existingSiteResource,
+        oldDestinationStillInUse
+    );
+    const currentOldSubnets = generateRemoteSubnets([existingSiteResource]);
+    const newSubnets = generateRemoteSubnets([updatedSiteResource]);
+    return {
+        oldRemoteSubnets: oldSubnets.filter((s) => !newSubnets.includes(s)),
+        newRemoteSubnets: newSubnets.filter(
+            (s) => !currentOldSubnets.includes(s)
+        )
+    };
 }
 
 export type Alias = { alias: string | null; aliasAddress: string | null };
@@ -816,6 +882,23 @@ export async function generateSubnetProxyTargetV2(
             disableIcmp,
             resourceId: siteResource.siteResourceId
         });
+
+        if (
+            siteResource.mode == "cidr" &&
+            siteResource.cidrAlias &&
+            cidrSchema.safeParse(siteResource.cidrAlias).success
+        ) {
+            // traffic to the alias range is mapped host-for-host onto the
+            // destination range by newt (both are the same size)
+            targets.push({
+                sourcePrefixes: [],
+                destPrefix: siteResource.cidrAlias,
+                rewriteTo: siteResource.destination!,
+                portRange,
+                disableIcmp,
+                resourceId: siteResource.siteResourceId
+            });
+        }
     } else if (siteResource.mode == "http") {
         let destination = siteResource.destination;
         // check if this is a valid ip
@@ -924,6 +1007,31 @@ export async function generateSubnetProxyTargetV2(
     // );
 
     return targets;
+}
+
+/**
+ * Whether a target maps a whole range onto another range (a cidr alias).
+ * Newt versions before cidr alias support resolve a range rewriteTo to the
+ * range's first address, so these targets must not be sent to them.
+ */
+export function isCidrAliasTarget(
+    target: SubnetProxyTarget | SubnetProxyTargetV2
+): boolean {
+    if (!target.rewriteTo) {
+        return false;
+    }
+    const [ip, prefix] = target.destPrefix.split("/");
+    if (prefix === undefined) {
+        return false;
+    }
+    const maxPrefix = detectIpVersion(ip) === 4 ? 32 : 128;
+    return parseInt(prefix, 10) < maxPrefix;
+}
+
+export function stripCidrAliasTargets<
+    T extends SubnetProxyTarget | SubnetProxyTargetV2
+>(targets: T[]): T[] {
+    return targets.filter((target) => !isCidrAliasTarget(target));
 }
 
 /**

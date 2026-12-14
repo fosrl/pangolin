@@ -1,6 +1,6 @@
-import { db, roundTripMessageTracker } from "@server/db";
+import { db, Newt, roundTripMessageTracker } from "@server/db";
 import { MessageHandler } from "@server/routers/ws";
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import logger from "@server/logger";
 
 interface RoundTripCompleteMessage {
@@ -10,9 +10,16 @@ interface RoundTripCompleteMessage {
 }
 
 export const handleRoundTripMessage: MessageHandler = async (context) => {
-    const { message, client: c } = context;
+    const { message, client: c, clientType } = context;
 
     logger.info("Handling round trip message");
+
+    // Only Newts receive round-trip messages
+    if (clientType !== "newt" || !c) {
+        logger.warn("Round trip message from a client that is not a newt");
+        return;
+    }
+    const newt = c as Newt;
 
     const data = message.data as RoundTripCompleteMessage;
 
@@ -32,7 +39,13 @@ export const handleRoundTripMessage: MessageHandler = async (context) => {
                 receivedAt: Math.floor(Date.now() / 1000),
                 error: error || null
             })
-            .where(eq(roundTripMessageTracker.messageId, messageId));
+            // A Newt can only complete messages that were sent to it
+            .where(
+                and(
+                    eq(roundTripMessageTracker.messageId, messageId),
+                    eq(roundTripMessageTracker.wsClientId, newt.newtId)
+                )
+            );
 
         logger.info(
             `Round trip message ${messageId} marked as complete: ${complete}`

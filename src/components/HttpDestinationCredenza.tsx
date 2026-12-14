@@ -26,6 +26,7 @@ import { useEnvContext } from "@app/hooks/useEnvContext";
 import { toast } from "@app/hooks/useToast";
 import { build } from "@server/build";
 import { useTranslations } from "next-intl";
+import { useTestEventStreamingDestination } from "@app/hooks/useTestEventStreamingDestination";
 
 // ── Types ──────────────────────────────────────────────────────────────────────
 
@@ -58,6 +59,8 @@ export interface Destination {
     sendConnectionLogs: boolean;
     sendRequestLogs: boolean;
     sendAISessionLogs: boolean;
+    sendDnsLogs: boolean;
+    sendSshLogs: boolean;
     lastError: string | null;
     lastErrorAt: number | null;
     createdAt: number;
@@ -176,12 +179,15 @@ export function HttpDestinationCredenza({
     const t = useTranslations();
 
     const [saving, setSaving] = useState(false);
+    const { testing, sendTestEvent } = useTestEventStreamingDestination(orgId);
     const [cfg, setCfg] = useState<HttpConfig>(defaultHttpConfig());
     const [sendAccessLogs, setSendAccessLogs] = useState(false);
     const [sendActionLogs, setSendActionLogs] = useState(false);
     const [sendConnectionLogs, setSendConnectionLogs] = useState(false);
     const [sendRequestLogs, setSendRequestLogs] = useState(false);
     const [sendAISessionLogs, setSendAISessionLogs] = useState(false);
+    const [sendDnsLogs, setSendDnsLogs] = useState(false);
+    const [sendSshLogs, setSendSshLogs] = useState(false);
 
     useEffect(() => {
         if (open) {
@@ -193,6 +199,8 @@ export function HttpDestinationCredenza({
             setSendConnectionLogs(editing?.sendConnectionLogs ?? false);
             setSendRequestLogs(editing?.sendRequestLogs ?? false);
             setSendAISessionLogs(editing?.sendAISessionLogs ?? false);
+            setSendDnsLogs(editing?.sendDnsLogs ?? false);
+            setSendSshLogs(editing?.sendSshLogs ?? false);
         }
     }, [open, editing]);
 
@@ -230,7 +238,9 @@ export function HttpDestinationCredenza({
                 sendActionLogs,
                 sendConnectionLogs,
                 sendRequestLogs,
-                sendAISessionLogs
+                sendAISessionLogs,
+                sendDnsLogs,
+                sendSshLogs
             };
             if (editing) {
                 await api.post(
@@ -585,6 +595,14 @@ export function HttpDestinationCredenza({
                                     <p className="text-xs text-muted-foreground">
                                         {t("httpDestBodyTemplateHint")}
                                     </p>
+                                    <p className="text-xs text-muted-foreground">
+                                        {t("httpDestBodyTemplateFieldsHint", {
+                                            event: "{{event}}",
+                                            timestamp: "{{timestamp}}",
+                                            data: "{{data}}",
+                                            example: '"{{orgId}}"'
+                                        })}
+                                    </p>
                                 </div>
                             )}
 
@@ -806,6 +824,50 @@ export function HttpDestinationCredenza({
                                         </p>
                                     </div>
                                 </div>
+
+                                <div className="flex items-start gap-3 rounded-md border p-3">
+                                    <Checkbox
+                                        id="log-dns"
+                                        checked={sendDnsLogs}
+                                        onCheckedChange={(v) =>
+                                            setSendDnsLogs(v === true)
+                                        }
+                                        className="mt-0.5"
+                                    />
+                                    <div>
+                                        <label
+                                            htmlFor="log-dns"
+                                            className="text-sm font-medium cursor-pointer"
+                                        >
+                                            {t("httpDestDnsLogsTitle")}
+                                        </label>
+                                        <p className="text-xs text-muted-foreground mt-0.5">
+                                            {t("httpDestDnsLogsDescription")}
+                                        </p>
+                                    </div>
+                                </div>
+
+                                <div className="flex items-start gap-3 rounded-md border p-3">
+                                    <Checkbox
+                                        id="log-ssh"
+                                        checked={sendSshLogs}
+                                        onCheckedChange={(v) =>
+                                            setSendSshLogs(v === true)
+                                        }
+                                        className="mt-0.5"
+                                    />
+                                    <div>
+                                        <label
+                                            htmlFor="log-ssh"
+                                            className="text-sm font-medium cursor-pointer"
+                                        >
+                                            {t("httpDestSshLogsTitle")}
+                                        </label>
+                                        <p className="text-xs text-muted-foreground mt-0.5">
+                                            {t("httpDestSshLogsDescription")}
+                                        </p>
+                                    </div>
+                                </div>
                             </div>
                         </div>
                     </HorizontalTabs>
@@ -821,6 +883,15 @@ export function HttpDestinationCredenza({
                             {t("cancel")}
                         </Button>
                     </CredenzaClose>
+                    <Button
+                        type="button"
+                        variant="outline"
+                        onClick={() => sendTestEvent("http", cfg)}
+                        loading={testing}
+                        disabled={!isValid || testing || saving}
+                    >
+                        {t("streamingSendTestEvent")}
+                    </Button>
                     <Button
                         type="button"
                         onClick={handleSave}

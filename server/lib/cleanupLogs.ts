@@ -6,6 +6,7 @@ import {
     cleanUpOldLogs as cleanUpOldConnectionLogs,
     cleanUpOldSshSessionLogs
 } from "#dynamic/routers/newt";
+import { cleanUpOldDnsQueryLogs } from "#dynamic/lib/dnsBlocklist/logs";
 import { cleanUpOldLogs as cleanUpOldAiSessionLogs } from "@server/routers/aiGateway/logAiSession";
 import { gt, or } from "drizzle-orm";
 import { cleanUpOldFingerprintSnapshots } from "@server/routers/olm/fingerprintingUtils";
@@ -32,7 +33,9 @@ export function initLogCleanupInterval() {
                     settingsLogRetentionDaysAISessions:
                         orgs.settingsLogRetentionDaysAISessions,
                     settingsLogRetentionDaysSsh:
-                        orgs.settingsLogRetentionDaysSsh
+                        orgs.settingsLogRetentionDaysSsh,
+                    settingsLogRetentionDaysDns:
+                        orgs.settingsLogRetentionDaysDns
                 })
                 .from(orgs)
                 .where(
@@ -42,7 +45,8 @@ export function initLogCleanupInterval() {
                         gt(orgs.settingsLogRetentionDaysRequest, 0),
                         gt(orgs.settingsLogRetentionDaysConnection, 0),
                         gt(orgs.settingsLogRetentionDaysAISessions, 0),
-                        gt(orgs.settingsLogRetentionDaysSsh, 0)
+                        gt(orgs.settingsLogRetentionDaysSsh, 0),
+                        gt(orgs.settingsLogRetentionDaysDns, 0)
                     )
                 );
 
@@ -55,7 +59,8 @@ export function initLogCleanupInterval() {
                     settingsLogRetentionDaysRequest,
                     settingsLogRetentionDaysConnection,
                     settingsLogRetentionDaysAISessions,
-                    settingsLogRetentionDaysSsh
+                    settingsLogRetentionDaysSsh,
+                    settingsLogRetentionDaysDns
                 } = org;
 
                 if (settingsLogRetentionDaysAction > 0) {
@@ -99,25 +104,17 @@ export function initLogCleanupInterval() {
                         settingsLogRetentionDaysSsh
                     );
                 }
+
+                if (settingsLogRetentionDaysDns > 0) {
+                    await cleanUpOldDnsQueryLogs(
+                        orgId,
+                        settingsLogRetentionDaysDns
+                    );
+                }
             }
 
             await cleanUpOldFingerprintSnapshots(365);
         },
         3 * 60 * 60 * 1000
     ); // every 3 hours
-}
-
-export function calculateCutoffTimestamp(retentionDays: number): number {
-    const now = Math.floor(Date.now() / 1000);
-    if (retentionDays === 9001) {
-        // Special case: data is erased at the end of the year following the year it was generated
-        // This means we delete logs from 2 years ago or older (logs from year Y are deleted after Dec 31 of year Y+1)
-        const currentYear = new Date().getFullYear();
-        // Cutoff is the start of the year before last (Jan 1, currentYear - 1 at 00:00:00)
-        // Any logs before this date are from 2+ years ago and should be deleted
-        const cutoffDate = new Date(Date.UTC(currentYear - 1, 0, 1, 0, 0, 0));
-        return Math.floor(cutoffDate.getTime() / 1000);
-    } else {
-        return now - retentionDays * 24 * 60 * 60;
-    }
 }

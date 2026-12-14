@@ -8,21 +8,25 @@ import {
 } from "@server/auth/sessions/app";
 import { getRequestClientInfo } from "@server/auth/sessions/clientInfo";
 import {
+    clients,
     db,
     idp,
     idpOidcConfig,
     orgs,
-    userOrgRoles,
     userOrgs,
     users
 } from "@server/db";
-import { LimitId } from "@server/lib/billing";
-import { usageService } from "@server/lib/billing/usageService";
+import {
+    USER_LIMIT_EXCEEDED_MESSAGE,
+    UserLimitExceededError
+} from "@server/lib/billing/userUsage";
 import { calculateUserClientsForOrgs } from "@server/lib/calculateUserClientsForOrgs";
 import { pushClientIdentitiesForUser } from "@server/lib/clientIdentities";
 import config from "@server/lib/config";
 import { decrypt } from "@server/lib/crypto";
 import { generateOidcRedirectUrl } from "@server/lib/idp/generateRedirectUrl";
+import { exchangeAuthorizationCodeGuarded } from "@server/lib/idp/tokenRequest";
+import { build } from "@server/build";
 import {
     evaluateAutoProvisioning,
     getAutoProvisionCandidates,
@@ -32,6 +36,7 @@ import {
     type DesiredMembership
 } from "@server/lib/idp/evaluateIdpLogin";
 import { previewIdpLogin } from "@server/lib/idp/previewIdpLogin";
+import { storeSessionIdToken } from "@server/lib/idp/rpLogout";
 import { createRoles } from "@server/lib/idp/resolveOrgMembership";
 import { changedClaimKeys, saveLoginClaims } from "@server/lib/idp/loginClaims";
 import {
@@ -41,6 +46,12 @@ import {
 } from "@server/lib/idp/testLinks";
 import response from "@server/lib/response";
 import { assignUserToOrg, removeUserFromOrg } from "@server/lib/userOrg";
+import {
+    applyRoleRowChanges,
+    changesRoles,
+    getUserOrgRoleRows
+} from "@server/lib/userOrgRoles";
+import { planSyncedRoles } from "@server/lib/userOrgRoleSources";
 import logger from "@server/logger";
 import HttpCode from "@server/types/HttpCode";
 import { UserType } from "@server/types/UserTypes";
@@ -51,6 +62,9 @@ import createHttpError from "http-errors";
 import jsonwebtoken from "jsonwebtoken";
 import { z } from "zod";
 import { fromError } from "zod-validation-error";
+import { isEmailBanned } from "@server/lib/bannedEmails";
+import { pushBlocklistForUser } from "@server/lib/dnsBlocklist";
+import { rebuildClientAssociationsFromClient } from "@server/lib/rebuildClientAssociations";
 
 const ensureTrailingSlash = (url: string): string => {
     return url;
@@ -231,11 +245,25 @@ export async function validateOidcCallback(
 
         let tokens: arctic.OAuth2Tokens;
         try {
-            tokens = await client.validateAuthorizationCode(
-                ensureTrailingSlash(existingIdp.idpOidcConfig.tokenUrl),
-                code,
-                codeVerifier
+            const tokenUrl = ensureTrailingSlash(
+                existingIdp.idpOidcConfig.tokenUrl
             );
+            // on SaaS the token URL is tenant input, see tokenRequest
+            tokens =
+                build === "saas"
+                    ? await exchangeAuthorizationCodeGuarded({
+                          tokenUrl,
+                          clientId: decryptedClientId,
+                          clientSecret: decryptedClientSecret,
+                          redirectUri: redirectUrl,
+                          code,
+                          codeVerifier
+                      })
+                    : await client.validateAuthorizationCode(
+                          tokenUrl,
+                          code,
+                          codeVerifier
+                      );
         } catch (err: unknown) {
             if (err instanceof arctic.OAuth2RequestError) {
                 logger.warn("OIDC provider rejected the authorization code", {
@@ -449,13 +477,16 @@ export async function validateOidcCallback(
                                 .select()
                                 .from(orgs)
                                 .where(inArray(orgs.orgId, orgIdsToRemove));
-                            for (const org of orgsToRemove) {
-                                await removeUserFromOrg(
-                                    org,
-                                    existingUser.userId,
-                                    db
-                                );
-                            }
+                            // one transaction, all or nothing
+                            await db.transaction(async (trx) => {
+                                for (const org of orgsToRemove) {
+                                    await removeUserFromOrg(
+                                        org,
+                                        existingUser.userId,
+                                        trx
+                                    );
+                                }
+                            });
                         }
 
                         calculateUserClientsForOrgs(existingUser.userId).catch(
@@ -477,10 +508,23 @@ export async function validateOidcCallback(
                 }
             }
 
-            const orgUserCounts: { orgId: string; userCount: number }[] = [];
+            // Banned addresses (and banned domains) cannot be provisioned
+            // through an IdP either
+            if (!existingUser && email && (await isEmailBanned(email))) {
+                return next(
+                    createHttpError(
+                        HttpCode.FORBIDDEN,
+                        "Signup blocked. Do not attempt to continue to use this service."
+                    )
+                );
+            }
 
             let userId = existingUser?.userId;
-            // sync the user with the orgs and roles
+            // orgs where the user's roles were rewritten
+            const roleUpdatedOrgIds: string[] = [];
+            // sync the user with the orgs and roles. Adding the user to an org
+            // throws UserLimitExceededError when that takes the billing domain
+            // over its user limit, which rolls the whole login back.
             await db.transaction(async (trx) => {
                 // create the mapped roles missing from their org ("create missing roles")
                 for (const info of userOrgInfo) {
@@ -562,24 +606,23 @@ export async function validateOidcCallback(
                     }
                 }
 
-                // Sync roles 1:1 with IdP policy for existing auto-provisioned orgs
+                // Sync the IdP's roles for existing auto-provisioned orgs,
+                // keeping roles an admin added where that's allowed
                 for (const update of changes.updateRoles) {
-                    await trx
-                        .delete(userOrgRoles)
-                        .where(
-                            and(
-                                eq(userOrgRoles.userId, userId!),
-                                eq(userOrgRoles.orgId, update.orgId)
-                            )
-                        );
-
-                    for (const roleId of update.roleIds) {
-                        await trx.insert(userOrgRoles).values({
-                            userId: userId!,
-                            orgId: update.orgId,
-                            roleId
-                        });
+                    const roleChanges = planSyncedRoles(
+                        await getUserOrgRoleRows(userId!, update.orgId, trx),
+                        update.roleIds,
+                        update.keepManualRoles
+                    );
+                    if (changesRoles(roleChanges)) {
+                        roleUpdatedOrgIds.push(update.orgId);
                     }
+                    await applyRoleRowChanges(
+                        trx,
+                        userId!,
+                        update.orgId,
+                        roleChanges
+                    );
                 }
 
                 // Add new orgs that don't exist yet (these will be auto-provisioned)
@@ -605,20 +648,6 @@ export async function validateOidcCallback(
                         );
                     }
                 }
-
-                // Loop through all the orgs and get the total number of users from the userOrgs table
-                // Use all current user orgs (both auto-provisioned and manually added) for counting
-                for (const org of currentUserOrgs) {
-                    const userCount = await trx
-                        .select()
-                        .from(userOrgs)
-                        .where(eq(userOrgs.orgId, org.orgId));
-
-                    orgUserCounts.push({
-                        orgId: org.orgId,
-                        userCount: userCount.length
-                    });
-                }
             });
 
             if (!existingUser) {
@@ -628,6 +657,12 @@ export async function validateOidcCallback(
                     claims,
                     enrichedClaimKeys
                 });
+            }
+
+            // The sync may have changed the user's roles in any of these orgs,
+            // so their connected devices need the matching blocklists.
+            for (const orgInfo of userOrgInfo) {
+                void pushBlocklistForUser(orgInfo.orgId, userId!);
             }
 
             calculateUserClientsForOrgs(userId!).catch((err) => {
@@ -648,12 +683,26 @@ export async function validateOidcCallback(
                 });
             }
 
-            for (const orgCount of orgUserCounts) {
-                await usageService.updateCount(
-                    orgCount.orgId,
-                    LimitId.USERS,
-                    orgCount.userCount
-                );
+            // the user's clients in orgs whose roles were
+            // rewritten get the new role's resources (and role names)
+            if (roleUpdatedOrgIds.length > 0) {
+                const roleUpdatedClients = await db
+                    .select()
+                    .from(clients)
+                    .where(
+                        and(
+                            eq(clients.userId, userId!),
+                            inArray(clients.orgId, roleUpdatedOrgIds)
+                        )
+                    );
+                for (const client of roleUpdatedClients) {
+                    rebuildClientAssociationsFromClient(client).catch((err) => {
+                        logger.error(
+                            `Error rebuilding client associations for client ${client.clientId} after syncing OIDC user roles`,
+                            { error: err }
+                        );
+                    });
+                }
             }
 
             const token = generateSessionToken();
@@ -666,6 +715,11 @@ export async function validateOidcCallback(
                 sess.sessionId,
                 existingIdp.idp.idpId,
                 tokens
+            );
+            await storeSessionIdToken(
+                sess.sessionId,
+                existingIdp.idp.idpId,
+                idToken
             );
             const isSecure = req.protocol === "https";
             const cookie = serializeSessionCookie(
@@ -733,6 +787,11 @@ export async function validateOidcCallback(
                 existingIdp.idp.idpId,
                 tokens
             );
+            await storeSessionIdToken(
+                sess.sessionId,
+                existingIdp.idp.idpId,
+                idToken
+            );
             const isSecure = req.protocol === "https";
             const cookie = serializeSessionCookie(
                 token,
@@ -753,6 +812,13 @@ export async function validateOidcCallback(
             });
         }
     } catch (error) {
+        // the login would take the billing domain over its user limit
+        if (error instanceof UserLimitExceededError) {
+            logger.warn(error.message);
+            return next(
+                createHttpError(HttpCode.FORBIDDEN, USER_LIMIT_EXCEEDED_MESSAGE)
+            );
+        }
         logger.error(error);
         return next(
             createHttpError(HttpCode.INTERNAL_SERVER_ERROR, "An error occurred")

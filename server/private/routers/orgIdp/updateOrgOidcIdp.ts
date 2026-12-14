@@ -32,8 +32,14 @@ import { tierMatrix } from "@server/lib/billing/tierMatrix";
 import { scopesForSessionRevalidation } from "@server/lib/idp/ensureOfflineAccessScope";
 import { clearIdpSessionGrants } from "#private/auth/sessions/idpRevalidation";
 import { build } from "@server/build";
+import { rpLogoutSettingsError } from "@server/lib/idp/endSessionUrl";
+import { deleteSessionIdTokensForIdp } from "@server/lib/idp/rpLogout";
 import { resolveIDPAPIConfig } from "@server/private/lib/idpAPI/config";
-import { supportsApiIntegration } from "@app/lib/idpApiConfig";
+import {
+    supportsApiIntegration,
+    LEGACY_IDENTIFIER_SYNC_ERROR,
+    syncBlockedByLegacyIdentifier
+} from "@app/lib/idpApiConfig";
 
 const paramsSchema = z
     .object({
@@ -52,6 +58,9 @@ const bodySchema = z.strictObject({
     emailPath: z.string().optional(),
     namePath: z.string().optional(),
     scopes: z.string().optional(),
+    // RP-initiated logout; "" clears the end session URL
+    rpLogoutEnabled: z.boolean().optional(),
+    endSessionUrl: z.union([z.url(), z.literal("")]).nullish(),
     autoProvision: z.boolean().optional(),
     apiIntegrationEnabled: z.boolean().optional(),
     allowManualProvisioning: z.boolean().optional(),
@@ -72,9 +81,9 @@ const bodySchema = z.strictObject({
     tags: z.string().optional()
 });
 
-export type UpdateOrgIdpResponse = {
-    idpId: number;
-};
+export type UpdateOrgIdpResponse = z.infer<
+    typeof UpdateOrgIdpResponseDataSchema
+>;
 const UpdateOrgIdpResponseDataSchema = z.object({
     idpId: z.number()
 });
@@ -157,8 +166,14 @@ export async function updateOrgOidcIdp(
             directorySyncDeletions,
             apiConfig,
             storeLoginClaims,
-            tags
+            tags,
+            rpLogoutEnabled
         } = parsedBody.data;
+        // "" clears it
+        const endSessionUrl =
+            parsedBody.data.endSessionUrl === ""
+                ? null
+                : parsedBody.data.endSessionUrl;
 
         let { autoProvision, scopes, sessionRevalidation } = parsedBody.data;
 
@@ -239,9 +254,29 @@ export async function updateOrgOidcIdp(
         const encryptedClientId = clientId ? encrypt(clientId, key) : undefined;
 
         const [existingOidcConfig] = await db
-            .select({ variant: idpOidcConfig.variant })
+            .select({
+                variant: idpOidcConfig.variant,
+                identifierPath: idpOidcConfig.identifierPath,
+                authUrl: idpOidcConfig.authUrl,
+                rpLogoutEnabled: idpOidcConfig.rpLogoutEnabled,
+                endSessionUrl: idpOidcConfig.endSessionUrl
+            })
             .from(idpOidcConfig)
             .where(eq(idpOidcConfig.idpId, idpId));
+
+        const rpLogoutError = rpLogoutSettingsError({
+            variant: existingOidcConfig?.variant ?? "oidc",
+            authUrl: authUrl ?? existingOidcConfig?.authUrl ?? "",
+            endSessionUrl:
+                endSessionUrl === undefined
+                    ? (existingOidcConfig?.endSessionUrl ?? null)
+                    : endSessionUrl,
+            rpLogoutEnabled:
+                rpLogoutEnabled ?? existingOidcConfig?.rpLogoutEnabled ?? false
+        });
+        if (rpLogoutError) {
+            return next(createHttpError(HttpCode.BAD_REQUEST, rpLogoutError));
+        }
 
         // the API integration (and sync, which needs it) is only supported for google/azure idps
         const apiIntegrationSupported = supportsApiIntegration(
@@ -254,6 +289,26 @@ export async function updateOrgOidcIdp(
         const effectiveDirectorySyncEnabled =
             apiIntegrationSupported &&
             (directorySyncEnabled ?? existingIdp.directorySyncEnabled);
+
+        if (
+            syncBlockedByLegacyIdentifier({
+                variant: existingOidcConfig?.variant,
+                syncEnabled: effectiveDirectorySyncEnabled,
+                identifierPath:
+                    identifierPath || existingOidcConfig?.identifierPath,
+                before: {
+                    syncEnabled: existingIdp.directorySyncEnabled,
+                    identifierPath: existingOidcConfig?.identifierPath
+                }
+            })
+        ) {
+            return next(
+                createHttpError(
+                    HttpCode.BAD_REQUEST,
+                    LEGACY_IDENTIFIER_SYNC_ERROR
+                )
+            );
+        }
 
         if (effectiveDirectorySyncEnabled && !effectiveApiIntegrationEnabled) {
             return next(
@@ -324,7 +379,9 @@ export async function updateOrgOidcIdp(
                 scopes,
                 identifierPath,
                 emailPath,
-                namePath
+                namePath,
+                rpLogoutEnabled,
+                endSessionUrl
             };
 
             keysToUpdate = Object.keys(configData).filter(
@@ -392,6 +449,11 @@ export async function updateOrgOidcIdp(
 
         if (sessionRevalidation === false) {
             await clearIdpSessionGrants(idpId);
+        }
+
+        // turning it off forgets the ID tokens stored for it
+        if (rpLogoutEnabled === false) {
+            await deleteSessionIdTokensForIdp(idpId);
         }
 
         // turning it off forgets the claims stored so far

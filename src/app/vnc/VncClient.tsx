@@ -192,6 +192,7 @@ export default function VncClient({
 
         rfb.scaleViewport = true;
         rfb.resizeSession = true;
+        rfb.showDotCursor = true;
 
         rfb.addEventListener("connect", () => {
             void saveEncryptedLocalStorage(

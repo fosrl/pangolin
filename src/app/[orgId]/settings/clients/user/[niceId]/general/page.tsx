@@ -426,6 +426,15 @@ export default function GeneralPage() {
                 />
             )}
 
+            {client.olmBlocked && (
+                <ActionBanner
+                    variant="destructive"
+                    title={t("blockedByUser")}
+                    titleIcon={<Shield className="w-5 h-5" />}
+                    description={t("deviceBlockedByUserDescription")}
+                />
+            )}
+
             {/* Device Information Section */}
             {client.fingerprint && (
                 <SettingsSection>
@@ -446,7 +455,7 @@ export default function GeneralPage() {
                                     getPlatformFieldConfig(platform);
 
                                 return (
-                                    <InfoSections cols={3}>
+                                    <InfoSections cols={3} size="sm">
                                         {platform && (
                                             <InfoSection>
                                                 <InfoSectionTitle>
@@ -634,7 +643,7 @@ export default function GeneralPage() {
                         {client.posture &&
                         Object.keys(client.posture).length > 0 ? (
                             <>
-                                <InfoSections cols={3}>
+                                <InfoSections cols={3} size="sm">
                                     {client.posture.biometricsEnabled !==
                                         null &&
                                         client.posture.biometricsEnabled !==

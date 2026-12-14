@@ -2,6 +2,7 @@ import { randomUUID } from "crypto";
 import { InferSelectModel, sql } from "drizzle-orm";
 import {
     bigint,
+    bigserial,
     boolean,
     index,
     integer,
@@ -70,6 +71,9 @@ export const orgs = pgTable("orgs", {
         .notNull()
         .default(0),
     settingsLogRetentionDaysSsh: integer("settingsLogRetentionDaysSsh") // where 0 = dont keep logs and -1 = keep forever and 9001 = end of the following year
+        .notNull()
+        .default(0),
+    settingsLogRetentionDaysDns: integer("settingsLogRetentionDaysDns") // where 0 = dont keep logs and -1 = keep forever and 9001 = end of the following year
         .notNull()
         .default(0),
     sshCaPrivateKey: text("sshCaPrivateKey"), // Encrypted SSH CA private key (PEM format)
@@ -211,6 +215,7 @@ export const resources = pgTable(
             .notNull()
             .default(true),
         postAuthPath: text("postAuthPath"),
+        requestLogging: boolean("requestLogging").notNull().default(true), // write HTTP request logs (and analytics) for this resource
         health: varchar("health").default("unknown"), // "healthy", "unhealthy", "unknown"
         wildcard: boolean("wildcard").notNull().default(false),
         matchBaseDomain: boolean("matchBaseDomain").notNull().default(false), // wildcard resources only: also serve the host the wildcard sits under
@@ -447,10 +452,18 @@ export const targets = pgTable(
             .$type<"http" | "tcp" | "udp" | "ssh" | "rdp" | "vnc">()
             .notNull()
             .default("http"),
-        authToken: varchar("authToken")
+        authToken: varchar("authToken"),
+        // Blueprint identity of the target, unique per resource and site.
+        // Named targets are matched by name instead of by position on apply.
+        name: varchar("name")
     },
     (t) => [
         index("idx_targets_resourceid_siteid").on(t.resourceId, t.siteId),
+        uniqueIndex("idx_targets_resourceid_siteid_name").on(
+            t.resourceId,
+            t.siteId,
+            t.name
+        ),
         index("idx_targets_providerid_siteid").on(t.providerId, t.siteId),
         index("idx_targets_site_enabled_priority_target_resource")
             .on(t.siteId, t.priority.desc(), t.targetId, t.resourceId)
@@ -548,6 +561,7 @@ export const siteResources = pgTable(
         enabled: boolean("enabled").notNull().default(true),
         alias: varchar("alias"),
         aliasAddress: varchar("aliasAddress"),
+        cidrAlias: varchar("cidrAlias"), // cidr mode only: a same-size range clients use instead of destination
         tcpPortRangeString: varchar("tcpPortRangeString")
             .notNull()
             .default("*"),
@@ -555,6 +569,10 @@ export const siteResources = pgTable(
             .notNull()
             .default("*"),
         disableIcmp: boolean("disableIcmp").notNull().default(false),
+        // just-in-time: clients get the resource's sites on first use (DNS
+        // lookup or API request) instead of at connect, unless another
+        // non-JIT resource already needs the site
+        jit: boolean("jit").notNull().default(false),
         authDaemonPort: integer("authDaemonPort").default(22123),
         pamMode: varchar("pamMode", { length: 32 })
             .$type<"passthrough" | "push">()
@@ -727,10 +745,7 @@ export const users = pgTable(
         lastPasswordChange: bigint("lastPasswordChange", { mode: "number" }),
         locale: varchar("locale")
     },
-    (t) => [
-        // IdP users are matched on their username (from `identifierPath`)
-        uniqueIndex("idx_user_idpId_username").on(t.idpId, t.username)
-    ]
+    (t) => [uniqueIndex("idx_user_idpId_username").on(t.idpId, t.username)]
 );
 
 export const newts = pgTable(
@@ -776,6 +791,17 @@ export const sessions = pgTable(
     (t) => [index("idx_sessions_userid").on(t.userId)]
 );
 
+export const sessionIdpTokens = pgTable("sessionIdpTokens", {
+    sessionId: varchar("sessionId")
+        .primaryKey()
+        .references(() => sessions.sessionId, { onDelete: "cascade" }),
+    idpId: integer("idpId")
+        .notNull()
+        .references(() => idp.idpId, { onDelete: "cascade" }),
+    // encrypted
+    idToken: text("idToken").notNull()
+});
+
 export const idpGrants = pgTable("idpGrants", {
     grantId: varchar("grantId").primaryKey(),
     idpId: integer("idpId")
@@ -819,12 +845,14 @@ export const userOrgs = pgTable(
             .notNull(),
         isOwner: boolean("isOwner").notNull().default(false),
         autoManaged: boolean("autoManaged").default(false),
+        // with autoManaged: admins may add roles on top of the synced ones
+        allowManualRoles: boolean("allowManualRoles").notNull().default(false),
         pamUsername: varchar("pamUsername") // cleaned username for ssh and such
     },
     (t) => [
         index("idx_userOrgs_userid").on(t.userId),
         index("idx_userOrgs_orgid").on(t.orgId),
-        unique().on(t.userId, t.orgId)
+        uniqueIndex("idx_userOrgs_userId_orgId").on(t.userId, t.orgId)
     ]
 );
 
@@ -875,6 +903,21 @@ export const roles = pgTable(
     (t) => [index("idx_roles_orgid").on(t.orgId)]
 );
 
+// Which DNS blocking categories a role turns on for its members. Ads and malware
+// blocking is a community feature; the other categories and custom lists (see
+// privateSchema.ts) need a license.
+export const roleDnsBlocking = pgTable("roleDnsBlocking", {
+    roleId: integer("roleId")
+        .primaryKey()
+        .references(() => roles.roleId, { onDelete: "cascade" }),
+    orgId: varchar("orgId", { length: 255 })
+        .notNull()
+        .references(() => orgs.orgId, { onDelete: "cascade" }),
+    // Off means this role blocks nothing, even if selections are saved below
+    enabled: boolean("enabled").notNull().default(false),
+    categories: text("categories").notNull().default("[]") // JSON array of category ids
+});
+
 export const userOrgRoles = pgTable(
     "userOrgRoles",
     {
@@ -886,7 +929,9 @@ export const userOrgRoles = pgTable(
             .references(() => orgs.orgId, { onDelete: "cascade" }),
         roleId: integer("roleId")
             .notNull()
-            .references(() => roles.roleId, { onDelete: "cascade" })
+            .references(() => roles.roleId, { onDelete: "cascade" }),
+        // added by an admin (kept by sync when allowManualRoles) vs. by the IdP
+        manuallyAssigned: boolean("manuallyAssigned").notNull().default(false)
     },
     (t) => [unique().on(t.userId, t.orgId, t.roleId)]
 );
@@ -1384,7 +1429,12 @@ export const idpOidcConfig = pgTable("idpOidcConfig", {
     identifierPath: varchar("identifierPath").notNull(), // gives `users.username`, should be an immutable ID (oid/sub)
     emailPath: varchar("emailPath"),
     namePath: varchar("namePath"),
-    scopes: varchar("scopes").notNull()
+    scopes: varchar("scopes").notNull(),
+    // RP-initiated logout: send the browser to the IdP's end-session endpoint
+    // after a Pangolin logout, so the IdP session ends too
+    rpLogoutEnabled: boolean("rpLogoutEnabled").notNull().default(false),
+    // The IdP's `end_session_endpoint`. Null on Azure derives it from authUrl
+    endSessionUrl: varchar("endSessionUrl")
 });
 
 // Claims of a user's last OIDC login, when the IdP has `storeLoginClaims` on
@@ -1536,7 +1586,22 @@ export const idpOrg = pgTable("idpOrg", {
         .notNull()
         .default(true),
     // Last directory sync applied to this org (ms since epoch), dry runs excluded
-    lastSyncedAt: bigint("lastSyncedAt", { mode: "number" })
+    lastSyncedAt: bigint("lastSyncedAt", { mode: "number" }),
+    // Outcome of the last directory sync run for this org, scheduled or
+    // "Sync now", dry runs excluded (see `recordSyncResult`)
+    lastSyncAttemptedAt: bigint("lastSyncAttemptedAt", { mode: "number" }),
+    // "success" | "failed" | "notEntitled" | "noRoleMapping" | "legacyIdentifier"
+    lastSyncStatus: varchar("lastSyncStatus"),
+    // why it failed, for "failed"
+    lastSyncError: text("lastSyncError"),
+    // users not added because the user limit was reached, for "success"
+    lastSyncUsersSkipped: integer("lastSyncUsersSkipped"),
+    // directory users the provider couldn't read, for "success" (removals were
+    // paused that run)
+    lastSyncUsersUnreadable: integer("lastSyncUsersUnreadable"),
+    // directory users with no value at `identifierPath`, for "success"
+    // (removals were paused that run)
+    lastSyncUsersUnidentified: integer("lastSyncUsersUnidentified")
 });
 
 export const clients = pgTable(
@@ -1643,7 +1708,11 @@ export const olms = pgTable(
             // optionally tied to a user and in this case delete when the user deletes
             onDelete: "cascade"
         }),
-        archived: boolean("archived").notNull().default(false)
+        archived: boolean("archived").notNull().default(false),
+        blocked: boolean("blocked").notNull().default(false),
+        // set from the olm's register message: the client asked for every
+        // site at connect time instead of JIT mode
+        jitModeDisabled: boolean("jitModeDisabled").notNull().default(false)
     },
     (t) => [
         index("idx_olms_clientid").on(t.clientId),
@@ -1839,7 +1908,8 @@ export const blueprints = pgTable("blueprints", {
 export const requestAuditLog = pgTable(
     "requestAuditLog",
     {
-        id: serial("id").primaryKey(),
+        // bigint: the SaaS table exhausted the int4 id space (2^31) in Nov 2026
+        id: bigserial("id", { mode: "number" }).primaryKey(),
         timestamp: integer("timestamp").notNull(), // this is EPOCH time in seconds
         orgId: text("orgId").references(() => orgs.orgId, {
             onDelete: "cascade"
@@ -2343,3 +2413,4 @@ export type ResourceMtlsCertificate = InferSelectModel<
 export type ResourcePolicyMtlsCertificate = InferSelectModel<
     typeof resourcePolicyMtlsCertificates
 >;
+export type RoleDnsBlocking = InferSelectModel<typeof roleDnsBlocking>;

@@ -123,7 +123,17 @@ type DataTableProps<TData, TValue> = {
     expandable?: boolean;
     renderExpandedRow?: (row: TData) => React.ReactNode;
     isExportDisabled?: boolean;
+    /**
+     * Whether a row was allowed (green) or denied (red); undefined leaves it
+     * uncolored. Defaults to the row's boolean `action` field.
+     */
+    rowAllowed?: (row: TData) => boolean | undefined;
 };
+
+function defaultRowAllowed(row: unknown): boolean | undefined {
+    const action = (row as { action?: unknown } | null)?.action;
+    return typeof action === "boolean" ? action : undefined;
+}
 
 export function LogDataTable<TData, TValue>({
     columns,
@@ -149,7 +159,8 @@ export function LogDataTable<TData, TValue>({
     expandable = false,
     disabled = false,
     renderExpandedRow,
-    isExportDisabled
+    isExportDisabled,
+    rowAllowed = defaultRowAllowed
 }: DataTableProps<TData, TValue>) {
     const t = useTranslations();
 
@@ -495,20 +506,19 @@ export function LogDataTable<TData, TValue>({
                                                 {row
                                                     .getVisibleCells()
                                                     .map((cell) => {
-                                                        const originalRow =
-                                                            row.original as any;
-                                                        const actionValue =
-                                                            originalRow?.action;
+                                                        const allowed =
+                                                            rowAllowed(
+                                                                row.original
+                                                            );
                                                         let className = "";
 
                                                         if (
-                                                            typeof actionValue ===
-                                                            "boolean"
+                                                            allowed !==
+                                                            undefined
                                                         ) {
-                                                            className =
-                                                                actionValue
-                                                                    ? "bg-green-100 dark:bg-green-900/50"
-                                                                    : "bg-red-100 dark:bg-red-900/50";
+                                                            className = allowed
+                                                                ? "bg-green-100 dark:bg-green-900/50"
+                                                                : "bg-red-100 dark:bg-red-900/50";
                                                         }
 
                                                         return (

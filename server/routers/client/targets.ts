@@ -3,11 +3,13 @@ import { db, newts, olms } from "@server/db";
 import {
     Alias,
     convertSubnetProxyTargetsV2ToV1,
+    stripCidrAliasTargets,
     SubnetProxyTarget,
     SubnetProxyTargetV2
 } from "@server/lib/ip";
 import {
     canCompress,
+    supportsCidrAlias,
     supportsTargetsV2
 } from "@server/lib/clientVersionChecks";
 import logger from "@server/logger";
@@ -24,6 +26,12 @@ export async function convertTargetsIfNecessary(
         .where(eq(newts.newtId, newtId));
     if (!newt) {
         throw new Error(`No newt found for id: ${newtId}`);
+    }
+
+    if (newt.version && !supportsCidrAlias(newt.version)) {
+        targets = stripCidrAliasTargets<
+            SubnetProxyTarget | SubnetProxyTargetV2
+        >(targets) as SubnetProxyTarget[] | SubnetProxyTargetV2[];
     }
 
     // check the semver
@@ -161,6 +169,18 @@ export async function updateTargets(
     if (!newt) {
         logger.error(`addTargetsL No newt found for id: ${newtId}`);
         return;
+    }
+
+    if (newt.version && !supportsCidrAlias(newt.version)) {
+        targets = {
+            oldTargets: stripCidrAliasTargets<
+                SubnetProxyTarget | SubnetProxyTargetV2
+            >(targets.oldTargets) as
+                SubnetProxyTarget[] | SubnetProxyTargetV2[],
+            newTargets: stripCidrAliasTargets<
+                SubnetProxyTarget | SubnetProxyTargetV2
+            >(targets.newTargets) as SubnetProxyTarget[] | SubnetProxyTargetV2[]
+        };
     }
 
     // check the semver

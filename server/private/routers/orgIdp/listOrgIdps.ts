@@ -22,7 +22,10 @@ import { and, eq, inArray, ne, sql } from "drizzle-orm";
 import logger from "@server/logger";
 import { fromError } from "zod-validation-error";
 import { OpenAPITags, registry } from "@server/openApi";
+import { LimitOffsetPaginationSchema } from "@server/lib/openapi/pagination";
+import { createApiSuccessResponses } from "@server/lib/openapi/createApiResponseSchema";
 import { ListOrgIdpsResponse } from "@server/routers/orgIdp/types";
+import { ListOrgIdpsResponseDataSchema } from "@server/routers/orgIdp/types";
 
 const querySchema = z.strictObject({
     limit: z
@@ -52,7 +55,9 @@ async function query(orgId: string, limit: number, offset: number) {
             type: idp.type,
             variant: idpOidcConfig.variant,
             tags: idp.tags,
-            allowManualProvisioning: idp.allowManualProvisioning
+            allowManualProvisioning: idp.allowManualProvisioning,
+            apiIntegrationEnabled: idp.apiIntegrationEnabled,
+            identifierPath: idpOidcConfig.identifierPath
         })
         .from(idpOrg)
         .where(eq(idpOrg.orgId, orgId))
@@ -110,22 +115,7 @@ registry.registerPath({
         query: querySchema,
         params: paramsSchema
     },
-    responses: {
-        200: {
-            description: "Successful response",
-            content: {
-                "application/json": {
-                    schema: z.object({
-                        data: z.record(z.string(), z.any()).nullable(),
-                        success: z.boolean(),
-                        error: z.boolean(),
-                        message: z.string(),
-                        status: z.number()
-                    })
-                }
-            }
-        }
-    }
+    responses: createApiSuccessResponses(ListOrgIdpsResponseDataSchema)
 });
 
 export async function listOrgIdps(
@@ -160,7 +150,10 @@ export async function listOrgIdps(
 
         const [{ count }] = await db
             .select({ count: sql<number>`count(*)` })
-            .from(idp);
+            .from(idpOrg)
+            .innerJoin(idp, eq(idp.idpId, idpOrg.idpId))
+            .innerJoin(idpOidcConfig, eq(idpOidcConfig.idpId, idpOrg.idpId))
+            .where(eq(idpOrg.orgId, orgId));
 
         return response<ListOrgIdpsResponse>(res, {
             data: {

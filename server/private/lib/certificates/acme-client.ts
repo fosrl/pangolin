@@ -84,12 +84,13 @@ export class AcmeClientManager {
 
         if (fs.existsSync(keyPath)) {
             logger.info("Loading existing account key");
+            // An existing key keeps the mode its admin gave it.
             return fs.readFileSync(keyPath, "utf8");
         } else {
             logger.info("Generating new account key");
             const privateKey = await acme.crypto.createPrivateKey();
             const privateKeyString = privateKey.toString();
-            fs.writeFileSync(keyPath, privateKeyString);
+            fs.writeFileSync(keyPath, privateKeyString, { mode: 0o600 });
             return privateKeyString;
         }
     }

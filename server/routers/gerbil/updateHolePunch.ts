@@ -11,7 +11,7 @@ import {
     ExitNode,
     orgs
 } from "@server/db";
-import { db } from "@server/db";
+import { db, primaryDb } from "@server/db";
 import { eq, and, inArray } from "drizzle-orm";
 import HttpCode from "@server/types/HttpCode";
 import createHttpError from "http-errors";
@@ -21,8 +21,12 @@ import { validateNewtSessionToken } from "@server/auth/sessions/newt";
 import { validateOlmSessionToken } from "@server/auth/sessions/olm";
 import { checkExitNodeOrg } from "#dynamic/lib/exitNodes";
 import { updatePeer as updateOlmPeer } from "../olm/peers";
-import { updatePeer as updateNewtPeer } from "../newt/peers";
+import { updatePeersBatch as updateNewtPeersBatch } from "../newt/peers";
 import { formatEndpoint } from "@server/lib/ip";
+import {
+    recordClientHolePunch,
+    recordSiteHolePunch
+} from "@server/lib/holePunchAccumulator";
 
 // Define Zod schema for request validation
 const updateHolePunchSchema = z.object({
@@ -41,6 +45,9 @@ const updateHolePunchSchema = z.object({
 interface PeerDestination {
     destinationIP: string;
     destinationPort: number;
+    // The site's WireGuard public key. Gerbil uses it to send each handshake
+    // initiation only to the site it is for; older gerbils ignore it.
+    publicKey?: string;
 }
 
 export async function updateHolePunch(
@@ -113,12 +120,9 @@ export async function updateHolePunch(
             destinations: destinations
         });
     } catch (error) {
-        if (
-            !(
-                error instanceof Error &&
-                error.message === "Exit node not allowed"
-            )
-        ) {
+        if (!(
+            error instanceof Error && error.message === "Exit node not allowed"
+        )) {
             logger.error(error);
         }
         return next(
@@ -167,13 +171,26 @@ export async function updateAndGenerateEndpointDestinations(
             throw new Error("Olm not found");
         }
 
-        const [updatedClient] = await db
-            .update(clients)
-            .set({
-                lastHolePunch: timestamp
+        // Read from the primary: the register handler may have just changed
+        // the public key, and a stale key here would skip the endpoint push.
+        const [updatedClient] = await primaryDb
+            .select({
+                clientId: clients.clientId,
+                orgId: clients.orgId,
+                pubKey: clients.pubKey
             })
+            .from(clients)
             .where(eq(clients.clientId, olm.clientId))
-            .returning();
+            .limit(1);
+
+        if (!updatedClient) {
+            logger.warn(`Client not found for olm: ${olmId}`);
+            throw new Error("Client not found");
+        }
+
+        // The timestamp goes to the cache now and to the database in the next
+        // batch; handleOlmRegisterMessage reads it from the cache.
+        await recordClientHolePunch(updatedClient.clientId, timestamp);
 
         if (
             (await checkExitNodeOrg(
@@ -198,6 +215,7 @@ export async function updateAndGenerateEndpointDestinations(
                 listenPort: sites.listenPort,
                 publicKey: sites.publicKey,
                 endpoint: clientSitesAssociationsCache.endpoint,
+                associationPublicKey: clientSitesAssociationsCache.publicKey,
                 isRelayed: clientSitesAssociationsCache.isRelayed,
                 isJitMode: clientSitesAssociationsCache.isJitMode
             })
@@ -225,7 +243,7 @@ export async function updateAndGenerateEndpointDestinations(
         for (const site of sitesOnExitNode) {
             if (
                 site.endpoint === formattedEndpoint &&
-                site.publicKey === publicKey
+                site.associationPublicKey === publicKey
             ) {
                 continue;
             }
@@ -270,7 +288,8 @@ export async function updateAndGenerateEndpointDestinations(
                 handleClientEndpointChange(
                     sitesWithNewtsToUpdate,
                     olm.clientId,
-                    formattedEndpoint
+                    formattedEndpoint,
+                    olm.jitModeDisabled
                 ).catch((error) => {
                     logger.error(
                         `Failed to handle client endpoint change for client ${olm.clientId}: ${error}`
@@ -282,17 +301,14 @@ export async function updateAndGenerateEndpointDestinations(
         // logger.debug(
         //     `Updated ${sitesOnExitNode.length} sites on exit node ${exitNode.exitNodeId}`
         // );
-        if (!updatedClient) {
-            logger.warn(`Client not found for olm: ${olmId}`);
-            throw new Error("Client not found");
-        }
 
         // Create a list of the destinations from the sites
         for (const site of sitesOnExitNode) {
             if (site.subnet && site.listenPort) {
                 destinations.push({
                     destinationIP: site.subnet.split("/")[0],
-                    destinationPort: site.listenPort || 1 // this satisfies gerbil for now but should be reevaluated
+                    destinationPort: site.listenPort || 1, // this satisfies gerbil for now but should be reevaluated
+                    publicKey: site.publicKey ?? undefined
                 });
             }
         }
@@ -325,11 +341,23 @@ export async function updateAndGenerateEndpointDestinations(
             throw new Error("Newt not found");
         }
 
-        const [site] = await db
-            .select()
+        // Read from the primary: whether the endpoint changed decides if we
+        // write at all, so a stale replica row could skip a real change.
+        const [site] = await primaryDb
+            .select({
+                siteId: sites.siteId,
+                orgId: sites.orgId,
+                endpoint: sites.endpoint,
+                publicKey: sites.publicKey
+            })
             .from(sites)
             .where(eq(sites.siteId, newt.siteId))
             .limit(1);
+
+        if (!site) {
+            logger.warn(`Site not found for newt: ${newtId}`);
+            throw new Error("Site not found");
+        }
 
         if (
             (await checkExitNodeOrg(exitNode.exitNodeId, site.orgId)) &&
@@ -347,26 +375,31 @@ export async function updateAndGenerateEndpointDestinations(
         // Format the endpoint properly for both IPv4 and IPv6
         const formattedSiteEndpoint = formatEndpoint(ip, port);
 
-        // Update the current site with the new endpoint
-        const [updatedSite] = await db
-            .update(sites)
-            .set({
-                endpoint: formattedSiteEndpoint,
-                lastHolePunch: timestamp
-            })
-            .where(eq(sites.siteId, newt.siteId))
-            .returning();
+        // Only write the row when the endpoint changed. The timestamp alone
+        // goes to the cache and is written to the database in batches.
+        if (site.endpoint !== formattedSiteEndpoint) {
+            await db
+                .update(sites)
+                .set({
+                    endpoint: formattedSiteEndpoint,
+                    lastHolePunch: timestamp
+                })
+                .where(eq(sites.siteId, newt.siteId));
+        }
+
+        // handleNewtGetConfigMessage reads this from the cache.
+        await recordSiteHolePunch(newt.siteId, timestamp);
 
         if (
-            updatedSite.endpoint != site.endpoint &&
-            updatedSite.publicKey == publicKey
+            site.endpoint !== formattedSiteEndpoint &&
+            site.publicKey == publicKey
         ) {
             // only trigger if the site's public key matches the current public key which means it has registered so we dont prematurely send the update
             logger.info(
-                `Site ${newt.siteId} endpoint changed from ${site.endpoint} to ${updatedSite.endpoint}`
+                `Site ${newt.siteId} endpoint changed from ${site.endpoint} to ${formattedSiteEndpoint}`
             );
             // Handle any additional logic for endpoint change
-            handleSiteEndpointChange(newt.siteId, updatedSite.endpoint!).catch(
+            handleSiteEndpointChange(newt.siteId, formattedSiteEndpoint).catch(
                 (error) => {
                     logger.error(
                         `Failed to handle site endpoint change for site ${newt.siteId}: ${error}`
@@ -450,7 +483,8 @@ async function handleSiteEndpointChange(siteId: number, newEndpoint: string) {
 async function handleClientEndpointChange(
     sitesWithNewtsToUpdate: { siteId: number; newtId: string }[],
     clientId: number,
-    newEndpoint: string
+    newEndpoint: string,
+    jitModeDisabled: boolean
 ) {
     // Alert all sites connected to this client that the endpoint has changed (only if NOT relayed and NOT JIT MODE)
     try {
@@ -477,41 +511,30 @@ async function handleClientEndpointChange(
             return;
         }
 
-        if (sitesWithNewtsToUpdate.length > org.settingsJitModeLimit) {
+        if (
+            sitesWithNewtsToUpdate.length > org.settingsJitModeLimit &&
+            !jitModeDisabled
+        ) {
             logger.warn(
                 `Client ${clientId} has ${sitesWithNewtsToUpdate.length} connected sites so the client will be in jit mode anyway, skipping endpoint updates`
             );
             return;
         }
 
-        // Update each non-relayed site with the new client endpoint (in parallel)
-        await Promise.allSettled(
-            sitesWithNewtsToUpdate.map(async ({ siteId, newtId }) => {
-                if (!client.pubKey) {
-                    logger.warn(
-                        `Client ${clientId} has no public key, skipping update for site ${siteId}`
-                    );
-                    return;
-                }
-
-                try {
-                    await updateNewtPeer(
-                        siteId,
-                        client.pubKey,
-                        {
-                            endpoint: newEndpoint
-                        },
-                        newtId
-                    );
-                    logger.debug(
-                        `Updated site ${siteId} with new client ${clientId} endpoint: ${newEndpoint}`
-                    );
-                } catch (error) {
-                    logger.error(
-                        `Failed to update site ${siteId} with new client endpoint: ${error}`
-                    );
-                }
-            })
+        // Update every non-relayed site with the new client endpoint in one
+        // batch. A client with JIT mode disabled can have thousands of sites
+        // here.
+        const publicKey = client.pubKey;
+        await updateNewtPeersBatch(
+            sitesWithNewtsToUpdate.map(({ siteId, newtId }) => ({
+                siteId,
+                newtId,
+                publicKey,
+                peer: { endpoint: newEndpoint }
+            }))
+        );
+        logger.debug(
+            `Updated ${sitesWithNewtsToUpdate.length} site(s) with new client ${clientId} endpoint: ${newEndpoint}`
         );
     } catch (error) {
         logger.error(

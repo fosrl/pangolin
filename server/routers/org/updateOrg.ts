@@ -9,11 +9,14 @@ import createHttpError from "http-errors";
 import logger from "@server/logger";
 import { fromError } from "zod-validation-error";
 import { OpenAPITags, registry } from "@server/openApi";
+import { OrgSchema } from "@server/routers/org/types";
+import { createApiSuccessResponses } from "@server/lib/openapi/createApiResponseSchema";
 import { build } from "@server/build";
 import { cache } from "#dynamic/lib/cache";
 import { isLicensedOrSubscribed } from "#dynamic/lib/isLicencedOrSubscribed";
 import { TierFeature, tierMatrix } from "@server/lib/billing/tierMatrix";
 import { getOrgTierData } from "#dynamic/lib/billing";
+import { pushBlocklistForOrg } from "@server/lib/dnsBlocklist";
 
 const updateOrgParamsSchema = z.strictObject({
     orgId: z.string()
@@ -49,11 +52,17 @@ const updateOrgBodySchema = z
             .number()
             .min(build === "saas" ? 0 : -1)
             .optional(),
+        settingsLogRetentionDaysDns: z
+            .number()
+            .min(build === "saas" ? 0 : -1)
+            .optional(),
         settingsEnableGlobalNewtAutoUpdate: z.boolean().optional()
     })
     .refine((data) => Object.keys(data).length > 0, {
         error: "At least one field must be provided for update"
     });
+
+export type UpdateOrgResponse = z.infer<typeof OrgSchema>;
 
 registry.registerPath({
     method: "post",
@@ -70,22 +79,7 @@ registry.registerPath({
             }
         }
     },
-    responses: {
-        200: {
-            description: "Successful response",
-            content: {
-                "application/json": {
-                    schema: z.object({
-                        data: z.record(z.string(), z.any()).nullable(),
-                        success: z.boolean(),
-                        error: z.boolean(),
-                        message: z.string(),
-                        status: z.number()
-                    })
-                }
-            }
-        }
-    }
+    responses: createApiSuccessResponses(OrgSchema)
 });
 
 export async function updateOrg(
@@ -196,6 +190,15 @@ export async function updateOrg(
             parsedBody.data.settingsLogRetentionDaysSsh = undefined;
         }
 
+        // Check DNS blocking feature
+        const hasDnsBlockingFeature = await isLicensedOrSubscribed(
+            orgId,
+            tierMatrix[TierFeature.DnsBlocking]
+        );
+        if (!hasDnsBlockingFeature) {
+            parsedBody.data.settingsLogRetentionDaysDns = undefined;
+        }
+
         if (build == "saas") {
             const { tier } = await getOrgTierData(orgId);
 
@@ -290,7 +293,31 @@ export async function updateOrg(
                         )
                     );
                 }
+                if (
+                    parsedBody.data.settingsLogRetentionDaysDns !== undefined &&
+                    parsedBody.data.settingsLogRetentionDaysDns >
+                        maxRetentionDays
+                ) {
+                    return next(
+                        createHttpError(
+                            HttpCode.FORBIDDEN,
+                            `You are not allowed to set log retention days greater than ${maxRetentionDays} with your current subscription`
+                        )
+                    );
+                }
             }
+        }
+
+        // Devices report DNS queries only while the org keeps them, so turning
+        // the DNS log on or off has to reach connected devices.
+        let dnsLogWasOn: boolean | null = null;
+        if (parsedBody.data.settingsLogRetentionDaysDns !== undefined) {
+            const [current] = await db
+                .select({ days: orgs.settingsLogRetentionDaysDns })
+                .from(orgs)
+                .where(eq(orgs.orgId, orgId))
+                .limit(1);
+            dnsLogWasOn = current ? current.days !== 0 : null;
         }
 
         const updatedOrg = await db
@@ -312,6 +339,8 @@ export async function updateOrg(
                     parsedBody.data.settingsLogRetentionDaysAISessions,
                 settingsLogRetentionDaysSsh:
                     parsedBody.data.settingsLogRetentionDaysSsh,
+                settingsLogRetentionDaysDns:
+                    parsedBody.data.settingsLogRetentionDaysDns,
                 settingsEnableGlobalNewtAutoUpdate:
                     parsedBody.data.settingsEnableGlobalNewtAutoUpdate
             })
@@ -333,9 +362,20 @@ export async function updateOrg(
         await cache.del(`org_${orgId}_accessDays`);
         await cache.del(`org_${orgId}_connectionDays`);
         await cache.del(`org_${orgId}_aiSessionsDays`);
+        await cache.del(`org_${orgId}_dnsDays`);
 
-        return response(res, {
-            data: updatedOrg[0],
+        if (
+            dnsLogWasOn !== null &&
+            dnsLogWasOn !== (updatedOrg[0].settingsLogRetentionDaysDns !== 0)
+        ) {
+            await pushBlocklistForOrg(orgId);
+        }
+
+        // sshCaPrivateKey is encrypted, but it should never leave the server
+        const { sshCaPrivateKey: _, ...orgWithoutPrivateKey } = updatedOrg[0];
+
+        return response<UpdateOrgResponse>(res, {
+            data: orgWithoutPrivateKey,
             success: true,
             error: false,
             message: "Organization updated successfully",

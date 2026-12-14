@@ -20,7 +20,9 @@ import createHttpError from "http-errors";
 import logger from "@server/logger";
 import { fromError } from "zod-validation-error";
 import { OpenAPITags, registry } from "@server/openApi";
-import { idp, idpOidcConfig, idpOrg } from "@server/db";
+import { OrgIdpCreatedSchema } from "@server/routers/orgIdp/types";
+import { createApiSuccessResponses } from "@server/lib/openapi/createApiResponseSchema";
+import { idp, idpOidcConfig, idpOrg, orgs } from "@server/db";
 import { generateOidcRedirectUrl } from "@server/lib/idp/generateRedirectUrl";
 import { encrypt } from "@server/lib/crypto";
 import config from "@server/lib/config";
@@ -31,7 +33,11 @@ import { tierMatrix } from "@server/lib/billing/tierMatrix";
 import { scopesForSessionRevalidation } from "@server/lib/idp/ensureOfflineAccessScope";
 import { build } from "@server/build";
 import { resolveIDPAPIConfig } from "@server/private/lib/idpAPI/config";
-import { supportsApiIntegration } from "@app/lib/idpApiConfig";
+import {
+    supportsApiIntegration,
+    LEGACY_IDENTIFIER_SYNC_ERROR,
+    syncBlockedByLegacyIdentifier
+} from "@app/lib/idpApiConfig";
 import { oidcClientDefaults } from "@server/lib/idp/oidcClientDefaults";
 
 const paramsSchema = z.strictObject({ orgId: z.string().nonempty() });
@@ -85,22 +91,7 @@ registry.registerPath({
             }
         }
     },
-    responses: {
-        200: {
-            description: "Successful response",
-            content: {
-                "application/json": {
-                    schema: z.object({
-                        data: z.record(z.string(), z.any()).nullable(),
-                        success: z.boolean(),
-                        error: z.boolean(),
-                        message: z.string(),
-                        status: z.number()
-                    })
-                }
-            }
-        }
-    }
+    responses: createApiSuccessResponses(OrgIdpCreatedSchema, 201)
 });
 
 export async function createOrgOidcIdp(
@@ -192,6 +183,21 @@ export async function createOrgOidcIdp(
             apiIntegrationSupported && !!apiIntegrationEnabled;
         const effectiveDirectorySyncEnabled =
             apiIntegrationSupported && !!directorySyncEnabled;
+
+        if (
+            syncBlockedByLegacyIdentifier({
+                variant,
+                syncEnabled: effectiveDirectorySyncEnabled,
+                identifierPath
+            })
+        ) {
+            return next(
+                createHttpError(
+                    HttpCode.BAD_REQUEST,
+                    LEGACY_IDENTIFIER_SYNC_ERROR
+                )
+            );
+        }
 
         if (effectiveDirectorySyncEnabled && !effectiveApiIntegrationEnabled) {
             return next(

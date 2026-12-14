@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { existsSync } from "node:fs";
 import { portRangeStringSchema } from "@server/lib/ip";
+import { checkCidrAliasForDestination } from "@server/lib/cidrAlias";
 import { MaintenanceSchema } from "#dynamic/lib/blueprints/MaintenanceSchema";
 import { MtlsSchema } from "#dynamic/lib/blueprints/MtlsSchema";
 import { resourceModeSupportsMtls } from "@server/lib/mtlsModes";
@@ -85,6 +86,9 @@ export const TargetHealthCheckSchema = z.object({
 
 // Schema for individual target within a resource
 export const TargetSchema = z.object({
+    // Stable identity within the resource: a named target keeps its row when
+    // other targets are added, removed or reordered.
+    name: z.string().min(1).max(255).optional(),
     site: z.string().optional(),
     method: z.enum(["http", "https", "h2c"]).optional(),
     hostname: z.string(),
@@ -374,6 +378,7 @@ export const PublicResourceSchema = z
         auth: AuthSchema.optional(),
         "host-header": z.string().optional(),
         "forward-identity-headers": z.boolean().optional(),
+        "request-logging": z.boolean().optional(),
         "tls-server-name": z.string().optional(),
         "load-balancing-strategy": z
             .enum(["wrr", "p2c", "hrw", "leasttime"])
@@ -393,6 +398,18 @@ export const PublicResourceSchema = z
         "ai-providers": z.array(AiProviderAttachmentSchema).optional(),
         "ai-budget": AiBudgetListSchema
     })
+    .refine(
+        (resource) => {
+            const names = resource.targets
+                .map((target) => target?.name)
+                .filter((name) => name !== undefined);
+            return names.length === new Set(names).size;
+        },
+        {
+            path: ["targets"],
+            error: "Target names must be unique within a resource"
+        }
+    )
     .refine(
         (resource) => {
             if (isTargetsOnlyResource(resource)) {
@@ -754,6 +771,7 @@ export const PrivateResourceSchema = z
         "tcp-ports": portRangeStringSchema.optional().default("*"),
         "udp-ports": portRangeStringSchema.optional().default("*"),
         "disable-icmp": z.boolean().optional().default(false),
+        jit: z.boolean().optional().default(false),
         "full-domain": fullDomainSchema.optional(),
         ssl: z.boolean().optional(),
         scheme: z.enum(["http", "https"]).optional().nullable(),
@@ -764,6 +782,7 @@ export const PrivateResourceSchema = z
                 "Alias must be a fully qualified domain name with optional wildcards (e.g., example.com, *.example.com, host-0?.example.internal)"
             )
             .optional(),
+        "cidr-alias": z.cidrv4().optional(),
         roles: z
             .array(z.string())
             .optional()
@@ -859,6 +878,23 @@ export const PrivateResourceSchema = z
         },
         {
             message: "Destination must be a valid CIDR notation for cidr mode"
+        }
+    )
+    .refine(
+        (data) => {
+            if (!data["cidr-alias"]) return true;
+            if (data.mode !== "cidr") return false;
+            return (
+                checkCidrAliasForDestination(
+                    data["cidr-alias"],
+                    data.destination
+                ) === null
+            );
+        },
+        {
+            path: ["cidr-alias"],
+            message:
+                "cidr-alias is only allowed in cidr mode and must be an IPv4 range the same size as the destination that does not overlap it"
         }
     )
     .refine(

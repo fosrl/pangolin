@@ -9,6 +9,8 @@ import {
     InfoSectionTitle
 } from "@app/components/InfoSection";
 import { Alert, AlertDescription } from "@app/components/ui/alert";
+import { InfoCardActionsLayout } from "@app/components/EntityActions";
+import PrivateResourceActionButtons from "@app/components/PrivateResourceActionButtons";
 import { useSiteResourceContext } from "@app/hooks/useSiteResourceContext";
 import { formatPortRestrictionDisplay } from "@app/lib/launcherResourceDetails";
 import {
@@ -31,6 +33,7 @@ type SiteResourceInfoInput = {
     fullDomain?: string | null;
     alias?: string | null;
     aliasAddress?: string | null;
+    cidrAlias?: string | null;
     authDaemonMode?: "site" | "remote" | "native" | null;
     tcpPortRangeString?: string | null;
     udpPortRangeString?: string | null;
@@ -43,6 +46,8 @@ type SiteResourceInfoSectionsProps = {
     access: LauncherAccessFields;
     variant: SiteResourceInfoBoxVariant;
     accessClassName?: string;
+    /** Shown to the right of the sections in the "settings" variant. */
+    actions?: React.ReactNode;
 };
 
 function AccessMethodContent({
@@ -83,7 +88,8 @@ export function PrivateResourceInfoSections({
     siteResource,
     access,
     variant,
-    accessClassName
+    accessClassName,
+    actions
 }: SiteResourceInfoSectionsProps) {
     const t = useTranslations();
     const isPanel = variant === "panel";
@@ -114,6 +120,8 @@ export function PrivateResourceInfoSections({
         siteResource.mode !== "http" &&
         siteResource.mode !== "inference" &&
         siteResource.mode !== "gateway";
+    const showCidrAlias =
+        siteResource.mode === "cidr" && !!siteResource.cidrAlias;
     const showDestination =
         !(
             siteResource.mode === "ssh" &&
@@ -137,6 +145,7 @@ export function PrivateResourceInfoSections({
         (showAccess ? 1 : 0) +
         (showDestination ? 1 : 0) +
         (showAlias ? 1 : 0) +
+        (showCidrAlias ? 1 : 0) +
         (showCertificate ? 1 : 0) +
         (showPortRestrictions ? 1 : 0);
 
@@ -181,6 +190,21 @@ export function PrivateResourceInfoSections({
                     </InfoSectionTitle>
                     <InfoSectionContent>
                         {siteResource.alias?.trim() ? siteResource.alias : "-"}
+                    </InfoSectionContent>
+                </InfoSection>
+            ) : null}
+
+            {showCidrAlias ? (
+                <InfoSection>
+                    <InfoSectionTitle>
+                        {t("internalResourceCidrAlias")}
+                    </InfoSectionTitle>
+                    <InfoSectionContent>
+                        <CopyToClipboard
+                            text={siteResource.cidrAlias!}
+                            displayText={siteResource.cidrAlias!}
+                            isLink={false}
+                        />
                     </InfoSectionContent>
                 </InfoSection>
             ) : null}
@@ -246,7 +270,15 @@ export function PrivateResourceInfoSections({
 
     return (
         <Alert>
-            <AlertDescription>{sections}</AlertDescription>
+            <AlertDescription>
+                {actions ? (
+                    <InfoCardActionsLayout actions={actions}>
+                        {sections}
+                    </InfoCardActionsLayout>
+                ) : (
+                    sections
+                )}
+            </AlertDescription>
         </Alert>
     );
 }
@@ -276,6 +308,7 @@ export default function SiteResourceInfoBox({
             siteResource={siteResource}
             access={access}
             variant={variant}
+            actions={<PrivateResourceActionButtons />}
         />
     );
 }

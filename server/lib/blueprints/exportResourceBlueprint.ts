@@ -438,6 +438,9 @@ export async function buildPublicResourceBlueprintConfig(
     if (resource.tlsServerName) {
         resourceConfig["tls-server-name"] = resource.tlsServerName;
     }
+    if (resource.requestLogging === false) {
+        resourceConfig["request-logging"] = false;
+    }
     if (
         resource.loadBalancingStrategy &&
         resource.loadBalancingStrategy !== "wrr"
@@ -510,6 +513,7 @@ export async function buildPublicResourceBlueprintConfig(
     if (!isInference) {
         const targetRows = await db
             .select({
+                name: targets.name,
                 ip: targets.ip,
                 method: targets.method,
                 port: targets.port,
@@ -548,6 +552,7 @@ export async function buildPublicResourceBlueprintConfig(
 
         resourceConfig.targets = targetRows.map((row) =>
             stripUndefined({
+                name: row.name ?? undefined,
                 site: row.siteNiceId ?? undefined,
                 method: mode === "http" ? row.method ?? undefined : undefined,
                 hostname: row.ip,
@@ -655,6 +660,14 @@ export async function buildPrivateResourceBlueprintConfig(
         resourceConfig.alias = siteResource.alias;
     }
 
+    if (siteResource.jit) {
+        resourceConfig.jit = true;
+    }
+
+    if (mode === "cidr" && siteResource.cidrAlias) {
+        resourceConfig["cidr-alias"] = siteResource.cidrAlias;
+    }
+
     if (mode === "ssh") {
         resourceConfig["auth-daemon"] = stripUndefined({
             pam: siteResource.pamMode ?? undefined,
@@ -726,5 +739,68 @@ export async function generatePrivateResourceBlueprintYaml(
     return {
         niceId,
         contents: stringifyYaml({ "client-resources": { [niceId]: config } })
+    };
+}
+
+export async function generateSiteBlueprintYaml(
+    siteId: number
+): Promise<{ niceId: string; contents: string }> {
+    const [site] = await db
+        .select({ niceId: sites.niceId })
+        .from(sites)
+        .where(eq(sites.siteId, siteId))
+        .limit(1);
+
+    if (!site) {
+        throw new Error(`Site ${siteId} not found`);
+    }
+
+    const [publicRows, privateRows] = await Promise.all([
+        db
+            .selectDistinct({ resourceId: resources.resourceId })
+            .from(targets)
+            .innerJoin(resources, eq(targets.resourceId, resources.resourceId))
+            .where(eq(targets.siteId, siteId))
+            .orderBy(asc(resources.resourceId)),
+        db
+            .selectDistinct({ siteResourceId: siteResources.siteResourceId })
+            .from(siteNetworks)
+            .innerJoin(
+                siteResources,
+                eq(siteNetworks.networkId, siteResources.networkId)
+            )
+            .where(eq(siteNetworks.siteId, siteId))
+            .orderBy(asc(siteResources.siteResourceId))
+    ]);
+
+    const publicResources: Record<string, any> = {};
+    const notes: string[] = [];
+    for (const { resourceId } of publicRows) {
+        const built = await buildPublicResourceBlueprintConfig(resourceId);
+        publicResources[built.niceId] = built.config;
+        notes.push(...built.notes.map((n) => `${built.niceId}: ${n}`));
+    }
+
+    const privateResources: Record<string, any> = {};
+    for (const { siteResourceId } of privateRows) {
+        const built = await buildPrivateResourceBlueprintConfig(siteResourceId);
+        privateResources[built.niceId] = built.config;
+    }
+
+    const blueprint: Record<string, any> = {};
+    if (publicRows.length > 0) {
+        blueprint["proxy-resources"] = publicResources;
+    }
+    if (privateRows.length > 0) {
+        blueprint["client-resources"] = privateResources;
+    }
+
+    return {
+        niceId: site.niceId,
+        contents:
+            formatBlueprintNotes(notes) +
+            (Object.keys(blueprint).length > 0
+                ? stringifyYaml(blueprint)
+                : "# This site has no resources to export.\n")
     };
 }

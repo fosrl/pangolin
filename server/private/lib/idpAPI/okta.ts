@@ -89,6 +89,9 @@ type OktaDirectoryUser = z.output<typeof userBodySchema>[number];
 type OktaDirectoryGroup = z.output<typeof groupBodySchema>[number];
 
 export class OktaDirectorySyncProvider extends IDPAPIProvider {
+    findDirectoryUserByEmail(email: string): Promise<IDPDirectoryUser | null> {
+        throw new Error("Method not implemented.");
+    }
     // number of groups whose members are fetched in parallel
     #MEMBERS_FETCH_CONCURRENCY = 5;
     // retries on rate limiting (429) and transient server errors (5xx)
@@ -273,7 +276,8 @@ export class OktaDirectorySyncProvider extends IDPAPIProvider {
             }
         });
         return {
-            users: Object.values(directoryUsers)
+            users: Object.values(directoryUsers),
+            failedUserCount: 0
         };
     }
 

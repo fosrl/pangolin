@@ -71,6 +71,9 @@ export const orgs = sqliteTable("orgs", {
     settingsLogRetentionDaysSsh: integer("settingsLogRetentionDaysSsh") // where 0 = dont keep logs and -1 = keep forever and 9001 = end of the following year
         .notNull()
         .default(0),
+    settingsLogRetentionDaysDns: integer("settingsLogRetentionDaysDns") // where 0 = dont keep logs and -1 = keep forever and 9001 = end of the following year
+        .notNull()
+        .default(0),
     sshCaPrivateKey: text("sshCaPrivateKey"), // Encrypted SSH CA private key (PEM format)
     sshCaPublicKey: text("sshCaPublicKey"), // SSH CA public key (OpenSSH format)
     isBillingOrg: integer("isBillingOrg", { mode: "boolean" }),
@@ -235,6 +238,9 @@ export const resources = sqliteTable(
             .notNull()
             .default(true),
         postAuthPath: text("postAuthPath"),
+        requestLogging: integer("requestLogging", { mode: "boolean" }) // write HTTP request logs (and analytics) for this resource
+            .notNull()
+            .default(true),
         health: text("health").default("unknown"), // "healthy", "unhealthy", "unknown"
         wildcard: integer("wildcard", { mode: "boolean" })
             .notNull()
@@ -477,11 +483,19 @@ export const targets = sqliteTable(
             .$type<"http" | "tcp" | "udp" | "ssh" | "rdp" | "vnc">()
             .notNull()
             .default("http"),
-        authToken: text("authToken")
+        authToken: text("authToken"),
+        // Blueprint identity of the target, unique per resource and site.
+        // Named targets are matched by name instead of by position on apply.
+        name: text("name")
     },
     (table) => [
         index("idx_targets_resourceId").on(table.resourceId),
-        index("idx_targets_siteId").on(table.siteId)
+        index("idx_targets_siteId").on(table.siteId),
+        uniqueIndex("idx_targets_resourceid_siteid_name").on(
+            table.resourceId,
+            table.siteId,
+            table.name
+        )
     ]
 );
 
@@ -577,11 +591,16 @@ export const siteResources = sqliteTable("siteResources", {
     enabled: integer("enabled", { mode: "boolean" }).notNull().default(true),
     alias: text("alias"),
     aliasAddress: text("aliasAddress"),
+    cidrAlias: text("cidrAlias"), // cidr mode only: a same-size range clients use instead of destination
     tcpPortRangeString: text("tcpPortRangeString").notNull().default("*"),
     udpPortRangeString: text("udpPortRangeString").notNull().default("*"),
     disableIcmp: integer("disableIcmp", { mode: "boolean" })
         .notNull()
         .default(false),
+    // just-in-time: clients get the resource's sites on first use (DNS
+    // lookup or API request) instead of at connect, unless another
+    // non-JIT resource already needs the site
+    jit: integer("jit", { mode: "boolean" }).notNull().default(false),
     authDaemonPort: integer("authDaemonPort").default(22123),
     pamMode: text("pamMode")
         .$type<"passthrough" | "push">()
@@ -721,10 +740,7 @@ export const users = sqliteTable(
         lastPasswordChange: integer("lastPasswordChange"),
         locale: text("locale")
     },
-    (t) => [
-        // IdP users are matched on their username (from `identifierPath`)
-        uniqueIndex("idx_user_idpId_username").on(t.idpId, t.username)
-    ]
+    (t) => [uniqueIndex("idx_user_idpId_username").on(t.idpId, t.username)]
 );
 
 export const securityKeys = sqliteTable("webauthnCredentials", {
@@ -867,6 +883,14 @@ export const olms = sqliteTable(
             onDelete: "cascade"
         }),
         archived: integer("archived", { mode: "boolean" })
+            .notNull()
+            .default(false),
+        blocked: integer("blocked", { mode: "boolean" })
+            .notNull()
+            .default(false),
+        // set from the olm's register message: the client asked for every
+        // site at connect time instead of JIT mode
+        jitModeDisabled: integer("jitModeDisabled", { mode: "boolean" })
             .notNull()
             .default(false)
     },
@@ -1054,6 +1078,17 @@ export const sessions = sqliteTable(
     (table) => [index("idx_sessions_userId").on(table.userId)]
 );
 
+export const sessionIdpTokens = sqliteTable("sessionIdpTokens", {
+    sessionId: text("sessionId")
+        .primaryKey()
+        .references(() => sessions.sessionId, { onDelete: "cascade" }),
+    idpId: integer("idpId")
+        .notNull()
+        .references(() => idp.idpId, { onDelete: "cascade" }),
+    // encrypted
+    idToken: text("idToken").notNull()
+});
+
 export const idpGrants = sqliteTable("idpGrants", {
     grantId: text("grantId").primaryKey(),
     idpId: integer("idpId")
@@ -1109,11 +1144,16 @@ export const userOrgs = sqliteTable(
         autoManaged: integer("autoManaged", {
             mode: "boolean"
         }).default(false),
+        // with autoManaged: admins may add roles on top of the synced ones
+        allowManualRoles: integer("allowManualRoles", { mode: "boolean" })
+            .notNull()
+            .default(false),
         pamUsername: text("pamUsername") // cleaned username for ssh and such
     },
     (table) => [
         index("idx_userOrgs_userId").on(table.userId),
-        index("idx_userOrgs_orgId").on(table.orgId)
+        index("idx_userOrgs_orgId").on(table.orgId),
+        uniqueIndex("idx_userOrgs_userId_orgId").on(table.userId, table.orgId)
     ]
 );
 
@@ -1168,6 +1208,21 @@ export const roles = sqliteTable(
     (table) => [index("idx_roles_orgId").on(table.orgId)]
 );
 
+// Which DNS blocking categories a role turns on for its members. Ads and malware
+// blocking is a community feature; the other categories and custom lists (see
+// privateSchema.ts) need a license.
+export const roleDnsBlocking = sqliteTable("roleDnsBlocking", {
+    roleId: integer("roleId")
+        .primaryKey()
+        .references(() => roles.roleId, { onDelete: "cascade" }),
+    orgId: text("orgId")
+        .notNull()
+        .references(() => orgs.orgId, { onDelete: "cascade" }),
+    // Off means this role blocks nothing, even if selections are saved below
+    enabled: integer("enabled", { mode: "boolean" }).notNull().default(false),
+    categories: text("categories").notNull().default("[]") // JSON array of category ids
+});
+
 export const userOrgRoles = sqliteTable(
     "userOrgRoles",
     {
@@ -1179,7 +1234,11 @@ export const userOrgRoles = sqliteTable(
             .references(() => orgs.orgId, { onDelete: "cascade" }),
         roleId: integer("roleId")
             .notNull()
-            .references(() => roles.roleId, { onDelete: "cascade" })
+            .references(() => roles.roleId, { onDelete: "cascade" }),
+        // added by an admin (kept by sync when allowManualRoles) vs. by the IdP
+        manuallyAssigned: integer("manuallyAssigned", { mode: "boolean" })
+            .notNull()
+            .default(false)
     },
     (t) => [unique().on(t.userId, t.orgId, t.roleId)]
 );
@@ -1720,7 +1779,14 @@ export const idpOidcConfig = sqliteTable("idpOidcConfig", {
     identifierPath: text("identifierPath").notNull(), // gives `users.username`, should be an immutable ID (oid/sub)
     emailPath: text("emailPath"),
     namePath: text("namePath"),
-    scopes: text("scopes").notNull()
+    scopes: text("scopes").notNull(),
+    // RP-initiated logout: send the browser to the IdP's end-session endpoint
+    // after a Pangolin logout, so the IdP session ends too
+    rpLogoutEnabled: integer("rpLogoutEnabled", { mode: "boolean" })
+        .notNull()
+        .default(false),
+    // The IdP's `end_session_endpoint`. Null on Azure derives it from authUrl
+    endSessionUrl: text("endSessionUrl")
 });
 
 // Claims of a user's last OIDC login, when the IdP has `storeLoginClaims` on
@@ -1884,7 +1950,22 @@ export const idpOrg = sqliteTable("idpOrg", {
         .notNull()
         .default(true),
     // Last directory sync applied to this org (ms since epoch), dry runs excluded
-    lastSyncedAt: integer("lastSyncedAt")
+    lastSyncedAt: integer("lastSyncedAt"),
+    // Outcome of the last directory sync run for this org, scheduled or
+    // "Sync now", dry runs excluded (see `recordSyncResult`)
+    lastSyncAttemptedAt: integer("lastSyncAttemptedAt"),
+    // "success" | "failed" | "notEntitled" | "noRoleMapping" | "legacyIdentifier"
+    lastSyncStatus: text("lastSyncStatus"),
+    // why it failed, for "failed"
+    lastSyncError: text("lastSyncError"),
+    // users not added because the user limit was reached, for "success"
+    lastSyncUsersSkipped: integer("lastSyncUsersSkipped"),
+    // directory users the provider couldn't read, for "success" (removals were
+    // paused that run)
+    lastSyncUsersUnreadable: integer("lastSyncUsersUnreadable"),
+    // directory users with no value at `identifierPath`, for "success"
+    // (removals were paused that run)
+    lastSyncUsersUnidentified: integer("lastSyncUsersUnidentified")
 });
 
 // Blueprint runs
@@ -2424,3 +2505,4 @@ export type ResourceMtlsCertificate = InferSelectModel<
 export type ResourcePolicyMtlsCertificate = InferSelectModel<
     typeof resourcePolicyMtlsCertificates
 >;
+export type RoleDnsBlocking = InferSelectModel<typeof roleDnsBlocking>;

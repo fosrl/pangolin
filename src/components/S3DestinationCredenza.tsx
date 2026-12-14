@@ -24,6 +24,7 @@ import { createApiClient, formatAxiosError } from "@app/lib/api";
 import { useEnvContext } from "@app/hooks/useEnvContext";
 import { toast } from "@app/hooks/useToast";
 import { useTranslations } from "next-intl";
+import { useTestEventStreamingDestination } from "@app/hooks/useTestEventStreamingDestination";
 import { Destination } from "@app/components/HttpDestinationCredenza";
 
 // ── Types ──────────────────────────────────────────────────────────────────────
@@ -85,12 +86,15 @@ export function S3DestinationCredenza({
     const t = useTranslations();
 
     const [saving, setSaving] = useState(false);
+    const { testing, sendTestEvent } = useTestEventStreamingDestination(orgId);
     const [cfg, setCfg] = useState<S3Config>(defaultS3Config());
     const [sendAccessLogs, setSendAccessLogs] = useState(false);
     const [sendActionLogs, setSendActionLogs] = useState(false);
     const [sendConnectionLogs, setSendConnectionLogs] = useState(false);
     const [sendRequestLogs, setSendRequestLogs] = useState(false);
     const [sendAISessionLogs, setSendAISessionLogs] = useState(false);
+    const [sendDnsLogs, setSendDnsLogs] = useState(false);
+    const [sendSshLogs, setSendSshLogs] = useState(false);
 
     useEffect(() => {
         if (open) {
@@ -100,6 +104,8 @@ export function S3DestinationCredenza({
             setSendConnectionLogs(editing?.sendConnectionLogs ?? false);
             setSendRequestLogs(editing?.sendRequestLogs ?? false);
             setSendAISessionLogs(editing?.sendAISessionLogs ?? false);
+            setSendDnsLogs(editing?.sendDnsLogs ?? false);
+            setSendSshLogs(editing?.sendSshLogs ?? false);
         }
     }, [open, editing]);
 
@@ -124,7 +130,9 @@ export function S3DestinationCredenza({
                 sendActionLogs,
                 sendConnectionLogs,
                 sendRequestLogs,
-                sendAISessionLogs
+                sendAISessionLogs,
+                sendDnsLogs,
+                sendSshLogs
             };
             if (editing) {
                 await api.post(
@@ -537,6 +545,50 @@ export function S3DestinationCredenza({
                                         </p>
                                     </div>
                                 </div>
+
+                                <div className="flex items-start gap-3 rounded-md border p-3">
+                                    <Checkbox
+                                        id="s3-log-dns"
+                                        checked={sendDnsLogs}
+                                        onCheckedChange={(v) =>
+                                            setSendDnsLogs(v === true)
+                                        }
+                                        className="mt-0.5"
+                                    />
+                                    <div>
+                                        <Label
+                                            htmlFor="s3-log-dns"
+                                            className="cursor-pointer font-medium"
+                                        >
+                                            {t("httpDestDnsLogsTitle")}
+                                        </Label>
+                                        <p className="text-xs text-muted-foreground mt-0.5">
+                                            {t("httpDestDnsLogsDescription")}
+                                        </p>
+                                    </div>
+                                </div>
+
+                                <div className="flex items-start gap-3 rounded-md border p-3">
+                                    <Checkbox
+                                        id="s3-log-ssh"
+                                        checked={sendSshLogs}
+                                        onCheckedChange={(v) =>
+                                            setSendSshLogs(v === true)
+                                        }
+                                        className="mt-0.5"
+                                    />
+                                    <div>
+                                        <Label
+                                            htmlFor="s3-log-ssh"
+                                            className="cursor-pointer font-medium"
+                                        >
+                                            {t("httpDestSshLogsTitle")}
+                                        </Label>
+                                        <p className="text-xs text-muted-foreground mt-0.5">
+                                            {t("httpDestSshLogsDescription")}
+                                        </p>
+                                    </div>
+                                </div>
                             </div>
                         </div>
                     </HorizontalTabs>
@@ -552,6 +604,15 @@ export function S3DestinationCredenza({
                             {t("cancel")}
                         </Button>
                     </CredenzaClose>
+                    <Button
+                        type="button"
+                        variant="outline"
+                        onClick={() => sendTestEvent("s3", cfg)}
+                        loading={testing}
+                        disabled={!isValid || testing || saving}
+                    >
+                        {t("streamingSendTestEvent")}
+                    </Button>
                     <Button
                         type="button"
                         onClick={handleSave}

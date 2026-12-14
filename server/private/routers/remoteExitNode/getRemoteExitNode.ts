@@ -22,10 +22,35 @@ import createHttpError from "http-errors";
 import logger from "@server/logger";
 import { fromError } from "zod-validation-error";
 import { GetRemoteExitNodeResponse } from "@server/routers/remoteExitNode/types";
+import { OpenAPITags, registry } from "@server/openApi";
+import { createApiSuccessResponses } from "@server/lib/openapi/createApiResponseSchema";
 
 const getRemoteExitNodeSchema = z.strictObject({
     orgId: z.string().min(1),
     remoteExitNodeId: z.string().min(1)
+});
+
+const GetRemoteExitNodeResponseDataSchema = z.object({
+    remoteExitNodeId: z.string(),
+    dateCreated: z.string(),
+    version: z.string().nullable(),
+    exitNodeId: z.number().nullable(),
+    name: z.string(),
+    address: z.string(),
+    endpoint: z.string(),
+    online: z.boolean(),
+    type: z.string().nullable()
+});
+
+registry.registerPath({
+    method: "get",
+    path: "/org/{orgId}/remote-exit-node/{remoteExitNodeId}",
+    description: "Get a remote exit node in the organization.",
+    tags: [OpenAPITags.RemoteExitNode],
+    request: {
+        params: getRemoteExitNodeSchema
+    },
+    responses: createApiSuccessResponses(GetRemoteExitNodeResponseDataSchema)
 });
 
 async function query(remoteExitNodeId: string) {

@@ -1,5 +1,9 @@
 "use client";
 
+import { AI_PROVIDER_SECTION_DOCS } from "@app/lib/docsLinks";
+
+import LearnMoreLink from "@app/components/LearnMoreLink";
+
 import {
     SettingsContainer,
     SettingsSection,
@@ -226,7 +230,8 @@ export default function AiProviderModelsPage() {
                         {t("aiProviderModels")}
                     </SettingsSectionTitle>
                     <SettingsSectionDescription>
-                        {t("aiProviderModelsDescription")}
+                        {t("aiProviderModelsDescription")}{" "}
+                        <LearnMoreLink href={AI_PROVIDER_SECTION_DOCS.models} />
                     </SettingsSectionDescription>
                 </SettingsSectionHeader>
 

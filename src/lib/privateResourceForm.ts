@@ -25,11 +25,13 @@ export type PrivateResourceFormValues = {
     mode: PrivateResourceMode;
     destination: string | null;
     alias?: string | null;
+    cidrAlias?: string | null;
     niceId?: string;
     enabled?: boolean;
     tcpPortRangeString?: string | null;
     udpPortRangeString?: string | null;
     disableIcmp?: boolean;
+    jit?: boolean;
     authDaemonMode?: "site" | "remote" | "native" | null;
     authDaemonPort?: number | null;
     pamMode?: "passthrough" | "push" | null;
@@ -227,6 +229,11 @@ export function buildCreateSiteResourcePayload(
                 ? data.httpConfigSubdomain
                 : undefined
         }),
+        ...(data.mode === "cidr" && {
+            cidrAlias: data.cidrAlias?.trim()
+                ? data.cidrAlias.trim()
+                : undefined
+        }),
         ...((data.mode === "host" || data.mode === "cidr") && {
             tcpPortRangeString: data.tcpPortRangeString,
             udpPortRangeString: data.udpPortRangeString,
@@ -251,6 +258,7 @@ export function buildUpdateSiteResourcePayload(
         mode: data.mode,
         niceId: data.niceId,
         enabled: data.enabled,
+        ...(supportsJit(data.mode) && { jit: data.jit ?? false }),
         ...(isNativeSsh
             ? { destination: null, destinationPort: null }
             : data.mode !== "inference"
@@ -314,6 +322,9 @@ export function buildUpdateSiteResourcePayload(
                 ? data.httpConfigSubdomain
                 : undefined
         }),
+        ...(data.mode === "cidr" && {
+            cidrAlias: data.cidrAlias?.trim() ? data.cidrAlias.trim() : null
+        }),
         ...((data.mode === "host" || data.mode === "cidr") && {
             tcpPortRangeString: data.tcpPortRangeString,
             udpPortRangeString: data.udpPortRangeString,
@@ -323,6 +334,14 @@ export function buildUpdateSiteResourcePayload(
         userIds: access.userIds,
         clientIds: access.clientIds
     };
+}
+
+/**
+ * Gateway and inference resources aren't reached through the site peers
+ * that JIT holds back, so the server ignores JIT for them.
+ */
+export function supportsJit(mode: PrivateResourceMode): boolean {
+    return mode !== "gateway" && mode !== "inference";
 }
 
 export function inferSshPamMode(
@@ -345,6 +364,7 @@ export function siteResourceToFormValues(
         mode: resource.mode ?? "host",
         destination: resource.destination ?? "",
         alias: resource.alias ?? null,
+        cidrAlias: resource.cidrAlias ?? null,
         destinationPort: resource.destinationPort ?? null,
         scheme: resource.scheme ?? "http",
         ssl: resource.ssl ?? false,
@@ -361,7 +381,8 @@ export function siteResourceToFormValues(
         authDaemonPort: resource.authDaemonPort ?? null,
         pamMode: inferSshPamMode(resource.authDaemonMode, resource.pamMode),
         niceId: resource.niceId,
-        enabled: resource.enabled
+        enabled: resource.enabled,
+        jit: resource.jit ?? false
     };
 }
 
@@ -381,6 +402,7 @@ export function createGeneralFormSchema(
                 .max(255)
                 .regex(/^[a-zA-Z0-9-]+$/),
             enabled: z.boolean(),
+            jit: z.boolean().optional(),
             alias: z.string().nullish()
         })
         .superRefine((data, ctx) => {
@@ -431,6 +453,7 @@ export function createCreateFormSchema(t: TranslateFn) {
             ]),
             destination: z.string().nullish(),
             alias: z.string().nullish(),
+            cidrAlias: z.string().nullish(),
             destinationPort: z
                 .number()
                 .int()
@@ -538,7 +561,48 @@ export function createCreateFormSchema(t: TranslateFn) {
                     path: ["httpConfigDomainId"]
                 });
             }
+            cidrAliasRefine(data, ctx, t);
         });
+}
+
+/**
+ * A cidr alias is optional, but when set it must be an IPv4 range the same
+ * size as the destination. The server also checks it for overlaps.
+ */
+function cidrAliasRefine(
+    data: {
+        mode: PrivateResourceMode;
+        destination?: string | null;
+        cidrAlias?: string | null;
+    },
+    ctx: z.RefinementCtx,
+    t: TranslateFn
+) {
+    if (data.mode !== "cidr") return;
+    const cidrAlias = data.cidrAlias?.trim();
+    if (!cidrAlias) return;
+
+    if (!z.cidrv4().safeParse(cidrAlias).success) {
+        ctx.addIssue({
+            code: z.ZodIssueCode.custom,
+            message: t("internalResourceCidrAliasInvalid"),
+            path: ["cidrAlias"]
+        });
+        return;
+    }
+
+    const destination = data.destination?.trim();
+    if (
+        destination &&
+        z.cidrv4().safeParse(destination).success &&
+        destination.split("/")[1] !== cidrAlias.split("/")[1]
+    ) {
+        ctx.addIssue({
+            code: z.ZodIssueCode.custom,
+            message: t("internalResourceCidrAliasSizeMismatch"),
+            path: ["cidrAlias"]
+        });
+    }
 }
 
 function destinationRefine(
@@ -653,11 +717,15 @@ export function createCidrFormSchema(t: TranslateFn) {
             siteIds: z.array(z.number().int().positive()).min(1),
             mode: z.literal("cidr"),
             destination: z.string().nullish(),
+            cidrAlias: z.string().nullish(),
             tcpPortRangeString: createPortRangeStringSchema(t),
             udpPortRangeString: createPortRangeStringSchema(t),
             disableIcmp: z.boolean().optional()
         })
-        .superRefine((data, ctx) => destinationRefine(data, ctx, t));
+        .superRefine((data, ctx) => {
+            destinationRefine(data, ctx, t);
+            cidrAliasRefine(data, ctx, t);
+        });
 }
 
 export function createGatewayFormSchema(t: TranslateFn) {

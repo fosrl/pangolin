@@ -62,6 +62,7 @@ import { TierFeature } from "@server/lib/billing/tierMatrix";
 import { usePaidStatus } from "@app/hooks/usePaidStatus";
 import { tierMatrix } from "@server/lib/billing/tierMatrix";
 import UptimeAlertSection from "@app/components/UptimeAlertSection";
+import ResourceRequestLoggingSection from "@app/components/ResourceRequestLoggingSection";
 
 export default function GeneralForm() {
     const params = useParams();
@@ -686,6 +687,10 @@ export default function GeneralForm() {
                         </Button>
                     </SettingsSectionFooter>
                 </SettingsSection>
+
+                {!["tcp", "udp"].includes(resource.mode) && (
+                    <ResourceRequestLoggingSection />
+                )}
             </SettingsContainer>
         </>
     );

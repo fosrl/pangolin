@@ -1,5 +1,7 @@
 "use client";
 
+import LearnMoreLink from "@app/components/LearnMoreLink";
+
 import {
     SettingsContainer,
     SettingsFormCell,
@@ -21,7 +23,10 @@ import { useActionState, useMemo, useState } from "react";
 import { useForm } from "react-hook-form";
 import { z } from "zod";
 import { PrivateResourceSitesField } from "@app/components/PrivateResourceSitesField";
-import { PrivateResourceCidrDestinationField } from "@app/components/PrivateResourceDestinationFields";
+import {
+    PrivateResourceCidrAliasField,
+    PrivateResourceCidrDestinationField
+} from "@app/components/PrivateResourceDestinationFields";
 import { PrivateResourcePortRanges } from "@app/components/PrivateResourcePortRanges";
 import { useSaveSiteResource } from "@app/hooks/useSaveSiteResource";
 import { asAnyControl, asAnySetValue } from "@app/lib/formControlUtils";
@@ -43,6 +48,7 @@ export default function PrivateResourceCidrPage() {
             siteIds: siteResource.siteIds,
             mode: "cidr",
             destination: siteResource.destination ?? "",
+            cidrAlias: siteResource.cidrAlias ?? null,
             tcpPortRangeString: siteResource.tcpPortRangeString ?? "*",
             udpPortRangeString: siteResource.udpPortRangeString ?? "*",
             disableIcmp: siteResource.disableIcmp ?? false
@@ -58,6 +64,7 @@ export default function PrivateResourceCidrPage() {
             siteIds: data.siteIds,
             mode: "cidr",
             destination: data.destination,
+            cidrAlias: data.cidrAlias ?? null,
             tcpPortRangeString: data.tcpPortRangeString,
             udpPortRangeString: data.udpPortRangeString,
             disableIcmp: data.disableIcmp
@@ -74,7 +81,8 @@ export default function PrivateResourceCidrPage() {
                     <SettingsSectionDescription>
                         {t(
                             "editInternalResourceDialogDestinationCidrDescription"
-                        )}
+                        )}{" "}
+                        <LearnMoreLink href="/manage/resources/private/cidr" />
                     </SettingsSectionDescription>
                 </SettingsSectionHeader>
 
@@ -99,6 +107,12 @@ export default function PrivateResourceCidrPage() {
 
                                     <SettingsFormCell span="half">
                                         <PrivateResourceCidrDestinationField
+                                            control={asAnyControl(form.control)}
+                                        />
+                                    </SettingsFormCell>
+
+                                    <SettingsFormCell span="half">
+                                        <PrivateResourceCidrAliasField
                                             control={asAnyControl(form.control)}
                                         />
                                     </SettingsFormCell>

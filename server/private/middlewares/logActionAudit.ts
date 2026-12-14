@@ -19,7 +19,7 @@ import { Request, Response, NextFunction } from "express";
 import createHttpError from "http-errors";
 import { and, eq, lt } from "drizzle-orm";
 import cache from "#private/lib/cache";
-import { calculateCutoffTimestamp } from "@server/lib/cleanupLogs";
+import { calculateCutoffTimestamp } from "@server/lib/logRetention";
 
 async function getActionDays(orgId: string): Promise<number> {
     // check cache first

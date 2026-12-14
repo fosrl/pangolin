@@ -1,4 +1,6 @@
 import express from "express";
+import { jsonBodyParser } from "@server/lib/jsonBodyParser";
+import { initRequestAuthStateMiddleware } from "@server/middlewares/initRequestAuthState";
 import cors from "cors";
 import cookieParser from "cookie-parser";
 import config from "@server/lib/config";
@@ -17,6 +19,10 @@ import rateLimit, { ipKeyGenerator } from "express-rate-limit";
 import createHttpError from "http-errors";
 import HttpCode from "./types/HttpCode";
 import requestTimeoutMiddleware from "./middlewares/requestTimeout";
+import {
+    DIRECTORY_SYNC_REQUEST_TIMEOUT_MS,
+    isDirectorySyncRequest
+} from "@server/lib/idp/directorySyncTimeout";
 import { createStore } from "#dynamic/lib/rateLimitStore";
 import { stripDuplicateSesions } from "./middlewares/stripDuplicateSessions";
 import { corsWithLoginPageSupport } from "@server/lib/corsWithLoginPage";
@@ -28,6 +34,7 @@ const externalPort = config.getRawConfig().server.external_port;
 
 export function createApiServer() {
     const apiServer = express();
+    apiServer.use(initRequestAuthStateMiddleware);
     const prefix = `/api/v1`;
 
     const trustProxy = config.getRawConfig().server.trust_proxy;
@@ -74,10 +81,17 @@ export function createApiServer() {
 
     apiServer.use(stripDuplicateSesions);
     apiServer.use(cookieParser());
-    apiServer.use(express.json());
+    apiServer.use(jsonBodyParser());
 
     // Add request timeout middleware
-    apiServer.use(requestTimeoutMiddleware(60000)); // 60 second timeout
+    apiServer.use(
+        requestTimeoutMiddleware(60000, [
+            {
+                matches: isDirectorySyncRequest,
+                timeoutMs: DIRECTORY_SYNC_REQUEST_TIMEOUT_MS
+            }
+        ])
+    );
 
     apiServer.use(logIncomingMiddleware);
 

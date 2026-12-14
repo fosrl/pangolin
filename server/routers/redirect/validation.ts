@@ -2,6 +2,7 @@ import { z } from "zod";
 import { isValidDomain } from "@server/lib/validators";
 import { build } from "@server/build";
 import { routePathSchema } from "@server/lib/schemas";
+import { isSafeRegex } from "@server/lib/safeRegex";
 
 export const redirectNiceIdSchema = z
     .string()
@@ -24,17 +25,12 @@ export const redirectRewritePathTypeSchema = z.enum([
 export const redirectMatchPathSchema = routePathSchema.nonempty();
 
 export function isValidRegex(pattern: string): boolean {
-    try {
-        new RegExp(pattern);
-        return true;
-    } catch {
-        return false;
-    }
+    return isSafeRegex(pattern);
 }
 
 /**
- * A regex match path is fed straight to `new RegExp` when building routes,
- * so reject patterns that would throw there.
+ * Reject regex match paths that badger could not run (see safeRegex), so they
+ * fail on save instead of never matching.
  */
 export function isValidMatchPath(
     matchPath: string | null | undefined,

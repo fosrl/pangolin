@@ -22,6 +22,8 @@ import {
 } from "@server/routers/redirect/validation";
 import { getUniqueRedirectName } from "@server/db/names";
 import { createCertificate } from "../certificates";
+import { checkRedirectHostAvailable } from "@server/lib/reservedHosts";
+import { notifyTraefikConfigChanged } from "@server/lib/traefik/configUpdates";
 
 export type CreateRedirectResponse = {
     redirect: Redirect;
@@ -190,6 +192,19 @@ export async function createRedirect(
             }
         }
 
+        if (domain) {
+            const fullDomain = [subdomain ?? null, domain.baseDomain]
+                .filter(Boolean)
+                .join(".");
+            const hostError = await checkRedirectHostAvailable(
+                fullDomain,
+                orgId
+            );
+            if (hostError) {
+                return next(createHttpError(HttpCode.CONFLICT, hostError));
+            }
+        }
+
         const niceId = await getUniqueRedirectName(orgId);
 
         const [redirect] = await db
@@ -221,6 +236,12 @@ export async function createRedirect(
                 .join(".");
             await createCertificate(domain.domainId, fullDomain, db);
         }
+
+        // redirects are emitted on every exit node
+        notifyTraefikConfigChanged(
+            "all",
+            `redirect ${redirect.redirectId} created`
+        );
 
         return response<CreateRedirectResponse>(res, {
             data: {

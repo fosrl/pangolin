@@ -96,8 +96,23 @@ export function useMyVirtualApiKeySecret(
         }
     }, [getCredential, revealed]);
 
+    /** Replace the cached credential, e.g. after the key was rotated. */
+    const setSecret = useCallback(
+        (secret: string) => {
+            const formatted = formatVirtualApiKeyCredential(
+                virtualApiKeyId,
+                secret
+            );
+            credentialRef.current = formatted;
+            setCredential(formatted);
+            setRevealed(true);
+        },
+        [virtualApiKeyId]
+    );
+
     return {
         credential,
+        setSecret,
         revealed,
         loading,
         getCredential,

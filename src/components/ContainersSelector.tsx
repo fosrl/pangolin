@@ -90,7 +90,7 @@ export const ContainersSelector: FC<ContainerSelectorProps> = ({
                 <FaDocker size={15} />
             </Button>
             <Credenza open={open} onOpenChange={setOpen}>
-                <CredenzaContent className="max-w-[75vw] max-h-[75vh] flex flex-col">
+                <CredenzaContent className="md:max-w-[75vw] max-h-[75vh] flex flex-col">
                     <CredenzaHeader>
                         <CredenzaTitle>
                             {t("containersIn", { siteName: site.name })}
@@ -469,8 +469,8 @@ const DockerContainersTable: FC<{
     return (
         <div className="rounded-lg border max-h-[500px] overflow-hidden flex flex-col">
             <div className="p-1 space-y-3">
-                <div className="flex items-center gap-2">
-                    <div className="relative flex-1">
+                <div className="flex flex-wrap items-center gap-2">
+                    <div className="relative min-w-40 flex-1">
                         <Search className="absolute left-2 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
                         <Input
                             placeholder={t("searchContainersPlaceholder", {

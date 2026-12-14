@@ -68,6 +68,17 @@ function parseSetCookieString(
     return { name, value, options };
 }
 
+// Server actions take whatever the browser sends, whatever the parameter
+// types say. Ids that go into an API path must be positive integers so a
+// crafted value like "1/../.." cannot point the request at another route.
+function pathId(value: unknown): number {
+    const id = Number(value);
+    if (!Number.isSafeInteger(id) || id <= 0) {
+        throw new Error("Invalid id");
+    }
+    return id;
+}
+
 async function makeApiRequest<T>(
     url: string,
     method: "GET" | "POST",
@@ -357,7 +368,7 @@ export async function resourcePasswordProxy(
     request: ResourcePasswordRequest
 ): Promise<ResponseT<ResourcePasswordResponse>> {
     const serverPort = process.env.SERVER_EXTERNAL_PORT;
-    const url = `http://localhost:${serverPort}/api/v1/auth/resource/${resourceId}/password`;
+    const url = `http://localhost:${serverPort}/api/v1/auth/resource/${pathId(resourceId)}/password`;
 
     console.log("Making resource password request to:", url);
 
@@ -369,7 +380,7 @@ export async function resourcePincodeProxy(
     request: ResourcePincodeRequest
 ): Promise<ResponseT<ResourcePincodeResponse>> {
     const serverPort = process.env.SERVER_EXTERNAL_PORT;
-    const url = `http://localhost:${serverPort}/api/v1/auth/resource/${resourceId}/pincode`;
+    const url = `http://localhost:${serverPort}/api/v1/auth/resource/${pathId(resourceId)}/pincode`;
 
     console.log("Making resource pincode request to:", url);
 
@@ -381,7 +392,7 @@ export async function resourceWhitelistProxy(
     request: ResourceWhitelistRequest
 ): Promise<ResponseT<ResourceWhitelistResponse>> {
     const serverPort = process.env.SERVER_EXTERNAL_PORT;
-    const url = `http://localhost:${serverPort}/api/v1/auth/resource/${resourceId}/whitelist`;
+    const url = `http://localhost:${serverPort}/api/v1/auth/resource/${pathId(resourceId)}/whitelist`;
 
     console.log("Making resource whitelist request to:", url);
 
@@ -396,7 +407,7 @@ export async function resourceAccessProxy(
     resourceId: number
 ): Promise<ResponseT<ResourceAccessResponse>> {
     const serverPort = process.env.SERVER_EXTERNAL_PORT;
-    const url = `http://localhost:${serverPort}/api/v1/resource/${resourceId}`;
+    const url = `http://localhost:${serverPort}/api/v1/resource/${pathId(resourceId)}`;
 
     console.log("Making resource access request to:", url);
 
@@ -433,7 +444,7 @@ export async function validateOidcUrlCallbackProxy(
     loginPageId?: number
 ): Promise<ResponseT<ValidateOidcUrlCallbackResponse>> {
     const serverPort = process.env.SERVER_EXTERNAL_PORT;
-    const url = `http://localhost:${serverPort}/api/v1/auth/idp/${idpId}/oidc/validate-callback${loginPageId ? "?loginPageId=" + loginPageId : ""}`;
+    const url = `http://localhost:${serverPort}/api/v1/auth/idp/${pathId(idpId)}/oidc/validate-callback${loginPageId ? "?loginPageId=" + pathId(loginPageId) : ""}`;
 
     console.log("Making OIDC callback validation request to:", url);
 
@@ -459,7 +470,7 @@ export async function generateOidcUrlProxy(
         queryParams.append("forceLogin", "true");
     }
     const queryString = queryParams.toString();
-    const url = `http://localhost:${serverPort}/api/v1/auth/idp/${idpId}/oidc/generate-url${queryString ? `?${queryString}` : ""}`;
+    const url = `http://localhost:${serverPort}/api/v1/auth/idp/${pathId(idpId)}/oidc/generate-url${queryString ? `?${queryString}` : ""}`;
 
     console.log("Making OIDC URL generation request to:", url);
 

@@ -34,6 +34,13 @@ type IdpProvisioningMethodFieldsProps = {
      * IdPs) doesn't include it: the sync job skips it without changing anything.
      */
     syncPaused?: "plan" | "license";
+    /** A warning about directory sync, shown above the options (e.g. migrate the identifier first). */
+    syncWarning?: ReactNode;
+    /**
+     * Sync can't be turned on: the IdP still identifies users by email and must
+     * be migrated first (`syncWarning` says so). It can still be turned off.
+     */
+    syncBlocked?: boolean;
 };
 
 /** Manual, JIT and sync, one option card each: switch on, then configure. */
@@ -43,7 +50,9 @@ export default function IdpProvisioningMethodFields({
     jitPaywalled = true,
     syncNeedsApiHint,
     syncExtra,
-    syncPaused
+    syncPaused,
+    syncWarning,
+    syncBlocked = false
 }: IdpProvisioningMethodFieldsProps) {
     const t = useTranslations();
     const { isPaidUser } = usePaidStatus();
@@ -55,7 +64,10 @@ export default function IdpProvisioningMethodFields({
     // Without the plan sync can't be turned on, but it can still be turned off after a downgrade
     const syncPaywalled =
         !isPaidUser(tierMatrix.idpAPIIntegration) && !directorySyncEnabled;
-    const syncDisabled = !apiIntegrationEnabled || syncPaywalled;
+    const syncDisabled =
+        !apiIntegrationEnabled ||
+        syncPaywalled ||
+        (syncBlocked && !directorySyncEnabled);
 
     return (
         <div className="space-y-3">
@@ -74,6 +86,8 @@ export default function IdpProvisioningMethodFields({
                     </AlertDescription>
                 </Alert>
             )}
+
+            {syncAvailable && syncWarning}
 
             {/* one row, a column per option (stacked on small screens), equal heights */}
             <div
@@ -111,7 +125,20 @@ export default function IdpProvisioningMethodFields({
                         title={t("idpDirectorySync")}
                         description={
                             apiIntegrationEnabled ? (
-                                t("idpDirectorySyncDescription")
+                                syncBlocked && !directorySyncEnabled ? (
+                                    <div className="space-y-1">
+                                        <p>
+                                            {t("idpDirectorySyncDescription")}
+                                        </p>
+                                        <p>
+                                            {t(
+                                                "idpDirectorySyncRequiresMigration"
+                                            )}
+                                        </p>
+                                    </div>
+                                ) : (
+                                    t("idpDirectorySyncDescription")
+                                )
                             ) : (
                                 // what it does, then why it can't be turned on yet
                                 <div className="space-y-1">

@@ -8,9 +8,10 @@ import {
 } from "./buildConfiguration";
 import {
     canCompress,
-    supportsCertReferences
+    supportsCertReferences,
+    supportsCidrAlias
 } from "@server/lib/clientVersionChecks";
-import { dedupeCertsForTargets } from "@server/lib/ip";
+import { dedupeCertsForTargets, stripCidrAliasTargets } from "@server/lib/ip";
 
 export async function sendNewtSyncMessage(newt: Newt, site: Site) {
     const {
@@ -31,13 +32,18 @@ export async function sendNewtSyncMessage(newt: Newt, site: Site) {
     const { peers, targets, clientIdentities } =
         await buildClientConfigurationForNewtClient(site, exitNode);
 
+    let clientTargets =
+        newt.version && !supportsCidrAlias(newt.version)
+            ? stripCidrAliasTargets(targets)
+            : targets;
+
     // Older newt clients only understand inline tlsCert/tlsKey on each
     // target, so only switch to certId references once we know the client
     // can resolve them.
-    let clientTargets = targets;
     let certs: { id: string; cert: string; key: string }[] = [];
     if (supportsCertReferences(newt.version)) {
-        ({ targets: clientTargets, certs } = dedupeCertsForTargets(targets));
+        ({ targets: clientTargets, certs } =
+            dedupeCertsForTargets(clientTargets));
     }
 
     await sendToClient(

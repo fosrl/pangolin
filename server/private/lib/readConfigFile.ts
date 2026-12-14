@@ -182,6 +182,17 @@ export const privateConfigSchema = z
                     .default("http://gerbil:3004")
             })
             .prefault({}),
+        // SaaS runs event streaming in its own container
+        // (Dockerfile.log-streamer). The server forwards "send test event"
+        // requests from the dashboard to it here.
+        log_streamer: z
+            .object({
+                reachable_at: z
+                    .string()
+                    .optional()
+                    .default("http://log-streamer:8054")
+            })
+            .prefault({}),
         flags: z
             .object({
                 enable_redis: z.boolean().optional().default(false),
@@ -405,8 +416,9 @@ export function readPrivateConfigFile() {
         // console.warn(
         //     `Private configuration file not found at ${privateConfigFilePath1}. Using default configuration.`
         // );
-        // load the default values of the zod schema and return those
-        return privateConfigSchema.parse({});
+        // return an empty environment; the schema defaults are applied when
+        // it is parsed, and deprecated keys are not reported as set
+        return {};
     }
 
     const loadConfig = (configPath: string) => {

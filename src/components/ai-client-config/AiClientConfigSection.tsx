@@ -53,6 +53,10 @@ const CLIENT_LOGOS = {
     gemini: {
         light: "/third-party/gemini-dark.svg",
         dark: "/third-party/gemini-light.svg"
+    },
+    antigravity: {
+        light: "/third-party/antigravity-dark.png",
+        dark: "/third-party/antigravity-light.png"
     }
 } as const;
 
@@ -70,7 +74,8 @@ export function AiClientConfigSection({
         claude: t("aiClientConfigDescriptionClaude"),
         codex: t("aiClientConfigDescriptionCodex"),
         opencode: t("aiClientConfigDescriptionOpencode"),
-        gemini: t("aiClientConfigDescriptionGemini")
+        gemini: t("aiClientConfigDescriptionGemini"),
+        antigravity: t("aiClientConfigDescriptionAntigravity")
     };
 
     return (

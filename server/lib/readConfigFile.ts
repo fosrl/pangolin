@@ -272,7 +272,7 @@ export const configSchema = z
                 cert_resolver: z.string().optional().default("letsencrypt"),
                 prefer_wildcard_cert: z.boolean().optional().default(false),
                 certificates_path: z.string().default("/var/certificates"),
-                monitor_interval: z.number().default(5000),
+                monitor_interval: z.number().default(10000),
                 dynamic_cert_config_path: z
                     .string()
                     .optional()
@@ -281,11 +281,28 @@ export const configSchema = z
                     .string()
                     .optional()
                     .default("/var/dynamic/router_config.yml"),
+                // Split the router config written in file_mode into this many
+                // files next to dynamic_router_config_path
+                // (router_config_000.yml, ...). Traefik must load the whole
+                // directory (providers.file.directory). 0 writes one file.
+                dynamic_router_config_chunks: z
+                    .number()
+                    .int()
+                    .min(0)
+                    .max(999)
+                    .optional()
+                    .default(0),
                 static_domains: z.array(z.string()).optional().default([]),
                 site_types: z
                     .array(z.string())
                     .optional()
                     .default(["newt", "wireguard", "local"]),
+                // Bearer token Traefik must send to GET /traefik-config. Set
+                // the same value in Traefik's HTTP provider `headers`.
+                config_token: z.string().optional(),
+                // Turn GET /traefik-config off entirely, for deployments where
+                // Traefik does not use the HTTP provider (file_mode, k8s CRDs).
+                disable_http_config: z.boolean().optional().default(false),
                 allow_raw_resources: z.boolean().optional().default(true),
                 file_mode: z.boolean().optional().default(false),
                 pp_transport_prefix: z
@@ -326,9 +343,12 @@ export const configSchema = z
                 base_endpoint: z
                     .string()
                     .optional()
-                    // The standalone DNS server never creates exit nodes
+                    // The standalone DNS server and log streamer never
+                    // create exit nodes
                     .transform((url) =>
-                        url === undefined && getRunMode() === "dns" ? "" : url
+                        url === undefined && getRunMode() !== "server"
+                            ? ""
+                            : url
                     )
                     .pipe(z.string())
                     .transform((url) => url.toLowerCase()),
@@ -417,8 +437,19 @@ export const configSchema = z
                 disable_user_create_org: z.boolean().optional(),
                 allow_raw_resources: z.boolean().optional(),
                 enable_integration_api: z.boolean().optional(),
-                enable_api_create_user_sessions: z.boolean().optional().default(false),
+                enable_api_create_user_sessions: z
+                    .boolean()
+                    .optional()
+                    .default(false),
                 disable_local_sites: z.boolean().optional(),
+                // Let local site targets point at Pangolin's own services,
+                // loopback and link-local addresses. Defaults to off for SaaS
+                // and on for self-hosted.
+                allow_local_site_internal_targets: z.boolean().optional(),
+                // Refuse private/internal addresses for tenant-supplied outbound
+                // URLs (AI providers, webhooks, log streaming). Defaults to on
+                // for SaaS and off for self-hosted.
+                block_private_outbound_urls: z.boolean().optional(),
                 disable_basic_wireguard_sites: z.boolean().optional(),
                 disable_config_managed_domains: z.boolean().optional(),
                 disable_product_help_banners: z.boolean().optional(),
@@ -476,6 +507,32 @@ export const configSchema = z
                     .prefault({})
             })
             .prefault({}),
+        // Lists behind the built-in DNS blocking categories. Each category is
+        // downloaded from upstream_url the first time a role uses it, kept in
+        // memory and checked for updates in the background.
+        dns_blocklists: z
+            .object({
+                upstream_url: z
+                    .url()
+                    .optional()
+                    .default("https://api.fossorial.io/api/v1/dns-blocklists"),
+                // No default - only used when an operator wants to read the
+                // lists from a local directory instead of upstream_url. The
+                // directory holds a hosts file (ads) and
+                // alternates/<name>/hosts for the other categories.
+                path: z.string().optional(),
+                refresh_interval_min_hours: z
+                    .number()
+                    .positive()
+                    .optional()
+                    .default(6),
+                refresh_interval_max_hours: z
+                    .number()
+                    .positive()
+                    .optional()
+                    .default(12)
+            })
+            .prefault({}),
         // How long a newt site / olm client / remote exit node has to go
         // without a ping before the offline checker marks it offline, and how
         // often the checkers run.
@@ -510,7 +567,11 @@ export const configSchema = z
     .refine(
         (data) => {
             const keys = Object.keys(data.domains || {});
-            if (data.flags?.disable_config_managed_domains) {
+            // The standalone log streamer never reads domains
+            if (
+                data.flags?.disable_config_managed_domains ||
+                getRunMode() === "logStreamer"
+            ) {
                 return true;
             }
 
@@ -541,6 +602,10 @@ export const configSchema = z
     )
     .refine(
         (data) => {
+            // The standalone log streamer never builds dashboard links
+            if (getRunMode() === "logStreamer") {
+                return true;
+            }
             // If hybrid is not defined, dashboard_url must be defined
             return (
                 data.app.dashboard_url !== undefined &&

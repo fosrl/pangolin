@@ -30,6 +30,8 @@ import createHttpError from "http-errors";
 import logger from "@server/logger";
 import { fromError } from "zod-validation-error";
 import { OpenAPITags, registry } from "@server/openApi";
+import { AlertRuleCreatedSchema } from "@server/routers/alertRule/types";
+import { createApiSuccessResponses } from "@server/lib/openapi/createApiResponseSchema";
 import { encrypt } from "@server/lib/crypto";
 import config from "@server/lib/config";
 import { CreateAlertRuleResponse } from "@server/routers/alertRule/types";
@@ -51,6 +53,12 @@ export const RESOURCE_EVENT_TYPES = [
     "resource_degraded",
     "resource_toggle"
 ] as const;
+// AI budget rules have no source picker: they match every budget in the org
+export const AI_BUDGET_EVENT_TYPES = ["ai_budget_exceeded"] as const;
+
+export function isAiBudgetEventType(eventType: string): boolean {
+    return (AI_BUDGET_EVENT_TYPES as readonly string[]).includes(eventType);
+}
 
 const paramsSchema = z.strictObject({
     orgId: z.string().nonempty()
@@ -68,7 +76,8 @@ const bodySchema = z
         eventType: z.enum([
             ...HC_EVENT_TYPES,
             ...SITE_EVENT_TYPES,
-            ...RESOURCE_EVENT_TYPES
+            ...RESOURCE_EVENT_TYPES,
+            ...AI_BUDGET_EVENT_TYPES
         ]),
         enabled: z.boolean().optional().default(true),
         cooldownSeconds: z.number().int().nonnegative().optional().default(0),
@@ -216,22 +225,7 @@ registry.registerPath({
             }
         }
     },
-    responses: {
-        200: {
-            description: "Successful response",
-            content: {
-                "application/json": {
-                    schema: z.object({
-                        data: z.record(z.string(), z.any()).nullable(),
-                        success: z.boolean(),
-                        error: z.boolean(),
-                        message: z.string(),
-                        status: z.number()
-                    })
-                }
-            }
-        }
-    }
+    responses: createApiSuccessResponses(AlertRuleCreatedSchema, 201)
 });
 
 export async function createAlertRule(
@@ -280,13 +274,13 @@ export async function createAlertRule(
             webhookActions
         } = parsedBody.data;
 
-        const matchesAll = (SITE_EVENT_TYPES as readonly string[]).includes(
-            eventType
-        )
-            ? allSites
-            : (HC_EVENT_TYPES as readonly string[]).includes(eventType)
-              ? allHealthChecks
-              : allResources;
+        const matchesAll = isAiBudgetEventType(eventType)
+            ? true
+            : (SITE_EVENT_TYPES as readonly string[]).includes(eventType)
+              ? allSites
+              : (HC_EVENT_TYPES as readonly string[]).includes(eventType)
+                ? allHealthChecks
+                : allResources;
 
         // Labels are irrelevant when the rule already matches everything
         const uniqueLabelIds = matchesAll ? [] : [...new Set(labelIds)];

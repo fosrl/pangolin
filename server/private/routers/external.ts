@@ -39,6 +39,7 @@ import * as healthChecks from "#private/routers/healthChecks";
 import * as policy from "#private/routers/policy";
 import * as customDnsRecord from "#private/routers/customDnsRecord";
 import * as roleClientSettings from "#private/routers/roleClientSettings";
+import * as dnsBlocking from "#private/routers/dnsBlocking";
 import {
     verifyOrgAccess,
     verifyDomainAccess,
@@ -146,6 +147,18 @@ authenticated.post(
 );
 
 authenticated.post(
+    "/org/:orgId/idp/:idpId/identifier-migration",
+    verifyValidLicense,
+    verifyValidSubscription(tierMatrix.idpAPIIntegration),
+    orgIdp.requireOrgIdentityProviderMode,
+    verifyOrgAccess,
+    verifyIdpAccess,
+    verifyUserHasAction(ActionsEnum.updateIdp),
+    logActionAudit(ActionsEnum.updateIdp),
+    orgIdp.migrateOrgIdpIdentifier
+);
+
+authenticated.post(
     "/org/:orgId/idp/:idpId/api-integration/test",
     verifyValidLicense,
     verifyValidSubscription(tierMatrix.idpAPIIntegration),
@@ -154,6 +167,17 @@ authenticated.post(
     verifyIdpAccess,
     verifyUserHasAction(ActionsEnum.updateIdp),
     orgIdp.testOrgIdpApiIntegration
+);
+
+// any IdP the org can add users from (org or global IdP mode), so no
+// `requireOrgIdentityProviderMode` / `verifyIdpAccess`
+authenticated.get(
+    "/org/:orgId/idp/:idpId/directory-user",
+    verifyValidLicense,
+    verifyValidSubscription(tierMatrix.idpAPIIntegration),
+    verifyOrgAccess,
+    verifyUserHasAction(ActionsEnum.createOrgUser),
+    orgIdp.lookupOrgIdpDirectoryUser
 );
 
 authenticated.put(
@@ -217,6 +241,13 @@ authenticated.post(
     verifyValidLicense,
     verifyUserIsServerAdmin,
     globalIdp.syncIdp
+);
+
+authenticated.post(
+    "/idp/:idpId/identifier-migration",
+    verifyValidLicense,
+    verifyUserIsServerAdmin,
+    globalIdp.migrateIdpIdentifier
 );
 
 authenticated.post(
@@ -987,6 +1018,28 @@ authenticated.get(
     eventStreamingDestination.listEventStreamingDestinations
 );
 
+// Creating a destination is what lets a user send events to an arbitrary
+// endpoint, so testing one needs the same permission
+authenticated.post(
+    "/org/:orgId/event-streaming-destinations/test",
+    verifyValidLicense,
+    verifyOrgAccess,
+    verifyUserHasAction(ActionsEnum.createEventStreamingDestination),
+    rateLimit({
+        windowMs: 60 * 1000,
+        max: 10,
+        keyGenerator: (req) =>
+            `testEventStreamingDestination:${req.params.orgId}`,
+        handler: (req, res, next) => {
+            const message =
+                "You can only send 10 test events a minute. Please try again later.";
+            return next(createHttpError(HttpCode.TOO_MANY_REQUESTS, message));
+        },
+        store: createStore()
+    }),
+    eventStreamingDestination.testEventStreamingDestination
+);
+
 authenticated.put(
     "/org/:orgId/alert-rule",
     verifyValidLicense,
@@ -1114,4 +1167,111 @@ authenticated.post(
     verifyUserHasAction(ActionsEnum.updateRoleClientSettings),
     logActionAudit(ActionsEnum.updateRoleClientSettings),
     roleClientSettings.updateRoleClientSettings
+);
+
+// DNS blocking: categories, custom lists, per-role selections and the query log
+authenticated.get(
+    "/org/:orgId/dns-block-lists",
+    verifyValidLicense,
+    verifyValidSubscription(tierMatrix.dnsBlocking),
+    verifyOrgAccess,
+    verifyUserHasAction(ActionsEnum.listDnsBlockLists),
+    dnsBlocking.listDnsBlockLists
+);
+
+authenticated.get(
+    "/org/:orgId/dns-block-list/:listId",
+    verifyValidLicense,
+    verifyValidSubscription(tierMatrix.dnsBlocking),
+    verifyOrgAccess,
+    verifyUserHasAction(ActionsEnum.getDnsBlockList),
+    dnsBlocking.getDnsBlockList
+);
+
+authenticated.put(
+    "/org/:orgId/dns-block-list",
+    verifyValidLicense,
+    verifyValidSubscription(tierMatrix.dnsBlocking),
+    verifyOrgAccess,
+    verifyUserHasAction(ActionsEnum.createDnsBlockList),
+    logActionAudit(ActionsEnum.createDnsBlockList),
+    dnsBlocking.createDnsBlockList
+);
+
+authenticated.post(
+    "/org/:orgId/dns-block-list/:listId",
+    verifyValidLicense,
+    verifyValidSubscription(tierMatrix.dnsBlocking),
+    verifyOrgAccess,
+    verifyUserHasAction(ActionsEnum.updateDnsBlockList),
+    logActionAudit(ActionsEnum.updateDnsBlockList),
+    dnsBlocking.updateDnsBlockList
+);
+
+authenticated.post(
+    "/org/:orgId/dns-block-list/:listId/refresh",
+    verifyValidLicense,
+    verifyValidSubscription(tierMatrix.dnsBlocking),
+    verifyOrgAccess,
+    verifyUserHasAction(ActionsEnum.updateDnsBlockList),
+    logActionAudit(ActionsEnum.updateDnsBlockList),
+    dnsBlocking.refreshDnsBlockList
+);
+
+authenticated.delete(
+    "/org/:orgId/dns-block-list/:listId",
+    verifyValidLicense,
+    verifyValidSubscription(tierMatrix.dnsBlocking),
+    verifyOrgAccess,
+    verifyUserHasAction(ActionsEnum.deleteDnsBlockList),
+    logActionAudit(ActionsEnum.deleteDnsBlockList),
+    dnsBlocking.deleteDnsBlockList
+);
+
+authenticated.get(
+    "/org/:orgId/dns-block-page",
+    verifyValidLicense,
+    verifyValidSubscription(tierMatrix.dnsBlocking),
+    verifyOrgAccess,
+    verifyUserHasAction(ActionsEnum.getDnsBlockPage),
+    dnsBlocking.getDnsBlockPage
+);
+
+authenticated.post(
+    "/org/:orgId/dns-block-page",
+    verifyValidLicense,
+    verifyValidSubscription(tierMatrix.dnsBlocking),
+    verifyOrgAccess,
+    verifyUserHasAction(ActionsEnum.updateDnsBlockPage),
+    logActionAudit(ActionsEnum.updateDnsBlockPage),
+    dnsBlocking.updateDnsBlockPage
+);
+
+authenticated.get(
+    "/org/:orgId/logs/dns",
+    verifyValidLicense,
+    verifyValidSubscription(tierMatrix.dnsBlocking),
+    verifyOrgAccess,
+    verifyUserHasAction(ActionsEnum.viewLogs),
+    dnsBlocking.queryDnsQueryLogs
+);
+
+authenticated.get(
+    "/org/:orgId/logs/dns/export",
+    verifyValidLicense,
+    verifyValidSubscription(tierMatrix.dnsBlocking),
+    verifyValidSubscription(tierMatrix.logExport),
+    verifyOrgAccess,
+    verifyUserHasAction(ActionsEnum.exportLogs),
+    logActionAudit(ActionsEnum.exportLogs),
+    dnsBlocking.exportDnsQueryLogs
+);
+
+authenticated.get(
+    "/org/:orgId/logs/dns/analytics",
+    verifyValidLicense,
+    verifyValidSubscription(tierMatrix.dnsBlocking),
+    verifyOrgAccess,
+    verifyUserHasAction(ActionsEnum.viewLogs),
+    dnsBlocking.queryDnsAnalytics
 );

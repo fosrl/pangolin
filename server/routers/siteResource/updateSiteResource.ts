@@ -14,6 +14,11 @@ import { validateAndConstructDomain } from "@server/lib/domainUtils";
 import response from "@server/lib/response";
 import { eq, and, ne, inArray } from "drizzle-orm";
 import { OpenAPITags, registry } from "@server/openApi";
+import {
+    PrivateResourceIdParamsSchema,
+    SiteResourceSchema
+} from "@server/routers/siteResource/types";
+import { createApiSuccessResponses } from "@server/lib/openapi/createApiResponseSchema";
 import { isIpInCidr, portRangeStringSchema } from "@server/lib/ip";
 import {
     handleMessagingForUpdatedSiteResource,
@@ -30,6 +35,12 @@ import { fromError } from "zod-validation-error";
 import { clearSiteResourceAiConfig } from "@server/lib/aiInferenceResource";
 import { build } from "@server/build";
 import { createCertificate } from "../certificates/createCertificate";
+import { validateCidrAlias } from "@server/lib/cidrAlias";
+import {
+    getExitNodeScopeForSiteResources,
+    mergeExitNodeScopes,
+    notifyTraefikConfigChanged
+} from "@server/lib/traefik/configUpdates";
 
 const updateSiteResourceParamsSchema = z.strictObject({
     siteResourceId: z.coerce.number().int().positive()
@@ -71,12 +82,21 @@ const updateSiteResourceSchema = z
                     "Fully qualified domain name with optional wildcards, e.g., example.internal, *.example.internal, or host-0?.example.internal",
                 example: "service.example.internal"
             }),
+        cidrAlias: z.cidrv4().nullish().openapi({
+            description:
+                "For cidr mode only: an IPv4 range the same size as the destination that clients can use instead of it. Each address maps to the matching address in the destination, so ranges that overlap across sites can be told apart. Set to null to remove it.",
+            example: "192.168.100.0/24"
+        }),
         userIds: z.array(z.string()).optional(),
         roleIds: z.array(z.int()).optional(),
         clientIds: z.array(z.int()).optional(),
         tcpPortRangeString: portRangeStringSchema,
         udpPortRangeString: portRangeStringSchema,
         disableIcmp: z.boolean().optional(),
+        jit: z.boolean().optional().openapi({
+            description:
+                "Just-in-time: clients connect to this resource's sites on first use (a DNS lookup of its alias or an API request) instead of at connect, unless another resource already needs the site. Ignored for gateway and inference resources."
+        }),
         authDaemonPort: z.int().positive().nullish(),
         authDaemonMode: z.enum(["site", "remote", "native"]).optional(),
         pamMode: z.enum(["passthrough", "push"]).optional(),
@@ -179,6 +199,13 @@ const updateSiteResourceSchema = z
         }
     )
     .refine(
+        (data) =>
+            !data.cidrAlias || data.mode === undefined || data.mode === "cidr",
+        {
+            message: "CIDR alias can only be set for cidr mode"
+        }
+    )
+    .refine(
         (data) => {
             if (data.mode == "inference") {
                 return true;
@@ -217,7 +244,7 @@ const updateSiteResourceSchema = z
     );
 
 export type UpdateSiteResourceBody = z.infer<typeof updateSiteResourceSchema>;
-export type UpdateSiteResourceResponse = SiteResource;
+export type UpdateSiteResourceResponse = z.infer<typeof SiteResourceSchema>;
 
 registry.registerPath({
     method: "post",
@@ -234,31 +261,16 @@ registry.registerPath({
             }
         }
     },
-    responses: {
-        200: {
-            description: "Successful response",
-            content: {
-                "application/json": {
-                    schema: z.object({
-                        data: z.record(z.string(), z.any()).nullable(),
-                        success: z.boolean(),
-                        error: z.boolean(),
-                        message: z.string(),
-                        status: z.number()
-                    })
-                }
-            }
-        }
-    }
+    responses: createApiSuccessResponses(SiteResourceSchema)
 });
 
 registry.registerPath({
     method: "post",
-    path: "/private-resource/{siteResourceId}",
+    path: "/private-resource/{resourceId}",
     description: "Update a site resource.",
     tags: [OpenAPITags.PrivateResource],
     request: {
-        params: updateSiteResourceParamsSchema,
+        params: PrivateResourceIdParamsSchema,
         body: {
             content: {
                 "application/json": {
@@ -267,22 +279,7 @@ registry.registerPath({
             }
         }
     },
-    responses: {
-        200: {
-            description: "Successful response",
-            content: {
-                "application/json": {
-                    schema: z.object({
-                        data: z.record(z.string(), z.any()).nullable(),
-                        success: z.boolean(),
-                        error: z.boolean(),
-                        message: z.string(),
-                        status: z.number()
-                    })
-                }
-            }
-        }
-    }
+    responses: createApiSuccessResponses(SiteResourceSchema)
 });
 
 export async function updateSiteResource(
@@ -324,6 +321,7 @@ export async function updateSiteResource(
             destination,
             destinationPort,
             alias,
+            cidrAlias,
             ssl,
             enabled,
             userIds,
@@ -332,6 +330,7 @@ export async function updateSiteResource(
             tcpPortRangeString,
             udpPortRangeString,
             disableIcmp,
+            jit,
             authDaemonPort,
             authDaemonMode,
             pamMode,
@@ -433,6 +432,56 @@ export async function updateSiteResource(
             );
         }
 
+        // undefined means "leave unchanged" (partial update)
+        let finalCidrAlias: string | null | undefined = undefined;
+        const effectiveMode = mode ?? existingSiteResource.mode;
+        if (effectiveMode !== "cidr") {
+            if (cidrAlias) {
+                return next(
+                    createHttpError(
+                        HttpCode.BAD_REQUEST,
+                        "CIDR alias can only be set for cidr mode"
+                    )
+                );
+            }
+            // the alias has no meaning outside of cidr mode
+            if (existingSiteResource.cidrAlias) {
+                finalCidrAlias = null;
+            }
+        } else {
+            const candidateCidrAlias =
+                cidrAlias !== undefined
+                    ? cidrAlias
+                    : existingSiteResource.cidrAlias;
+            if (!candidateCidrAlias) {
+                if (cidrAlias !== undefined) {
+                    finalCidrAlias = null;
+                }
+            } else if (cidrAlias !== undefined || destination !== undefined) {
+                // check a new alias, or the existing one against a new destination
+                const result = await validateCidrAlias({
+                    orgId: existingSiteResource.orgId,
+                    cidrAlias: candidateCidrAlias,
+                    destination:
+                        destination !== undefined
+                            ? destination
+                            : existingSiteResource.destination,
+                    siteResourceId
+                });
+                if (!result.ok) {
+                    return next(
+                        createHttpError(
+                            result.conflict
+                                ? HttpCode.CONFLICT
+                                : HttpCode.BAD_REQUEST,
+                            result.error
+                        )
+                    );
+                }
+                finalCidrAlias = result.cidrAlias;
+            }
+        }
+
         const existingSiteNetworks = existingSiteResource.networkId
             ? await db
                   .select()
@@ -442,6 +491,12 @@ export async function updateSiteResource(
                   )
             : [];
         const existingSiteIds = existingSiteNetworks.map((sn) => sn.siteId);
+
+        // the domain, mode or network may change, so the nodes that served
+        // it before need to reload as well as the ones that serve it after
+        const exitNodeScopeBefore = await getExitNodeScopeForSiteResources([
+            siteResourceId
+        ]);
 
         // undefined means "leave unchanged" (partial update); only nulled out
         // when the mode is explicitly being changed away from http
@@ -579,6 +634,14 @@ export async function updateSiteResource(
                 disableIcmpAdjusted = disableIcmp ?? false;
             }
 
+            // gateway and inference resources aren't connected through the
+            // site peers that JIT holds back
+            const modeAfterUpdate = mode ?? existingSiteResource.mode;
+            const jitAdjusted =
+                modeAfterUpdate === "gateway" || modeAfterUpdate === "inference"
+                    ? false
+                    : jit;
+
             [updatedSiteResource] = await trx
                 .update(siteResources)
                 .set({
@@ -597,9 +660,11 @@ export async function updateSiteResource(
                                 ? alias.trim()
                                 : null
                             : undefined,
+                    cidrAlias: finalCidrAlias,
                     tcpPortRangeString: tcpPortRangeStringAdjusted,
                     udpPortRangeString: udpPortRangeStringAdjusted,
                     disableIcmp: disableIcmpAdjusted,
+                    jit: jitAdjusted,
                     domainId,
                     subdomain: finalSubdomain,
                     fullDomain,
@@ -768,7 +833,14 @@ export async function updateSiteResource(
                 );
             });
 
-        return response(res, {
+        notifyTraefikConfigChanged(
+            getExitNodeScopeForSiteResources([siteResourceId]).then((after) =>
+                mergeExitNodeScopes(exitNodeScopeBefore, after)
+            ),
+            `site resource ${siteResourceId} updated`
+        );
+
+        return response<UpdateSiteResourceResponse>(res, {
             data: updatedSiteResource,
             success: true,
             error: false,

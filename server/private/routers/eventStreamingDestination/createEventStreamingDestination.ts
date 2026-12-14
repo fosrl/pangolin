@@ -38,21 +38,23 @@ const bodySchema = z.strictObject({
     sendRequestLogs: z.boolean().optional().default(false),
     sendActionLogs: z.boolean().optional().default(false),
     sendAccessLogs: z.boolean().optional().default(false),
-    sendAISessionLogs: z.boolean().optional().default(false)
+    sendAISessionLogs: z.boolean().optional().default(false),
+    sendDnsLogs: z.boolean().optional().default(false),
+    sendSshLogs: z.boolean().optional().default(false)
 });
 
-export type CreateEventStreamingDestinationResponse = {
-    destinationId: number;
-};
+export type CreateEventStreamingDestinationResponse = z.infer<
+    typeof CreateEventStreamingDestinationResponseDataSchema
+>;
 const CreateEventStreamingDestinationResponseDataSchema = z.object({
     destinationId: z.number()
 });
 
-
 registry.registerPath({
     method: "put",
     path: "/org/{orgId}/event-streaming-destination",
-    description: "Create an event streaming destination for a specific organization.",
+    description:
+        "Create an event streaming destination for a specific organization.",
     tags: [OpenAPITags.EventStreamingDestination],
     request: {
         params: paramsSchema,
@@ -69,7 +71,9 @@ registry.registerPath({
             description: "Successful response",
             content: {
                 "application/json": {
-                    schema: createApiResponseSchema(CreateEventStreamingDestinationResponseDataSchema)
+                    schema: createApiResponseSchema(
+                        CreateEventStreamingDestinationResponseDataSchema
+                    )
                 }
             }
         }
@@ -124,7 +128,9 @@ export async function createEventStreamingDestination(
                 sendActionLogs: parsedBody.data.sendActionLogs,
                 sendConnectionLogs: parsedBody.data.sendConnectionLogs,
                 sendRequestLogs: parsedBody.data.sendRequestLogs,
-                sendAISessionLogs: parsedBody.data.sendAISessionLogs
+                sendAISessionLogs: parsedBody.data.sendAISessionLogs,
+                sendDnsLogs: parsedBody.data.sendDnsLogs,
+                sendSshLogs: parsedBody.data.sendSshLogs
             })
             .returning();
 

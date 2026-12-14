@@ -50,6 +50,10 @@ export type LauncherResource = {
     iconUrl: string | null;
     enabled: boolean;
     mode: string;
+    /** Private resources only: the DNS alias, used to build the SSH command. */
+    alias?: string | null;
+    /** Private resources only: "push" means SSH needs no user prefix. */
+    pamMode?: string | null;
     labels: LauncherLabel[];
     site?: LauncherSiteInfo;
     sites: LauncherSiteInfo[];
@@ -168,7 +172,9 @@ export const launcherListQuerySchema = z.strictObject({
     siteIds: z.string().optional(),
     labelIds: z.string().optional(),
     sort_by: z.literal("name").optional().default("name"),
-    order: z.enum(["asc", "desc"]).optional().default("asc")
+    order: z.enum(["asc", "desc"]).optional().default("asc"),
+    // "site" limits results to private (site) resources, "public" to public ones.
+    resourceType: z.enum(["all", "public", "site"]).optional()
 });
 
 export type LauncherListQuery = z.infer<typeof launcherListQuerySchema>;
