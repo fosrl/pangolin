@@ -350,7 +350,6 @@ export class AzureDirectorySyncProvider extends IDPAPIProvider {
 
         return {
             users: Object.values(directoryUsers)
-            // nextCursor: null
         };
     }
 

@@ -30,6 +30,7 @@ import {
     type IDPGroup
 } from "./types";
 import type { now } from "moment";
+import { mapWithConcurrency } from "@server/lib/mapWithConcurrency";
 
 const tokenBodySchema = z.object({
     expires_in: z.int(),
@@ -59,14 +60,41 @@ const userBodySchema = z.array(
     })
 );
 
+const groupBodySchema = z.array(
+    z.object({
+        id: z.string(),
+        type: z.enum(["BUILT_IN", "OKTA_GROUP", "APP_GROUP"]),
+        profile: z.object({
+            name: z.string(),
+            description: z.string().optional()
+        })
+    })
+);
+
 type OktaDirectoryUser = z.output<typeof userBodySchema>[number];
+type OktaDirectoryGroup = z.output<typeof groupBodySchema>[number];
 
 export class OktaDirectorySyncProvider extends IDPAPIProvider {
-    async #fetchAllUsers(token: string, idpId: number) {
-        const allUsers: OktaDirectoryUser[] = [];
-        let nextUrl: URL | null = new URL(`${this.#idpBaseURL}/api/v1/users`);
+    // number of groups whose members are fetched in parallel
+    #MEMBERS_FETCH_CONCURRENCY = 5;
+
+    async #fetchAllPages<T>({
+        url,
+        token,
+        idpId,
+        label,
+        parse
+    }: {
+        url: string;
+        token: string;
+        idpId: number;
+        label: string;
+        parse: (body: unknown) => T[];
+    }): Promise<T[]> {
+        let nextUrl: URL | null = new URL(url);
         nextUrl.searchParams.append("limit", "500");
 
+        const allItems: T[] = [];
         while (nextUrl) {
             logger.debug(`Fetching URL: ${nextUrl}`);
             // `Response` type declaration is needed here because
@@ -86,13 +114,13 @@ export class OktaDirectorySyncProvider extends IDPAPIProvider {
                     res.statusText ??
                     "no error details in response";
                 throw new Error(
-                    `Directory sync: Okta users request for IdP ${idpId} failed (HTTP ${res.status}): ${reason}`
+                    `Directory sync: Okta request ${label} for IdP ${idpId} failed (HTTP ${res.status}): ${reason}`
                 );
             }
 
             try {
-                const response = userBodySchema.parse(body);
-                allUsers.push(...response);
+                const response = parse(body);
+                allItems.push(...response);
 
                 // Okta returns the next page in the `link` header
                 const links = res.headers
@@ -114,18 +142,102 @@ export class OktaDirectorySyncProvider extends IDPAPIProvider {
                     { depth: null }
                 );
                 throw new Error(
-                    `Directory sync: unexpected Okta users response for IdP ${idpId}: ${fromError(e).toString()}`,
+                    `Directory sync: unexpected Okta response ${label} for IdP ${idpId}: ${fromError(e).toString()}`,
                     { cause: e }
                 );
             }
         }
-
-        return allUsers;
+        return allItems;
     }
+
+    async #fetchAllUsers(token: string, idpId: number) {
+        // by default Okta User endpoitn do not return users with status `DEPROVISIONNED`
+        return this.#fetchAllPages<OktaDirectoryUser>({
+            url: `${this.#idpBaseURL}/api/v1/users`,
+            idpId,
+            label: "all users",
+            parse: (body) => {
+                return userBodySchema.parse(body);
+            },
+            token
+        });
+    }
+
+    async #fetchAllGroups(token: string, idpId: number) {
+        return this.#fetchAllPages<OktaDirectoryGroup>({
+            idpId,
+            label: "all groups",
+            parse: (body) => {
+                return groupBodySchema.parse(body);
+            },
+            token,
+            url: `${this.#idpBaseURL}/api/v1/groups`
+        });
+    }
+
     async fetchAllDirectoryUsers(): Promise<IDPDirectoryFetchResult> {
-        // TODO...
+        const directoryUsers: Record<string, IDPDirectoryUser> = {};
+
+        // 0. fetch idp and check that it is valid
+        const idpRes = this.idp;
+
+        const idpId = idpRes.idp.idpId;
+        const apiConfig = this.#getAPIConfig(idpRes);
+
+        // 1. get access token
+        const token = await this.#getToken(idpRes, apiConfig);
+
+        // 2. get user & groups
+        const [users, groups] = await Promise.all([
+            this.#fetchAllUsers(token, idpId),
+            this.#fetchAllGroups(token, idpId)
+        ]);
+
+        for (const user of users) {
+            let fullName = [user.profile.firstName, user.profile.lastName]
+                .filter(Boolean)
+                .join(" ");
+
+            directoryUsers[user.id] = {
+                email: user.profile.email,
+                externalId: user.id,
+                enabled:
+                    user.status !== "DEPROVISIONED" &&
+                    user.status !== "SUSPENDED",
+                name: fullName || user.profile.login,
+                username: user.profile.login,
+                groups: []
+            };
+        }
+
+        // 3. get group members
+        const allGroupMembers = await mapWithConcurrency(
+            groups,
+            this.#MEMBERS_FETCH_CONCURRENCY,
+            (group) => {
+                return this.#fetchAllPages<OktaDirectoryUser>({
+                    url: `${this.#idpBaseURL}/api/v1/groups/${encodeURIComponent(group.id)}/users`,
+                    token,
+                    idpId,
+                    label: `members of ${group.id}`,
+                    parse: (body) => userBodySchema.parse(body)
+                });
+            }
+        );
+
+        groups.forEach((group, index) => {
+            const memberUserIds = new Set(
+                allGroupMembers[index].map((member) => member.id)
+            );
+            for (const userId of memberUserIds) {
+                directoryUsers[userId]?.groups.push({
+                    id: group.id,
+                    displayName: group.profile.name
+                });
+            }
+        });
         return {
-            users: []
+            users: Object.values(directoryUsers)
         };
     }
 
@@ -137,8 +249,26 @@ export class OktaDirectorySyncProvider extends IDPAPIProvider {
     async fetchUserGroups(
         user: Pick<IDPDirectoryUser, "externalId">
     ): Promise<IDPGroup[]> {
-        // TODO...
-        return [];
+        const idpId = this.idp.idp.idpId;
+        const token = await this.#getToken(
+            this.idp,
+            this.#getAPIConfig(this.idp)
+        );
+
+        const allGroups = await this.#fetchAllPages<OktaDirectoryGroup>({
+            url: `${this.#idpBaseURL}/api/v1/users/${encodeURIComponent(user.externalId)}/groups`,
+            idpId,
+            label: "all groups",
+            parse: (body) => {
+                return groupBodySchema.parse(body);
+            },
+            token
+        });
+
+        return allGroups.map((group) => ({
+            id: group.id,
+            displayName: group.profile.name
+        }));
     }
 
     get #idpBaseURL() {
@@ -152,7 +282,9 @@ export class OktaDirectorySyncProvider extends IDPAPIProvider {
             sub: user.externalId,
             name: user.name,
             email: user.email,
-            email_verified: true
+            email_verified: true,
+            groups: user.groups.map((g) => g.id),
+            groupNames: user.groups.map((g) => g.displayName)
         };
     }
 
@@ -175,8 +307,6 @@ export class OktaDirectorySyncProvider extends IDPAPIProvider {
             getToken: () =>
                 this.#getToken(this.idp, this.#getAPIConfig(this.idp)),
             readUsers: async (token) => {
-                return (await this.#fetchAllUsers(token, 10))[0].id;
-
                 const url = new URL(`${this.#idpBaseURL}/api/v1/users`);
                 url.searchParams.append("limit", "1");
                 url.searchParams.append("fields", "id");
@@ -197,10 +327,33 @@ export class OktaDirectorySyncProvider extends IDPAPIProvider {
                 return body?.[0]?.id;
             },
             readGroups: async (token) => {
-                throw new Error("Not implemented yet");
+                const url = new URL(`${this.#idpBaseURL}/api/v1/groups`);
+                url.searchParams.append("limit", "1");
+                url.searchParams.append("fields", "id");
+
+                const body = await readOrThrow(
+                    url.toString(),
+                    token,
+                    "Okta directory groups",
+                    () => undefined
+                    // reasonOf("User.Read.All")
+                );
+                return body?.[0]?.id;
             },
             readUserGroups: async (token, userId) => {
-                throw new Error("Not implemented yet");
+                const url = new URL(
+                    `${this.#idpBaseURL}/api/v1/users/${encodeURIComponent(userId)}/groups`
+                );
+                url.searchParams.append("limit", "1");
+                url.searchParams.append("fields", "id");
+
+                return readOrThrow(
+                    url.toString(),
+                    token,
+                    "Okta directory user groups",
+                    () => undefined
+                    // reasonOf("User.Read.All")
+                );
             }
         });
     }

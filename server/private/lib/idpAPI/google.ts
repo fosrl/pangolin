@@ -27,6 +27,7 @@ import {
     type GoogleIDPAPIConfig
 } from "@app/lib/idpApiConfig";
 import logger from "@server/logger";
+import { mapWithConcurrency } from "@server/lib/mapWithConcurrency";
 import { createSign } from "node:crypto";
 import z from "zod";
 import { fromError } from "zod-validation-error";
@@ -507,25 +508,4 @@ export class GoogleDirectorySyncProvider extends IDPAPIProvider {
             await new Promise((resolve) => setTimeout(resolve, delayMs));
         }
     }
-}
-
-async function mapWithConcurrency<T, R>(
-    items: T[],
-    concurrency: number,
-    fn: (item: T) => Promise<R>
-): Promise<R[]> {
-    const results = new Array<R>(items.length);
-    let nextIndex = 0;
-
-    const worker = async () => {
-        while (nextIndex < items.length) {
-            const index = nextIndex++;
-            results[index] = await fn(items[index]);
-        }
-    };
-
-    await Promise.all(
-        Array.from({ length: Math.min(concurrency, items.length) }, worker)
-    );
-    return results;
 }
