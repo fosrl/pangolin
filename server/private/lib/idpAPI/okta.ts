@@ -15,6 +15,7 @@ import {
     oktaIDPAPIConfigSchema,
     type OktaIDPAPIConfig
 } from "@app/lib/idpApiConfig";
+import { mapWithConcurrency } from "@server/lib/mapWithConcurrency";
 import logger from "@server/logger";
 import { createSign } from "crypto";
 import z from "zod";
@@ -29,8 +30,6 @@ import {
     type IDPDirectoryUser,
     type IDPGroup
 } from "./types";
-import type { now } from "moment";
-import { mapWithConcurrency } from "@server/lib/mapWithConcurrency";
 
 const tokenBodySchema = z.object({
     expires_in: z.int(),
@@ -53,7 +52,6 @@ const userBodySchema = z.array(
         profile: z.object({
             firstName: z.string().nullable(),
             lastName: z.string().nullable(),
-            secondEmail: z.email().nullable(),
             login: z.string(),
             email: z.email()
         })
@@ -135,12 +133,6 @@ export class OktaDirectorySyncProvider extends IDPAPIProvider {
 
                 nextUrl = matches ? new URL(matches[1]) : null;
             } catch (e) {
-                console.dir(
-                    {
-                        body
-                    },
-                    { depth: null }
-                );
                 throw new Error(
                     `Directory sync: unexpected Okta response ${label} for IdP ${idpId}: ${fromError(e).toString()}`,
                     { cause: e }
@@ -318,12 +310,7 @@ export class OktaDirectorySyncProvider extends IDPAPIProvider {
                     () => undefined
                     // reasonOf("User.Read.All")
                 );
-                console.dir(
-                    {
-                        body
-                    },
-                    { depth: null }
-                );
+
                 return body?.[0]?.id;
             },
             readGroups: async (token) => {
@@ -369,20 +356,25 @@ export class OktaDirectorySyncProvider extends IDPAPIProvider {
         logger.debug(`Fetching access token for okta IdP ${idpRes.idp.idpId}`);
         const now = Math.floor(Date.now() / 1000);
 
+        // we don't take `tokenUrl` here because
+        // for managing users, we need the Org token URL
+        // And the tokenUrl may have be the token url for a custom server
+        const tokenUrl = `${this.#idpBaseURL}/oauth2/v1/token`;
+
         const header = b64url(
             JSON.stringify({
                 alg: "RS256",
                 typ: "JWT",
-                keyid: apiConfig.keyId ?? undefined
+                kid: apiConfig.keyId ?? undefined
             })
         );
         const claims = b64url(
             JSON.stringify({
                 iss: apiConfig.clientId,
                 sub: apiConfig.clientId,
-                aud: idpRes.idpOidcConfig.tokenUrl,
+                aud: tokenUrl,
                 iat: now,
-                exp: now + 3600 //+ 300 // max 5min
+                exp: now + 3600 // 1h
             })
         );
 
@@ -390,7 +382,7 @@ export class OktaDirectorySyncProvider extends IDPAPIProvider {
             .update(`${header}.${claims}`)
             .sign(apiConfig.privateKey, "base64url");
 
-        const res = await fetch(idpRes.idpOidcConfig.tokenUrl, {
+        const res = await fetch(tokenUrl, {
             method: "POST",
             headers: {
                 "Content-Type": "application/x-www-form-urlencoded",
@@ -420,12 +412,6 @@ export class OktaDirectorySyncProvider extends IDPAPIProvider {
         try {
             const tokenResponse = tokenBodySchema.parse(body);
 
-            console.dir(
-                {
-                    tokenResponse
-                },
-                { depth: null }
-            );
             logger.debug(
                 `Got access token (expires in: ${tokenResponse.expires_in}s)`
             );
@@ -433,7 +419,7 @@ export class OktaDirectorySyncProvider extends IDPAPIProvider {
             return tokenResponse.access_token;
         } catch (e) {
             throw new Error(
-                `Directory sync: unexpected Google Workspace token response for IdP ${idpRes.idp.idpId}: ${fromError(e).toString()}`,
+                `Directory sync: unexpected Okta token response for IdP ${idpRes.idp.idpId}: ${fromError(e).toString()}`,
                 { cause: e }
             );
         }
