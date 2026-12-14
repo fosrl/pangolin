@@ -2,7 +2,7 @@ import { Request, Response, NextFunction } from "express";
 import { z } from "zod";
 import { sites, exitNodes, ExitNode, clients } from "@server/db";
 import { db } from "@server/db";
-import { eq, isNotNull, and } from "drizzle-orm";
+import { eq, isNotNull, and, ne } from "drizzle-orm";
 import HttpCode from "@server/types/HttpCode";
 import createHttpError from "http-errors";
 import logger from "@server/logger";
@@ -27,6 +27,9 @@ export type GetConfigResponse = {
         publicKey: string | null;
         allowedIps: string[];
     }[];
+    // Endpoints of the other gerbil exit nodes. Gerbil accepts PROXY protocol
+    // headers from these when they forward SNI connections to it.
+    trustedUpstreams: string[];
 };
 
 export async function getConfig(
@@ -143,11 +146,30 @@ export async function generateGerbilConfig(exitNode: ExitNode) {
 
     peers = [...sitePeers, ...clientPeers];
 
+    const gerbilNodes = await db
+        .select({ endpoint: exitNodes.endpoint })
+        .from(exitNodes)
+        .where(
+            and(
+                eq(exitNodes.type, "gerbil"),
+                ne(exitNodes.exitNodeId, exitNode.exitNodeId)
+            )
+        );
+
+    const trustedUpstreams = [
+        ...new Set(
+            gerbilNodes
+                .map((node) => node.endpoint?.trim())
+                .filter((endpoint): endpoint is string => !!endpoint)
+        )
+    ];
+
     const configResponse: GetConfigResponse = {
         listenPort: exitNode.listenPort || 51820,
         relayPort: resolveRelayPort(exitNode.relayPort),
         ipAddress: exitNode.address,
-        peers
+        peers,
+        trustedUpstreams
     };
 
     return configResponse;
