@@ -69,12 +69,61 @@ const groupBodySchema = z.array(
     })
 );
 
+/**
+ * Okta management API errors look like
+ * `{ errorCode, errorSummary, errorCauses: [{ errorSummary }] }`.
+ */
+function oktaErrorReason(body: any): string | undefined {
+    const summary: string | undefined = body?.errorSummary ?? body?.errorCode;
+    if (!summary) return undefined;
+
+    const causes: string[] = Array.isArray(body.errorCauses)
+        ? body.errorCauses
+              .map((cause: any) => cause?.errorSummary)
+              .filter(Boolean)
+        : [];
+    return causes.length ? `${summary} (${causes.join("; ")})` : summary;
+}
+
 type OktaDirectoryUser = z.output<typeof userBodySchema>[number];
 type OktaDirectoryGroup = z.output<typeof groupBodySchema>[number];
 
 export class OktaDirectorySyncProvider extends IDPAPIProvider {
     // number of groups whose members are fetched in parallel
     #MEMBERS_FETCH_CONCURRENCY = 5;
+    // retries on rate limiting (429) and transient server errors (5xx)
+    #MAX_RETRIES = 3;
+    // upper bound on a single wait, in case Okta's reset time is far off
+    #MAX_RETRY_DELAY_MS = 60_000;
+
+    async #fetchWithRetry(url: URL, token: string): Promise<Response> {
+        for (let attempt = 0; ; attempt++) {
+            const res = await fetch(url, {
+                headers: {
+                    Authorization: `Bearer ${token}`
+                }
+            });
+
+            const retryable = res.status === 429 || res.status >= 500;
+            if (!retryable || attempt >= this.#MAX_RETRIES) {
+                return res;
+            }
+
+            // Okta sends the unix time (in seconds) at which the rate limit
+            // window resets; otherwise fall back to exponential backoff
+            const resetAt = Number(res.headers.get("x-rate-limit-reset"));
+            const untilReset = resetAt > 0 ? resetAt * 1000 - Date.now() : 0;
+            const delayMs = Math.min(
+                untilReset > 0 ? untilReset + 1000 : 2 ** attempt * 1000,
+                this.#MAX_RETRY_DELAY_MS
+            );
+            logger.warn(
+                `Directory sync: Okta returned HTTP ${res.status}, retrying in ${delayMs}ms`
+            );
+            await res.body?.cancel();
+            await new Promise((resolve) => setTimeout(resolve, delayMs));
+        }
+    }
 
     async #fetchAllPages<T>({
         url,
@@ -98,17 +147,12 @@ export class OktaDirectorySyncProvider extends IDPAPIProvider {
             // `Response` type declaration is needed here because
             // `nextUrl` type is reevaluated later down the line and would cause
             //  a circular type error here
-            const res: Response = await fetch(nextUrl, {
-                headers: {
-                    Authorization: `Bearer ${token}`
-                }
-            });
+            const res: Response = await this.#fetchWithRetry(nextUrl, token);
 
             const body: any = await res.json().catch(() => ({}));
             if (!res.ok) {
                 const reason =
-                    body.error?.message ??
-                    body.error?.code ??
+                    oktaErrorReason(body) ??
                     res.statusText ??
                     "no error details in response";
                 throw new Error(
@@ -294,7 +338,6 @@ export class OktaDirectorySyncProvider extends IDPAPIProvider {
     }
 
     testConnection(): Promise<IdpApiTestResult> {
-        // TODO...
         return runApiIntegrationTest({
             getToken: () =>
                 this.#getToken(this.idp, this.#getAPIConfig(this.idp)),
@@ -307,8 +350,7 @@ export class OktaDirectorySyncProvider extends IDPAPIProvider {
                     url.toString(),
                     token,
                     "Okta directory users",
-                    () => undefined
-                    // reasonOf("User.Read.All")
+                    oktaErrorReason
                 );
 
                 return body?.[0]?.id;
@@ -322,8 +364,7 @@ export class OktaDirectorySyncProvider extends IDPAPIProvider {
                     url.toString(),
                     token,
                     "Okta directory groups",
-                    () => undefined
-                    // reasonOf("User.Read.All")
+                    oktaErrorReason
                 );
                 return body?.[0]?.id;
             },
@@ -338,8 +379,7 @@ export class OktaDirectorySyncProvider extends IDPAPIProvider {
                     url.toString(),
                     token,
                     "Okta directory user groups",
-                    () => undefined
-                    // reasonOf("User.Read.All")
+                    oktaErrorReason
                 );
             }
         });
