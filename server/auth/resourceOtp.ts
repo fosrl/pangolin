@@ -60,6 +60,17 @@ export async function generateResourceOtpCode(
     return otp;
 }
 
+let dummyOtpHash: Promise<string> | undefined;
+
+function getDummyOtpHash(): Promise<string> {
+    if (!dummyOtpHash) {
+        dummyOtpHash = hashPassword(
+            generateRandomString(8, alphabet("0-9", "A-Z", "a-z"))
+        );
+    }
+    return dummyOtpHash;
+}
+
 export async function isValidOtp(
     email: string,
     resourceId: number,
@@ -77,6 +88,7 @@ export async function isValidOtp(
         .limit(1);
 
     if (record.length === 0) {
+        await verifyPassword(otp, await getDummyOtpHash());
         return false;
     }
 
