@@ -1334,7 +1334,7 @@
     "passwordRequirementSpecialText": "Special character (!@#$%...)",
     "passwordsDoNotMatch": "Passwords do not match",
     "otpEmailSent": "OTP Sent",
-    "otpEmailSentDescription": "An OTP has been sent to your email",
+    "otpEmailSentDescription": "If this email can access this resource, a code has been sent to it",
     "otpEmailErrorAuthenticate": "Failed to authenticate with email",
     "pincodeErrorAuthenticate": "Failed to authenticate with pincode",
     "passwordErrorAuthenticate": "Failed to authenticate with password",
