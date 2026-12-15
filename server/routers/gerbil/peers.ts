@@ -9,6 +9,10 @@ export async function addPeer(
     peer: {
         publicKey: string;
         allowedIps: string[];
+        // WireGuard preshared key for this peer. Only set it when the exit
+        // node applies it (see server/lib/presharedKeys.ts), and never for
+        // one end of a tunnel alone.
+        presharedKey?: string;
     }
 ) {
     logger.info(

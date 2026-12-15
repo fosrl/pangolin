@@ -1,8 +1,8 @@
 import { Request, Response, NextFunction } from "express";
 import { z } from "zod";
-import { sites, exitNodes, ExitNode, clients } from "@server/db";
+import { sites, exitNodes, ExitNode, clients, newts, olms } from "@server/db";
 import { db } from "@server/db";
-import { eq, isNotNull, and, ne } from "drizzle-orm";
+import { eq, isNotNull, and, ne, inArray } from "drizzle-orm";
 import HttpCode from "@server/types/HttpCode";
 import createHttpError from "http-errors";
 import logger from "@server/logger";
@@ -12,6 +12,13 @@ import { getAllowedIps } from "../target/helpers";
 import { createExitNode } from "#dynamic/routers/gerbil/createExitNode";
 import { markExitNodeCheckedIn } from "@server/lib/exitNodes";
 import { resolveRelayPort } from "@server/lib/relayPort";
+import {
+    clientExitNodePresharedKey,
+    presharedKeysEnabled,
+    sitePresharedKey
+} from "@server/lib/presharedKeys";
+import { exitNodeSupportsPresharedKeys } from "@server/lib/presharedKeyDerivation";
+import { sendOlmSyncMessage } from "../olm/sync";
 
 // Define Zod schema for request validation
 const getConfigSchema = z.object({
@@ -20,7 +27,10 @@ const getConfigSchema = z.object({
     // Set by gerbil's periodic refresh: return only trustedUpstreams and
     // skip building the peer list, which scans every site and client on
     // the exit node.
-    trustedUpstreamsOnly: z.boolean().optional()
+    trustedUpstreamsOnly: z.boolean().optional(),
+    // Optional features this gerbil supports, e.g. "wgPresharedKey". Older
+    // gerbils send none.
+    capabilities: z.array(z.string()).optional()
 });
 
 export type GetConfigResponse = {
@@ -30,6 +40,7 @@ export type GetConfigResponse = {
     peers: {
         publicKey: string | null;
         allowedIps: string[];
+        presharedKey?: string;
     }[];
     // Endpoints of the other gerbil exit nodes. Gerbil accepts PROXY protocol
     // headers from these when they forward SNI connections to it.
@@ -57,7 +68,7 @@ export async function getConfig(
             );
         }
 
-        const { publicKey, reachableAt, trustedUpstreamsOnly } =
+        const { publicKey, reachableAt, trustedUpstreamsOnly, capabilities } =
             parsedParams.data;
 
         if (!publicKey) {
@@ -102,9 +113,42 @@ export async function getConfig(
 
         markExitNodeCheckedIn(exitNode.exitNodeId);
 
+        // Remember what this gerbil supports. It reports its capabilities on
+        // every start, so an upgrade or a downgrade is picked up here, before
+        // the peer list below is built from them.
+        const reportedCapabilities = capabilities?.length
+            ? JSON.stringify([...capabilities].sort())
+            : null;
+        if (exitNode.capabilities !== reportedCapabilities) {
+            const supportedPresharedKeys =
+                exitNodeSupportsPresharedKeys(exitNode);
+            await db
+                .update(exitNodes)
+                .set({ capabilities: reportedCapabilities })
+                .where(eq(exitNodes.exitNodeId, exitNode.exitNodeId));
+            exitNode.capabilities = reportedCapabilities;
+
+            if (
+                presharedKeysEnabled() &&
+                supportedPresharedKeys !==
+                    exitNodeSupportsPresharedKeys(exitNode)
+            ) {
+                // Not awaited: gerbil is waiting for its config
+                resyncExitNodeClients(exitNode.exitNodeId).catch((error) =>
+                    logger.error(
+                        `Failed to resync the clients of exit node ${exitNode.exitNodeId}: ${error}`
+                    )
+                );
+            }
+        }
+
         const configResponse = await generateGerbilConfig(exitNode);
 
-        logger.debug("Sending config: ", configResponse);
+        // The peers carry preshared keys, so they are left out of the log
+        logger.debug("Sending config: ", {
+            ...configResponse,
+            peers: `${configResponse.peers.length} peer(s)`
+        });
 
         return res.status(HttpCode.OK).send(configResponse);
     } catch (error) {
@@ -115,6 +159,28 @@ export async function getConfig(
                 "An error occurred..."
             )
         );
+    }
+}
+
+// An upgraded or downgraded gerbil starts or stops applying preshared keys
+// from the config it is about to get. The clients connected to it still hold
+// what they were given when they registered, so send them a sync to pick up
+// the change. Sites need nothing: a newt whose tunnel stops answering
+// registers again by itself.
+async function resyncExitNodeClients(exitNodeId: number) {
+    const rows = await db
+        .select()
+        .from(olms)
+        .innerJoin(clients, eq(olms.clientId, clients.clientId))
+        .where(eq(clients.exitNodeId, exitNodeId));
+    for (const row of rows) {
+        try {
+            await sendOlmSyncMessage(row.olms, row.clients);
+        } catch (error) {
+            logger.error(
+                `Failed to resync client ${row.clients.clientId} after its exit node changed: ${error}`
+            );
+        }
     }
 }
 
@@ -141,10 +207,55 @@ export async function generateGerbilConfig(exitNode: ExitNode) {
             )
         );
 
-    let peers: {
-        publicKey: string | null;
-        allowedIps: string[];
-    }[] = [];
+    let peers: GetConfigResponse["peers"] = [];
+
+    // The peers must get the same preshared keys their newt or olm was given
+    // when it registered, or gerbil would drop their handshakes after a
+    // restart. Those depend on the agent versions, so look them up.
+    const newtVersionBySiteId = new Map<number, string | null>();
+    const olmVersionByClientId = new Map<number, string | null>();
+    if (presharedKeysEnabled()) {
+        const [newtRows, olmRows] = await Promise.all([
+            sitesRes.length > 0
+                ? db
+                      .select({
+                          siteId: newts.siteId,
+                          version: newts.version
+                      })
+                      .from(newts)
+                      .where(
+                          inArray(
+                              newts.siteId,
+                              sitesRes.map((site) => site.siteId)
+                          )
+                      )
+                : [],
+            clientsRes.length > 0
+                ? db
+                      .select({
+                          clientId: olms.clientId,
+                          version: olms.version
+                      })
+                      .from(olms)
+                      .where(
+                          inArray(
+                              olms.clientId,
+                              clientsRes.map((client) => client.clientId)
+                          )
+                      )
+                : []
+        ]);
+        for (const row of newtRows) {
+            if (row.siteId !== null) {
+                newtVersionBySiteId.set(row.siteId, row.version);
+            }
+        }
+        for (const row of olmRows) {
+            if (row.clientId !== null) {
+                olmVersionByClientId.set(row.clientId, row.version);
+            }
+        }
+    }
 
     const sitePeers = await Promise.all(
         sitesRes.map(async (site) => {
@@ -156,7 +267,15 @@ export async function generateGerbilConfig(exitNode: ExitNode) {
             } else if (site.type === "newt") {
                 return {
                     publicKey: site.pubKey,
-                    allowedIps: [site.exitNodeSubnet!]
+                    allowedIps: [site.exitNodeSubnet!],
+                    presharedKey: sitePresharedKey(
+                        {
+                            siteId: site.siteId,
+                            pubKey: site.pubKey,
+                            version: newtVersionBySiteId.get(site.siteId)
+                        },
+                        exitNode
+                    )
                 };
             }
             return {
@@ -169,7 +288,15 @@ export async function generateGerbilConfig(exitNode: ExitNode) {
     const clientPeers = clientsRes.map((client) => {
         return {
             publicKey: client.pubKey,
-            allowedIps: [client.exitNodeSubnet!]
+            allowedIps: [client.exitNodeSubnet!],
+            presharedKey: clientExitNodePresharedKey(
+                {
+                    clientId: client.clientId,
+                    pubKey: client.pubKey,
+                    version: olmVersionByClientId.get(client.clientId)
+                },
+                exitNode
+            )
         };
     });
 

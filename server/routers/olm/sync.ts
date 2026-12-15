@@ -16,6 +16,7 @@ import { count, eq, inArray } from "drizzle-orm";
 import { canCompress } from "@server/lib/clientVersionChecks";
 import { shouldUseJitMode } from "@server/lib/jitMode";
 import { formatEndpoint } from "@server/lib/ip";
+import { clientExitNodePresharedKey } from "@server/lib/presharedKeys";
 
 export async function sendOlmSyncMessage(olm: Olm, client: Client) {
     // Get all sites data
@@ -55,11 +56,17 @@ export async function sendOlmSyncMessage(olm: Olm, client: Client) {
     // olm comes from the websocket connection and was loaded before the
     // register message stored the client's JIT choice, so read it fresh.
     const [olmRow] = await db
-        .select({ jitModeDisabled: olms.jitModeDisabled })
+        .select({
+            jitModeDisabled: olms.jitModeDisabled,
+            version: olms.version
+        })
         .from(olms)
         .where(eq(olms.olmId, olm.olmId))
         .limit(1);
     const jitModeDisabled = olmRow?.jitModeDisabled ?? olm.jitModeDisabled;
+    // Same for the version: the preshared keys below must be decided from
+    // the stored version, like the keys given to the other end of each tunnel.
+    const olmVersion = olmRow ? olmRow.version : olm.version;
 
     const jitMode = shouldUseJitMode(sitesCount, org, jitModeDisabled);
     if (jitMode) {
@@ -79,7 +86,8 @@ export async function sendOlmSyncMessage(olm: Olm, client: Client) {
             client.pubKey,
             false,
             jitMode,
-            false // pushPeersToNewts: see comment above, never push from sync
+            false, // pushPeersToNewts: see comment above, never push from sync
+            olmVersion
         );
 
     // The exit node the client itself is assigned to (for site resources hosted
@@ -166,7 +174,15 @@ export async function sendOlmSyncMessage(olm: Olm, client: Client) {
                               ),
                               publicKey: clientExitNode.publicKey,
                               serverIP: clientExitNode.address.split("/")[0],
-                              tunnelIP: `${client.exitNodeSubnet.split("/")[0]}/${clientExitNode.address.split("/")[1]}`
+                              tunnelIP: `${client.exitNodeSubnet.split("/")[0]}/${clientExitNode.address.split("/")[1]}`,
+                              presharedKey: clientExitNodePresharedKey(
+                                  {
+                                      clientId: client.clientId,
+                                      pubKey: client.pubKey,
+                                      version: olmVersion
+                                  },
+                                  clientExitNode
+                              )
                           }
                         : undefined
             }

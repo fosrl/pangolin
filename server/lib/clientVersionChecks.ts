@@ -170,3 +170,27 @@ export function supportsDnsAllowList(
         return false;
     }
 }
+
+// Whether this newt/olm client applies a WireGuard preshared key sent with a
+// peer (presharedKey). WireGuard drops the handshake when only one end holds
+// a key, so a key must never be sent for a tunnel with an older client on
+// either end. Bump the version floors here to match whatever releases first
+// ship the newt-side and olm-side support.
+// NEWT AND OLM
+export function supportsPresharedKeys(
+    clientVersion: string | null | undefined,
+    agent: "newt" | "olm"
+): boolean {
+    try {
+        if (!clientVersion) return false;
+        if (!semver.valid(clientVersion)) return false;
+        if (agent === "newt") {
+            return semver.gte(clientVersion, "1.23.0");
+        } else if (agent === "olm") {
+            return semver.gte(clientVersion, "1.12.0");
+        }
+        return false;
+    } catch {
+        return false;
+    }
+}

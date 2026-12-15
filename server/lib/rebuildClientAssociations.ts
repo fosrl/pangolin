@@ -23,6 +23,7 @@ import {
 } from "@server/db";
 import { and, count, eq, inArray, isNotNull, ne } from "drizzle-orm";
 
+import { clientExitNodePresharedKey } from "@server/lib/presharedKeys";
 import { deletePeersBatch as newtDeletePeersBatch } from "@server/routers/newt/peers";
 import {
     sendGatewayDisable,
@@ -1204,7 +1205,8 @@ async function syncClientExitNodeConnections(
         .select({
             clientId: clients.clientId,
             exitNodeId: clients.exitNodeId,
-            exitNodeSubnet: clients.exitNodeSubnet
+            exitNodeSubnet: clients.exitNodeSubnet,
+            pubKey: clients.pubKey
         })
         .from(clients)
         .where(
@@ -1342,7 +1344,18 @@ async function syncClientExitNodeConnections(
                         serverIP: exitNode.address.split("/")[0],
                         tunnelIP: `${client.exitNodeSubnet.split("/")[0]}/${exitNode.address.split("/")[1]}`,
                         aliases:
-                            exitNodeAliasesByClientId.get(client.clientId) ?? []
+                            exitNodeAliasesByClientId.get(client.clientId) ??
+                            [],
+                        // the key the exit node was given for this client
+                        // when its olm registered
+                        presharedKey: clientExitNodePresharedKey(
+                            {
+                                clientId: client.clientId,
+                                pubKey: client.pubKey,
+                                version: olm.version
+                            },
+                            exitNode
+                        )
                     }
                 },
                 options: {

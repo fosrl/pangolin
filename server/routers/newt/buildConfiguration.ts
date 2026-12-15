@@ -5,6 +5,7 @@ import {
     db,
     ExitNode,
     networks,
+    newts,
     olms,
     remoteExitNodeResources,
     resources,
@@ -26,6 +27,10 @@ import {
     SubnetProxyTargetV2
 } from "@server/lib/ip";
 import { resolveRelayPort } from "@server/lib/relayPort";
+import {
+    clientSitePresharedKey,
+    presharedKeysEnabled
+} from "@server/lib/presharedKeys";
 import {
     ClientIdentity,
     getClientIdentities
@@ -80,16 +85,33 @@ export async function buildClientConfigurationForNewtClient(
         )
         .then((rows) => rows.map((r) => r.siteResources));
 
-    const [clientsRes, olmRows, allSiteResources] = await Promise.all([
-        clientsQuery,
-        olmRowsQuery,
-        allSiteResourcesQuery
-    ]);
+    // Whether this site's client peers get a preshared key depends on the
+    // version of its newt. Read the stored version: the newt a caller holds
+    // may come from the websocket connection, loaded before the register
+    // message stored the version of an upgraded or downgraded newt.
+    const newtVersionQuery =
+        sendPeers && presharedKeysEnabled()
+            ? db
+                  .select({ version: newts.version })
+                  .from(newts)
+                  .where(eq(newts.siteId, siteId))
+                  .limit(1)
+            : Promise.resolve([]);
+
+    const [clientsRes, olmRows, allSiteResources, newtVersionRows] =
+        await Promise.all([
+            clientsQuery,
+            olmRowsQuery,
+            allSiteResourcesQuery,
+            newtVersionQuery
+        ]);
+    const newtVersion = newtVersionRows[0]?.version;
 
     const peers: Array<{
         publicKey: string;
         allowedIps: string[];
         endpoint?: string;
+        presharedKey?: string;
     }> = [];
 
     if (sendPeers) {
@@ -128,6 +150,17 @@ export async function buildClientConfigurationForNewtClient(
 
             // Add or update this peer on the olm if it is connected
             const olm = olmByClientId.get(client.clients.clientId);
+
+            // The same key goes to the olm (with the site's public key) and
+            // to this newt (with the client's public key)
+            const presharedKey = clientSitePresharedKey(
+                {
+                    clientId: client.clients.clientId,
+                    pubKey: client.clients.pubKey,
+                    version: olm?.version
+                },
+                { siteId, publicKey: site.publicKey, version: newtVersion }
+            );
             if (olm && !client.clientSitesAssociationsCache.isJitMode) {
                 // if we are adding sites through jit then dont add the site to the olm
                 // update the peer info on the olm
@@ -143,7 +176,8 @@ export async function buildClientConfigurationForNewtClient(
                         ),
                         publicKey: site.publicKey!,
                         serverIP: site.address,
-                        serverPort: site.listenPort
+                        serverPort: site.listenPort,
+                        presharedKey
                     },
                     olmId: olm.olmId,
                     version: olm.version
@@ -171,7 +205,8 @@ export async function buildClientConfigurationForNewtClient(
                 allowedIps: [`${client.clients.subnet.split("/")[0]}/32`], // we want to only allow from that client
                 endpoint: client.clientSitesAssociationsCache.isRelayed
                     ? ""
-                    : client.clientSitesAssociationsCache.endpoint! // if its relayed it should be localhost
+                    : client.clientSitesAssociationsCache.endpoint!, // if its relayed it should be localhost
+                presharedKey
             });
         }
 

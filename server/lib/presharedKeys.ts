@@ -1,0 +1,110 @@
+import config from "@server/lib/config";
+import { supportsPresharedKeys } from "@server/lib/clientVersionChecks";
+import {
+    derivePresharedKey,
+    exitNodeSupportsPresharedKeys,
+    PresharedKeyTunnel
+} from "@server/lib/presharedKeyDerivation";
+
+// WireGuard preshared keys add a symmetric secret to the handshake, so tunnel
+// traffic recorded today cannot be decrypted later by breaking Curve25519.
+//
+// WireGuard drops the handshake when only one end of a tunnel holds a key, so
+// each helper returns a key only when every party on that tunnel is known to
+// apply it, and undefined otherwise. Both ends of a tunnel must be configured
+// from the same helper with the same inputs.
+
+type SiteEnd = { siteId: number; version: string | null | undefined };
+type ClientEnd = {
+    clientId: number;
+    pubKey: string | null | undefined;
+    // the version of the olm on this client
+    version: string | null | undefined;
+};
+type ExitNodeEnd = {
+    exitNodeId: number;
+    publicKey: string;
+    type: string | null;
+    capabilities: string | null;
+};
+
+export function presharedKeysEnabled(): boolean {
+    return (
+        config.getRawConfig().flags?.enable_wireguard_preshared_keys ?? false
+    );
+}
+
+function derive(tunnel: PresharedKeyTunnel): string {
+    return derivePresharedKey(config.getRawConfig().server.secret!, tunnel);
+}
+
+// Site tunnel: Newt <-> Gerbil. pubKey is the key of the site's tunnel to
+// the exit node (sites.pubKey), version the version of its newt.
+export function sitePresharedKey(
+    site: SiteEnd & { pubKey: string | null | undefined },
+    exitNode: ExitNodeEnd | null | undefined
+): string | undefined {
+    if (!presharedKeysEnabled() || !site.pubKey || !exitNode) {
+        return undefined;
+    }
+    if (
+        !supportsPresharedKeys(site.version, "newt") ||
+        !exitNodeSupportsPresharedKeys(exitNode)
+    ) {
+        return undefined;
+    }
+    return derive({
+        type: "site-exit",
+        siteId: site.siteId,
+        sitePubKey: site.pubKey,
+        exitNodeId: exitNode.exitNodeId,
+        exitNodePublicKey: exitNode.publicKey
+    });
+}
+
+// Client tunnel: Olm <-> Newt. The site's publicKey is the key of its client
+// device (sites.publicKey), version the version of its newt.
+export function clientSitePresharedKey(
+    client: ClientEnd,
+    site: SiteEnd & { publicKey: string | null | undefined }
+): string | undefined {
+    if (!presharedKeysEnabled() || !client.pubKey || !site.publicKey) {
+        return undefined;
+    }
+    if (
+        !supportsPresharedKeys(client.version, "olm") ||
+        !supportsPresharedKeys(site.version, "newt")
+    ) {
+        return undefined;
+    }
+    return derive({
+        type: "client-site",
+        clientId: client.clientId,
+        clientPubKey: client.pubKey,
+        siteId: site.siteId,
+        sitePublicKey: site.publicKey
+    });
+}
+
+// Exit node tunnel: Olm <-> Gerbil.
+export function clientExitNodePresharedKey(
+    client: ClientEnd,
+    exitNode: ExitNodeEnd | null | undefined
+): string | undefined {
+    if (!presharedKeysEnabled() || !client.pubKey || !exitNode) {
+        return undefined;
+    }
+    if (
+        !supportsPresharedKeys(client.version, "olm") ||
+        !exitNodeSupportsPresharedKeys(exitNode)
+    ) {
+        return undefined;
+    }
+    return derive({
+        type: "client-exit",
+        clientId: client.clientId,
+        clientPubKey: client.pubKey,
+        exitNodeId: exitNode.exitNodeId,
+        exitNodePublicKey: exitNode.publicKey
+    });
+}

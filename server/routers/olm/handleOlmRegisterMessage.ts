@@ -15,6 +15,7 @@ import { encodeHexLowerCase } from "@oslojs/encoding";
 import { sha256 } from "@oslojs/crypto/sha2";
 import { getUserDeviceName } from "@server/db/names";
 import { buildSiteConfigurationForOlmClient } from "./buildConfiguration";
+import { clientExitNodePresharedKey } from "@server/lib/presharedKeys";
 import { buildOlmDnsConfig } from "./dnsConfig";
 import { OlmErrorCodes, sendOlmError } from "./error";
 import { handleFingerprintInsertion } from "./fingerprintingUtils";
@@ -456,12 +457,37 @@ export const handleOlmRegisterMessage: MessageHandler = async (context) => {
         await deletePeer(client.exitNodeId, client.pubKey);
     }
 
+    // olm was loaded when the websocket connected, so after an upgrade its
+    // version is stale: use the version stored above
+    const currentOlmVersion = versionUpdate?.version ?? olm.version;
+
+    let exitNode: ExitNode | null = null;
+    if (exitNodeId) {
+        [exitNode] = await db
+            .select()
+            .from(exitNodes)
+            .where(eq(exitNodes.exitNodeId, exitNodeId))
+            .limit(1);
+    }
+
+    // The same key goes to the exit node here and to the olm in the connect
+    // message below
+    const exitNodePresharedKey = clientExitNodePresharedKey(
+        {
+            clientId: client.clientId,
+            pubKey: publicKey,
+            version: currentOlmVersion
+        },
+        exitNode
+    );
+
     if (clientSubnet && exitNodeId) {
         try {
             // add the peer to the exit node so it can connect
             await addPeer(exitNodeId, {
                 publicKey: publicKey,
-                allowedIps: [clientSubnet]
+                allowedIps: [clientSubnet],
+                presharedKey: exitNodePresharedKey
             });
         } catch (error) {
             logger.error(`Failed to add peer to exit node: ${error}`);
@@ -531,15 +557,6 @@ export const handleOlmRegisterMessage: MessageHandler = async (context) => {
         return;
     }
 
-    let exitNode: ExitNode | null = null;
-    if (exitNodeId) {
-        [exitNode] = await db
-            .select()
-            .from(exitNodes)
-            .where(eq(exitNodes.exitNodeId, exitNodeId))
-            .limit(1);
-    }
-
     // Send the DNS blocklist for this user's roles. It is a separate message and
     // is not awaited, so it never delays the connect message; olm holds on to it
     // until its DNS proxy is up.
@@ -558,7 +575,9 @@ export const handleOlmRegisterMessage: MessageHandler = async (context) => {
             client,
             publicKey,
             relay,
-            jitMode
+            jitMode,
+            true,
+            currentOlmVersion
         );
 
     // logger.info(
@@ -584,6 +603,7 @@ export const handleOlmRegisterMessage: MessageHandler = async (context) => {
                               ),
                               publicKey: exitNode.publicKey,
                               serverIP: exitNode.address.split("/")[0],
+                              presharedKey: exitNodePresharedKey,
                               tunnelIP: `${clientSubnet.split("/")[0]}/${exitNode.address.split("/")[1]}` // we need to use the exit node's subnet mask here because the client will be using the exit node's subnet mask for its routing table so we can address it
                           }
                         : undefined,
