@@ -4,6 +4,13 @@ import type { IdpOidcConfig } from "@server/db";
 
 export type OidcIdpVariant = "oidc" | "google" | "azure" | "okta";
 
+const variantIdentifierPath = {
+    azure: "oid",
+    oidc: "sub",
+    google: "sub",
+    okta: "sub"
+} satisfies Record<OidcIdpVariant, string>;
+
 /**
  * OIDC config for a new IdP whose client isn't set yet (created from just a
  * name and type, then configured on its OAuth tab). Google's endpoints are
@@ -18,7 +25,7 @@ export function oidcClientDefaults(variant: OidcIdpVariant) {
         tokenUrl:
             variant === "google" ? "https://oauth2.googleapis.com/token" : "",
         // immutable user IDs, stored as the username (`sub` is pairwise per app in Entra)
-        identifierPath: variant === "azure" ? "oid" : "sub",
+        identifierPath: variantIdentifierPath[variant],
         emailPath: "email",
         namePath: "name",
         scopes: "openid profile email"

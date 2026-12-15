@@ -1,8 +1,10 @@
+import type { OidcIdpVariant } from "@server/lib/idp/oidcClientDefaults";
+
 // RP-initiated logout (OpenID Connect RP-Initiated Logout 1.0): the URLs the
 // browser is sent to after a Pangolin logout so the IdP session ends too.
 
 type EndSessionConfig = {
-    variant: "oidc" | "google" | "azure";
+    variant: OidcIdpVariant;
     authUrl: string;
     endSessionUrl: string | null;
 };
