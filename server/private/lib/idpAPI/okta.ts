@@ -212,7 +212,12 @@ export class OktaDirectorySyncProvider extends IDPAPIProvider {
             );
         }
 
-        const user = userSchema.parse(body);
+        const userList = userListBodySchema.parse(body);
+        if (userList.length === 0) {
+            return null;
+        }
+
+        const user = userList[0];
 
         let fullName = [user.profile.firstName, user.profile.lastName]
             .filter(Boolean)
