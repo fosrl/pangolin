@@ -13,7 +13,10 @@ import {
 } from "#dynamic/lib/exitNodes";
 import { getUniqueSubnetForExitNode } from "@server/lib/exitNodes";
 import { fetchContainers } from "./dockerSocket";
-import { buildTargetConfigurationForNewtClient } from "./buildConfiguration";
+import {
+    buildClientConfigurationForNewtClient,
+    buildTargetConfigurationForNewtClient
+} from "./buildConfiguration";
 import { canCompress } from "@server/lib/clientVersionChecks";
 import { getNewtVersionUpdate } from "@server/lib/agentVersions";
 import { NewtErrorCodes, sendNewtError } from "./error";
@@ -263,6 +266,26 @@ export const handleNewtRegisterMessage: MessageHandler = async (context) => {
         });
     } catch (error) {
         logger.error(`Failed to add peer to exit node: ${error}`);
+    }
+
+    // Connected clients relay through the site's exit node. They are otherwise
+    // only told which one that is when newt asks for its client config, which it
+    // does when its process starts, so a site that moves without restarting
+    // would leave them on the old node. This sends them the peer update.
+    if (oldSite.exitNodeId !== exitNodeIdToQuery && oldSite.publicKey) {
+        buildClientConfigurationForNewtClient(
+            {
+                ...oldSite,
+                exitNodeId: exitNodeIdToQuery,
+                exitNodeSubnet: siteSubnet,
+                pubKey: publicKey
+            },
+            exitNode
+        ).catch((error) => {
+            logger.error(
+                `Failed to tell clients that site ${siteId} moved: ${error}`
+            );
+        });
     }
 
     let remoteExitNodeId: string | undefined;
