@@ -359,7 +359,21 @@ export const configSchema = z
                     .positive()
                     .gt(0)
                     .optional()
-                    .default(30)
+                    .default(30),
+                // How the AI gateway reaches a gerbil's /router/* proxy:
+                // - never: at its http reachableAt only (private network);
+                //   gerbils with "redis://<name>" are skipped.
+                // - redis: http reachableAt where there is one, otherwise
+                //   over TLS on the gerbil's public endpoint (port 443). For
+                //   pops on the private network.
+                // - always: every gerbil on its public endpoint. For pops
+                //   with no private network to the others.
+                // The endpoint path needs a gerbil with "router over the SNI
+                // port" on every node it is used for.
+                ai_router_via_endpoint: z
+                    .enum(["never", "redis", "always"])
+                    .optional()
+                    .default("never")
             })
             .prefault({}),
         orgs: z
