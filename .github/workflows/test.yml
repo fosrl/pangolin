@@ -61,6 +61,7 @@ jobs:
         env:
           WS_GATEWAY_TEST_REDIS_PORT: "16399"
           WS_GATEWAY_TEST_REDIS_CONTAINER: ws-gw-test
+          REDIS_KEEPALIVE_TEST_REDIS_PORT: "16399"
 
       - name: Start app in background
         run: |
