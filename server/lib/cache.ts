@@ -35,6 +35,17 @@ class AdaptiveCache {
     }
 
     /**
+     * Set a key only if it does not exist yet, so exactly one caller succeeds.
+     * @param key - Cache key
+     * @param value - Value to cache
+     * @param ttl - Time to live in seconds, above 0
+     * @returns true if this call created the key, false if it already existed
+     */
+    async setIfAbsent(key: string, value: any, ttl: number): Promise<boolean> {
+        return localCache.setIfAbsent(key, value, ttl);
+    }
+
+    /**
      * Get a value from the cache
      * @param key - Cache key
      * @returns The cached value or undefined if not found
@@ -89,6 +100,15 @@ class AdaptiveCache {
     async mget<T = any>(keys: string[]): Promise<(T | undefined)[]> {
         // Use local cache as fallback or primary
         return keys.map((key) => localCache.get<T>(key));
+    }
+
+    /**
+     * Like mget, for reads that must see every write already made, such as
+     * checking whether a set of keys written by other handlers is complete.
+     * There is only one copy of the local cache, so this is plain mget.
+     */
+    async mgetFromPrimary<T = any>(keys: string[]): Promise<(T | undefined)[]> {
+        return this.mget<T>(keys);
     }
 
     /**
