@@ -2,6 +2,7 @@ import axios from "axios";
 import logger from "@server/logger";
 import { ExitNode } from "@server/db";
 import { hasExitNodeCheckedIn } from "./exitNodeCheckIn";
+import { getRedisRelayName } from "./relayAddress";
 
 // axios has no request timeout by default, so a Gerbil that accepts the
 // connection but never answers would leave the caller waiting forever.
@@ -29,6 +30,12 @@ export async function sendToExitNode(
     if (!exitNode.reachableAt) {
         throw new Error(
             `Exit node with ID ${exitNode.exitNodeId} is not reachable`
+        );
+    }
+
+    if (getRedisRelayName(exitNode.reachableAt)) {
+        throw new Error(
+            `Exit node with ID ${exitNode.exitNodeId} is reachable at ${exitNode.reachableAt}; relaying over Redis is only available in the Enterprise Edition`
         );
     }
 

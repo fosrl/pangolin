@@ -2,7 +2,7 @@ import { Request, Response, NextFunction } from "express";
 import { z } from "zod";
 import { sites, exitNodes, ExitNode, clients } from "@server/db";
 import { db } from "@server/db";
-import { eq, isNotNull, and } from "drizzle-orm";
+import { eq, isNotNull, and, ne } from "drizzle-orm";
 import HttpCode from "@server/types/HttpCode";
 import createHttpError from "http-errors";
 import logger from "@server/logger";
@@ -16,7 +16,11 @@ import { resolveRelayPort } from "@server/lib/relayPort";
 // Define Zod schema for request validation
 const getConfigSchema = z.object({
     publicKey: z.string(),
-    reachableAt: z.string().optional()
+    reachableAt: z.string().optional(),
+    // Set by gerbil's periodic refresh: return only trustedUpstreams and
+    // skip building the peer list, which scans every site and client on
+    // the exit node.
+    trustedUpstreamsOnly: z.boolean().optional()
 });
 
 export type GetConfigResponse = {
@@ -27,6 +31,13 @@ export type GetConfigResponse = {
         publicKey: string | null;
         allowedIps: string[];
     }[];
+    // Endpoints of the other gerbil exit nodes. Gerbil accepts PROXY protocol
+    // headers from these when they forward SNI connections to it.
+    trustedUpstreams: string[];
+};
+
+export type GetTrustedUpstreamsResponse = {
+    trustedUpstreams: string[];
 };
 
 export async function getConfig(
@@ -46,7 +57,8 @@ export async function getConfig(
             );
         }
 
-        const { publicKey, reachableAt } = parsedParams.data;
+        const { publicKey, reachableAt, trustedUpstreamsOnly } =
+            parsedParams.data;
 
         if (!publicKey) {
             return next(
@@ -56,6 +68,26 @@ export async function getConfig(
 
         // clean up the public key - keep only valid base64 characters (A-Z, a-z, 0-9, +, /, =)
         const cleanedPublicKey = publicKey.replace(/[^A-Za-z0-9+/=]/g, "");
+
+        if (trustedUpstreamsOnly) {
+            const [existingNode] = await db
+                .select({ exitNodeId: exitNodes.exitNodeId })
+                .from(exitNodes)
+                .where(eq(exitNodes.publicKey, cleanedPublicKey))
+                .limit(1);
+
+            // An unknown key falls through to the full path below, which
+            // registers the exit node.
+            if (existingNode) {
+                markExitNodeCheckedIn(existingNode.exitNodeId);
+                const response: GetTrustedUpstreamsResponse = {
+                    trustedUpstreams: await getTrustedUpstreams(
+                        existingNode.exitNodeId
+                    )
+                };
+                return res.status(HttpCode.OK).send(response);
+            }
+        }
 
         const exitNode = await createExitNode(cleanedPublicKey, reachableAt);
 
@@ -143,12 +175,39 @@ export async function generateGerbilConfig(exitNode: ExitNode) {
 
     peers = [...sitePeers, ...clientPeers];
 
+    const trustedUpstreams = await getTrustedUpstreams(exitNode.exitNodeId);
+
     const configResponse: GetConfigResponse = {
         listenPort: exitNode.listenPort || 51820,
         relayPort: resolveRelayPort(exitNode.relayPort),
         ipAddress: exitNode.address,
-        peers
+        peers,
+        trustedUpstreams
     };
 
     return configResponse;
+}
+
+// Endpoints of every gerbil exit node except the one asking. Gerbil accepts
+// PROXY protocol headers from these when they forward SNI connections to it.
+export async function getTrustedUpstreams(
+    exitNodeId: number
+): Promise<string[]> {
+    const gerbilNodes = await db
+        .select({ endpoint: exitNodes.endpoint })
+        .from(exitNodes)
+        .where(
+            and(
+                eq(exitNodes.type, "gerbil"),
+                ne(exitNodes.exitNodeId, exitNodeId)
+            )
+        );
+
+    return [
+        ...new Set(
+            gerbilNodes
+                .map((node) => node.endpoint?.trim())
+                .filter((endpoint): endpoint is string => !!endpoint)
+        )
+    ];
 }
