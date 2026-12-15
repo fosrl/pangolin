@@ -653,6 +653,20 @@ authenticated.get(
 );
 
 authenticated.get(
+    "/org/:orgId/launcher/resource/:resourceId/ai-budgets",
+    verifyOrgAccess,
+    verifyResourceAccess,
+    launcher.listLauncherPublicAiBudgets
+);
+
+authenticated.get(
+    "/org/:orgId/launcher/site-resource/:siteResourceId/ai-budgets",
+    verifyOrgAccess,
+    verifySiteResourceAccess,
+    launcher.listLauncherSiteAiBudgets
+);
+
+authenticated.get(
     "/org/:orgId/launcher/sites",
     verifyOrgAccess,
     launcher.listLauncherSites
@@ -1966,6 +1980,12 @@ authenticated.get(
     "/org/:orgId/my-virtual-api-keys/:virtualApiKeyId",
     verifyOrgAccess,
     virtualApiKey.getMyVirtualApiKey
+);
+
+authenticated.get(
+    "/org/:orgId/my-ai-budgets",
+    verifyOrgAccess,
+    aiBudget.listMyAiBudgets
 );
 
 authenticated.post(
