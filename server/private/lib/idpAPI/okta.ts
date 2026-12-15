@@ -36,27 +36,27 @@ const tokenBodySchema = z.object({
     access_token: z.string()
 });
 
-const userBodySchema = z.array(
-    z.object({
-        id: z.string(),
-        status: z.enum([
-            "ACTIVE",
-            "DEPROVISIONED",
-            "LOCKED_OUT",
-            "PASSWORD_EXPIRED",
-            "PROVISIONED",
-            "RECOVERY",
-            "STAGED",
-            "SUSPENDED"
-        ]),
-        profile: z.object({
-            firstName: z.string().nullable(),
-            lastName: z.string().nullable(),
-            login: z.string(),
-            email: z.email()
-        })
+const userSchema = z.object({
+    id: z.string(),
+    status: z.enum([
+        "ACTIVE",
+        "DEPROVISIONED",
+        "LOCKED_OUT",
+        "PASSWORD_EXPIRED",
+        "PROVISIONED",
+        "RECOVERY",
+        "STAGED",
+        "SUSPENDED"
+    ]),
+    profile: z.object({
+        firstName: z.string().nullable(),
+        lastName: z.string().nullable(),
+        login: z.string(),
+        email: z.email()
     })
-);
+});
+
+const userListBodySchema = z.array(userSchema);
 
 const groupBodySchema = z.array(
     z.object({
@@ -85,13 +85,10 @@ function oktaErrorReason(body: any): string | undefined {
     return causes.length ? `${summary} (${causes.join("; ")})` : summary;
 }
 
-type OktaDirectoryUser = z.output<typeof userBodySchema>[number];
+type OktaDirectoryUser = z.output<typeof userSchema>;
 type OktaDirectoryGroup = z.output<typeof groupBodySchema>[number];
 
 export class OktaDirectorySyncProvider extends IDPAPIProvider {
-    findDirectoryUserByEmail(email: string): Promise<IDPDirectoryUser | null> {
-        throw new Error("Method not implemented.");
-    }
     // number of groups whose members are fetched in parallel
     #MEMBERS_FETCH_CONCURRENCY = 5;
     // retries on rate limiting (429) and transient server errors (5xx)
@@ -189,6 +186,49 @@ export class OktaDirectorySyncProvider extends IDPAPIProvider {
         return allItems;
     }
 
+    async findDirectoryUserByEmail(
+        email: string
+    ): Promise<IDPDirectoryUser | null> {
+        const url = new URL(`${this.#idpBaseURL}/api/v1/users`);
+        url.searchParams.set(
+            "search",
+            `profile.email eq "${email}" or profile.login eq "${email}"`
+        );
+
+        const token = await this.#getToken(
+            this.idp,
+            this.#getAPIConfig(this.idp)
+        );
+
+        const res = await this.#fetchWithRetry(url, token);
+        const body: any = await res.json().catch(() => ({}));
+        if (!res.ok) {
+            const reason =
+                oktaErrorReason(body) ??
+                res.statusText ??
+                "no error details in response";
+            throw new Error(
+                `Directory sync: Okta request 'search user by email' for IdP ${this.idp.idp.idpId} failed (HTTP ${res.status}): ${reason}`
+            );
+        }
+
+        const user = userSchema.parse(body);
+
+        let fullName = [user.profile.firstName, user.profile.lastName]
+            .filter(Boolean)
+            .join(" ");
+
+        return {
+            email: user.profile.email,
+            externalId: user.id,
+            enabled:
+                user.status !== "DEPROVISIONED" && user.status !== "SUSPENDED",
+            name: fullName || user.profile.login,
+            username: user.profile.login,
+            groups: []
+        };
+    }
+
     async #fetchAllUsers(token: string, idpId: number) {
         // by default Okta User endpoitn do not return users with status `DEPROVISIONNED`
         return this.#fetchAllPages<OktaDirectoryUser>({
@@ -196,7 +236,7 @@ export class OktaDirectorySyncProvider extends IDPAPIProvider {
             idpId,
             label: "all users",
             parse: (body) => {
-                return userBodySchema.parse(body);
+                return userListBodySchema.parse(body);
             },
             token
         });
@@ -259,7 +299,7 @@ export class OktaDirectorySyncProvider extends IDPAPIProvider {
                     token,
                     idpId,
                     label: `members of ${group.id}`,
-                    parse: (body) => userBodySchema.parse(body)
+                    parse: (body) => userListBodySchema.parse(body)
                 });
             }
         );
