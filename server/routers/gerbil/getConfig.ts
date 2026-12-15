@@ -12,6 +12,10 @@ import { getAllowedIps } from "../target/helpers";
 import { createExitNode } from "#dynamic/routers/gerbil/createExitNode";
 import { markExitNodeCheckedIn } from "@server/lib/exitNodes";
 import { resolveRelayPort } from "@server/lib/relayPort";
+import {
+    GerbilRouterAuth,
+    gerbilRouterAuthForGerbil
+} from "@server/lib/exitNodes/gerbilRouter";
 
 // Define Zod schema for request validation
 const getConfigSchema = z.object({
@@ -34,6 +38,9 @@ export type GetConfigResponse = {
     // Endpoints of the other gerbil exit nodes. Gerbil accepts PROXY protocol
     // headers from these when they forward SNI connections to it.
     trustedUpstreams: string[];
+    // Lets the AI gateway on other nodes call this gerbil's /router/* over
+    // TLS on its public SNI port (gerbil.ai_router_via_endpoint).
+    routerAuth?: GerbilRouterAuth;
 };
 
 export type GetTrustedUpstreamsResponse = {
@@ -103,8 +110,17 @@ export async function getConfig(
         markExitNodeCheckedIn(exitNode.exitNodeId);
 
         const configResponse = await generateGerbilConfig(exitNode);
+        if (exitNode.type === "gerbil") {
+            configResponse.routerAuth = gerbilRouterAuthForGerbil(
+                config.getRawConfig().server.secret!,
+                exitNode.exitNodeId
+            );
+        }
 
-        logger.debug("Sending config: ", configResponse);
+        logger.debug("Sending config: ", {
+            ...configResponse,
+            routerAuth: configResponse.routerAuth ? "<redacted>" : undefined
+        });
 
         return res.status(HttpCode.OK).send(configResponse);
     } catch (error) {

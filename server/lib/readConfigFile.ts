@@ -359,7 +359,12 @@ export const configSchema = z
                     .positive()
                     .gt(0)
                     .optional()
-                    .default(30)
+                    .default(30),
+                // The AI gateway reaches another node's gerbil /router/* over
+                // TLS on that node's public endpoint (port 443) instead of
+                // at its reachableAt over a private network. Needs a gerbil
+                // with "router over the SNI port" on every node.
+                ai_router_via_endpoint: z.boolean().optional().default(false)
             })
             .prefault({}),
         orgs: z
