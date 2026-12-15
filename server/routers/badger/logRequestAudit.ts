@@ -137,8 +137,13 @@ export async function shutdownAuditLogger() {
 }
 
 async function getRetentionDays(orgId: string): Promise<number> {
-    // check cache first
-    const cached = await cache.get<number>(`org_${orgId}_retentionDays`);
+    // check cache first. Read for every proxied request, so keep it in this
+    // process for a minute rather than asking Redis each time; a changed
+    // setting takes up to that long to apply.
+    const cached = await cache.getLocalFirst<number>(
+        `org_${orgId}_retentionDays`,
+        60
+    );
     if (cached !== undefined) {
         return cached;
     }

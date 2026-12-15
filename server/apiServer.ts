@@ -10,6 +10,7 @@ import {
     notFoundMiddleware
 } from "@server/middlewares";
 import { authenticated, unauthenticated } from "#dynamic/routers/external";
+import { invalidateVerifySessionCacheOnWrite } from "@server/middlewares/invalidateVerifySessionCacheOnWrite";
 import { router as wsRouter, handleWSUpgrade } from "#dynamic/routers/ws";
 import { logIncomingMiddleware } from "./middlewares/logIncoming";
 import { csrfProtectionMiddleware } from "./middlewares/csrfProtection";
@@ -121,6 +122,8 @@ export function createApiServer() {
     }
 
     // API routes
+    // Drops the verifySession cache of the org a successful write changed
+    apiServer.use(prefix, invalidateVerifySessionCacheOnWrite);
     apiServer.use(prefix, unauthenticated);
     apiServer.use(prefix, authenticated);
 

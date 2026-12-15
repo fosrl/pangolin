@@ -6,7 +6,11 @@ import config from "@server/lib/config";
 import { encrypt } from "@server/lib/crypto";
 import { regionalCache as cache } from "#dynamic/lib/cache";
 import { testId } from "@test/db";
-import { getValidCertificatesForDomains } from "./certificates";
+import {
+    getValidCertificateInfoForDomains,
+    getValidCertificatesForDomains,
+    invalidateCertificateCache
+} from "./certificates";
 
 // Every certificate and cache key here hangs off a random test id, so
 // nothing collides with real certificates in the dev database.
@@ -98,4 +102,68 @@ test("ignores expired certificates in the cache", async () => {
     cacheKeys.add(`cert:*.${net}`);
     await cache.set(`cert:*.${net}`, stale, 180);
     assert.deepEqual(await lookup(`app.${net}`, true), []);
+});
+
+test("returns the decrypted certificate and key", async () => {
+    cacheKeys.add(`cert:fresh.${com}`);
+    cacheKeys.add(`cert:*.${com}`);
+    const [found] = await getValidCertificatesForDomains(
+        new Set([`fresh.${com}`]),
+        true
+    );
+    assert.equal(found.certFile, "cert");
+    assert.equal(found.keyFile, "key");
+});
+
+test("info lookup returns the certificate without its PEMs", async () => {
+    cacheKeys.add(`certinfo:fresh.${com}`);
+    cacheKeys.add(`certinfo:*.${com}`);
+    cacheKeys.add(`certinfo:app.${org}`);
+    cacheKeys.add(`certinfo:*.${org}`);
+    const found = await getValidCertificateInfoForDomains(
+        new Set([`fresh.${com}`, `app.${org}`, `old.${com}`])
+    );
+    assert.deepEqual(found.map((c) => [c.queriedDomain, c.domain]).sort(), [
+        [`app.${org}`, org],
+        [`fresh.${com}`, `fresh.${com}`]
+    ]);
+    for (const cert of found) {
+        assert.equal(cert.certFile, null);
+        assert.equal(cert.keyFile, null);
+    }
+
+    // Cached without the PEMs, apart from the full rows
+    const cached = await cache.get(`certinfo:fresh.${com}`);
+    assert.equal(cached.certFile, null);
+    assert.equal(cached.keyFile, null);
+});
+
+test("info lookup is served from the cache", async () => {
+    const domain = `cached.${com}`;
+    cacheKeys.add(`certinfo:${domain}`);
+    await cache.set(
+        `certinfo:${domain}`,
+        {
+            id: 1,
+            domain,
+            queriedDomain: domain,
+            wildcard: false,
+            certFile: null,
+            keyFile: null,
+            expiresAt: future
+        },
+        180
+    );
+    const found = await getValidCertificateInfoForDomains(new Set([domain]));
+    assert.deepEqual(
+        found.map((c) => c.domain),
+        [domain]
+    );
+
+    // and dropped from it, along with the full row
+    await invalidateCertificateCache(domain);
+    assert.deepEqual(
+        await getValidCertificateInfoForDomains(new Set([domain])),
+        []
+    );
 });

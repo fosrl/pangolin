@@ -21,7 +21,7 @@ import {
     SubnetProxyTargetV2
 } from "@server/lib/ip";
 import { updateTargets } from "@server/routers/client/targets";
-import cache from "#dynamic/lib/cache";
+import { invalidateCertificateCache } from "@server/lib/certificates";
 import { build } from "@server/build";
 
 interface AcmeCert {
@@ -128,7 +128,7 @@ export async function pushCertUpdateToAffectedNewts(
 
             // Invalidate the cert cache so generateSubnetProxyTargetV2 fetches fresh data
             if (resource.fullDomain) {
-                await cache.del(`cert:${resource.fullDomain}`);
+                await invalidateCertificateCache(resource.fullDomain);
             }
 
             // Generate target once - same cert applies to all sites for this resource

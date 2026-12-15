@@ -51,6 +51,17 @@ class AdaptiveCache {
     }
 
     /**
+     * Same as get here: the OSS cache is always in this process. The private
+     * build keeps a short-lived local copy of the Redis value.
+     */
+    async getLocalFirst<T = any>(
+        key: string,
+        localTtlSeconds: number
+    ): Promise<T | undefined> {
+        return this.get<T>(key);
+    }
+
+    /**
      * Delete a value from the cache
      * @param key - Cache key or array of keys
      * @returns Number of deleted entries
