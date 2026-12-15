@@ -3,6 +3,7 @@ import { MessageHandler } from "@server/routers/ws";
 import { exitNodes, Newt, sites } from "@server/db";
 import { eq } from "drizzle-orm";
 import { addPeer, deletePeer } from "../gerbil/peers";
+import { getStalePeer } from "../gerbil/stalePeer";
 import logger from "@server/logger";
 import config from "@server/lib/config";
 import {
@@ -229,9 +230,24 @@ export const handleNewtRegisterMessage: MessageHandler = async (context) => {
         .where(eq(exitNodes.exitNodeId, exitNodeIdToQuery))
         .limit(1);
 
-    if (oldSite.pubKey && oldSite.pubKey !== publicKey && oldSite.exitNodeId) {
-        logger.info("Public key mismatch. Deleting old peer...");
-        await deletePeer(oldSite.exitNodeId, oldSite.pubKey);
+    // oldSite is the row from before this register. Remove its peer when the
+    // key changed or the site moved to another exit node; a newt keeps its key
+    // when it moves, so the old node would otherwise keep the peer.
+    const stalePeer = getStalePeer(
+        { exitNodeId: oldSite.exitNodeId, pubKey: oldSite.pubKey },
+        { exitNodeId: exitNodeIdToQuery, pubKey: publicKey }
+    );
+    if (stalePeer) {
+        logger.info(
+            `Site ${siteId} moved or changed key. Deleting old peer from exit node ${stalePeer.exitNodeId}...`
+        );
+        try {
+            await deletePeer(stalePeer.exitNodeId, stalePeer.publicKey);
+        } catch (error) {
+            logger.error(
+                `Failed to delete old peer from exit node ${stalePeer.exitNodeId}: ${error}`
+            );
+        }
     }
 
     if (!siteSubnet) {
