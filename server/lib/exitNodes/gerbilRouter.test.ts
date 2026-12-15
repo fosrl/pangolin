@@ -57,6 +57,7 @@ describe("gerbilRouterFetch", () => {
     const received: {
         path: string;
         authorization?: string;
+        token?: string;
         sni?: string;
         body: string;
     }[] = [];
@@ -71,6 +72,7 @@ describe("gerbilRouterFetch", () => {
                     received.push({
                         path: req.url ?? "",
                         authorization: req.headers.authorization,
+                        token: req.headers["p-router-auth"] as string,
                         sni: (req.socket as any).servername,
                         body
                     });
@@ -104,13 +106,17 @@ describe("gerbilRouterFetch", () => {
             path,
             {
                 method: "POST",
-                headers: { "content-type": "application/json" },
+                headers: {
+                    "content-type": "application/json",
+                    // The provider's key, set by applyAiProviderAuthHeaders.
+                    Authorization: "Bearer provider-key"
+                },
                 body: '{"model":"m"}',
                 signal
             }
         );
 
-    it("sends the token and SNI and streams the response back", async () => {
+    it("sends the token and SNI, keeps Authorization, and streams the response back", async () => {
         received.length = 0;
         const res = await send(EXIT_NODE_ID, "/router/v1/chat/completions");
         assert.equal(res.status, 201);
@@ -121,7 +127,8 @@ describe("gerbilRouterFetch", () => {
         const { token } = deriveGerbilRouterAuth(SECRET, EXIT_NODE_ID);
         assert.deepEqual(received[0], {
             path: "/router/v1/chat/completions",
-            authorization: `Bearer ${token}`,
+            authorization: "Bearer provider-key",
+            token,
             sni: "router.gerbil.invalid",
             body: '{"model":"m"}'
         });

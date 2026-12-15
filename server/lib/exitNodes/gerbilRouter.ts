@@ -11,12 +11,18 @@ import { Readable } from "node:stream";
 // can't be registered (RFC 2606), so no resource hostname collides with it.
 export const GERBIL_ROUTER_SNI = "router.gerbil.invalid";
 
+// Carries the router token. Authorization is left alone: it belongs to the
+// destination (an AI provider's API key, or the caller's own credentials).
+// Must match gerbil's routerAuthHeader.
+export const GERBIL_ROUTER_AUTH_HEADER = "p-router-auth";
+
 const GERBIL_ROUTER_PORT = 443;
 const CONNECT_TIMEOUT_MS = 10_000;
 
 // Sent to gerbil in its get-config response.
 export type GerbilRouterAuth = {
-    // Bearer token gerbil requires on /router/* over TLS.
+    // Token gerbil requires in GERBIL_ROUTER_AUTH_HEADER on /router/* over
+    // TLS.
     token: string;
     // Ed25519 seed of gerbil's router TLS key, base64.
     tlsSeed: string;
@@ -179,7 +185,7 @@ export function gerbilRouterFetch(
             signal: init.signal,
             headers: {
                 ...init.headers,
-                authorization: `Bearer ${token}`,
+                [GERBIL_ROUTER_AUTH_HEADER]: token,
                 "content-length": Buffer.byteLength(init.body)
             }
         });
