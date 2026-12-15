@@ -86,12 +86,13 @@ export async function getTraefikConfig(
     browserGatewayUiUrl: string | null = null,
     aiGatewayUrl: string | null = null
 ): Promise<any> {
-    // Get the exit node but cache it for 5 minutes to avoid hitting the DB too often
+    // Get the exit node but cache it for 5 minutes to avoid hitting the DB
+    // too often, and keep it in this process for a minute so each config
+    // rebuild doesn't read it from Redis
     const exitNodeCacheKey = `exitNode:${exitNodeId}`;
-    let exitNode =
-        await regionalCache.get<typeof exitNodes.$inferSelect>(
-            exitNodeCacheKey
-        );
+    let exitNode = await regionalCache.getLocalFirst<
+        typeof exitNodes.$inferSelect
+    >(exitNodeCacheKey, 60);
     if (!exitNode) {
         [exitNode] = await db
             .select()

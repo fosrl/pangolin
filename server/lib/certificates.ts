@@ -23,18 +23,72 @@ function isExpired(cert: CertificateResult): boolean {
     return cert.expiresAt != null && cert.expiresAt <= Date.now() / 1000;
 }
 
+// Cache key prefixes: full rows (with the encrypted PEMs) and rows without
+// them, for callers that only need to know a certificate exists.
+const CERT_CACHE_PREFIX = "cert:";
+const CERT_INFO_CACHE_PREFIX = "certinfo:";
+const CERT_CACHE_TTL_SECONDS = 180;
+// How long a certificate-info cache hit is kept in this process before Redis
+// is asked again. The traefik config is rebuilt every few seconds on every
+// exit node; without this each rebuild reads every routed domain's entry from
+// Redis. Misses are never kept, so a newly issued certificate is found on the
+// next rebuild.
+const CERT_INFO_LOCAL_TTL_SECONDS = 60;
+
+/**
+ * The valid certificate for each domain, with the decrypted certificate and
+ * key.
+ */
 export async function getValidCertificatesForDomains(
     domains: Set<string>,
     useCache: boolean = true
 ): Promise<Array<CertificateResult>> {
+    return lookupCertificates(domains, useCache, true);
+}
+
+/**
+ * Like getValidCertificatesForDomains, but without the certificate and key
+ * (certFile and keyFile are null). For callers that only need to know which
+ * domains have a valid certificate, such as building the traefik config: it
+ * is cached separately and never moves or decrypts the PEMs.
+ */
+export async function getValidCertificateInfoForDomains(
+    domains: Set<string>
+): Promise<Array<CertificateResult>> {
+    return lookupCertificates(domains, true, false);
+}
+
+/**
+ * Drop a domain's cached certificate lookups, so the next lookup reads the
+ * database.
+ */
+export async function invalidateCertificateCache(
+    domain: string
+): Promise<void> {
+    await cache.del([
+        `${CERT_CACHE_PREFIX}${domain}`,
+        `${CERT_INFO_CACHE_PREFIX}${domain}`
+    ]);
+}
+
+async function lookupCertificates(
+    domains: Set<string>,
+    useCache: boolean,
+    withKeys: boolean
+): Promise<Array<CertificateResult>> {
     const finalResults: CertificateResult[] = [];
     const domainsToQuery = new Set<string>();
+    const prefix = withKeys ? CERT_CACHE_PREFIX : CERT_INFO_CACHE_PREFIX;
+    const cacheGet = <T>(key: string) =>
+        withKeys
+            ? cache.get<T>(key)
+            : cache.getLocalFirst<T>(key, CERT_INFO_LOCAL_TTL_SECONDS);
 
     // 1. Check cache first if enabled
     if (useCache) {
         for (const domain of domains) {
-            const cacheKey = `cert:${domain}`;
-            const cachedCert = await cache.get<CertificateResult>(cacheKey);
+            const cacheKey = `${prefix}${domain}`;
+            const cachedCert = await cacheGet<CertificateResult>(cacheKey);
             if (cachedCert && !isExpired(cachedCert)) {
                 finalResults.push(cachedCert); // Valid cache hit
             } else {
@@ -43,9 +97,9 @@ export async function getValidCertificatesForDomains(
                 let wildcardHit = false;
                 if (parts.length > 1) {
                     const parentDomain = parts.slice(1).join(".");
-                    const wildcardCacheKey = `cert:*.${parentDomain}`;
+                    const wildcardCacheKey = `${prefix}*.${parentDomain}`;
                     const cachedWildcard =
-                        await cache.get<CertificateResult>(wildcardCacheKey);
+                        await cacheGet<CertificateResult>(wildcardCacheKey);
                     if (cachedWildcard && !isExpired(cachedWildcard)) {
                         // Re-stamp queriedDomain so callers see the originally requested domain
                         finalResults.push({
@@ -67,11 +121,7 @@ export async function getValidCertificatesForDomains(
 
     // 2. If all domains were resolved from the cache, return early
     if (domainsToQuery.size === 0) {
-        const decryptedResults = decryptFinalResults(
-            finalResults,
-            config.getRawConfig().server.secret!
-        );
-        return decryptedResults;
+        return withKeys ? decryptFinalResults(finalResults) : finalResults;
     }
 
     // 3. Prepare domains for the database query
@@ -95,7 +145,16 @@ export async function getValidCertificatesForDomains(
     // 4. Build and execute a single, efficient Drizzle query
     // This query fetches all potential exact and wildcard matches in one database round-trip.
     const potentialCerts = await db
-        .select()
+        .select({
+            certId: certificates.certId,
+            domain: certificates.domain,
+            wildcard: certificates.wildcard,
+            expiresAt: certificates.expiresAt,
+            updatedAt: certificates.updatedAt,
+            // Not even read from the database when only the info is wanted
+            certFile: withKeys ? certificates.certFile : sql<null>`null`,
+            keyFile: withKeys ? certificates.keyFile : sql<null>`null`
+        })
         .from(certificates)
         .where(
             and(
@@ -186,8 +245,8 @@ export async function getValidCertificatesForDomains(
 
             // Add to cache for future requests, using the *requested domain* as the key
             if (useCache) {
-                const cacheKey = `cert:${domain}`;
-                await cache.set(cacheKey, resultCert, 180);
+                const cacheKey = `${prefix}${domain}`;
+                await cache.set(cacheKey, resultCert, CERT_CACHE_TTL_SECONDS);
 
                 // Also cache wildcard certs under a pattern key so other subdomains
                 // can find them without a DB round-trip
@@ -195,24 +254,24 @@ export async function getValidCertificatesForDomains(
                     const normalizedCertDomain = normalizeWildcardDomain(
                         resultCert.domain
                     );
-                    const wildcardCacheKey = `cert:*.${normalizedCertDomain}`;
-                    await cache.set(wildcardCacheKey, resultCert, 180);
+                    const wildcardCacheKey = `${prefix}*.${normalizedCertDomain}`;
+                    await cache.set(
+                        wildcardCacheKey,
+                        resultCert,
+                        CERT_CACHE_TTL_SECONDS
+                    );
                 }
             }
         }
     }
 
-    const decryptedResults = decryptFinalResults(
-        finalResults,
-        config.getRawConfig().server.secret!
-    );
-    return decryptedResults;
+    return withKeys ? decryptFinalResults(finalResults) : finalResults;
 }
 
 function decryptFinalResults(
-    finalResults: CertificateResult[],
-    secret: string
+    finalResults: CertificateResult[]
 ): CertificateResult[] {
+    const secret = config.getRawConfig().server.secret!;
     const validCertsDecrypted = finalResults.map((cert) => {
         // Decrypt and save certificate file
         const decryptedCert = decrypt(

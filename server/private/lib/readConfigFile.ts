@@ -201,6 +201,14 @@ export const privateConfigSchema = z
                 // Handle devices connected through the standalone WebSocket
                 // gateway (Dockerfile.ws). Needs redis.regional_redis.
                 enable_ws_gateway: z.boolean().optional().default(false),
+                // Serve no device WebSockets on this node: no upgrade handler,
+                // no subscription to the cross-node websocket_messages channel
+                // and no gateway bridge. Messages for devices are still
+                // published to Redis, so the nodes they are connected to
+                // deliver them. For nodes no device connects to, such as
+                // remote pops, which would otherwise receive every node's
+                // device traffic over Redis only to drop it.
+                disable_ws_server: z.boolean().optional().default(false),
                 use_pangolin_dns: z.boolean().optional().default(false),
                 use_org_only_idp: z.boolean().optional(),
                 // @deprecated Moved to the public config file as

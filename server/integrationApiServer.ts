@@ -10,6 +10,7 @@ import {
     notFoundMiddleware
 } from "@server/middlewares";
 import { authenticated, unauthenticated } from "#dynamic/routers/integration";
+import { invalidateVerifySessionCacheOnWrite } from "@server/middlewares/invalidateVerifySessionCacheOnWrite";
 import { logIncomingMiddleware } from "./middlewares/logIncoming";
 import helmet from "helmet";
 import swaggerUi from "swagger-ui-express";
@@ -64,6 +65,8 @@ export function createIntegrationApiServer() {
     // API routes
     const prefix = `/v1`;
     apiServer.use(logIncomingMiddleware);
+    // Drops the verifySession cache of the org a successful write changed
+    apiServer.use(prefix, invalidateVerifySessionCacheOnWrite);
     apiServer.use(prefix, unauthenticated);
     apiServer.use(prefix, authenticated);
 
