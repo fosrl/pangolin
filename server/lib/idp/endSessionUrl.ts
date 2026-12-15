@@ -22,6 +22,13 @@ export function resolveEndSessionUrl(config: EndSessionConfig): string | null {
         );
         return match ? `${match[1]}/logout` : null;
     }
+    if (config.variant === "okta") {
+        // org (/oauth2/v1) or custom (/oauth2/{id}/v1) authorization server
+        const match = config.authUrl.match(
+            /^(https:\/\/[^/]+\/oauth2\/(?:[^/]+\/)?v1)\/authorize\/?$/
+        );
+        return match ? `${match[1]}/logout` : null;
+    }
     return null;
 }
 
