@@ -213,11 +213,27 @@ export class OktaDirectorySyncProvider extends IDPAPIProvider {
         }
 
         const userList = userListBodySchema.parse(body);
+
         if (userList.length === 0) {
             return null;
         }
 
-        const user = userList[0];
+        let user = userList[0];
+
+        if (userList.length > 1) {
+            // the search also matches logins: prefer the user with this email
+            const usersWithSameEmail = userList.filter(
+                (u) => u.profile.email.toLowerCase() === email.toLowerCase()
+            );
+            if (usersWithSameEmail.length !== 1) {
+                // too many users with the same email
+                throw new Error(
+                    `Several users in the directory have the email ${email}`
+                );
+            }
+
+            user = usersWithSameEmail[0];
+        }
 
         let fullName = [user.profile.firstName, user.profile.lastName]
             .filter(Boolean)
