@@ -495,17 +495,15 @@ function SignOutSection() {
     const { idp, variant } = useIdpContext();
     const { save, saving } = useSaveIdp();
     const config = idp.idpOidcConfig;
-    // Azure derives the endpoint from the tenant, so the URL is an override
+    // Azure and Okta derive the endpoint from the authorize URL, so the URL is an override
     const urlRequired = variant === "oidc";
-    // the tenant's logout endpoint, prefilled so admins see nothing is needed
+    // the derived logout endpoint, prefilled so admins see nothing is needed
     const derivedEndSessionUrl =
-        variant === "azure"
-            ? (resolveEndSessionUrl({
-                  variant,
-                  authUrl: config?.authUrl ?? "",
-                  endSessionUrl: null
-              }) ?? "")
-            : "";
+        resolveEndSessionUrl({
+            variant,
+            authUrl: config?.authUrl ?? "",
+            endSessionUrl: null
+        }) ?? "";
 
     const schema = z
         .object({
@@ -588,9 +586,13 @@ function SignOutSection() {
                                                 ? t(
                                                       "idpEndSessionUrlDescription"
                                                   )
-                                                : t(
-                                                      "idpEndSessionUrlAzureDescription"
-                                                  )
+                                                : variant === "okta"
+                                                  ? t(
+                                                        "idpEndSessionUrlOktaDescription"
+                                                    )
+                                                  : t(
+                                                        "idpEndSessionUrlAzureDescription"
+                                                    )
                                         }
                                     />
                                     <div className="space-y-2">

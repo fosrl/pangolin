@@ -10,12 +10,14 @@ type EndSessionConfig = {
 };
 
 /**
- * The IdP's end-session endpoint, or null when it has none. Azure derives it
- * from the tenant's authorize URL; Google has no end-session endpoint.
+ * The IdP's end-session endpoint, or null when it has none.
  */
 export function resolveEndSessionUrl(config: EndSessionConfig): string | null {
+    //  Google has no end-session endpoint.
     if (config.variant === "google") return null;
     if (config.endSessionUrl) return config.endSessionUrl;
+
+    //  Azure and Okta derive it from their authorize URL
     if (config.variant === "azure") {
         const match = config.authUrl.match(
             /^(https:\/\/login\.microsoftonline\.com\/[^/]+\/oauth2\/v2\.0)\/authorize\/?$/

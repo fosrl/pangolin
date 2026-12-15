@@ -1186,6 +1186,7 @@
     "idpEndSessionUrl": "End Session URL",
     "idpEndSessionUrlDescription": "The provider's end_session_endpoint, listed in its /.well-known/openid-configuration",
     "idpEndSessionUrlAzureDescription": "Your tenant's logout endpoint. Change it only if your provider uses a different one.",
+    "idpEndSessionUrlOktaDescription": "Your Okta authorization server's logout endpoint. Change it only if you use a different one.",
     "idpEndSessionUrlInvalid": "Enter a valid end session URL",
     "idpEndSessionUrlRequired": "An end session URL is required to sign out of the identity provider",
     "idpPostLogoutRedirectUri": "Post-Logout Redirect URI",
