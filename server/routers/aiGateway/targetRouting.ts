@@ -11,10 +11,10 @@ import {
 } from "@server/db";
 import config from "@server/lib/config";
 import { decrypt } from "@server/lib/crypto";
-import { getRedisRelayName } from "@server/lib/exitNodes/relayAddress";
 import {
+    chooseGerbilRoute,
     gerbilRouterFetch,
-    type GerbilRouterTarget
+    type GerbilRoute
 } from "@server/lib/exitNodes/gerbilRouter";
 import { localCache } from "@server/lib/cache";
 import {
@@ -90,12 +90,9 @@ type ResolvedProviderTarget = {
     // send to the destination (which may differ from the WireGuard routing
     // address above, e.g. for vhost-based targets).
     hostHeader: string;
-    // How to reach the gerbil of the target's site's exit node: its HTTP API
-    // base URL (reachableAt, over a private network), or its public
-    // endpoint (gerbil.ai_router_via_endpoint).
-    gerbil:
-        | { kind: "reachableAt"; baseUrl: string }
-        | ({ kind: "endpoint" } & GerbilRouterTarget);
+    // How to reach the gerbil of the target's site's exit node, chosen per
+    // node by chooseGerbilRoute.
+    gerbil: GerbilRoute;
 };
 
 async function fetchProviderTargets(
@@ -126,7 +123,7 @@ async function fetchProviderTargets(
             and(eq(targets.providerId, providerId), eq(targets.enabled, true))
         );
 
-    const viaEndpoint = config.getRawConfig().gerbil.ai_router_via_endpoint;
+    const routeMode = config.getRawConfig().gerbil.ai_router_via_endpoint;
 
     const resolved: ResolvedProviderTarget[] = [];
     for (const row of rows) {
@@ -135,24 +132,11 @@ async function fetchProviderTargets(
         if (!row.exitNodeSubnet) {
             continue;
         }
-        let gerbil: ResolvedProviderTarget["gerbil"];
-        if (viaEndpoint) {
-            if (!row.endpoint) {
-                continue;
-            }
-            gerbil = {
-                kind: "endpoint",
-                exitNodeId: row.exitNodeId,
-                endpoint: row.endpoint
-            };
-        } else {
-            // No known HTTP address, or "redis://<name>": the gerbil's HTTP
-            // API is only reachable from the Pangolin next to it, so its
-            // /router/* proxy can't be used here.
-            if (!row.reachableAt || getRedisRelayName(row.reachableAt)) {
-                continue;
-            }
-            gerbil = { kind: "reachableAt", baseUrl: row.reachableAt };
+        // Per node: its private http reachableAt or its public endpoint,
+        // depending on gerbil.ai_router_via_endpoint.
+        const gerbil = chooseGerbilRoute(row, routeMode);
+        if (!gerbil) {
+            continue;
         }
         // Sites connected to a remote exit node aren't reachable via a
         // gerbil sidecar's /router/* proxy - only "gerbil" type exit nodes

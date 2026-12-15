@@ -3,6 +3,7 @@ import https from "node:https";
 import tls from "node:tls";
 import type { Duplex } from "node:stream";
 import { Readable } from "node:stream";
+import { getRedisRelayName } from "./relayAddress";
 
 // The AI gateway reaches a gerbil's /router/* proxy on another node through
 // that node's public SNI port: it connects to <endpoint>:443 with this server
@@ -224,4 +225,41 @@ export function gerbilRouterFetch(
         req.once("error", reject);
         req.end(init.body);
     });
+}
+
+// How the AI gateway reaches a gerbil's /router/* proxy.
+export type GerbilRoute =
+    | { kind: "reachableAt"; baseUrl: string }
+    | ({ kind: "endpoint" } & GerbilRouterTarget);
+
+export type GerbilRouteMode = "never" | "redis" | "always";
+
+/**
+ * Picks how to reach an exit node's gerbil, from the node's addresses and
+ * this Pangolin's gerbil.ai_router_via_endpoint:
+ * - "never": its http(s) reachableAt only; "redis://<name>" nodes can't be
+ *   reached (null).
+ * - "redis": its http(s) reachableAt if it has one (we share its private
+ *   network), otherwise over TLS on its public endpoint.
+ * - "always": over TLS on its public endpoint (we share no private network,
+ *   so no reachableAt is usable).
+ */
+export function chooseGerbilRoute(
+    node: {
+        exitNodeId: number;
+        endpoint: string | null;
+        reachableAt: string | null;
+    },
+    mode: GerbilRouteMode
+): GerbilRoute | null {
+    const reachableAt = node.reachableAt?.trim();
+    const hasHttpAddress = !!reachableAt && !getRedisRelayName(reachableAt);
+    if (mode !== "always" && hasHttpAddress) {
+        return { kind: "reachableAt", baseUrl: reachableAt! };
+    }
+    const endpoint = node.endpoint?.trim();
+    if (mode !== "never" && endpoint) {
+        return { kind: "endpoint", exitNodeId: node.exitNodeId, endpoint };
+    }
+    return null;
 }

@@ -4,6 +4,7 @@ import crypto from "node:crypto";
 import https from "node:https";
 import type { AddressInfo } from "node:net";
 import {
+    chooseGerbilRoute,
     deriveGerbilRouterAuth,
     ed25519SpkiFromSeed,
     gerbilRouterFetch
@@ -148,5 +149,60 @@ describe("gerbilRouterFetch", () => {
         const pending = send(EXIT_NODE_ID, "/router/hang", controller.signal);
         setTimeout(() => controller.abort(), 50);
         await assert.rejects(pending, { name: "AbortError" });
+    });
+});
+
+describe("chooseGerbilRoute", () => {
+    const oldPop = {
+        exitNodeId: 1,
+        endpoint: "venus.pop.pangolin.net",
+        reachableAt: "http://10.0.1.5:3003"
+    };
+    const newPop = {
+        exitNodeId: 2,
+        endpoint: "titan.pop.pangolin.net",
+        reachableAt: "redis://titan"
+    };
+    const viaReachableAt = {
+        kind: "reachableAt",
+        baseUrl: "http://10.0.1.5:3003"
+    };
+    const oldViaEndpoint = {
+        kind: "endpoint",
+        exitNodeId: 1,
+        endpoint: "venus.pop.pangolin.net"
+    };
+    const newViaEndpoint = {
+        kind: "endpoint",
+        exitNodeId: 2,
+        endpoint: "titan.pop.pangolin.net"
+    };
+
+    it("never: private http address only", () => {
+        assert.deepEqual(chooseGerbilRoute(oldPop, "never"), viaReachableAt);
+        assert.equal(chooseGerbilRoute(newPop, "never"), null);
+    });
+
+    it("redis: private http address where there is one, else the endpoint", () => {
+        assert.deepEqual(chooseGerbilRoute(oldPop, "redis"), viaReachableAt);
+        assert.deepEqual(chooseGerbilRoute(newPop, "redis"), newViaEndpoint);
+        assert.deepEqual(
+            chooseGerbilRoute({ ...newPop, reachableAt: null }, "redis"),
+            newViaEndpoint
+        );
+    });
+
+    it("always: the endpoint, even for nodes with a private address", () => {
+        assert.deepEqual(chooseGerbilRoute(oldPop, "always"), oldViaEndpoint);
+        assert.deepEqual(chooseGerbilRoute(newPop, "always"), newViaEndpoint);
+    });
+
+    it("skips a node with no usable address", () => {
+        for (const mode of ["redis", "always"] as const) {
+            assert.equal(
+                chooseGerbilRoute({ ...newPop, endpoint: "" }, mode),
+                null
+            );
+        }
     });
 });
