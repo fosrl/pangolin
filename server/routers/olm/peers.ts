@@ -18,6 +18,7 @@ export async function addPeer(
         remoteSubnets: string[] | null; // optional, comma-separated list of subnets that this site can access
         aliases: Alias[];
         localEndpoints?: string[]; // optional, list of local endpoints for the peer
+        presharedKey?: string; // see clientSitePresharedKey in server/lib/presharedKeys.ts
     },
     olmId?: string,
     version?: string | null
@@ -49,7 +50,8 @@ export async function addPeer(
                 serverIP: peer.serverIP,
                 serverPort: peer.serverPort,
                 remoteSubnets: peer.remoteSubnets, // optional, comma-separated list of subnets that this site can access
-                aliases: peer.aliases
+                aliases: peer.aliases,
+                presharedKey: peer.presharedKey
             }
         },
         { incrementConfigVersion: true, compress: canCompress(version, "olm") }
@@ -108,6 +110,9 @@ export async function updatePeer(
         serverPort?: number | null;
         remoteSubnets?: string[] | null; // optional, comma-separated list of subnets that
         aliases?: Alias[] | null;
+        // Send it whenever publicKey is a new key for the site: olm clears
+        // the key of a peer whose public key changes without one.
+        presharedKey?: string;
     },
     olmId?: string,
     version?: string | null
@@ -137,7 +142,8 @@ export async function updatePeer(
                 serverIP: peer.serverIP,
                 serverPort: peer.serverPort,
                 remoteSubnets: peer.remoteSubnets,
-                aliases: peer.aliases
+                aliases: peer.aliases,
+                presharedKey: peer.presharedKey
             }
         },
         { incrementConfigVersion: true, compress: canCompress(version, "olm") }
@@ -160,6 +166,7 @@ export async function updatePeersBatch(
             serverPort?: number | null;
             remoteSubnets?: string[] | null;
             aliases?: Alias[] | null;
+            presharedKey?: string;
         };
         olmId: string;
         version?: string | null;
@@ -182,7 +189,8 @@ export async function updatePeersBatch(
                     serverIP: item.peer.serverIP,
                     serverPort: item.peer.serverPort,
                     remoteSubnets: item.peer.remoteSubnets,
-                    aliases: item.peer.aliases
+                    aliases: item.peer.aliases,
+                    presharedKey: item.peer.presharedKey
                 }
             },
             options: {

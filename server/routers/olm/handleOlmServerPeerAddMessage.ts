@@ -7,7 +7,14 @@ import {
     siteResources
 } from "@server/db";
 import { MessageHandler } from "@server/routers/ws";
-import { clients, clientSitesAssociationsCache, Olm, sites } from "@server/db";
+import {
+    clients,
+    clientSitesAssociationsCache,
+    newts,
+    Olm,
+    olms,
+    sites
+} from "@server/db";
 import { and, eq, inArray, isNotNull } from "drizzle-orm";
 import logger from "@server/logger";
 import { generateAliasConfig } from "@server/lib/ip";
@@ -15,6 +22,10 @@ import { generateRemoteSubnets } from "@server/lib/ip";
 import { addPeersBatch as newtAddPeersBatch } from "@server/routers/newt/peers";
 import { canCompress } from "@server/lib/clientVersionChecks";
 import { parseSiteChainBatch, resolveNewtIdsBySite } from "./batchUtils";
+import {
+    clientSitePresharedKey,
+    presharedKeysEnabled
+} from "@server/lib/presharedKeys";
 
 // Handles olm/wg/server/peer/add: the olm asks the server to add it as a peer on
 // a site's newt and send back that site's config. A sync can ask for thousands
@@ -162,6 +173,49 @@ export const handleOlmServerPeerAddMessage: MessageHandler = async (
         return;
     }
 
+    // Each site's peer gets the same preshared key on the newt and on this
+    // olm. Whether it gets one depends on the stored versions of both, like
+    // everywhere else the two ends are configured.
+    const presharedKeyBySiteId = new Map<number, string | undefined>();
+    if (presharedKeysEnabled()) {
+        const [[olmRow], newtVersionRows] = await Promise.all([
+            db
+                .select({ version: olms.version })
+                .from(olms)
+                .where(eq(olms.olmId, olm.olmId))
+                .limit(1),
+            db
+                .select({ siteId: newts.siteId, version: newts.version })
+                .from(newts)
+                .where(
+                    inArray(
+                        newts.siteId,
+                        readySites.map((site) => site.siteId)
+                    )
+                )
+        ]);
+        const newtVersionBySiteId = new Map(
+            newtVersionRows.map((row) => [row.siteId, row.version])
+        );
+        for (const site of readySites) {
+            presharedKeyBySiteId.set(
+                site.siteId,
+                clientSitePresharedKey(
+                    {
+                        clientId: client.clientId,
+                        pubKey: client.pubKey,
+                        version: olmRow?.version
+                    },
+                    {
+                        siteId: site.siteId,
+                        publicKey: site.publicKey,
+                        version: newtVersionBySiteId.get(site.siteId)
+                    }
+                )
+            );
+        }
+    }
+
     // NOTE: here we are always starting direct to the peer and will relay later
     const clientAllowedIp = `${client.subnet.split("/")[0]}/32`; // we want to only allow from that client
     await newtAddPeersBatch(
@@ -171,7 +225,8 @@ export const handleOlmServerPeerAddMessage: MessageHandler = async (
             peer: {
                 publicKey: client.pubKey!,
                 allowedIps: [clientAllowedIp],
-                endpoint: endpoint // this is the client's endpoint with reference to the site's exit node
+                endpoint: endpoint, // this is the client's endpoint with reference to the site's exit node
+                presharedKey: presharedKeyBySiteId.get(site.siteId)
             }
         }))
     );
@@ -227,7 +282,8 @@ export const handleOlmServerPeerAddMessage: MessageHandler = async (
             serverPort: site.listenPort,
             remoteSubnets: generateRemoteSubnets(resources),
             aliases: generateAliasConfig(resources),
-            chainId: readyChainIds[i]
+            chainId: readyChainIds[i],
+            presharedKey: presharedKeyBySiteId.get(site.siteId)
         };
     });
 

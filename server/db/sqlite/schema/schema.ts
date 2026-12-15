@@ -552,7 +552,8 @@ export const exitNodes = sqliteTable("exitNodes", {
     online: integer("online", { mode: "boolean" }).notNull().default(false),
     lastPing: integer("lastPing"),
     type: text("type").default("gerbil"), // gerbil, remoteExitNode
-    region: text("region")
+    region: text("region"),
+    capabilities: text("capabilities") // JSON array of the optional features gerbil reported in its last get-config
 });
 
 export const siteResources = sqliteTable("siteResources", {

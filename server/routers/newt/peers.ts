@@ -10,6 +10,8 @@ export async function addPeer(
         publicKey: string;
         allowedIps: string[];
         endpoint: string;
+        // see clientSitePresharedKey in server/lib/presharedKeys.ts
+        presharedKey?: string;
     },
     newtId?: string
 ) {
@@ -106,6 +108,8 @@ export async function addPeersBatch(
             publicKey: string;
             allowedIps: string[];
             endpoint: string;
+            // see clientSitePresharedKey in server/lib/presharedKeys.ts
+            presharedKey?: string;
         };
     }[]
 ) {

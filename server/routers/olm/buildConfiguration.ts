@@ -18,6 +18,10 @@ import {
 import logger from "@server/logger";
 import { and, eq } from "drizzle-orm";
 import { addPeersBatch, deletePeersBatch } from "../newt/peers";
+import {
+    clientSitePresharedKey,
+    presharedKeysEnabled
+} from "@server/lib/presharedKeys";
 
 export async function buildSiteConfigurationForOlmClient(
     client: Client,
@@ -28,7 +32,10 @@ export async function buildSiteConfigurationForOlmClient(
     // rebuilds the olm's own config: re-pushing would send one message per
     // site (thousands with JIT mode off) on every config-version mismatch,
     // and sync doesn't know which sites are relayed.
-    pushPeersToNewts: boolean = true
+    pushPeersToNewts: boolean = true,
+    // The version of the olm on this client, to decide whether its site
+    // peers get a preshared key
+    olmVersion?: string | null
 ) {
     const siteConfigurations: {
         siteId: number;
@@ -40,6 +47,7 @@ export async function buildSiteConfigurationForOlmClient(
         serverPort?: number | null;
         remoteSubnets?: string[];
         aliases: Alias[];
+        presharedKey?: string;
     }[] = [];
 
     let exitNodeAliases: string[] = [];
@@ -99,11 +107,37 @@ export async function buildSiteConfigurationForOlmClient(
             )
         );
 
-    const [sitesData, newtRows, allClientSiteResources] = await Promise.all([
-        sitesDataQuery,
-        newtRowsQuery,
-        allClientSiteResourcesQuery
-    ]);
+    // A site's peer for this client only gets a preshared key when the newt
+    // on that site applies it, so the newt versions are needed even when no
+    // peers are pushed to the newts.
+    const newtVersionRowsQuery =
+        jitMode || !presharedKeysEnabled()
+            ? Promise.resolve([])
+            : db
+                  .select({ siteId: newts.siteId, version: newts.version })
+                  .from(newts)
+                  .innerJoin(
+                      clientSitesAssociationsCache,
+                      eq(newts.siteId, clientSitesAssociationsCache.siteId)
+                  )
+                  .where(
+                      eq(clientSitesAssociationsCache.clientId, client.clientId)
+                  );
+
+    const [sitesData, newtRows, newtVersionRows, allClientSiteResources] =
+        await Promise.all([
+            sitesDataQuery,
+            newtRowsQuery,
+            newtVersionRowsQuery,
+            allClientSiteResourcesQuery
+        ]);
+
+    const newtVersionBySiteId = new Map<number, string | null>();
+    for (const row of newtVersionRows) {
+        if (row.siteId != null && !newtVersionBySiteId.has(row.siteId)) {
+            newtVersionBySiteId.set(row.siteId, row.version);
+        }
+    }
 
     const newtIdBySiteId = new Map<number, string>();
     for (const row of newtRows) {
@@ -214,6 +248,22 @@ export async function buildSiteConfigurationForOlmClient(
             continue;
         }
 
+        // The same key goes to the newt (with the client's public key) and
+        // to this olm (with the site's public key). publicKey is the key the
+        // client is registering with; sync passes the stored one.
+        const presharedKey = clientSitePresharedKey(
+            {
+                clientId: client.clientId,
+                pubKey: publicKey,
+                version: olmVersion
+            },
+            {
+                siteId: site.siteId,
+                publicKey: site.publicKey,
+                version: newtVersionBySiteId.get(site.siteId)
+            }
+        );
+
         // Add the peer to the exit node for this site. The endpoint comes from
         // the already-joined association row above, so no extra query needed.
         if (association.endpoint && publicKey) {
@@ -227,7 +277,8 @@ export async function buildSiteConfigurationForOlmClient(
                     peer: {
                         publicKey: publicKey,
                         allowedIps: [`${client.subnet.split("/")[0]}/32`], // we want to only allow from that client
-                        endpoint: relay ? "" : association.endpoint
+                        endpoint: relay ? "" : association.endpoint,
+                        presharedKey
                     }
                 });
             }
@@ -249,7 +300,8 @@ export async function buildSiteConfigurationForOlmClient(
             serverIP: site.address,
             serverPort: site.listenPort,
             remoteSubnets: generateRemoteSubnets(allSiteResources), // we dont add the gateway resources here
-            aliases: generateAliasConfig(allSiteResources)
+            aliases: generateAliasConfig(allSiteResources),
+            presharedKey
         });
     }
 

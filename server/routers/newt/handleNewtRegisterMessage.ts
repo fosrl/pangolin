@@ -14,6 +14,7 @@ import { getUniqueSubnetForExitNode } from "@server/lib/exitNodes";
 import { fetchContainers } from "./dockerSocket";
 import { buildTargetConfigurationForNewtClient } from "./buildConfiguration";
 import { canCompress } from "@server/lib/clientVersionChecks";
+import { sitePresharedKey } from "@server/lib/presharedKeys";
 import { getNewtVersionUpdate } from "@server/lib/agentVersions";
 import { NewtErrorCodes, sendNewtError } from "./error";
 import {
@@ -239,11 +240,23 @@ export const handleNewtRegisterMessage: MessageHandler = async (context) => {
         return;
     }
 
+    // newt was loaded when the websocket connected, so after an upgrade its
+    // version is stale: use the version stored above
+    const presharedKey = sitePresharedKey(
+        {
+            siteId,
+            pubKey: publicKey,
+            version: versionUpdate?.version ?? newt.version
+        },
+        exitNode
+    );
+
     try {
         // add the peer to the exit node
         await addPeer(exitNodeIdToQuery, {
             publicKey: publicKey,
-            allowedIps: [siteSubnet]
+            allowedIps: [siteSubnet],
+            presharedKey
         });
     } catch (error) {
         logger.error(`Failed to add peer to exit node: ${error}`);
@@ -296,7 +309,8 @@ export const handleNewtRegisterMessage: MessageHandler = async (context) => {
                 healthCheckTargets: validHealthCheckTargets,
                 browserGatewayTargets: browserGatewayTargets,
                 remoteExitNodeSubnets: remoteExitNodeSubnets,
-                chainId: chainId
+                chainId: chainId,
+                presharedKey
             }
         },
         options: {

@@ -330,6 +330,14 @@ export const configSchema = z
         gerbil: z
             .object({
                 exit_node_name: z.string().optional(),
+                // Shared with Gerbil (--shared-secret), which presents it on
+                // get-config. Needed for WireGuard preshared keys on
+                // tunnels that end on Gerbil: see server/lib/gerbilAuth.ts.
+                shared_secret: z
+                    .string()
+                    .pipe(z.string().min(16))
+                    .optional()
+                    .transform(getEnvOrYaml("GERBIL_SHARED_SECRET")),
                 start_port: portSchema
                     .optional()
                     .default(51820)
@@ -459,6 +467,13 @@ export const configSchema = z
                 // org names/IDs from the unauthenticated user lookup API
                 disable_login_org_names: z.boolean().optional(),
                 enable_acme_cert_sync: z.boolean().optional().default(true),
+                // Add a WireGuard preshared key to tunnels whose two ends
+                // both support it, so recorded tunnel traffic cannot be
+                // decrypted later by breaking the handshake's key exchange.
+                enable_wireguard_preshared_keys: z
+                    .boolean()
+                    .optional()
+                    .default(false),
                 disable_private_http_placeholder: z
                     .boolean()
                     .optional()
