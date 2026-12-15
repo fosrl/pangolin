@@ -1,4 +1,6 @@
 import config from "@server/lib/config";
+import logger from "@server/logger";
+import { gerbilSharedSecret } from "@server/lib/gerbilAuth";
 import { supportsPresharedKeys } from "@server/lib/clientVersionChecks";
 import {
     derivePresharedKey,
@@ -34,6 +36,25 @@ export function presharedKeysEnabled(): boolean {
     );
 }
 
+// Tunnels that end on a Gerbil only get a key when Gerbil authenticates to
+// this server: its key travels in the get-config response and in /peer
+// calls, and without the shared secret anyone who can reach the internal API
+// could ask for it. Tunnels between a client and a site are not affected,
+// their keys travel over the agents' authenticated websockets.
+let warnedNoGerbilSecret = false;
+export function gerbilPresharedKeysAllowed(): boolean {
+    if (gerbilSharedSecret()) {
+        return true;
+    }
+    if (presharedKeysEnabled() && !warnedNoGerbilSecret) {
+        warnedNoGerbilSecret = true;
+        logger.warn(
+            "flags.enable_wireguard_preshared_keys is on but gerbil.shared_secret is not set: tunnels to Gerbil (site to exit node, client to exit node) will not use preshared keys. Set the same secret here and on Gerbil (--shared-secret) to enable them."
+        );
+    }
+    return false;
+}
+
 function derive(tunnel: PresharedKeyTunnel): string {
     return derivePresharedKey(config.getRawConfig().server.secret!, tunnel);
 }
@@ -49,6 +70,7 @@ export function sitePresharedKey(
     }
     if (
         !supportsPresharedKeys(site.version, "newt") ||
+        !gerbilPresharedKeysAllowed() ||
         !exitNodeSupportsPresharedKeys(exitNode)
     ) {
         return undefined;
@@ -96,6 +118,7 @@ export function clientExitNodePresharedKey(
     }
     if (
         !supportsPresharedKeys(client.version, "olm") ||
+        !gerbilPresharedKeysAllowed() ||
         !exitNodeSupportsPresharedKeys(exitNode)
     ) {
         return undefined;

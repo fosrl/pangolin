@@ -330,6 +330,14 @@ export const configSchema = z
         gerbil: z
             .object({
                 exit_node_name: z.string().optional(),
+                // Shared with Gerbil (--shared-secret), which presents it on
+                // get-config. Needed for WireGuard preshared keys on
+                // tunnels that end on Gerbil: see server/lib/gerbilAuth.ts.
+                shared_secret: z
+                    .string()
+                    .pipe(z.string().min(16))
+                    .optional()
+                    .transform(getEnvOrYaml("GERBIL_SHARED_SECRET")),
                 start_port: portSchema
                     .optional()
                     .default(51820)

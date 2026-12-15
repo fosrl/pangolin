@@ -18,6 +18,11 @@ import {
     sitePresharedKey
 } from "@server/lib/presharedKeys";
 import { exitNodeSupportsPresharedKeys } from "@server/lib/presharedKeyDerivation";
+import {
+    checkGerbilSecret,
+    GERBIL_SECRET_HEADER,
+    gerbilSharedSecret
+} from "@server/lib/gerbilAuth";
 import { sendOlmSyncMessage } from "../olm/sync";
 
 // Define Zod schema for request validation
@@ -57,6 +62,23 @@ export async function getConfig(
     next: NextFunction
 ): Promise<any> {
     try {
+        // The public key below is only claimed by the caller. Preshared keys
+        // and the capabilities that decide who gets them are reserved for a
+        // Gerbil that presents the shared secret.
+        const auth = checkGerbilSecret(
+            gerbilSharedSecret(),
+            req.headers[GERBIL_SECRET_HEADER]
+        );
+        if (auth === "rejected") {
+            logger.warn(
+                "Rejected a Gerbil get-config request: wrong shared secret, or a secret was sent and gerbil.shared_secret is not set"
+            );
+            return next(
+                createHttpError(HttpCode.UNAUTHORIZED, "Invalid Gerbil secret")
+            );
+        }
+        const authenticated = auth === "authenticated";
+
         // Validate request parameters
         const parsedParams = getConfigSchema.safeParse(req.body);
         if (!parsedParams.success) {
@@ -115,11 +137,23 @@ export async function getConfig(
 
         // Remember what this gerbil supports. It reports its capabilities on
         // every start, so an upgrade or a downgrade is picked up here, before
-        // the peer list below is built from them.
+        // the peer list below is built from them. Only an authenticated
+        // gerbil can change them: otherwise anyone who can reach this
+        // endpoint could strip the keys from an exit node's tunnels or have
+        // keys derived for it.
         const reportedCapabilities = capabilities?.length
             ? JSON.stringify([...capabilities].sort())
             : null;
-        if (exitNode.capabilities !== reportedCapabilities) {
+        if (!authenticated) {
+            if (
+                presharedKeysEnabled() &&
+                exitNodeSupportsPresharedKeys(exitNode)
+            ) {
+                logger.warn(
+                    `Exit node ${exitNode.exitNodeId} fetched its config without the Gerbil shared secret but is recorded as using preshared keys: it gets none and its tunnels will fail until it presents the secret again`
+                );
+            }
+        } else if (exitNode.capabilities !== reportedCapabilities) {
             const supportedPresharedKeys =
                 exitNodeSupportsPresharedKeys(exitNode);
             await db
@@ -142,7 +176,10 @@ export async function getConfig(
             }
         }
 
-        const configResponse = await generateGerbilConfig(exitNode);
+        const configResponse = await generateGerbilConfig(
+            exitNode,
+            authenticated
+        );
 
         // The peers carry preshared keys, so they are left out of the log
         logger.debug("Sending config: ", {
@@ -184,7 +221,12 @@ async function resyncExitNodeClients(exitNodeId: number) {
     }
 }
 
-export async function generateGerbilConfig(exitNode: ExitNode) {
+export async function generateGerbilConfig(
+    exitNode: ExitNode,
+    // Whether the peers may carry their preshared keys: only for a caller
+    // that presented the Gerbil shared secret
+    includePresharedKeys: boolean = false
+) {
     const sitesRes = await db
         .select()
         .from(sites)
@@ -214,7 +256,7 @@ export async function generateGerbilConfig(exitNode: ExitNode) {
     // restart. Those depend on the agent versions, so look them up.
     const newtVersionBySiteId = new Map<number, string | null>();
     const olmVersionByClientId = new Map<number, string | null>();
-    if (presharedKeysEnabled()) {
+    if (includePresharedKeys && presharedKeysEnabled()) {
         const [newtRows, olmRows] = await Promise.all([
             sitesRes.length > 0
                 ? db
@@ -268,14 +310,16 @@ export async function generateGerbilConfig(exitNode: ExitNode) {
                 return {
                     publicKey: site.pubKey,
                     allowedIps: [site.exitNodeSubnet!],
-                    presharedKey: sitePresharedKey(
-                        {
-                            siteId: site.siteId,
-                            pubKey: site.pubKey,
-                            version: newtVersionBySiteId.get(site.siteId)
-                        },
-                        exitNode
-                    )
+                    presharedKey: includePresharedKeys
+                        ? sitePresharedKey(
+                              {
+                                  siteId: site.siteId,
+                                  pubKey: site.pubKey,
+                                  version: newtVersionBySiteId.get(site.siteId)
+                              },
+                              exitNode
+                          )
+                        : undefined
                 };
             }
             return {
@@ -289,14 +333,16 @@ export async function generateGerbilConfig(exitNode: ExitNode) {
         return {
             publicKey: client.pubKey,
             allowedIps: [client.exitNodeSubnet!],
-            presharedKey: clientExitNodePresharedKey(
-                {
-                    clientId: client.clientId,
-                    pubKey: client.pubKey,
-                    version: olmVersionByClientId.get(client.clientId)
-                },
-                exitNode
-            )
+            presharedKey: includePresharedKeys
+                ? clientExitNodePresharedKey(
+                      {
+                          clientId: client.clientId,
+                          pubKey: client.pubKey,
+                          version: olmVersionByClientId.get(client.clientId)
+                      },
+                      exitNode
+                  )
+                : undefined
         };
     });
 
