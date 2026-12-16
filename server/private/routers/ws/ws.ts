@@ -193,6 +193,8 @@ const wss: WebSocketServer = new WebSocketServer({ noServer: true });
 // Generate unique node ID for this instance
 const NODE_ID = uuidv4();
 const REDIS_CHANNEL = "websocket_messages";
+const WS_SERVER_DISABLED =
+    privateConfig.getRawPrivateConfig().flags.disable_ws_server;
 const REDIS_DIRECT_BATCH_SIZE = 250;
 const REDIS_DIRECT_FLUSH_INTERVAL_MS = 10;
 
@@ -1332,6 +1334,12 @@ router.get("/ws", (req: Request, res: Response) => {
 
 // WebSocket upgrade handler
 const handleWSUpgrade = (server: HttpServer): void => {
+    if (WS_SERVER_DISABLED) {
+        // Without an upgrade listener Node closes the socket of any upgrade
+        // request.
+        logger.info("WebSocket server disabled (flags.disable_ws_server)");
+        return;
+    }
     server.on(
         "upgrade",
         async (request: WebSocketRequest, socket: Socket, head: Buffer) => {
@@ -1584,8 +1592,14 @@ const gatewayHandlers: BridgeHandlers = {
     }
 };
 
-// Initialize Redis subscription when the module is loaded
-if (redisManager.isRedisEnabled()) {
+// Initialize Redis subscription when the module is loaded. A node with the
+// WebSocket server disabled has no devices, so it skips the subscription and
+// the connection state it would otherwise keep in Redis.
+if (WS_SERVER_DISABLED) {
+    logger.info(
+        "WebSocket handler initialized without a server; messages for devices go through Redis"
+    );
+} else if (redisManager.isRedisEnabled()) {
     initializeRedisSubscription().catch((error) => {
         logger.error("Failed to initialize Redis subscription:", error);
     });
@@ -1607,7 +1621,14 @@ if (redisManager.isRedisEnabled()) {
     logger.debug("WebSocket handler initialized in local mode");
 }
 
-if (privateConfig.getRawPrivateConfig().flags.enable_ws_gateway) {
+if (
+    privateConfig.getRawPrivateConfig().flags.enable_ws_gateway &&
+    WS_SERVER_DISABLED
+) {
+    logger.warn(
+        "flags.enable_ws_gateway is ignored because flags.disable_ws_server is set"
+    );
+} else if (privateConfig.getRawPrivateConfig().flags.enable_ws_gateway) {
     const redis = regionalRedisManager.getClient();
     if (!redis) {
         throw new Error(

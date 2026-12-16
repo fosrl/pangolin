@@ -4,7 +4,7 @@ import { aiProviders, resources, targets, apiKeyOrg } from "@server/db";
 import { and, eq } from "drizzle-orm";
 import createHttpError from "http-errors";
 import HttpCode from "@server/types/HttpCode";
-import { getFirstString } from "@server/lib/requestParams";
+import { getFirstString, parseId } from "@server/lib/requestParams";
 import { ownApiKeyOrg } from "@server/lib/requestAuthState";
 
 export async function verifyApiKeyTargetAccess(
@@ -15,7 +15,7 @@ export async function verifyApiKeyTargetAccess(
     try {
         const apiKey = req.apiKey;
         const targetIdRaw = getFirstString(req.params.targetId);
-        const targetId = Number.parseInt(targetIdRaw ?? "", 10);
+        const targetId = parseId(targetIdRaw);
 
         if (!apiKey) {
             return next(

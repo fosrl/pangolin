@@ -23,6 +23,10 @@ import {
 
 const CACHE_KEY = "traefik:parkedCertDomains";
 const CACHE_TTL_SECONDS = 60;
+// Every exit node reads the list on every config rebuild. It holds every
+// parked domain in the fleet, so keep it in this process for a while instead
+// of reading it from Redis each time.
+const LOCAL_TTL_SECONDS = 30;
 
 // Keeps each IN list well under the bound-parameter limits of both drivers
 const QUERY_CHUNK_SIZE = 500;
@@ -112,7 +116,10 @@ export async function getParkedCertDomains(
     options: { fresh?: boolean } = {}
 ): Promise<Set<string>> {
     if (!options.fresh) {
-        const cached = await regionalCache.get<string[]>(CACHE_KEY);
+        const cached = await regionalCache.getLocalFirst<string[]>(
+            CACHE_KEY,
+            LOCAL_TTL_SECONDS
+        );
         if (cached) {
             return new Set(cached);
         }

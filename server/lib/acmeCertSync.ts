@@ -21,8 +21,25 @@ import {
     SubnetProxyTargetV2
 } from "@server/lib/ip";
 import { updateTargets } from "@server/routers/client/targets";
-import cache from "#dynamic/lib/cache";
+import { invalidateCertificateCache } from "@server/lib/certificates";
 import { build } from "@server/build";
+import { scanPemCertDir } from "@server/lib/pemCertDir";
+
+// This sync runs every few seconds. A problem that persists, such as a missing
+// acme.json on a file-provider setup, would otherwise log the same warning on
+// every cycle. warnChanged logs a warning only when its text changes, and
+// clearWarning re-arms it once the problem goes away.
+const lastWarnings = new Map<string, string>();
+
+function warnChanged(key: string, message: string): void {
+    if (lastWarnings.get(key) === message) return;
+    lastWarnings.set(key, message);
+    logger.warn(message);
+}
+
+function clearWarning(key: string): void {
+    lastWarnings.delete(key);
+}
 
 interface AcmeCert {
     domain: { main: string; sans?: string[] };
@@ -128,7 +145,7 @@ export async function pushCertUpdateToAffectedNewts(
 
             // Invalidate the cert cache so generateSubnetProxyTargetV2 fetches fresh data
             if (resource.fullDomain) {
-                await cache.del(`cert:${resource.fullDomain}`);
+                await invalidateCertificateCache(resource.fullDomain);
             }
 
             // Generate target once - same cert applies to all sites for this resource
@@ -604,7 +621,8 @@ function findAcmeJsonFiles(dirPath: string): string[] {
     try {
         entries = fs.readdirSync(dirPath, { withFileTypes: true });
     } catch (err) {
-        logger.warn(
+        warnChanged(
+            `dir:${dirPath}`,
             `acmeCertSync: could not read directory "${dirPath}": ${err}`
         );
         return results;
@@ -613,30 +631,9 @@ function findAcmeJsonFiles(dirPath: string): string[] {
         const fullPath = path.join(dirPath, entry.name);
         if (entry.isDirectory()) {
             results.push(...findAcmeJsonFiles(fullPath));
-        } else if (entry.isFile()) {
-            // check if it is a json file
-            if (entry.name.endsWith(".json")) {
-                let raw: string;
-                try {
-                    raw = fs.readFileSync(fullPath, "utf8");
-                } catch (err) {
-                    logger.warn(
-                        `acmeCertSync: could not read file "${fullPath}": ${err}`
-                    );
-                    continue;
-                }
-
-                let parsed: any;
-                try {
-                    parsed = JSON.parse(raw);
-                } catch (err) {
-                    logger.warn(
-                        `acmeCertSync: could not parse "${fullPath}" as JSON: ${err}`
-                    );
-                    continue;
-                }
-            }
-
+        } else if (entry.isFile() && entry.name.endsWith(".json")) {
+            // Only JSON files are acme.json candidates. syncAcmeCerts reads and
+            // parses each one, and reports any problem with it.
             results.push(fullPath);
         }
     }
@@ -648,7 +645,10 @@ async function syncAcmeCerts(acmeJsonPath: string): Promise<void> {
     try {
         raw = fs.readFileSync(acmeJsonPath, "utf8");
     } catch (err) {
-        logger.warn(`acmeCertSync: could not read "${acmeJsonPath}": ${err}`);
+        warnChanged(
+            `read:${acmeJsonPath}`,
+            `acmeCertSync: could not read "${acmeJsonPath}": ${err}`
+        );
         return;
     }
 
@@ -656,11 +656,14 @@ async function syncAcmeCerts(acmeJsonPath: string): Promise<void> {
     try {
         acmeJson = JSON.parse(raw);
     } catch (err) {
-        logger.warn(
+        warnChanged(
+            `parse:${acmeJsonPath}`,
             `acmeCertSync: could not parse "${acmeJsonPath}" as JSON: ${err}`
         );
         return;
     }
+    clearWarning(`read:${acmeJsonPath}`);
+    clearWarning(`parse:${acmeJsonPath}`);
 
     const resolvers = Object.keys(acmeJson || {});
     if (resolvers.length === 0) {
@@ -787,6 +790,44 @@ async function syncAcmeCerts(acmeJsonPath: string): Promise<void> {
     }
 }
 
+// Problems from the last PEM directory scan. Only new problems are logged, so a
+// bad file is reported once and not on every cycle.
+let lastPemProblems = new Set<string>();
+
+/**
+ * Imports externally issued PEM certificates (BYOC, or a file provider that
+ * Traefik reads without an ACME resolver) into the certificates table, so the
+ * dashboard shows them as valid. Runs independently of the ACME flag.
+ */
+async function syncPemCertDir(dirPath: string): Promise<void> {
+    const { entries, problems } = scanPemCertDir(dirPath);
+
+    const currentProblems = new Set(problems);
+    for (const problem of currentProblems) {
+        if (!lastPemProblems.has(problem)) {
+            logger.warn(`acmeCertSync: ${problem}`);
+        }
+    }
+    lastPemProblems = currentProblems;
+
+    for (const entry of entries) {
+        for (const domain of entry.domains) {
+            try {
+                await storeCertForDomain(
+                    domain,
+                    entry.certPem,
+                    entry.keyPem,
+                    entry.x509
+                );
+            } catch (err) {
+                logger.error(
+                    `acmeCertSync: error storing PEM cert for domain "${domain}" from "${entry.sourceFile}": ${err}`
+                );
+            }
+        }
+    }
+}
+
 export function initAcmeCertSync(): void {
     if (build == "saas") {
         logger.debug(`acmeCertSync: skipping ACME cert sync in SaaS build`);
@@ -794,6 +835,23 @@ export function initAcmeCertSync(): void {
     }
 
     const configData = config.getRawConfig();
+    const intervalMs = configData.acme?.sync_interval_ms ?? 5000;
+
+    // External PEM certificates do not depend on the ACME flag. A file-provider
+    // setup usually turns ACME sync off, and it still needs its certs imported.
+    const pemCertDir = configData.acme?.pem_cert_dir;
+    if (pemCertDir) {
+        logger.info(
+            `acmeCertSync: importing external PEM certificates from "${pemCertDir}" every ${intervalMs}ms`
+        );
+        const runPemSync = () => {
+            syncPemCertDir(pemCertDir).catch((err) => {
+                logger.error(`acmeCertSync: error during PEM sync: ${err}`);
+            });
+        };
+        runPemSync();
+        setInterval(runPemSync, intervalMs);
+    }
 
     if (!configData.flags?.enable_acme_cert_sync) {
         logger.debug(
@@ -804,7 +862,6 @@ export function initAcmeCertSync(): void {
 
     const acmeJsonPath =
         configData.acme?.acme_json_path ?? "config/letsencrypt/acme.json";
-    const intervalMs = configData.acme?.sync_interval_ms ?? 5000;
     const httpEndpoint = configData.acme?.acme_http_endpoint;
 
     logger.debug(
@@ -827,11 +884,15 @@ export function initAcmeCertSync(): void {
             try {
                 stat = fs.statSync(acmeJsonPath);
             } catch (err) {
-                logger.warn(
+                // Expected when Traefik has no ACME resolver, for example with
+                // externally managed certs. Warn once, not on every cycle.
+                warnChanged(
+                    `stat:${acmeJsonPath}`,
                     `acmeCertSync: cannot stat path "${acmeJsonPath}": ${err}`
                 );
                 return;
             }
+            clearWarning(`stat:${acmeJsonPath}`);
 
             if (stat.isDirectory()) {
                 const files = findAcmeJsonFiles(acmeJsonPath);
@@ -841,9 +902,6 @@ export function initAcmeCertSync(): void {
                     );
                     return;
                 }
-                // logger.debug(
-                //     `acmeCertSync: found ${files.length} acme.json file(s) in directory "${acmeJsonPath}"`
-                // );
                 for (const file of files) {
                     syncAcmeCerts(file).catch((err) => {
                         logger.error(

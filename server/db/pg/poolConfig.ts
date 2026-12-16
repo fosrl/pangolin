@@ -1,17 +1,22 @@
 import config from "@server/lib/config";
-import { Pool, PoolConfig } from "pg";
+import { Pool, PoolClient, PoolConfig } from "pg";
 
 export function createPoolConfig(
     connectionString: string,
     maxConnections: number,
     idleTimeoutMs: number,
-    connectionTimeoutMs: number
+    connectionTimeoutMs: number,
+    queryTimeoutMs?: number
 ): PoolConfig {
     return {
         connectionString,
         max: maxConnections,
         idleTimeoutMillis: idleTimeoutMs,
         connectionTimeoutMillis: connectionTimeoutMs,
+        // Client-side: fails a query that gets no reply in time, even when
+        // the server never sees it (a hung network path). statement_timeout
+        // cannot do that. undefined: no timeout.
+        query_timeout: queryTimeoutMs,
         // TCP keepalive to prevent silent connection drops by NAT gateways,
         // load balancers, and other intermediate network devices (e.g. AWS
         // NAT Gateway drops idle TCP connections after ~350s)
@@ -23,7 +28,51 @@ export function createPoolConfig(
     };
 }
 
-export function attachPoolErrorHandlers(pool: Pool, label: string): void {
+const QUERY_READ_TIMEOUT = "Query read timeout";
+
+// pg's query_timeout fails the query but leaves its connection open, still
+// waiting for the reply. pool.query() then discards the client, but a
+// transaction (drizzle releases it without the error) would hand it back to
+// the pool: hung, or idle in an open transaction once a slow reply arrives.
+// End the client instead, so any rollback fails at once and the pool drops
+// it. end() (not destroying the socket) so no 'error' event is emitted on a
+// checked-out client with no listener.
+function endClientOnQueryTimeout(client: PoolClient, label: string): void {
+    const query = client.query.bind(client) as (...args: any[]) => any;
+    const onError = (err: unknown) => {
+        if (err instanceof Error && err.message === QUERY_READ_TIMEOUT) {
+            console.warn(
+                `Query timed out on ${label} database client; closing its connection`
+            );
+            client.end().catch(() => {});
+        }
+    };
+    (client as any).query = (...args: any[]) => {
+        const last = args[args.length - 1];
+        if (typeof last === "function") {
+            args[args.length - 1] = (err: unknown, res: unknown) => {
+                if (err) onError(err);
+                last(err, res);
+            };
+            return query(...args);
+        }
+        const result = query(...args);
+        if (result && typeof result.then === "function") {
+            return result.catch((err: unknown) => {
+                onError(err);
+                throw err;
+            });
+        }
+        return result;
+    };
+}
+
+export function attachPoolErrorHandlers(
+    pool: Pool,
+    label: string,
+    queryTimeoutMs?: number,
+    sessionSettings = true
+): void {
     pool.on("error", (err) => {
         // This catches errors on idle clients in the pool. Without this
         // handler an unexpected disconnect would crash the process.
@@ -33,6 +82,18 @@ export function attachPoolErrorHandlers(pool: Pool, label: string): void {
     });
 
     pool.on("connect", (client) => {
+        if (queryTimeoutMs) {
+            endClientOnQueryTimeout(client, label);
+        }
+
+        // Off when the server side applies these itself, e.g. an RDS Proxy
+        // InitQuery: there a session-level SET pins the client to one
+        // database connection for its whole life, so the proxy cannot share
+        // connections and every pool slot costs a database connection.
+        if (!sessionSettings) {
+            return;
+        }
+
         // Set a statement timeout on every new connection so a single slow
         // query can't block the pool forever
         client.query("SET statement_timeout = '30s'").catch((err: Error) => {
@@ -76,16 +137,19 @@ export function createPool(
     maxConnections: number,
     idleTimeoutMs: number,
     connectionTimeoutMs: number,
-    label: string
+    label: string,
+    queryTimeoutMs?: number,
+    sessionSettings = true
 ): Pool {
     const pool = new Pool(
         createPoolConfig(
             connectionString,
             maxConnections,
             idleTimeoutMs,
-            connectionTimeoutMs
+            connectionTimeoutMs,
+            queryTimeoutMs
         )
     );
-    attachPoolErrorHandlers(pool, label);
+    attachPoolErrorHandlers(pool, label, queryTimeoutMs, sessionSettings);
     return pool;
 }

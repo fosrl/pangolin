@@ -4,6 +4,7 @@ import { resourceSessions, ResourceSession } from "@server/db";
 import { db, safeRead } from "@server/db";
 import { eq, and } from "drizzle-orm";
 import config from "@server/lib/config";
+import { invalidateVerifySessionCache } from "@server/lib/verifySessionCache";
 import {
     resolveClientInfo,
     type SessionClientInfo
@@ -136,6 +137,7 @@ export async function invalidateResourceSession(
     await db
         .delete(resourceSessions)
         .where(eq(resourceSessions.sessionId, sessionId));
+    void invalidateVerifySessionCache({ sessionId });
 }
 
 export async function invalidateAllSessions(
@@ -183,6 +185,7 @@ export async function invalidateAllSessions(
             .delete(resourceSessions)
             .where(eq(resourceSessions.resourceId, resourceId));
     }
+    void invalidateVerifySessionCache({ resourceId });
 }
 
 export function serializeResourceSessionCookie(

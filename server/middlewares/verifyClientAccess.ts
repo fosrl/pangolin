@@ -8,6 +8,7 @@ import { checkOrgAccessPolicy } from "#dynamic/lib/checkOrgAccessPolicy";
 import logger from "@server/logger";
 import { getUserOrgRoleIds } from "@server/lib/userOrgRoles";
 import { ownUserOrg } from "@server/lib/requestAuthState";
+import { parseId } from "@server/lib/requestParams";
 
 export async function verifyClientAccess(
     req: Request,
@@ -44,7 +45,7 @@ export async function verifyClientAccess(
                 .limit(1);
             client = clientRes;
         } else {
-            const clientId = parseInt(clientIdStr);
+            const clientId = parseId(clientIdStr);
             if (isNaN(clientId)) {
                 return next(
                     createHttpError(HttpCode.BAD_REQUEST, "Invalid client ID")

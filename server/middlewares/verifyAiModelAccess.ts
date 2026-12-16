@@ -5,7 +5,7 @@ import createHttpError from "http-errors";
 import HttpCode from "@server/types/HttpCode";
 import { checkOrgAccessPolicy } from "#dynamic/lib/checkOrgAccessPolicy";
 import { getUserOrgRoleIds } from "@server/lib/userOrgRoles";
-import { getFirstString } from "@server/lib/requestParams";
+import { getFirstString, parseId } from "@server/lib/requestParams";
 import { ownUserOrg } from "@server/lib/requestAuthState";
 
 export async function verifyAiModelAccess(
@@ -16,7 +16,7 @@ export async function verifyAiModelAccess(
     try {
         const userId = req.user!.userId;
         const modelIdRaw = getFirstString(req.params.modelId);
-        const modelId = Number.parseInt(modelIdRaw ?? "", 10);
+        const modelId = parseId(modelIdRaw);
 
         if (!userId) {
             return next(
