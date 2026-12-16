@@ -1,6 +1,15 @@
 "use client";
 
-import { type SyntheticEvent, useEffect, useRef, useState } from "react";
+import {
+    createContext,
+    type SyntheticEvent,
+    use,
+    useCallback,
+    useEffect,
+    useMemo,
+    useRef,
+    useState
+} from "react";
 import { createPortal } from "react-dom";
 import { useChat } from "@ai-sdk/react";
 import { DefaultChatTransport, type UIMessage } from "ai";
@@ -15,12 +24,16 @@ import {
     Minus,
     RotateCcw,
     Search,
+    Sparkles,
     Square,
+    ThumbsDown,
+    ThumbsUp,
     X
 } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { useEnvContext } from "@app/hooks/useEnvContext";
 import { resolveClientApiBaseUrl } from "@app/lib/publicEnv";
+import { createApiClient } from "@app/lib/api";
 import { cn } from "@app/lib/cn";
 import { Button } from "@app/components/ui/button";
 import {
@@ -49,40 +62,43 @@ const MAX_MESSAGES = 20;
 const MAX_MESSAGE_CHARS = 4_000;
 
 type Mode = "closed" | "open" | "minimized";
+type Vote = -1 | 0 | 1;
 type View = "chat" | "email";
 type Chat = ReturnType<typeof useChat<UIMessage>>;
+
+/** answer votes and "clear chat", shared by the panel's parts */
+type AskAiContextValue = {
+    votes: Record<string, Vote>;
+    vote: (messageId: string, vote: Vote) => void;
+    clear: () => void;
+};
+const AskAiContext = createContext<AskAiContextValue | null>(null);
+
+function useAskAiContext() {
+    const ctx = use(AskAiContext);
+    if (!ctx) throw new Error("Ask AI components must be inside <AskAi>");
+    return ctx;
+}
+
+const newThreadId = () => crypto.randomUUID();
 
 const iconButton =
     "inline-flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-accent hover:text-foreground disabled:cursor-default disabled:opacity-50";
 const pill =
     "inline-flex h-7 cursor-pointer items-center gap-1.5 rounded-full border bg-muted px-3 text-xs font-semibold text-secondary-foreground transition-colors hover:bg-accent disabled:cursor-default disabled:opacity-50";
-const brandButton =
-    "inline-flex shrink-0 cursor-pointer items-center justify-center rounded-full border border-[oklch(0.58_0.19_41.93)] bg-[linear-gradient(180deg,oklch(0.72_0.18_45)_0%,var(--primary)_100%)] text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.28),0_2px_8px_-2px_rgba(243,107,33,0.35)] transition-[filter] hover:brightness-[1.06]";
-
-/** the docs assistant's icon (Hugeicons "AI magic"), inlined to match it exactly */
-function AiMagicIcon({ className }: { className?: string }) {
-    return (
-        <svg
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth={2}
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            aria-hidden
-            className={className}
-        >
-            <path d="M9.85267 4.8654L8.7579 8.69741C8.47317 9.69406 7.69412 10.4731 6.69747 10.7579L2.86538 11.8528C2.35315 11.9991 2 12.4673 2 13C2 13.5327 2.35315 14.0009 2.86538 14.1472L6.69747 15.2421C7.69412 15.5269 8.47317 16.3059 8.7579 17.3026L9.85267 21.1346C9.99902 21.6468 10.4672 22 10.9999 22C11.5327 22 12.0008 21.6469 12.1472 21.1347L13.2422 17.3025C13.527 16.3059 14.306 15.5269 15.3026 15.2421L19.1346 14.1473C19.6468 14.0009 20 13.5327 20 13C20 12.4673 19.6468 11.9991 19.1346 11.8527L15.3026 10.7579C14.306 10.4731 13.527 9.69411 13.2422 8.69753L12.1472 4.86535C12.0008 4.35313 11.5327 4 10.9999 4C10.4672 4 9.99902 4.35316 9.85267 4.8654Z" />
-            <path d="M19.5 2.9375V4.5M19.5 4.5V6.0625M19.5 4.5H18.25M19.5 4.5H20.75M22 4.5L20.9156 4.13852C20.4179 3.97263 20.0274 3.58211 19.8615 3.08443L19.5 2L19.1385 3.08443C18.9726 3.58211 18.5821 3.97263 18.0844 4.13852L17 4.5L18.0844 4.86148C18.5821 5.02737 18.9726 5.41789 19.1385 5.91557L19.5 7L19.8615 5.91557C20.0274 5.41789 20.4179 5.02737 20.9156 4.86148L22 4.5Z" />
-        </svg>
-    );
-}
+const primaryIconButton =
+    "inline-flex shrink-0 cursor-pointer items-center justify-center rounded-full bg-primary text-primary-foreground transition-colors hover:bg-primary/90";
 
 type SidebarAskAiButtonProps = {
     isCollapsed: boolean;
+    /** the org the user is in; recorded with the chat in analytics */
+    orgId?: string;
 };
 
-export function SidebarAskAiButton({ isCollapsed }: SidebarAskAiButtonProps) {
+export function SidebarAskAiButton({
+    isCollapsed,
+    orgId
+}: SidebarAskAiButtonProps) {
     const [mode, setMode] = useState<Mode>("closed");
     const [mounted, setMounted] = useState(false);
     const t = useTranslations();
@@ -128,7 +144,7 @@ export function SidebarAskAiButton({ isCollapsed }: SidebarAskAiButtonProps) {
             {trigger}
             {mounted &&
                 createPortal(
-                    <AskAi mode={mode} setMode={setMode} />,
+                    <AskAi mode={mode} setMode={setMode} orgId={orgId} />,
                     document.body
                 )}
         </>
@@ -138,14 +154,25 @@ export function SidebarAskAiButton({ isCollapsed }: SidebarAskAiButtonProps) {
 /** owns the conversation, so it survives minimizing and closing the panel */
 function AskAi({
     mode,
-    setMode
+    setMode,
+    orgId
 }: {
     mode: Mode;
     setMode: (mode: Mode) => void;
+    orgId?: string;
 }) {
     const { env } = useEnvContext();
     const [view, setView] = useState<View>("chat");
     const [input, setInput] = useState("");
+    const [votes, setVotes] = useState<Record<string, Vote>>({});
+
+    // analytics: one thread per conversation ("Clear chat" starts a new one),
+    // tagged with the org the user is in when they ask
+    const threadId = useRef(newThreadId());
+    const orgIdRef = useRef(orgId);
+    useEffect(() => {
+        orgIdRef.current = orgId;
+    }, [orgId]);
 
     const [transport] = useState(() => {
         const { baseURL } = resolveClientApiBaseUrl({
@@ -161,15 +188,39 @@ function AskAi({
             prepareSendMessagesRequest: ({ messages }) => ({
                 body: {
                     messages: messages.slice(-MAX_MESSAGES).map((m) => ({
+                        id: m.id,
                         role: m.role,
                         parts: m.parts.filter((p) => p.type === "text")
                     })),
-                    path: window.location.pathname
+                    path: window.location.pathname,
+                    threadId: threadId.current,
+                    orgId: orgIdRef.current
                 }
             })
         });
     });
     const chat = useChat({ id: "ask-pangolin-ai", transport });
+
+    const { setMessages } = chat;
+    const clear = useCallback(() => {
+        setMessages([]);
+        setVotes({});
+        threadId.current = newThreadId();
+    }, [setMessages]);
+    const vote = useCallback(
+        (messageId: string, value: Vote) => {
+            setVotes((prev) => ({ ...prev, [messageId]: value }));
+            // best effort: a lost vote isn't worth bothering the user about
+            createApiClient({ env })
+                .post("/ai-assistant/feedback", { messageId, vote: value })
+                .catch(() => {});
+        },
+        [env]
+    );
+    const context = useMemo(
+        () => ({ votes, vote, clear }),
+        [votes, vote, clear]
+    );
 
     // Esc minimizes, so the conversation is one click away
     useEffect(() => {
@@ -184,31 +235,51 @@ function AskAi({
         return () => window.removeEventListener("keydown", onKeyDown);
     }, [mode, setMode]);
 
-    if (mode === "minimized") {
-        return (
-            <MinimizedPill
-                chat={chat}
-                onRestore={() => setMode("open")}
-                onClose={() => setMode("closed")}
-            />
-        );
-    }
-    if (mode === "closed") return null;
+    // wide screens: the dashboard slides over to make room for the docked
+    // panel (see `html[data-ai-open]` in globals.css). Follows `open` directly
+    // so the page moves back as the panel slides out.
+    const open = mode === "open";
+    useEffect(() => {
+        document.documentElement.toggleAttribute("data-ai-open", open);
+        return () => document.documentElement.removeAttribute("data-ai-open");
+    }, [open]);
+
+    // keep the panel mounted until its slide-out transition has finished
+    const [panelMounted, setPanelMounted] = useState(open);
+    if (open && !panelMounted) setPanelMounted(true);
+    useEffect(() => {
+        if (open || !panelMounted) return;
+        const timer = window.setTimeout(() => setPanelMounted(false), 200);
+        return () => window.clearTimeout(timer);
+    }, [open, panelMounted]);
 
     return (
-        <AskAiPanel
-            chat={chat}
-            view={view}
-            setView={setView}
-            input={input}
-            setInput={setInput}
-            onMinimize={() => setMode("minimized")}
-            onClose={() => setMode("closed")}
-        />
+        <AskAiContext value={context}>
+            {panelMounted && (
+                <AskAiPanel
+                    open={open}
+                    chat={chat}
+                    view={view}
+                    setView={setView}
+                    input={input}
+                    setInput={setInput}
+                    onMinimize={() => setMode("minimized")}
+                    onClose={() => setMode("closed")}
+                />
+            )}
+            {mode === "minimized" && (
+                <MinimizedPill
+                    chat={chat}
+                    onRestore={() => setMode("open")}
+                    onClose={() => setMode("closed")}
+                />
+            )}
+        </AskAiContext>
     );
 }
 
 function AskAiPanel({
+    open,
     chat,
     view,
     setView,
@@ -217,6 +288,7 @@ function AskAiPanel({
     onMinimize,
     onClose
 }: {
+    open: boolean;
     chat: Chat;
     view: View;
     setView: (view: View) => void;
@@ -232,19 +304,26 @@ function AskAiPanel({
             role="dialog"
             aria-modal={false}
             aria-label={t("askAiTitle")}
+            aria-hidden={!open}
+            inert={!open}
             className={cn(
                 "fixed z-50 flex flex-col overflow-hidden rounded-2xl border bg-card text-card-foreground",
-                "shadow-[0_24px_64px_-16px_rgba(32,24,16,0.28),0_2px_6px_rgba(0,0,0,0.04)]",
-                "animate-[ask-ai-in_200ms_var(--ease-brand)]",
-                // phones: an overlay card; larger screens: floating on the right
+                "shadow-xl",
+                // phones: an overlay card
                 "inset-x-2 top-4 bottom-2",
-                "sm:inset-x-auto sm:top-4 sm:right-4 sm:bottom-4 sm:w-[440px] xl:w-[480px]"
+                // up to 1439px: a card floating over the page on the right
+                "sm:inset-x-auto sm:top-4 sm:right-4 sm:bottom-4 sm:w-[var(--ai-panel-width)]",
+                // 1440px and up: docked on the right; the page makes room (globals.css)
+                "min-[90rem]:top-0 min-[90rem]:right-0 min-[90rem]:bottom-0 min-[90rem]:rounded-none min-[90rem]:border-0 min-[90rem]:border-l min-[90rem]:shadow-none",
+                open
+                    ? "animate-[ask-ai-in_200ms_var(--ease-brand)] min-[90rem]:animate-[ask-ai-panel-in_200ms_var(--ease-brand)]"
+                    : "pointer-events-none translate-y-2 opacity-0 transition-[translate,opacity] duration-200 min-[90rem]:translate-x-full min-[90rem]:translate-y-0 min-[90rem]:opacity-100"
             )}
         >
-            <div className="flex items-start gap-1 border-b bg-soft px-4 py-3">
+            <div className="flex items-start gap-1 border-b bg-muted/50 px-4 py-3">
                 <div className="flex-1 pr-1">
                     <p className="flex items-center gap-1.5 text-sm font-bold">
-                        <AiMagicIcon className="size-4 text-primary" />
+                        <Sparkles className="size-4 text-primary" />
                         {t("askAiTitle")}
                     </p>
                     <p className="mt-0.5 text-xs leading-5 text-muted-foreground">
@@ -275,7 +354,7 @@ function AskAiPanel({
                 <>
                     <MessageList chat={chat} className="min-h-0 flex-1" />
                     <div className="p-3 pt-0">
-                        <div className="rounded-xl border bg-background shadow-[0_1px_2px_rgba(32,32,32,0.04)] transition-[border-color,box-shadow] focus-within:border-faint focus-within:shadow-[0_4px_16px_rgba(32,32,32,0.08)]">
+                        <div className="rounded-xl border bg-background shadow-xs transition-[border-color,box-shadow] focus-within:border-ring focus-within:ring-[3px] focus-within:ring-ring/50">
                             <ChatInput
                                 chat={chat}
                                 input={input}
@@ -324,7 +403,7 @@ function MinimizedPill({
         <div
             role="region"
             aria-label={t("askAiTitle")}
-            className="fixed right-4 bottom-4 z-50 flex animate-[ask-ai-in_200ms_var(--ease-brand)] items-center gap-1 rounded-full border bg-background py-1.5 pr-1.5 pl-2 shadow-[0_4px_12px_rgba(32,32,32,0.06)]"
+            className="fixed right-4 bottom-4 z-50 flex animate-[ask-ai-in_200ms_var(--ease-brand)] items-center gap-1 rounded-full border bg-background py-1.5 pr-1.5 pl-2 shadow-md"
         >
             <button
                 type="button"
@@ -335,7 +414,7 @@ function MinimizedPill({
                     {busy ? (
                         <Loader2 className="size-4 animate-spin" />
                     ) : (
-                        <AiMagicIcon className="size-4" />
+                        <Sparkles className="size-4" />
                     )}
                 </span>
                 <span className="truncate font-medium">
@@ -353,7 +432,7 @@ function MinimizedPill({
             </button>
             <button
                 type="button"
-                className={cn(brandButton, "size-8")}
+                className={cn(primaryIconButton, "size-8")}
                 aria-label={t("askAiRestore")}
                 title={t("askAiRestore")}
                 onClick={onRestore}
@@ -384,6 +463,7 @@ function EmailSupportCallout({ onClick }: { onClick: () => void }) {
 
 function InputActions({ chat }: { chat: Chat }) {
     const t = useTranslations();
+    const { clear } = useAskAiContext();
     const busy = isBusy(chat.status);
 
     if (chat.messages.length === 0) return null;
@@ -404,7 +484,7 @@ function InputActions({ chat }: { chat: Chat }) {
                 type="button"
                 className={pill}
                 disabled={busy}
-                onClick={() => chat.setMessages([])}
+                onClick={clear}
             >
                 {t("askAiClearChat")}
             </button>
@@ -458,7 +538,7 @@ function ChatInput({
                         disabled={busy}
                         className={cn(
                             field,
-                            "resize-none overflow-y-auto bg-transparent placeholder:text-faint focus-visible:outline-none"
+                            "resize-none overflow-y-auto bg-transparent placeholder:text-muted-foreground focus-visible:outline-none"
                         )}
                         onChange={(e) => setInput(e.target.value)}
                         onKeyDown={(e) => {
@@ -492,7 +572,7 @@ function ChatInput({
                         type="submit"
                         aria-label={t("askAiSend")}
                         disabled={!input.trim() || tooLong}
-                        className="inline-flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-full bg-primary text-white transition-colors disabled:cursor-default disabled:bg-muted disabled:text-faint"
+                        className="inline-flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-full bg-primary text-primary-foreground transition-colors hover:bg-primary/90 disabled:cursor-default disabled:bg-muted disabled:text-muted-foreground"
                     >
                         <ArrowUp className="size-4" strokeWidth={2.5} />
                     </button>
@@ -554,7 +634,7 @@ function MessageList({ chat, className }: { chat: Chat; className?: string }) {
                         <button
                             key={q}
                             type="button"
-                            className="cursor-pointer rounded-xl border bg-card px-3 py-2 text-left text-sm text-foreground transition-colors hover:bg-soft"
+                            className="cursor-pointer rounded-xl border bg-card px-3 py-2 text-left text-sm text-foreground transition-colors hover:bg-accent hover:text-accent-foreground"
                             onClick={() => void chat.sendMessage({ text: q })}
                         >
                             {q}
@@ -563,8 +643,16 @@ function MessageList({ chat, className }: { chat: Chat; className?: string }) {
                 </div>
             ) : (
                 <div className="flex flex-col gap-5 px-4">
-                    {messages.map((message) => (
-                        <Message key={message.id} message={message} />
+                    {messages.map((message, i) => (
+                        <Message
+                            key={message.id}
+                            message={message}
+                            complete={
+                                i < messages.length - 1 ||
+                                chat.status === "ready" ||
+                                chat.status === "error"
+                            }
+                        />
                     ))}
                     {chat.status === "submitted" &&
                         messages.at(-1)?.role === "user" && (
@@ -574,7 +662,7 @@ function MessageList({ chat, className }: { chat: Chat; className?: string }) {
                             </p>
                         )}
                     {chat.error && (
-                        <div className="rounded-lg border bg-soft p-3">
+                        <div className="rounded-lg border bg-muted/50 p-3">
                             <p className="mb-1 text-xs text-muted-foreground">
                                 {t("askAiRequestFailed")}
                             </p>
@@ -602,7 +690,57 @@ type ToolPart = {
     input?: { query?: string; path?: string };
 };
 
-function Message({ message }: { message: UIMessage }) {
+function MessageFeedback({ messageId }: { messageId: string }) {
+    const t = useTranslations();
+    const { votes, vote } = useAskAiContext();
+    const current = votes[messageId] ?? 0;
+
+    return (
+        <div className="mt-1.5 -ml-1.5 flex items-center gap-0.5 text-muted-foreground">
+            {([1, -1] as const).map((value) => {
+                const active = current === value;
+                const Icon = value === 1 ? ThumbsUp : ThumbsDown;
+                return (
+                    <button
+                        key={value}
+                        type="button"
+                        aria-label={t(
+                            value === 1
+                                ? "askAiGoodResponse"
+                                : "askAiBadResponse"
+                        )}
+                        title={t(
+                            value === 1
+                                ? "askAiGoodResponse"
+                                : "askAiBadResponse"
+                        )}
+                        aria-pressed={active}
+                        className={cn(
+                            "inline-flex size-7 cursor-pointer items-center justify-center rounded-full transition-colors hover:bg-accent hover:text-foreground",
+                            active && "text-primary"
+                        )}
+                        onClick={() => vote(messageId, active ? 0 : value)}
+                    >
+                        <Icon
+                            className={cn("size-3.5", active && "fill-current")}
+                        />
+                    </button>
+                );
+            })}
+            {current !== 0 && (
+                <span className="ml-1 text-xs">{t("askAiFeedbackThanks")}</span>
+            )}
+        </div>
+    );
+}
+
+function Message({
+    message,
+    complete
+}: {
+    message: UIMessage;
+    complete: boolean;
+}) {
     const t = useTranslations();
     let text = "";
     const toolCalls: ToolPart[] = [];
@@ -620,7 +758,7 @@ function Message({ message }: { message: UIMessage }) {
 
     if (message.role === "user") {
         return (
-            <div className="ml-8 self-end whitespace-pre-wrap rounded-2xl rounded-br-md bg-soft px-3 py-2 text-sm">
+            <div className="ml-8 self-end whitespace-pre-wrap rounded-2xl rounded-br-md bg-muted px-3 py-2 text-sm">
                 {text}
             </div>
         );
@@ -639,6 +777,7 @@ function Message({ message }: { message: UIMessage }) {
                 </div>
             )}
             {text && <AiAssistantMarkdown text={text} />}
+            {complete && text && <MessageFeedback messageId={message.id} />}
         </div>
     );
 }
@@ -692,7 +831,7 @@ function ToolActivity({ part }: { part: ToolPart }) {
     const Icon = name.startsWith("search") ? Search : FileText;
 
     return (
-        <div className="flex min-w-0 items-center gap-2 rounded-lg border bg-soft px-2 py-1.5 text-xs text-muted-foreground">
+        <div className="flex min-w-0 items-center gap-2 rounded-lg border bg-muted/50 px-2 py-1.5 text-xs text-muted-foreground">
             {done || failed ? (
                 <Icon className="size-3.5 shrink-0" />
             ) : (

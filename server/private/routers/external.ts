@@ -449,6 +449,27 @@ if (build === "saas") {
         }),
         misc.askAiAssistant
     );
+
+    // thumbs up/down on an "Ask Pangolin AI" answer
+    authenticated.post(
+        "/ai-assistant/feedback",
+        rateLimit({
+            windowMs: 60 * 1000,
+            max: 60,
+            keyGenerator: (req) =>
+                `aiAssistantFeedback:${req.user?.userId || ipKeyGenerator(req.ip || "")}`,
+            handler: (req, res, next) => {
+                return next(
+                    createHttpError(
+                        HttpCode.TOO_MANY_REQUESTS,
+                        "Too many requests. Please wait a minute and try again."
+                    )
+                );
+            },
+            store: createStore()
+        }),
+        misc.aiAssistantFeedback
+    );
 }
 
 authenticated.get(

@@ -16,12 +16,15 @@ import createHttpError from "http-errors";
 import { z } from "zod";
 import { fromError } from "zod-validation-error";
 import {
+    generateId,
     pipeUIMessageStreamToResponse,
     stepCountIs,
     streamText,
     toUIMessageStream,
     type ModelMessage
 } from "ai";
+import { and, eq } from "drizzle-orm";
+import { db, userOrgs } from "@server/db";
 import HttpCode from "@server/types/HttpCode";
 import logger from "@server/logger";
 import {
@@ -34,6 +37,11 @@ import {
     WEBSITE_TOOLS
 } from "#private/lib/aiAssistant/mcp";
 import { getAiAssistantSystemPrompt } from "#private/lib/aiAssistant/prompt";
+import {
+    parseAnalyticsId,
+    recordAssistantMessage,
+    recordUserMessage
+} from "#private/lib/aiAssistant/analytics";
 
 export const AI_ASSISTANT_MAX_MESSAGES = 20;
 export const AI_ASSISTANT_MAX_MESSAGE_CHARS = 4_000;
@@ -49,6 +57,7 @@ const bodySchema = z.object({
     messages: z
         .array(
             z.looseObject({
+                id: z.string().max(64).optional(),
                 role: z.enum(["user", "assistant"]),
                 parts: z.array(partSchema).max(200)
             })
@@ -56,8 +65,22 @@ const bodySchema = z.object({
         .min(1)
         .max(AI_ASSISTANT_MAX_MESSAGES),
     // dashboard page the user is on, e.g. /my-org/settings/sites
-    path: z.string().max(500).optional()
+    path: z.string().max(500).optional(),
+    // for analytics: one id per conversation, and the org the user is in
+    threadId: z.string().max(64).optional(),
+    orgId: z.string().max(64).optional()
 });
+
+/** the org, if the user really is a member of it */
+async function memberOrgId(userId: string, orgId: string | undefined) {
+    if (!orgId) return null;
+    const [row] = await db
+        .select({ orgId: userOrgs.orgId })
+        .from(userOrgs)
+        .where(and(eq(userOrgs.userId, userId), eq(userOrgs.orgId, orgId)))
+        .limit(1);
+    return row?.orgId ?? null;
+}
 
 function textOf(parts: z.infer<typeof partSchema>[]) {
     return parts
@@ -115,8 +138,30 @@ export async function askAiAssistant(
             )
         );
     }
+    const question = last.content as string;
     if (path) {
-        last.content = `[Dashboard Context: ${JSON.stringify({ path })}]\n\n${last.content}`;
+        last.content = `[Dashboard Context: ${JSON.stringify({ path })}]\n\n${question}`;
+    }
+
+    // analytics: store the question now and the answer when the stream ends
+    const user = req.user!;
+    const threadId = parseAnalyticsId(parsed.data.threadId);
+    const questionId = parseAnalyticsId(uiMessages.at(-1)?.id);
+    let saved: Promise<void> = Promise.resolve();
+    if (threadId && questionId) {
+        saved = memberOrgId(user.userId, parsed.data.orgId)
+            .catch(() => null)
+            .then((orgId) =>
+                recordUserMessage({
+                    threadId,
+                    messageId: questionId,
+                    content: question,
+                    userId: user.userId,
+                    userEmail: user.email ?? null,
+                    orgId,
+                    path
+                })
+            );
     }
 
     let model;
@@ -194,6 +239,15 @@ export async function askAiAssistant(
             response: res,
             stream: toUIMessageStream({
                 stream: result.stream,
+                // gives the answer an id the browser can vote on
+                originalMessages: [],
+                generateMessageId: generateId,
+                onEnd({ responseMessage }) {
+                    if (!threadId) return;
+                    saved = saved.then(() =>
+                        recordAssistantMessage(threadId, responseMessage)
+                    );
+                },
                 onError: () => "The assistant hit an error. Please try again."
             })
         });

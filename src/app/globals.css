@@ -6,9 +6,7 @@
 
 :root {
     --radius: 0.625rem;
-    /* Ask Pangolin AI panel, matching the docs site assistant */
-    --soft: #faf9f7;
-    --faint: #8f8a85;
+    /* Ask Pangolin AI panel */
     --ease-brand: cubic-bezier(0.22, 1, 0.36, 1);
     --background: oklch(1 0 0);
     --foreground: oklch(0.141 0.005 285.823);
@@ -46,8 +44,6 @@
 }
 
 .dark {
-    --soft: #1b1b1d;
-    --faint: oklch(0.58 0.012 286);
     --background: #141415;
     --foreground: oklch(0.985 0 0);
     --card: #141415;
@@ -84,8 +80,6 @@
 }
 
 @theme inline {
-    --color-soft: var(--soft);
-    --color-faint: var(--faint);
     --color-background: var(--background);
     --color-foreground: var(--foreground);
 
@@ -219,10 +213,36 @@ p {
     }
 }
 
-/* Ask Pangolin AI panel (shared with the docs site and pangolin.net) */
+/* Ask Pangolin AI panel animations */
 @keyframes ask-ai-in {
     from {
         opacity: 0;
         translate: 0 0.5rem;
+    }
+}
+
+@keyframes ask-ai-panel-in {
+    from {
+        translate: 100% 0;
+    }
+}
+
+/*
+ * On wide screens the panel is docked on the right and the dashboard slides
+ * over to make room for it, like the docs site. Below 1440px it floats over
+ * the page instead: the sidebar and wide tables leave too little room.
+ * Keep the breakpoint in sync with `min-[90rem]:` (1440px) in SidebarAskAiButton.tsx.
+ */
+:root {
+    --ai-panel-width: 440px;
+}
+
+@media (min-width: 90rem) {
+    .dashboard-shell {
+        transition: padding-right 200ms var(--ease-brand);
+    }
+
+    html[data-ai-open] .dashboard-shell {
+        padding-right: var(--ai-panel-width);
     }
 }

@@ -200,6 +200,7 @@ export function LayoutSidebar({
                         {env.flags.aiAssistantEnabled ? (
                             <SidebarAskAiButton
                                 isCollapsed={isSidebarCollapsed}
+                                orgId={orgId}
                             />
                         ) : (
                             <SidebarSupportButton

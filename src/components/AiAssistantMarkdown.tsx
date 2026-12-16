@@ -24,7 +24,7 @@ const components: Components = {
         <strong className="font-semibold text-foreground">{children}</strong>
     ),
     ul: ({ children }) => (
-        <ul className="my-3 list-disc space-y-1 pl-5 marker:text-faint first:mt-0 last:mb-0">
+        <ul className="my-3 list-disc space-y-1 pl-5 marker:text-muted-foreground first:mt-0 last:mb-0">
             {children}
         </ul>
     ),
@@ -43,12 +43,12 @@ const components: Components = {
         </blockquote>
     ),
     pre: ({ children }) => (
-        <pre className="my-3 overflow-x-auto rounded-lg border bg-soft p-3 text-[0.8125rem] leading-5 first:mt-0 last:mb-0 [&>code]:border-0 [&>code]:bg-transparent [&>code]:p-0 [&>code]:font-normal">
+        <pre className="my-3 overflow-x-auto rounded-lg border bg-muted p-3 text-[0.8125rem] leading-5 first:mt-0 last:mb-0 [&>code]:border-0 [&>code]:bg-transparent [&>code]:p-0 [&>code]:font-normal">
             {children}
         </pre>
     ),
     code: ({ children }) => (
-        <code className="rounded-[0.3rem] border bg-soft px-[0.3em] py-[0.1em] font-mono text-[0.85em] font-medium">
+        <code className="rounded-[0.3rem] border bg-muted px-[0.3em] py-[0.1em] font-mono text-[0.85em] font-medium">
             {children}
         </code>
     ),
