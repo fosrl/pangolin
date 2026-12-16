@@ -6,8 +6,13 @@ import { createPool } from "./poolConfig";
 // A Postgres server that accepts any login and then never answers a query
 // except SET (sent on every new connection) and BEGIN, like a database whose replies stop arriving through a hung
 // network path. Speaks just enough of the wire protocol for node-postgres.
-function startSilentServer(): Promise<{ port: number; close: () => void }> {
+function startSilentServer(): Promise<{
+    port: number;
+    queries: string[];
+    close: () => void;
+}> {
     const sockets = new Set<net.Socket>();
+    const queries: string[] = [];
     const msg = (type: string, body: Buffer) => {
         const head = Buffer.alloc(5);
         head.write(type, 0);
@@ -46,6 +51,7 @@ function startSilentServer(): Promise<{ port: number; close: () => void }> {
                 if (buf.length < len + 1) return;
                 const body = buf.subarray(5, len + 1).toString();
                 buf = buf.subarray(len + 1);
+                if (type === "Q") queries.push(body.replace(/\0$/, ""));
                 if (type === "Q" && /^set /i.test(body)) {
                     socket.write(complete("SET", "I"));
                 } else if (type === "Q" && /^begin/i.test(body)) {
@@ -60,6 +66,7 @@ function startSilentServer(): Promise<{ port: number; close: () => void }> {
             const { port } = server.address() as net.AddressInfo;
             resolve({
                 port,
+                queries,
                 close: () => {
                     for (const s of sockets) s.destroy();
                     server.close();
@@ -69,17 +76,18 @@ function startSilentServer(): Promise<{ port: number; close: () => void }> {
     });
 }
 
-describe("pool query_timeout", () => {
-    let server: { port: number; close: () => void };
+describe("createPool", () => {
+    let server: Awaited<ReturnType<typeof startSilentServer>>;
     const pools: ReturnType<typeof createPool>[] = [];
-    const pool = (queryTimeoutMs?: number) => {
+    const pool = (queryTimeoutMs?: number, sessionSettings = true) => {
         const p = createPool(
             `postgres://u:p@127.0.0.1:${server.port}/db`,
             2,
             30000,
             2000,
             "test",
-            queryTimeoutMs
+            queryTimeoutMs,
+            sessionSettings
         );
         pools.push(p);
         return p;
@@ -136,5 +144,24 @@ describe("pool query_timeout", () => {
             new Promise((r) => setTimeout(() => r("waiting"), 600))
         ]);
         assert.equal(result, "waiting");
+    });
+
+    it("sends no session SETs when session settings are off", async () => {
+        const sets = () =>
+            server.queries.filter((q) => /^set /i.test(q)).length;
+        const settle = () => new Promise((r) => setTimeout(r, 50));
+
+        const start = sets();
+        const off = await pool(300, false).connect();
+        await off.query("begin");
+        off.release();
+        await settle();
+        assert.equal(sets(), start);
+
+        const on = await pool(300, true).connect();
+        await on.query("begin");
+        on.release();
+        await settle();
+        assert.equal(sets(), start + 2); // statement_timeout and jit
     });
 });

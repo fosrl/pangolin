@@ -50,6 +50,7 @@ function createDb() {
     const idleTimeoutMs = poolConfig?.idle_timeout_ms || 30000;
     const connectionTimeoutMs = poolConfig?.connection_timeout_ms || 5000;
     const queryTimeoutMs = poolConfig?.query_timeout_ms;
+    const primarySessionSettings = poolConfig?.primary_session_settings !== false;
 
     const primaryPool = createPool(
         connectionString,
@@ -57,7 +58,8 @@ function createDb() {
         idleTimeoutMs,
         connectionTimeoutMs,
         "primary",
-        queryTimeoutMs
+        queryTimeoutMs,
+        primarySessionSettings
     );
 
     const replicas = [];

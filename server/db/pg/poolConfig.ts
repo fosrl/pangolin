@@ -70,7 +70,8 @@ function endClientOnQueryTimeout(client: PoolClient, label: string): void {
 export function attachPoolErrorHandlers(
     pool: Pool,
     label: string,
-    queryTimeoutMs?: number
+    queryTimeoutMs?: number,
+    sessionSettings = true
 ): void {
     pool.on("error", (err) => {
         // This catches errors on idle clients in the pool. Without this
@@ -83,6 +84,14 @@ export function attachPoolErrorHandlers(
     pool.on("connect", (client) => {
         if (queryTimeoutMs) {
             endClientOnQueryTimeout(client, label);
+        }
+
+        // Off when the server side applies these itself, e.g. an RDS Proxy
+        // InitQuery: there a session-level SET pins the client to one
+        // database connection for its whole life, so the proxy cannot share
+        // connections and every pool slot costs a database connection.
+        if (!sessionSettings) {
+            return;
         }
 
         // Set a statement timeout on every new connection so a single slow
@@ -129,7 +138,8 @@ export function createPool(
     idleTimeoutMs: number,
     connectionTimeoutMs: number,
     label: string,
-    queryTimeoutMs?: number
+    queryTimeoutMs?: number,
+    sessionSettings = true
 ): Pool {
     const pool = new Pool(
         createPoolConfig(
@@ -140,6 +150,6 @@ export function createPool(
             queryTimeoutMs
         )
     );
-    attachPoolErrorHandlers(pool, label, queryTimeoutMs);
+    attachPoolErrorHandlers(pool, label, queryTimeoutMs, sessionSettings);
     return pool;
 }

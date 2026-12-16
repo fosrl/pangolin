@@ -223,6 +223,13 @@ export const configSchema = z
                         // Fail a query that gets no reply for this long and
                         // close its connection. Unset: no timeout.
                         query_timeout_ms: z.number().positive().optional(),
+                        // SET statement_timeout and jit on each new primary
+                        // connection. Turn off when the primary is behind RDS
+                        // Proxy, where a SET pins the session to one database
+                        // connection; set them server side instead (proxy
+                        // InitQuery, parameter group). Replica pools always
+                        // run them.
+                        primary_session_settings: z.boolean().default(true),
                         jit_mode: z.boolean().default(false)
                     })
                     .prefault({})
