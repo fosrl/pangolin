@@ -31,6 +31,7 @@ import { startCertificateManager } from "#dynamic/certificates";
 import license from "#dynamic/license/license";
 import { fetchServerIp } from "@server/lib/serverIpService";
 import { initAiModelCatalog } from "@server/lib/aiModelCatalog";
+import { pruneUnusedAcmeCerts } from "@server/lib/acmePruneOnStartup";
 
 async function startServers() {
     await setHostMeta();
@@ -45,6 +46,10 @@ async function startServers() {
     await fetchServerIp();
 
     await initAiModelCatalog();
+
+    // Before the API is up, so Traefik (which waits for a healthy Pangolin)
+    // reads the cleaned acme.json on a full stack start
+    await pruneUnusedAcmeCerts();
 
     startSchedulers();
 
