@@ -45,6 +45,7 @@ export function createAiProviderFormSchema(t: TranslateFn) {
                 .nullable()
                 .optional(),
             skipTlsVerification: z.boolean().optional(),
+            dropUnsupportedParams: z.boolean().optional(),
             enabled: z.boolean().optional()
         })
         .superRefine((data, ctx) => {
@@ -95,6 +96,20 @@ export function createAiProviderFormSchema(t: TranslateFn) {
                 });
             }
 
+            if (data.authType && data.apiKey?.trim()) {
+                const credentialError = aiProviderCredentialErrorKey(
+                    data.authType,
+                    data.apiKey
+                );
+                if (credentialError) {
+                    ctx.addIssue({
+                        code: "custom",
+                        message: t(credentialError),
+                        path: ["apiKey"]
+                    });
+                }
+            }
+
             if (!data.capabilities || data.capabilities.length === 0) {
                 ctx.addIssue({
                     code: "custom",
@@ -103,6 +118,59 @@ export function createAiProviderFormSchema(t: TranslateFn) {
                 });
             }
         });
+}
+
+/**
+ * Auth types whose "API key" is a JSON credential rather than a single key:
+ * AWS access keys for SigV4 signing, or a Google service-account key file.
+ */
+export function authTypeUsesJsonCredential(
+    authType: AiProviderAuthType | null | undefined
+): authType is "aws-sigv4" | "google-service-account" {
+    return authType === "aws-sigv4" || authType === "google-service-account";
+}
+
+const REQUIRED_CREDENTIAL_FIELDS: Record<
+    "aws-sigv4" | "google-service-account",
+    string[]
+> = {
+    "aws-sigv4": ["accessKeyId", "secretAccessKey"],
+    "google-service-account": ["client_email", "private_key"]
+};
+
+/**
+ * Checks a JSON credential for the auth types that take one. Returns the
+ * translation key of the error, or null when the value is acceptable (or the
+ * auth type takes a plain key).
+ */
+export function aiProviderCredentialErrorKey(
+    authType: AiProviderAuthType,
+    apiKey: string
+): string | null {
+    if (!authTypeUsesJsonCredential(authType)) {
+        return null;
+    }
+    let parsed: unknown;
+    try {
+        parsed = JSON.parse(apiKey);
+    } catch {
+        return "aiProviderErrorCredentialInvalidJson";
+    }
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+        return "aiProviderErrorCredentialInvalidJson";
+    }
+    const record = parsed as Record<string, unknown>;
+    const missing = REQUIRED_CREDENTIAL_FIELDS[authType].some(
+        (field) =>
+            typeof record[field] !== "string" ||
+            (record[field] as string).trim().length === 0
+    );
+    if (missing) {
+        return authType === "aws-sigv4"
+            ? "aiProviderErrorCredentialAwsFields"
+            : "aiProviderErrorCredentialGoogleFields";
+    }
+    return null;
 }
 
 export function createAiProviderCreateFormSchema(t: TranslateFn) {
@@ -175,6 +243,7 @@ export function toAiProviderCreatePayload(values: AiProviderFormValues) {
         headers:
             values.headers && values.headers.length > 0 ? values.headers : null,
         skipTlsVerification: values.skipTlsVerification,
+        dropUnsupportedParams: values.dropUnsupportedParams ?? true,
         enabled: values.enabled ?? true
     };
 }
@@ -222,9 +291,16 @@ export function toAiProviderNetworkPayload(values: AiProviderFormValues) {
 }
 
 export function toAiProviderAuthPayload(values: AiProviderFormValues) {
+    const authType = values.authType ?? "bearer";
+    const apiKey = values.apiKey?.trim();
+    // A JSON credential is never loaded into the form, so a blank field
+    // keeps the stored one. A plain key is, so clearing it removes it.
+    const sendKey = authTypeUsesJsonCredential(authType)
+        ? Boolean(apiKey)
+        : apiKey !== undefined;
     return {
-        authType: values.authType ?? "bearer",
-        ...(values.apiKey !== undefined ? { apiKey: values.apiKey.trim() } : {})
+        authType,
+        ...(sendKey ? { apiKey } : {})
     };
 }
 

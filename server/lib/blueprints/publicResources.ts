@@ -456,6 +456,10 @@ export async function updatePublicResources(
                                 true,
                             requestLogging:
                                 resourceData["request-logging"] ?? true,
+                            allowAiTranslation:
+                                resourceData.mode === "inference"
+                                    ? (resourceData["ai-translation"] ?? false)
+                                    : false,
                             tlsServerName:
                                 resourceData["tls-server-name"] || null,
                             loadBalancingStrategy:
@@ -686,6 +690,10 @@ export async function updatePublicResources(
                                 true,
                             requestLogging:
                                 resourceData["request-logging"] ?? true,
+                            allowAiTranslation:
+                                resourceData.mode === "inference"
+                                    ? (resourceData["ai-translation"] ?? false)
+                                    : false,
                             tlsServerName:
                                 resourceData["tls-server-name"] || null,
                             loadBalancingStrategy:
@@ -1404,6 +1412,10 @@ export async function updatePublicResources(
                     forwardIdentityHeaders:
                         resourceData["forward-identity-headers"] ?? true,
                     requestLogging: resourceData["request-logging"] ?? true,
+                    allowAiTranslation:
+                        resourceData.mode === "inference"
+                            ? (resourceData["ai-translation"] ?? false)
+                            : false,
                     tlsServerName: resourceData["tls-server-name"] || null,
                     loadBalancingStrategy:
                         resourceData["load-balancing-strategy"] ?? "wrr",

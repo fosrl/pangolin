@@ -105,6 +105,7 @@ export type PrivateResourceRow = {
     subdomain?: string | null;
     domainId?: string | null;
     fullDomain?: string | null;
+    allowAiTranslation?: boolean;
     labels?: Array<{
         labelId: number;
         name: string;

@@ -35,6 +35,7 @@ function cidrResource(overrides: Partial<SiteResource> = {}): SiteResource {
         udpPortRangeString: "*",
         disableIcmp: false,
         jit: false,
+        allowAiTranslation: false,
         authDaemonPort: null,
         pamMode: null,
         authDaemonMode: null,

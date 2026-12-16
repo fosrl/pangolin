@@ -243,8 +243,7 @@ export async function updatePrivateResources(
 
         if (existingResource) {
             let domainInfo:
-                | { subdomain: string | null; domainId: string }
-                | undefined;
+                { subdomain: string | null; domainId: string } | undefined;
             if (
                 resourceData["full-domain"] &&
                 (resourceData.mode === "http" ||
@@ -315,6 +314,9 @@ export async function updatePrivateResources(
                     // gateway and inference resources aren't connected
                     // through the site peers that JIT holds back
                     jit: isGateway || isInference ? false : resourceData.jit,
+                    allowAiTranslation: isInference
+                        ? (resourceData["ai-translation"] ?? false)
+                        : false,
                     disableIcmp: isGateway
                         ? false // gateway always allows icmp
                         : resourceData["disable-icmp"] ||
@@ -443,14 +445,12 @@ export async function updatePrivateResources(
                 );
 
                 if (userIds.length > 0) {
-                    await trx
-                        .insert(userSiteResources)
-                        .values(
-                            userIds.map((userId) => ({
-                                userId,
-                                siteResourceId
-                            }))
-                        );
+                    await trx.insert(userSiteResources).values(
+                        userIds.map((userId) => ({
+                            userId,
+                            siteResourceId
+                        }))
+                    );
                 }
             }
 
@@ -584,8 +584,7 @@ export async function updatePrivateResources(
                 : resourceData.destination;
 
             let domainInfo:
-                | { subdomain: string | null; domainId: string }
-                | undefined;
+                { subdomain: string | null; domainId: string } | undefined;
             if (
                 resourceData["full-domain"] &&
                 (resourceData.mode === "http" || isInference)
@@ -660,6 +659,9 @@ export async function updatePrivateResources(
                     // gateway and inference resources aren't connected
                     // through the site peers that JIT holds back
                     jit: isGateway || isInference ? false : resourceData.jit,
+                    allowAiTranslation: isInference
+                        ? (resourceData["ai-translation"] ?? false)
+                        : false,
                     disableIcmp: isGateway
                         ? false // gateway always allows icmp
                         : resourceData["disable-icmp"] ||
@@ -791,14 +793,12 @@ export async function updatePrivateResources(
                 );
 
                 if (userIds.length > 0) {
-                    await trx
-                        .insert(userSiteResources)
-                        .values(
-                            userIds.map((userId) => ({
-                                userId,
-                                siteResourceId
-                            }))
-                        );
+                    await trx.insert(userSiteResources).values(
+                        userIds.map((userId) => ({
+                            userId,
+                            siteResourceId
+                        }))
+                    );
                 }
             }
 

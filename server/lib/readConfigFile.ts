@@ -505,6 +505,28 @@ export const configSchema = z
                             .optional()
                             .default(12)
                     })
+                    .prefault({}),
+                gateway: z
+                    .object({
+                        default_max_tokens: z
+                            .number()
+                            .int()
+                            .positive()
+                            .optional()
+                            .default(4096),
+                        non_streaming_max_tokens_cap: z
+                            .number()
+                            .int()
+                            .positive()
+                            .optional()
+                            .default(32000),
+                        anthropic_betas: z
+                            .object({
+                                bedrock: z.array(z.string()).optional(),
+                                vertex: z.array(z.string()).optional()
+                            })
+                            .optional()
+                    })
                     .prefault({})
             })
             .prefault({}),

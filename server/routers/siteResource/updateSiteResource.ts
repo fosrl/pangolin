@@ -101,7 +101,13 @@ const updateSiteResourceSchema = z
         authDaemonMode: z.enum(["site", "remote", "native"]).optional(),
         pamMode: z.enum(["passthrough", "push"]).optional(),
         domainId: z.string().optional(),
-        subdomain: z.string().optional()
+        subdomain: z.string().optional(),
+        allowAiTranslation: z
+            .boolean()
+            .optional()
+            .describe(
+                "For inference-mode resources: let the AI gateway serve client API formats an attached provider doesn't speak natively, by translating requests and responses."
+            )
     })
     .strict()
     .refine(
@@ -335,7 +341,8 @@ export async function updateSiteResource(
             authDaemonMode,
             pamMode,
             domainId,
-            subdomain
+            subdomain,
+            allowAiTranslation
         } = parsedBody.data;
 
         // Backward compatibility: merge deprecated siteId into siteIds array
@@ -435,6 +442,14 @@ export async function updateSiteResource(
         // undefined means "leave unchanged" (partial update)
         let finalCidrAlias: string | null | undefined = undefined;
         const effectiveMode = mode ?? existingSiteResource.mode;
+        if (allowAiTranslation && effectiveMode !== "inference") {
+            return next(
+                createHttpError(
+                    HttpCode.BAD_REQUEST,
+                    "AI translation can only be enabled on inference-mode resources"
+                )
+            );
+        }
         if (effectiveMode !== "cidr") {
             if (cidrAlias) {
                 return next(
@@ -642,6 +657,15 @@ export async function updateSiteResource(
                     ? false
                     : jit;
 
+            // translation only applies to inference resources, so it is
+            // cleared when a resource leaves inference mode
+            const allowAiTranslationAdjusted =
+                modeAfterUpdate === "inference"
+                    ? allowAiTranslation
+                    : existingSiteResource.allowAiTranslation
+                      ? false
+                      : undefined;
+
             [updatedSiteResource] = await trx
                 .update(siteResources)
                 .set({
@@ -665,6 +689,7 @@ export async function updateSiteResource(
                     udpPortRangeString: udpPortRangeStringAdjusted,
                     disableIcmp: disableIcmpAdjusted,
                     jit: jitAdjusted,
+                    allowAiTranslation: allowAiTranslationAdjusted,
                     domainId,
                     subdomain: finalSubdomain,
                     fullDomain,

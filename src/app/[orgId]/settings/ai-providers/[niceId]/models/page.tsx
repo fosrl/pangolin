@@ -36,6 +36,8 @@ function toListItem(
     model: {
         modelId: number;
         modelKey: string;
+        upstreamModelKey?: string | null;
+        defaultMaxTokens?: number | null;
         listType?: ModelListType | null;
     },
     listType: ModelListType
@@ -44,6 +46,8 @@ function toListItem(
         clientId: String(model.modelId),
         modelId: model.modelId,
         modelKey: model.modelKey,
+        upstreamModelKey: model.upstreamModelKey ?? null,
+        defaultMaxTokens: model.defaultMaxTokens ?? null,
         listType,
         hasBudget: false
     };
@@ -98,7 +102,15 @@ export default function AiProviderModelsPage() {
 
             const desiredItems = [...allowItems, ...blockItems].map((item) => ({
                 ...item,
-                modelKey: item.modelKey.trim()
+                modelKey: item.modelKey.trim(),
+                upstreamModelKey:
+                    item.listType === "allow"
+                        ? item.upstreamModelKey?.trim() || null
+                        : null,
+                defaultMaxTokens:
+                    item.listType === "allow"
+                        ? (item.defaultMaxTokens ?? null)
+                        : null
             }));
 
             const nextAllow = new Set(
@@ -124,6 +136,8 @@ export default function AiProviderModelsPage() {
             const toUpdate: {
                 modelId: number;
                 modelKey: string;
+                upstreamModelKey: string | null;
+                defaultMaxTokens: number | null;
                 listType: ModelListType;
             }[] = [];
             const retainedIds = new Set<number>();
@@ -138,11 +152,17 @@ export default function AiProviderModelsPage() {
                     const existingModel = existingById.get(item.modelId)!;
                     if (
                         existingModel.modelKey !== modelKey ||
+                        (existingModel.upstreamModelKey ?? null) !==
+                            item.upstreamModelKey ||
+                        (existingModel.defaultMaxTokens ?? null) !==
+                            item.defaultMaxTokens ||
                         (existingModel.listType ?? "allow") !== listType
                     ) {
                         toUpdate.push({
                             modelId: item.modelId,
                             modelKey,
+                            upstreamModelKey: item.upstreamModelKey,
+                            defaultMaxTokens: item.defaultMaxTokens,
                             listType
                         });
                     }
@@ -155,10 +175,18 @@ export default function AiProviderModelsPage() {
                     !retainedIds.has(existingBySameKey.modelId)
                 ) {
                     retainedIds.add(existingBySameKey.modelId);
-                    if ((existingBySameKey.listType ?? "allow") !== listType) {
+                    if (
+                        (existingBySameKey.listType ?? "allow") !== listType ||
+                        (existingBySameKey.upstreamModelKey ?? null) !==
+                            item.upstreamModelKey ||
+                        (existingBySameKey.defaultMaxTokens ?? null) !==
+                            item.defaultMaxTokens
+                    ) {
                         toUpdate.push({
                             modelId: existingBySameKey.modelId,
                             modelKey,
+                            upstreamModelKey: item.upstreamModelKey,
+                            defaultMaxTokens: item.defaultMaxTokens,
                             listType
                         });
                     }
@@ -179,7 +207,13 @@ export default function AiProviderModelsPage() {
                     >(`/ai-provider/${provider.providerId}/model`, {
                         modelKey: item.modelKey,
                         name: item.modelKey,
-                        listType: item.listType
+                        listType: item.listType,
+                        ...(item.upstreamModelKey
+                            ? { upstreamModelKey: item.upstreamModelKey }
+                            : {}),
+                        ...(item.defaultMaxTokens
+                            ? { defaultMaxTokens: item.defaultMaxTokens }
+                            : {})
                     });
                     await persistPendingModelBudgets({
                         api,
@@ -188,12 +222,21 @@ export default function AiProviderModelsPage() {
                         pendingBudgets: item.pendingBudgets
                     });
                 }),
-                ...toUpdate.map(({ modelId, modelKey, listType }) =>
-                    api.post(`/ai-model/${modelId}`, {
+                ...toUpdate.map(
+                    ({
+                        modelId,
                         modelKey,
-                        name: modelKey,
+                        upstreamModelKey,
+                        defaultMaxTokens,
                         listType
-                    })
+                    }) =>
+                        api.post(`/ai-model/${modelId}`, {
+                            modelKey,
+                            name: modelKey,
+                            upstreamModelKey,
+                            defaultMaxTokens,
+                            listType
+                        })
                 ),
                 ...toDelete.map((modelId) => api.delete(`/ai-model/${modelId}`))
             ]);

@@ -819,6 +819,7 @@ export const aiSessionLog = pgTable(
             { onDelete: "set null" }
         ),
         capability: varchar("capability").notNull(),
+        upstreamCapability: varchar("upstreamCapability"),
         resourceId: integer("resourceId").references(
             () => resources.resourceId,
             { onDelete: "set null" }

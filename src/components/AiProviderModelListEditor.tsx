@@ -23,6 +23,7 @@ import {
 import {
     Form,
     FormControl,
+    FormDescription,
     FormField,
     FormItem,
     FormLabel,
@@ -54,7 +55,7 @@ import type { AxiosInstance } from "axios";
 import { Globe, Plus, XIcon } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { useForm } from "react-hook-form";
+import { useForm, useWatch } from "react-hook-form";
 import { z } from "zod";
 
 export type ModelListType = "allow" | "block";
@@ -70,6 +71,11 @@ export type AiProviderModelListItem = {
     clientId: string;
     modelId?: number;
     modelKey: string;
+    // Optional alias target: requests for modelKey go upstream as this id.
+    upstreamModelKey?: string | null;
+    // max_tokens the gateway sends for this model when a translated request
+    // has none; null uses the model catalog's output limit.
+    defaultMaxTokens?: number | null;
     listType: ModelListType;
     hasBudget?: boolean;
     pendingBudgets?: BudgetRow[];
@@ -693,6 +699,16 @@ function ModelCard({
                         {item.modelKey}
                     </span>
                 )}
+                {item.upstreamModelKey ? (
+                    <span
+                        className="block truncate font-mono text-[11px] text-muted-foreground"
+                        title={t("aiProviderModelsUpstreamKeyLabel")}
+                    >
+                        {t("aiProviderModelsUpstreamKeySummary", {
+                            upstreamModelKey: item.upstreamModelKey
+                        })}
+                    </span>
+                ) : null}
             </div>
             <button
                 type="button"
@@ -712,6 +728,8 @@ function ModelCard({
 
 type EditFormValues = {
     modelKey: string;
+    upstreamModelKey: string;
+    defaultMaxTokens: string;
 };
 
 function EditModelCredenza({
@@ -745,6 +763,18 @@ function EditModelCredenza({
                         (key) =>
                             key === item.modelKey || !existingKeys.has(key),
                         t("aiProviderModelsKeyDuplicate")
+                    ),
+                upstreamModelKey: z.string().trim().max(255),
+                defaultMaxTokens: z
+                    .string()
+                    .trim()
+                    .refine(
+                        (value) =>
+                            value === "" ||
+                            (/^\d+$/.test(value) &&
+                                Number(value) >= 1 &&
+                                Number(value) <= 10_000_000),
+                        t("aiProviderModelsDefaultMaxTokensInvalid")
                     )
             }),
         [existingKeys, item.modelKey, t]
@@ -752,8 +782,21 @@ function EditModelCredenza({
 
     const form = useForm<EditFormValues>({
         resolver: zodResolver(editSchema),
-        defaultValues: { modelKey: item.modelKey }
+        defaultValues: {
+            modelKey: item.modelKey,
+            upstreamModelKey: item.upstreamModelKey ?? "",
+            defaultMaxTokens: item.defaultMaxTokens?.toString() ?? ""
+        }
     });
+    const watchedModelKey = useWatch({
+        control: form.control,
+        name: "modelKey"
+    });
+    // Aliasing only makes sense for one exact, allowed model id.
+    const showUpstreamModelKey =
+        item.listType === "allow" &&
+        !isAllModelsKey(watchedModelKey ?? "") &&
+        !isModelKeyPattern((watchedModelKey ?? "").trim());
 
     const [pendingBudgetRows, setPendingBudgetRows] = useState<BudgetRow[]>([]);
     const [attemptedBudgetsSave, setAttemptedBudgetsSave] = useState(false);
@@ -773,7 +816,11 @@ function EditModelCredenza({
 
     useEffect(() => {
         if (!open) return;
-        form.reset({ modelKey: item.modelKey });
+        form.reset({
+            modelKey: item.modelKey,
+            upstreamModelKey: item.upstreamModelKey ?? "",
+            defaultMaxTokens: item.defaultMaxTokens?.toString() ?? ""
+        });
         setAttemptedBudgetsSave(false);
         if (item.modelId === undefined) {
             setPendingBudgetRows(item.pendingBudgets ?? []);
@@ -785,6 +832,8 @@ function EditModelCredenza({
         item.clientId,
         item.modelId,
         item.modelKey,
+        item.upstreamModelKey,
+        item.defaultMaxTokens,
         item.pendingBudgets,
         open
     ]);
@@ -840,6 +889,14 @@ function EditModelCredenza({
         onSave({
             ...item,
             modelKey: values.modelKey.trim(),
+            upstreamModelKey:
+                showUpstreamModelKey && values.upstreamModelKey.trim()
+                    ? values.upstreamModelKey.trim()
+                    : null,
+            defaultMaxTokens:
+                item.listType === "allow" && values.defaultMaxTokens.trim()
+                    ? Number(values.defaultMaxTokens.trim())
+                    : null,
             pendingBudgets: pendingBudgetRows,
             hasBudget: pendingBudgetRows.length > 0
         });
@@ -896,6 +953,69 @@ function EditModelCredenza({
                                             </FormItem>
                                         )}
                                     />
+                                    {showUpstreamModelKey && (
+                                        <FormField
+                                            control={form.control}
+                                            name="upstreamModelKey"
+                                            render={({ field }) => (
+                                                <FormItem>
+                                                    <FormLabel>
+                                                        {t(
+                                                            "aiProviderModelsUpstreamKeyLabel"
+                                                        )}
+                                                    </FormLabel>
+                                                    <FormControl>
+                                                        <Input
+                                                            {...field}
+                                                            autoComplete="off"
+                                                            spellCheck={false}
+                                                            className="font-mono"
+                                                            placeholder={t(
+                                                                "aiProviderModelsUpstreamKeyPlaceholder"
+                                                            )}
+                                                        />
+                                                    </FormControl>
+                                                    <FormDescription>
+                                                        {t(
+                                                            "aiProviderModelsUpstreamKeyDescription"
+                                                        )}
+                                                    </FormDescription>
+                                                    <FormMessage />
+                                                </FormItem>
+                                            )}
+                                        />
+                                    )}
+                                    {item.listType === "allow" && (
+                                        <FormField
+                                            control={form.control}
+                                            name="defaultMaxTokens"
+                                            render={({ field }) => (
+                                                <FormItem>
+                                                    <FormLabel>
+                                                        {t(
+                                                            "aiProviderModelsDefaultMaxTokensLabel"
+                                                        )}
+                                                    </FormLabel>
+                                                    <FormControl>
+                                                        <Input
+                                                            {...field}
+                                                            inputMode="numeric"
+                                                            autoComplete="off"
+                                                            placeholder={t(
+                                                                "aiProviderModelsDefaultMaxTokensPlaceholder"
+                                                            )}
+                                                        />
+                                                    </FormControl>
+                                                    <FormDescription>
+                                                        {t(
+                                                            "aiProviderModelsDefaultMaxTokensDescription"
+                                                        )}
+                                                    </FormDescription>
+                                                    <FormMessage />
+                                                </FormItem>
+                                            )}
+                                        />
+                                    )}
                                 </div>
                                 <div className="space-y-4 mt-4">
                                     <BudgetRowsFields

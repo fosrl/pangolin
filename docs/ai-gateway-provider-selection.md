@@ -24,12 +24,13 @@ Every gateway request runs through these steps in order. Each step narrows
 the candidate set. Later steps only run when more than one provider remains.
 
 ```
-1. Capability filter
+1. Capability filter (native, or translatable when the resource allows it)
 2. Allow / block lists
 3. Most specific allow pattern
 4. Catalog ownership
-5. Provider class preference
-6. Ambiguous → error
+5. Native format beats translation
+6. Provider class preference
+7. Ambiguous → error
 ```
 
 ### 1. Capability Filter
@@ -55,6 +56,95 @@ set. Default capabilities do not overlap for native OpenAI vs Anthropic:
 | `vercelAiGateway` | `openai_chat`, `openai_responses` |
 | `microsoftFoundry` | `openai_chat`, `openai_responses`, `anthropic_messages`, `v1_models` |
 | `custom` | whatever was configured |
+
+#### Translation
+
+When the resource has **API translation** on (`allowAiTranslation`, set per
+public or private inference resource), a provider that does not speak the
+client's format still stays a candidate if it speaks one the gateway can
+translate into. The client formats that can be translated are `openai_chat`,
+`openai_responses`, `anthropic_messages`, `gemini_generate_content`,
+`google_generate_content` and `bedrock_converse`. The provider formats they
+can be translated into are those plus `google_raw_predict` and
+`bedrock_model_invoke`, which only serve Claude models.
+
+For each provider the gateway picks one provider format with
+`pickUpstreamCapability` (`src/lib/aiTranslationSupport.ts`): the client's
+own format when the provider speaks it, else the first format in the client
+format's preference list that the provider supports. The converters live in
+`server/lib/aiTranslation/`.
+
+Translation is free in every edition. It only changes the request and
+response shapes: usage and logs are read from the provider's raw response in
+the provider's format (`aiSessionLog.upstreamCapability` records it), and
+translated responses carry `x-pangolin-translated: <client>-><provider>` plus
+`x-pangolin-dropped-params` when parameters were dropped. A provider with
+`dropUnsupportedParams` off rejects requests that use parameters its format
+can't carry, instead of dropping them.
+
+A model row with an **upstream model id** (`aiModels.upstreamModelKey`) is
+an alias: clients ask for `modelKey`, the provider is sent
+`upstreamModelKey`. This applies to passthrough requests too.
+
+Some provider formats (Anthropic Messages, Claude on Bedrock Invoke and
+Vertex rawPredict) require `max_tokens`, which OpenAI and Gemini clients
+usually leave out. The gateway then sends (`server/lib/aiDefaultMaxTokens.ts`):
+
+1. the model row's `defaultMaxTokens`, if set
+2. else the model's output limit from the provider's catalog, at most
+   `ai.gateway.non_streaming_max_tokens_cap` (default 32000) for
+   non-streaming requests
+3. else `ai.gateway.default_max_tokens` (default 4096)
+
+Bedrock Converse doesn't require it, so the gateway sends one there only
+when thinking is on.
+
+How translation treats some features:
+
+These rules follow LiteLLM (the reference for provider quirks) and
+Anthropic's docs. The model rules are in `aiTranslation/modelFamily.ts`.
+
+- **Claude Code / Anthropic clients on Bedrock Invoke or Vertex rawPredict**
+  aren't converted: both platforms take Anthropic's own body, so only the
+  wrapper changes (`aiTranslation/anthropicPlatform.ts`). On Bedrock, fields
+  outside its allowlist (`service_tier`, `container`, `mcp_servers`,
+  top-level `cache_control`, ...) are dropped and count as unsupported;
+  context-management edits Bedrock lacks are dropped; `eager_input_streaming`
+  on tools becomes the fine-grained tool streaming beta. On both, an older
+  top-level `output_format` moves into `output_config.format`, and
+  `output_config.effort` is dropped on models without effort.
+- **Beta flags** (`anthropic-beta`) are mapped with LiteLLM's per-platform
+  tables (some flags are renamed, unknown ones dropped): in the body
+  (`anthropic_beta`) for Bedrock; for Vertex in the body, except a few
+  header-only flags. `ai.gateway.anthropic_betas.{bedrock,vertex}` replaces
+  a table. Flags left out are listed in `x-pangolin-dropped-params` but never
+  cause a rejection.
+- **Prompt caching**: Anthropic `cache_control` markers (on Anthropic
+  requests, and on OpenAI Chat content parts, messages and tools) are
+  carried through to Anthropic, Bedrock Invoke, Vertex and Bedrock Converse
+  (`cachePoint`, Claude and Nova only). On Bedrock (Invoke and Converse)
+  `scope` is removed and a `ttl` is kept only on Claude 4.5+, which accept
+  one. OpenAI and Gemini cache automatically, so markers are dropped there.
+- **Structured output** (`json_schema`): native `output_config.format` for
+  Claude 4.5+ on every platform, with the schema adjusted to what Anthropic
+  enforces (`additionalProperties: false`, `oneOf` as `anyOf`, unsupported
+  keywords and string formats moved to the description). A schema with an
+  open object, or an older model, uses a `json_response` tool instead, forced
+  only when thinking is off. Converse always uses the tool.
+- **Reasoning** on Claude (all platforms, `aiTranslation/claudeThinking.ts`):
+  4.6+ get adaptive thinking with an `output_config.effort` level and the
+  effort beta flag (levels the model lacks step down: `xhigh` needs 4.7+,
+  `max` isn't on Opus 4.5). A client's thinking budget is kept on 4.6 and
+  turned into an effort level on 4.7+, which reject budgets. Older models
+  get a thinking budget below max_tokens. Whether a model takes a reasoning
+  setting at all comes from the catalog's `reasoning` flag, with a model-id
+  guess when it has none. Thinking stays off for a request that continues a
+  tool loop whose history has no thinking blocks (Claude rejects it).
+- **Streaming tool calls** stream live. When a provider interleaves several
+  calls, the first streams live and the rest are sent whole after it.
+- **Cost** is priced by the model in the provider's response, else the
+  model sent upstream (an alias's target), else the requested id. Requests
+  with usage but no price log a warning (once an hour per model).
 
 ### 2. Allow / Block Lists
 
@@ -109,7 +199,13 @@ Typed providers map to catalog providers as:
 | `microsoftFoundry` | `azure` |
 | `openRouter` / `vercelAiGateway` / `custom` | none (aggregator/custom path) |
 
-### 5. Provider Class Preference
+### 5. Native Format Beats Translation
+
+If still tied, providers that speak the client's format natively win over
+ones that would need translation. This step only matters when the resource
+allows translation.
+
+### 6. Provider Class Preference
 
 If catalog ownership is still tied, prefer:
 
@@ -119,7 +215,7 @@ If catalog ownership is still tied, prefer:
 | 1 | Aggregator (`openRouter`, `vercelAiGateway`) |
 | 0 | `custom` |
 
-### 6. Ambiguous Error
+### 7. Ambiguous Error
 
 If more than one distinct provider remains after all steps, the gateway
 rejects the request:

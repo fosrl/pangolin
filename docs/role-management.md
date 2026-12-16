@@ -72,4 +72,42 @@ anything changed.
 - **`idpWithManual` needs `tierMatrix.fullRbac`** (several roles per user).
   `updateOrgUser` rejects turning it on without that, and the UI hides the
   option.
+- **Without `fullRbac`, the IdP assigns one role per user.** See
+  [One role per user without `fullRbac`](#one-role-per-user-without-fullrbac).
 - **The org owner** is skipped by directory sync, whatever the setting.
+
+## One role per user without `fullRbac`
+
+More than one role per user is a paid feature (`tierMatrix.fullRbac`). IdP
+login (JIT auto-provisioning) and directory sync enforce it the same way: the
+role mapping expression can return any number of role names, but an org
+without `fullRbac` gets only the **first** one.
+
+In practice this only affects **Community Edition**, where global IdPs can
+still auto-provision users. `autoProvisioning` and `idpAPIIntegration` are
+in `tier1`, `tier3` and `enterprise`, and all of those include `fullRbac`. So
+on Cloud and Enterprise, an org that can use JIT or directory sync also has
+multiple roles. The cap still matters for downgraded orgs and if the tier
+matrix changes, so don't remove it.
+
+- **Where:** `resolveOrgMembership` (`server/lib/idp/resolveOrgMembership.ts`)
+  cuts the expression's role names to one when `supportsMultiRole` is false.
+  It does this before looking up roles, so `createMissingRoles` also creates
+  at most that one role.
+- **Who passes `supportsMultiRole`:** `evaluateIdpLogin` (login, and the login
+  preview through `previewIdpLogin`) and `syncWorkflow` (directory sync). Both
+  read it from `isLicensedOrSubscribed(orgId, tierMatrix.fullRbac)` for each
+  org. A new path that resolves IdP roles must pass it the same way. Don't
+  hard-code `true`.
+- **Which role wins:** the first name in the order the expression returns
+  them. That follows the IdP's claim order, which may not be stable, so write
+  the mapping to return the intended role first (or only one role) on plans
+  without `fullRbac`. The other names are dropped without an error.
+- **The UI matches:** `RoleMappingConfigFields` checks `fullRbac` to show
+  whether the mapping can assign several roles. Invites and `createOrgUser`
+  reject more than one role without it.
+- **Downgrades:** the check on `idpWithManual` only runs when a user is
+  switched into it. If an org turned it on while paid and later lost
+  `fullRbac`, `keepManualRoles` is still true for those users. Sync keeps
+  their manual roles and adds the one IdP role, so they can still have
+  several roles.

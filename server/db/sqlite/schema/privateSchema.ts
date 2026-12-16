@@ -828,6 +828,7 @@ export const aiSessionLog = sqliteTable(
             { onDelete: "set null" }
         ),
         capability: text("capability").notNull(),
+        upstreamCapability: text("upstreamCapability"),
         resourceId: integer("resourceId").references(
             () => resources.resourceId,
             { onDelete: "set null" }
