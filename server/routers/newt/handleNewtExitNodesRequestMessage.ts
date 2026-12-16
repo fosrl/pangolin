@@ -12,7 +12,7 @@ export const handleNewtExitNodesRequestMessage: MessageHandler = async (
     const { message, client, sendToClient } = context;
     const newt = client as Newt;
 
-    logger.info("Handling exit nodes request newt message!");
+    logger.debug("Handling exit nodes request newt message!");
 
     if (!newt) {
         logger.warn("Newt not found");
