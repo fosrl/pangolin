@@ -27,6 +27,7 @@ import {
     resolveClientsBySourceAddr,
     sourceAddrToIp
 } from "#private/lib/resolveClientsBySourceAddr";
+import { consumeLogQuota } from "#private/lib/logRateLimit";
 
 export { flushConnectionLogToDb, cleanUpOldLogs };
 
@@ -138,16 +139,12 @@ export const handleConnectionLogMessage: MessageHandler = async (context) => {
 
     logger.debug(`Sessions: ${JSON.stringify(sessions)}`);
 
-    const ipToClient = await resolveClientsBySourceAddr({
-        orgId,
-        orgSubnet: site.orgSubnet,
-        siteId: newt.siteId,
-        sourceAddrs: sessions.map((session) => session.sourceAddr)
-    });
-
-    // Convert to DB records and hand off to the audit logger
+    // Drop sessions that can't be stored before spending rate limit quota
+    const validSessions: Array<{
+        session: ConnectionSessionData;
+        startedAt: number;
+    }> = [];
     for (const session of sessions) {
-        // Validate required fields
         if (
             !session.sessionId ||
             !session.resourceId ||
@@ -169,6 +166,33 @@ export const handleConnectionLogMessage: MessageHandler = async (context) => {
             continue;
         }
 
+        validSessions.push({ session, startedAt });
+    }
+
+    if (validSessions.length === 0) {
+        return;
+    }
+
+    // Sessions over the org's log rate limit are dropped
+    const allowed = await consumeLogQuota(
+        orgId,
+        "connection",
+        validSessions.length
+    );
+    if (allowed === 0) {
+        return;
+    }
+    const sessionsToLog = validSessions.slice(0, allowed);
+
+    const ipToClient = await resolveClientsBySourceAddr({
+        orgId,
+        orgSubnet: site.orgSubnet,
+        siteId: newt.siteId,
+        sourceAddrs: sessionsToLog.map(({ session }) => session.sourceAddr)
+    });
+
+    // Convert to DB records and hand off to the audit logger
+    for (const { session, startedAt } of sessionsToLog) {
         // Match the source address to a client by its WireGuard IP.
         const clientInfo =
             ipToClient.get(sourceAddrToIp(session.sourceAddr)) ?? null;
@@ -192,6 +216,6 @@ export const handleConnectionLogMessage: MessageHandler = async (context) => {
     }
 
     logger.debug(
-        `Buffered ${sessions.length} connection log session(s) from newt ${newt.newtId} (site ${newt.siteId})`
+        `Buffered ${sessionsToLog.length} of ${sessions.length} connection log session(s) from newt ${newt.newtId} (site ${newt.siteId})`
     );
 };

@@ -6,6 +6,7 @@ import { DateTimeValue } from "@app/components/DateTimePicker";
 import { LogDataTable } from "@app/components/LogDataTable";
 import { PaidFeaturesAlert } from "@app/components/PaidFeaturesAlert";
 import LogRetentionWarning from "@app/components/LogRetentionWarning";
+import LogRateLimitWarning from "@app/components/LogRateLimitWarning";
 import SettingsSectionTitle from "@app/components/SettingsSectionTitle";
 import { useEnvContext } from "@app/hooks/useEnvContext";
 import { useOrgContext } from "@app/hooks/useOrgContext";
@@ -567,6 +568,13 @@ export default function ConnectionLogsPage() {
                     logTypeLabel={t("connectionLogs")}
                 />
             )}
+
+            <LogRateLimitWarning
+                orgId={orgId as string}
+                logType="connection"
+                logTypeLabel={t("connectionLogs")}
+                rateLimitedAt={org.org.connectionLogsRateLimitedAt}
+            />
 
             <LogDataTable
                 columns={columns}

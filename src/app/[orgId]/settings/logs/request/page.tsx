@@ -4,6 +4,7 @@ import { ColumnFilter } from "@app/components/ColumnFilter";
 import { DateTimeValue } from "@app/components/DateTimePicker";
 import { LogDataTable } from "@app/components/LogDataTable";
 import LogRetentionWarning from "@app/components/LogRetentionWarning";
+import LogRateLimitWarning from "@app/components/LogRateLimitWarning";
 import SettingsSectionTitle from "@app/components/SettingsSectionTitle";
 import { Badge } from "@app/components/ui/badge";
 import { Button } from "@app/components/ui/button";
@@ -735,6 +736,13 @@ export default function GeneralPage() {
                     logTypeLabel={t("requestLogs")}
                 />
             )}
+
+            <LogRateLimitWarning
+                orgId={orgId as string}
+                logType="request"
+                logTypeLabel={t("requestLogs")}
+                rateLimitedAt={org.org.requestLogsRateLimitedAt}
+            />
 
             <LogDataTable
                 columns={columns}

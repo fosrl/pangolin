@@ -45,6 +45,7 @@ import { PaidFeaturesAlert } from "@app/components/PaidFeaturesAlert";
 import { usePaidStatus } from "@app/hooks/usePaidStatus";
 import type { OrgContextType } from "@app/contexts/orgContext";
 import { tierMatrix } from "@server/lib/billing/tierMatrix";
+import { LOG_RATE_LIMITS } from "@server/lib/billing/logRateLimits";
 
 const LogRetentionFormSchema = z.object({
     settingsLogRetentionDaysRequest: z.number(),
@@ -110,8 +111,7 @@ function LogRetentionSectionForm({ org }: SectionFormProps) {
             settingsLogRetentionDaysAISessions:
                 org.settingsLogRetentionDaysAISessions ?? 15,
             settingsLogRetentionDaysSsh: org.settingsLogRetentionDaysSsh ?? 15,
-            settingsLogRetentionDaysDns:
-                org.settingsLogRetentionDaysDns ?? 15
+            settingsLogRetentionDaysDns: org.settingsLogRetentionDaysDns ?? 15
         },
         mode: "onChange"
     });
@@ -120,10 +120,14 @@ function LogRetentionSectionForm({ org }: SectionFormProps) {
     const t = useTranslations();
     const {
         isPaidUser,
+        isActive,
         subscriptionTier,
         hasSaasSubscription,
         hasEnterpriseLicense
     } = usePaidStatus();
+    // Free cloud orgs have a low log rate limit, shown under the retention
+    // setting. Paid orgs' limit is high enough not to mention.
+    const isFreeSaasOrg = build === "saas" && !(isActive && subscriptionTier);
     const showAccessLogsAlert =
         (build === "saas" && !hasSaasSubscription(tierMatrix.accessLogs)) ||
         ((build === "enterprise" || build === "oss") && !hasEnterpriseLicense);
@@ -151,8 +155,7 @@ function LogRetentionSectionForm({ org }: SectionFormProps) {
                 settingsLogRetentionDaysAISessions:
                     data.settingsLogRetentionDaysAISessions,
                 settingsLogRetentionDaysSsh: data.settingsLogRetentionDaysSsh,
-                settingsLogRetentionDaysDns:
-                    data.settingsLogRetentionDaysDns
+                settingsLogRetentionDaysDns: data.settingsLogRetentionDaysDns
             } as any;
 
             // Update organization
@@ -310,6 +313,18 @@ function LogRetentionSectionForm({ org }: SectionFormProps) {
                                                         </SelectContent>
                                                     </Select>
                                                 </FormControl>
+                                                {isFreeSaasOrg && (
+                                                    <FormDescription>
+                                                        {t(
+                                                            "logRateLimitFreeDescription",
+                                                            {
+                                                                limit: LOG_RATE_LIMITS
+                                                                    .free
+                                                                    .request
+                                                            }
+                                                        )}
+                                                    </FormDescription>
+                                                )}
                                                 <FormMessage />
                                             </FormItem>
                                         )}

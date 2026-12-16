@@ -7,6 +7,7 @@ import { stripPortFromHost } from "@server/lib/ip";
 
 import { sanitizeString } from "@server/lib/sanitize";
 import { isResourceRequestLoggingEnabled } from "@server/lib/resourceRequestLogging";
+import { consumeLogQuota } from "#dynamic/lib/logRateLimit";
 
 /**
 
@@ -225,6 +226,11 @@ export async function logRequestAudit(
             const retentionDays = await getRetentionDays(data.orgId);
             if (retentionDays === 0) {
                 // do not log
+                return;
+            }
+
+            // Over the org's log rate limit: drop the log
+            if ((await consumeLogQuota(data.orgId, "request")) === 0) {
                 return;
             }
         }
