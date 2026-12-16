@@ -12,3 +12,4 @@
  */
 
 export * from "./sendSupportEmail";
+export * from "./askAiAssistant";
