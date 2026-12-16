@@ -37,6 +37,10 @@ import {
  * fail at once when nobody is listening instead of waiting out the timeout.
  * PUBLISH's receiver count can't be used for that: with replicas configured,
  * subscribers sit on a replica and the primary counts 0.
+ *
+ * Pub/sub drops a message whose subscriber is away, so a request that fails in
+ * the relay itself is sent once more. The first attempt may still have reached
+ * gerbil, so everything relayed here has to be safe to repeat.
  */
 
 const REQUEST_CHANNEL_PREFIX = "gerbil:relay:request:";
@@ -51,6 +55,9 @@ const LISTENER_HEARTBEAT_MS = 10_000;
 const LISTENER_TTL_SECONDS = 30;
 const LISTENER_RETRY_MS = 30_000;
 
+const RELAY_ATTEMPTS = 2;
+const RELAY_RETRY_DELAY_MS = 1000;
+
 type RelayRequest = GerbilHttpRequest & {
     requestId: string;
     replyTo: string;
@@ -59,6 +66,9 @@ type RelayRequest = GerbilHttpRequest & {
 type RelayResponse =
     | { requestId: string; ok: true; data: any }
     | { requestId: string; ok: false; error: string };
+
+// The relay failed, as opposed to gerbil answering with an error
+class RelayTransportError extends Error {}
 
 const instanceId = randomUUID();
 const responseChannel = `${RESPONSE_CHANNEL_PREFIX}${instanceId}`;
@@ -113,25 +123,19 @@ function ensureResponseSubscription(): Promise<boolean> {
     return responseSubscription;
 }
 
-/**
- * Sends a request to the gerbil behind "redis://<name>" through the Pangolin
- * running next to it. Resolves with gerbil's response body; throws if no
- * Pangolin is listening for <name>, the relay fails or times out, or gerbil
- * returned an error.
- */
-export async function relayToExitNode(
+async function attemptRelay(
     name: string,
     request: GerbilHttpRequest
 ): Promise<any> {
     const listener = await redisManager.get(`${LISTENER_KEY_PREFIX}${name}`);
     if (!listener) {
-        throw new Error(
+        throw new RelayTransportError(
             `No Pangolin is listening for redis://${name}. The Pangolin next to this gerbil needs gerbil.exit_node_name set to "${name}" and Redis enabled.`
         );
     }
 
     if (!(await ensureResponseSubscription())) {
-        throw new Error(
+        throw new RelayTransportError(
             "Could not subscribe to the gerbil relay response channel"
         );
     }
@@ -152,7 +156,7 @@ export async function relayToExitNode(
         const timer = setTimeout(() => {
             pending.delete(requestId);
             reject(
-                new Error(
+                new RelayTransportError(
                     `No relayed response from redis://${name} within ${RELAY_RESPONSE_TIMEOUT_MS}ms`
                 )
             );
@@ -170,12 +174,42 @@ export async function relayToExitNode(
             clearTimeout(waiter.timer);
             pending.delete(requestId);
         }
-        throw new Error(
+        throw new RelayTransportError(
             `Failed to publish gerbil relay request for redis://${name}`
         );
     }
 
     return result;
+}
+
+/**
+ * Sends a request to the gerbil behind "redis://<name>" through the Pangolin
+ * running next to it. Resolves with gerbil's response body. A relay failure
+ * (nobody listening for <name>, publish failed, no response) is retried once;
+ * an error from gerbil is not. Throws the last error.
+ */
+export async function relayToExitNode(
+    name: string,
+    request: GerbilHttpRequest
+): Promise<any> {
+    for (let attempt = 1; ; attempt++) {
+        try {
+            return await attemptRelay(name, request);
+        } catch (error) {
+            if (
+                !(error instanceof RelayTransportError) ||
+                attempt >= RELAY_ATTEMPTS
+            ) {
+                throw error;
+            }
+            logger.warn(
+                `${error.message} (retrying in ${RELAY_RETRY_DELAY_MS}ms)`
+            );
+            await new Promise((resolve) =>
+                setTimeout(resolve, RELAY_RETRY_DELAY_MS)
+            );
+        }
+    }
 }
 
 async function handleRelayedRequest(message: string): Promise<void> {
