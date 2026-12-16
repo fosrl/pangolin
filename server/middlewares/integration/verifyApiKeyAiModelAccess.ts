@@ -3,7 +3,7 @@ import { aiModels, aiProviders, apiKeyOrg, db } from "@server/db";
 import { and, eq } from "drizzle-orm";
 import createHttpError from "http-errors";
 import HttpCode from "@server/types/HttpCode";
-import { getFirstString } from "@server/lib/requestParams";
+import { getFirstString, parseId } from "@server/lib/requestParams";
 import { ownApiKeyOrg } from "@server/lib/requestAuthState";
 
 export async function verifyApiKeyAiModelAccess(
@@ -14,7 +14,7 @@ export async function verifyApiKeyAiModelAccess(
     try {
         const apiKey = req.apiKey;
         const modelIdRaw = getFirstString(req.params.modelId);
-        const modelId = Number.parseInt(modelIdRaw ?? "", 10);
+        const modelId = parseId(modelIdRaw);
 
         if (!apiKey) {
             return next(

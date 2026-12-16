@@ -313,29 +313,36 @@ export async function getTraefikConfig(
     // Query siteResources in HTTP mode with SSL enabled and aliases, so
     // Traefik generates TLS certificates for those domains even before a
     // matching resource exists.
-    const siteResourcesWithFullDomain = await db
-        .select({
-            siteResourceId: siteResources.siteResourceId,
-            fullDomain: siteResources.fullDomain
-        })
-        .from(siteResources)
-        .innerJoin(
-            siteNetworks,
-            eq(siteResources.networkId, siteNetworks.networkId)
-        )
-        .innerJoin(sites, eq(siteNetworks.siteId, sites.siteId))
-        .where(
-            and(
-                eq(siteResources.enabled, true),
-                isNotNull(siteResources.fullDomain),
-                eq(siteResources.mode, "http"), // important so we dont double get the inference siteResources below
-                eq(siteResources.ssl, true),
-                // node selection: keep getExitNodeScopeForSiteResources in
-                // configUpdates.ts in step
-                eq(sites.exitNodeId, exitNodeId),
-                inArray(sites.type, siteTypes)
-            )
-        );
+    // Skipped when flags.disable_private_http_placeholder is set, so no public
+    // placeholder routes are generated for private-only domains.
+    const siteResourcesWithFullDomain: {
+        siteResourceId: number;
+        fullDomain: string | null;
+    }[] = config.getRawConfig().flags?.disable_private_http_placeholder
+        ? []
+        : await db
+              .select({
+                  siteResourceId: siteResources.siteResourceId,
+                  fullDomain: siteResources.fullDomain
+              })
+              .from(siteResources)
+              .innerJoin(
+                  siteNetworks,
+                  eq(siteResources.networkId, siteNetworks.networkId)
+              )
+              .innerJoin(sites, eq(siteNetworks.siteId, sites.siteId))
+              .where(
+                  and(
+                      eq(siteResources.enabled, true),
+                      isNotNull(siteResources.fullDomain),
+                      eq(siteResources.mode, "http"), // important so we dont double get the inference siteResources below
+                      eq(siteResources.ssl, true),
+                      // node selection: keep getExitNodeScopeForSiteResources in
+                      // configUpdates.ts in step
+                      eq(sites.exitNodeId, exitNodeId),
+                      inArray(sites.type, siteTypes)
+                  )
+              );
 
     // Inference-mode resources have no targets/sites (their "backend" is the
     // central AI gateway), so they can't be reached via the targets->sites

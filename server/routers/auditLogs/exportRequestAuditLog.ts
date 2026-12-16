@@ -61,12 +61,12 @@ export async function exportRequestAuditLogs(
 
         const data = { ...parsedQuery.data, ...parsedParams.data };
 
-        const [{ count }] = await countRequestQuery(data);
+        const [{ count }] = await countRequestQuery(data, MAX_EXPORT_LIMIT + 1);
         if (count > MAX_EXPORT_LIMIT) {
             return next(
                 createHttpError(
                     HttpCode.BAD_REQUEST,
-                    `Export limit exceeded. Your selection contains ${count} rows, but the maximum is ${MAX_EXPORT_LIMIT} rows. Please select a shorter time range to reduce the data.`
+                    `Export limit exceeded. Your selection contains more than ${MAX_EXPORT_LIMIT} rows. Please select a shorter time range to reduce the data.`
                 )
             );
         }

@@ -5,6 +5,7 @@ import { and, eq } from "drizzle-orm";
 import createHttpError from "http-errors";
 import HttpCode from "@server/types/HttpCode";
 import { ownApiKeyOrg } from "@server/lib/requestAuthState";
+import { parseId } from "@server/lib/requestParams";
 
 export async function verifyApiKeyClientAccess(
     req: Request,
@@ -13,7 +14,7 @@ export async function verifyApiKeyClientAccess(
 ) {
     try {
         const apiKey = req.apiKey;
-        const clientId = parseInt(
+        const clientId = parseId(
             req.params.clientId || req.body.clientId || req.query.clientId
         );
 

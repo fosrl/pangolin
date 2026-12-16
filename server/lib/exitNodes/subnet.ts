@@ -12,8 +12,9 @@ import { eq } from "drizzle-orm";
  * that already belong to the same org - that's all that actually matters,
  * since HA only routes multiple exit nodes for a single org. Pass `orgId` to
  * scope the search to that org's existing exit nodes; without it, the search
- * considers every exit node (used by flows with no org context, e.g. the
- * initial gerbil exit node bootstrap). This acquires a lock that the caller
+ * considers only gerbil exit nodes (used by flows with no org context, e.g.
+ * gerbil exit node registration), since remote exit nodes reuse subnets across
+ * orgs and would otherwise fill the space. This acquires a lock that the caller
  * MUST release (via the returned `release`) only after the chosen address
  * has been durably persisted (e.g. after the enclosing transaction commits),
  * otherwise concurrent callers can race and pick the same subnet.
@@ -42,7 +43,8 @@ export async function getNextAvailableSubnet(
                   .where(eq(exitNodeOrgs.orgId, orgId))
             : await trx
                   .select({ address: exitNodes.address })
-                  .from(exitNodes);
+                  .from(exitNodes)
+                  .where(eq(exitNodes.type, "gerbil"));
 
         const addresses = existingAddresses.map((a) => a.address);
         let subnet = findNextAvailableCidr(

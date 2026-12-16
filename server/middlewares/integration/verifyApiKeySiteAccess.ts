@@ -5,6 +5,7 @@ import { and, eq, or } from "drizzle-orm";
 import createHttpError from "http-errors";
 import HttpCode from "@server/types/HttpCode";
 import { ownApiKeyOrg } from "@server/lib/requestAuthState";
+import { parseId } from "@server/lib/requestParams";
 
 export async function verifyApiKeySiteAccess(
     req: Request,
@@ -13,7 +14,7 @@ export async function verifyApiKeySiteAccess(
 ) {
     try {
         const apiKey = req.apiKey;
-        const siteId = parseInt(
+        const siteId = parseId(
             req.params.siteId || req.body.siteId || req.query.siteId
         );
 

@@ -26,6 +26,7 @@ import { usePathname } from "next/navigation";
 import { useState } from "react";
 import SidebarLicenseButton from "./SidebarLicenseButton";
 import { SidebarSupportButton } from "./SidebarSupportButton";
+import { SidebarAskAiButton } from "./SidebarAskAiButton";
 
 const ProductUpdates = dynamic(() => import("./ProductUpdates"), {
     ssr: false
@@ -196,9 +197,16 @@ export function LayoutSidebar({
                 )}
                 {build === "saas" && (
                     <div className="px-4">
-                        <SidebarSupportButton
-                            isCollapsed={isSidebarCollapsed}
-                        />
+                        {env.flags.aiAssistantEnabled ? (
+                            <SidebarAskAiButton
+                                isCollapsed={isSidebarCollapsed}
+                                orgId={orgId}
+                            />
+                        ) : (
+                            <SidebarSupportButton
+                                isCollapsed={isSidebarCollapsed}
+                            />
+                        )}
                     </div>
                 )}
 

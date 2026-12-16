@@ -6,6 +6,7 @@ import createHttpError from "http-errors";
 import HttpCode from "@server/types/HttpCode";
 import logger from "@server/logger";
 import { ownApiKeyOrg } from "@server/lib/requestAuthState";
+import { parseId } from "@server/lib/requestParams";
 
 export async function verifyApiKeyRoleAccess(
     req: Request,
@@ -14,13 +15,20 @@ export async function verifyApiKeyRoleAccess(
 ) {
     try {
         const apiKey = req.apiKey;
-        const singleRoleId = parseInt(
-            req.params.roleId || req.body.roleId || req.query.roleId
-        );
+        const rawRoleId =
+            req.params.roleId || req.body.roleId || req.query.roleId;
+        const singleRoleId = parseId(rawRoleId);
 
         if (!apiKey) {
             return next(
                 createHttpError(HttpCode.UNAUTHORIZED, "Key not authenticated")
+            );
+        }
+
+        // Falling through here would skip the check while the handler still reads it
+        if (rawRoleId && isNaN(singleRoleId)) {
+            return next(
+                createHttpError(HttpCode.BAD_REQUEST, "Invalid role ID")
             );
         }
 
