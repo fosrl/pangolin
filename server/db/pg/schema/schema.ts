@@ -464,6 +464,7 @@ export const targets = pgTable(
             t.name
         ),
         index("idx_targets_providerid_siteid").on(t.providerId, t.siteId),
+        index("idx_targets_siteid").on(t.siteId),
         index("idx_targets_site_enabled_priority_target_resource")
             .on(t.siteId, t.priority.desc(), t.targetId, t.resourceId)
             .where(sql`${t.enabled} = true`)
@@ -584,7 +585,10 @@ export const siteResources = pgTable(
             .$type<"pending" | "approved">()
             .default("approved")
     },
-    (t) => [index("idx_siteresources_orgid_niceid").on(t.orgId, t.niceId)]
+    (t) => [
+        index("idx_siteresources_orgid_niceid").on(t.orgId, t.niceId),
+        index("idx_siteresources_networkid").on(t.networkId)
+    ]
 );
 
 export const siteResourceAiProviders = pgTable(
