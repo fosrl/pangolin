@@ -8,8 +8,29 @@ import ResourceOTPCode from "@server/emails/templates/ResourceOTPCode";
 import config from "@server/lib/config";
 import { verifyPassword } from "./password";
 import { hashPassword } from "./password";
+import {
+    isEmailRelayEnabled,
+    relayResourceOtpEmail
+} from "#dynamic/lib/emailRelay";
 
 export async function sendResourceOtpEmail(
+    email: string,
+    resourceId: number,
+    resourceName: string,
+    orgName: string
+): Promise<void> {
+    // Instances without SMTP (exit nodes serving login pages) ask the main
+    // server to generate and send the code instead.
+    if (isEmailRelayEnabled()) {
+        await relayResourceOtpEmail(resourceId, email);
+        return;
+    }
+
+    await sendResourceOtpEmailDirect(email, resourceId, resourceName, orgName);
+}
+
+// Generates the code and sends it over this instance's SMTP, never relaying.
+export async function sendResourceOtpEmailDirect(
     email: string,
     resourceId: number,
     resourceName: string,

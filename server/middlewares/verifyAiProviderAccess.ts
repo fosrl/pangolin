@@ -5,7 +5,7 @@ import createHttpError from "http-errors";
 import HttpCode from "@server/types/HttpCode";
 import { checkOrgAccessPolicy } from "#dynamic/lib/checkOrgAccessPolicy";
 import { getUserOrgRoleIds } from "@server/lib/userOrgRoles";
-import { getFirstString } from "@server/lib/requestParams";
+import { getFirstString, parseId } from "@server/lib/requestParams";
 import { ownUserOrg } from "@server/lib/requestAuthState";
 
 export async function verifyAiProviderAccess(
@@ -40,7 +40,7 @@ export async function verifyAiProviderAccess(
                 .limit(1);
             provider = providerRes;
         } else {
-            const providerId = Number.parseInt(providerIdRaw ?? "", 10);
+            const providerId = parseId(providerIdRaw);
 
             if (Number.isNaN(providerId)) {
                 return next(

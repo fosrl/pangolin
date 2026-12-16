@@ -220,6 +220,16 @@ export const configSchema = z
                             .positive()
                             .optional()
                             .default(5000),
+                        // Fail a query that gets no reply for this long and
+                        // close its connection. Unset: no timeout.
+                        query_timeout_ms: z.number().positive().optional(),
+                        // SET statement_timeout and jit on each new primary
+                        // connection. Turn off when the primary is behind RDS
+                        // Proxy, where a SET pins the session to one database
+                        // connection; set them server side instead (proxy
+                        // InitQuery, parameter group). Replica pools always
+                        // run them.
+                        primary_session_settings: z.boolean().default(true),
                         jit_mode: z.boolean().default(false)
                     })
                     .prefault({})
@@ -259,7 +269,10 @@ export const configSchema = z
                             .number()
                             .positive()
                             .optional()
-                            .default(5000)
+                            .default(5000),
+                        // Fail a query that gets no reply for this long and
+                        // close its connection. Unset: no timeout.
+                        query_timeout_ms: z.number().positive().optional()
                     })
                     .prefault({})
             })
@@ -359,7 +372,21 @@ export const configSchema = z
                     .positive()
                     .gt(0)
                     .optional()
-                    .default(30)
+                    .default(30),
+                // How the AI gateway reaches a gerbil's /router/* proxy:
+                // - never: at its http reachableAt only (private network);
+                //   gerbils with "redis://<name>" are skipped.
+                // - redis: http reachableAt where there is one, otherwise
+                //   over TLS on the gerbil's public endpoint (port 443). For
+                //   pops on the private network.
+                // - always: every gerbil on its public endpoint. For pops
+                //   with no private network to the others.
+                // The endpoint path needs a gerbil with "router over the SNI
+                // port" on every node it is used for.
+                ai_router_via_endpoint: z
+                    .enum(["never", "redis", "always"])
+                    .optional()
+                    .default("never")
             })
             .prefault({}),
         orgs: z
@@ -473,6 +500,11 @@ export const configSchema = z
                     .optional()
                     .default("config/letsencrypt/acme.json"),
                 acme_http_endpoint: z.string().optional(),
+                // Directory of externally issued PEM certificates (BYOC, or a
+                // Traefik file provider with no ACME resolver). Scanned
+                // recursively. Each certificate is paired with the private key
+                // in its directory, and the hostnames come from the certificate.
+                pem_cert_dir: z.string().optional(),
                 sync_interval_ms: z.number().optional().default(5000)
             })
             .optional(),

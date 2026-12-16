@@ -47,7 +47,8 @@ function fullEnv(): Env {
             disableEnterpriseFeatures: false,
             disableVirtualApiKeysUi: false,
             enableApiCreateUserSessions: false,
-            disableLoginOrgNames: false
+            disableLoginOrgNames: false,
+            aiAssistantEnabled: false
         },
         branding: {
             appName: "Pangolin",

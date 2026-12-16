@@ -6,6 +6,7 @@ import createHttpError from "http-errors";
 import HttpCode from "@server/types/HttpCode";
 import { checkOrgAccessPolicy } from "#dynamic/lib/checkOrgAccessPolicy";
 import { ownUserOrg } from "@server/lib/requestAuthState";
+import { parseId } from "@server/lib/requestParams";
 
 export async function verifySetResourceClients(
     req: Request,
@@ -17,8 +18,7 @@ export async function verifySetResourceClients(
         req.params.clientId || req.body.clientId || req.query.clientId;
     const { clientIds } = req.body;
     const allClientIds =
-        clientIds ||
-        (singleClientId ? [parseInt(singleClientId as string)] : []);
+        clientIds || (singleClientId ? [parseId(singleClientId)] : []);
 
     if (!userId) {
         return next(
@@ -50,6 +50,10 @@ export async function verifySetResourceClients(
                 )
             );
         }
+    }
+
+    if (!clientIds && allClientIds.some(Number.isNaN)) {
+        return next(createHttpError(HttpCode.BAD_REQUEST, "Invalid client ID"));
     }
 
     if (allClientIds.length === 0) {

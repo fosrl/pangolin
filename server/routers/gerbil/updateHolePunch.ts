@@ -120,8 +120,11 @@ export async function updateHolePunch(
             destinations: destinations
         });
     } catch (error) {
+        // Stale clients keep hole punching, so these are expected and would
+        // flood the log
         if (!(
-            error instanceof Error && error.message === "Exit node not allowed"
+            error instanceof Error &&
+            ["Unauthorized", "Exit node not allowed"].includes(error.message)
         )) {
             logger.error(error);
         }
@@ -156,6 +159,9 @@ export async function updateAndGenerateEndpointDestinations(
         const { session, olm: olmSession } =
             await validateOlmSessionToken(token);
         if (!session || !olmSession) {
+            logger.debug(
+                `Hole punch with invalid or expired token from olm ${olmId} at ${ip}:${port}`
+            );
             throw new Error("Unauthorized");
         }
 
@@ -321,6 +327,9 @@ export async function updateAndGenerateEndpointDestinations(
             await validateNewtSessionToken(token);
 
         if (!session || !newtSession) {
+            logger.debug(
+                `Hole punch with invalid or expired token from newt ${newtId} at ${ip}:${port}`
+            );
             throw new Error("Unauthorized");
         }
 

@@ -1,5 +1,10 @@
 import { and, eq } from "drizzle-orm";
 import { db, exitNodes, sites, targetHealthCheck, targets } from "@server/db";
+import config from "@server/lib/config";
+import {
+    chooseGerbilRoute,
+    type GerbilRoute
+} from "@server/lib/exitNodes/gerbilRouter";
 import { localCache } from "@server/lib/cache";
 
 // Site targets of "custom" / "target" routing-mode AI providers. The gateway
@@ -35,8 +40,9 @@ export type ResolvedProviderTarget = {
     // send to the destination (which may differ from the WireGuard routing
     // address above, e.g. for vhost-based targets).
     hostHeader: string;
-    // The target's site's exit node HTTP API base URL (gerbil's /router/*).
-    gerbilBaseUrl: string;
+    // How to reach the gerbil of the target's site's exit node, chosen per
+    // node by chooseGerbilRoute.
+    gerbil: GerbilRoute;
 };
 
 async function fetchProviderTargets(
@@ -50,6 +56,8 @@ async function fetchProviderTargets(
             port: targets.port,
             method: targets.method,
             exitNodeSubnet: sites.exitNodeSubnet,
+            exitNodeId: exitNodes.exitNodeId,
+            endpoint: exitNodes.endpoint,
             reachableAt: exitNodes.reachableAt,
             exitNodeType: exitNodes.type,
             hcHealth: targetHealthCheck.hcHealth
@@ -65,11 +73,19 @@ async function fetchProviderTargets(
             and(eq(targets.providerId, providerId), eq(targets.enabled, true))
         );
 
+    const routeMode = config.getRawConfig().gerbil.ai_router_via_endpoint;
+
     const resolved: ResolvedProviderTarget[] = [];
     for (const row of rows) {
-        // Sites not yet connected to an exit node (no subnet assigned) or
-        // whose exit node has no known HTTP address can't be routed to.
-        if (!row.exitNodeSubnet || !row.reachableAt) {
+        // Sites not yet connected to an exit node (no subnet assigned) can't
+        // be routed to.
+        if (!row.exitNodeSubnet) {
+            continue;
+        }
+        // Per node: its private http reachableAt or its public endpoint,
+        // depending on gerbil.ai_router_via_endpoint.
+        const gerbil = chooseGerbilRoute(row, routeMode);
+        if (!gerbil) {
             continue;
         }
         // Sites connected to a remote exit node aren't reachable via a
@@ -92,7 +108,7 @@ async function fetchProviderTargets(
             targetId: row.targetId,
             destination: `${scheme}://${host}:${port}`,
             hostHeader: row.ip,
-            gerbilBaseUrl: row.reachableAt
+            gerbil
         });
     }
 

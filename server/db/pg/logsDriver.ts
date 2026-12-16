@@ -48,13 +48,15 @@ function createLogsDb() {
     const maxConnections = poolConfig?.max_connections || 20;
     const idleTimeoutMs = poolConfig?.idle_timeout_ms || 30000;
     const connectionTimeoutMs = poolConfig?.connection_timeout_ms || 5000;
+    const queryTimeoutMs = poolConfig?.query_timeout_ms;
 
     const primaryPool = createPool(
         connectionString,
         maxConnections,
         idleTimeoutMs,
         connectionTimeoutMs,
-        "logs-primary"
+        "logs-primary",
+        queryTimeoutMs
     );
 
     const replicas = [];
@@ -73,7 +75,8 @@ function createLogsDb() {
                 maxReplicaConnections,
                 idleTimeoutMs,
                 connectionTimeoutMs,
-                "logs-replica"
+                "logs-replica",
+                queryTimeoutMs
             );
             replicas.push(
                 DrizzlePostgres(replicaPool, {

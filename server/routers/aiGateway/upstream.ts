@@ -29,6 +29,7 @@ import {
     PANGOLIN_DEST_HEADER,
     PANGOLIN_HOST_HEADER
 } from "@server/routers/aiGateway/targetRouting";
+import { gerbilRouterFetch } from "@server/lib/exitNodes/gerbilRouter";
 import logger from "@server/logger";
 
 // The single place gateway requests go upstream, for both routing modes
@@ -154,7 +155,11 @@ export async function callUpstream(args: {
             );
         }
         const target = pickTarget(provider.providerId, targets);
-        const url = `${target.gerbilBaseUrl.replace(/\/+$/, "")}/router${path.startsWith("/") ? path : `/${path}`}`;
+        const routerPath = `/router${path.startsWith("/") ? path : `/${path}`}`;
+        const url =
+            target.gerbil.kind === "reachableAt"
+                ? `${target.gerbil.baseUrl.replace(/\/+$/, "")}${routerPath}`
+                : `https://${target.gerbil.endpoint}${routerPath} (exit node ${target.gerbil.exitNodeId})`;
         headers[PANGOLIN_DEST_HEADER] = target.destination;
         headers[PANGOLIN_HOST_HEADER] = target.hostHeader;
         if (isCloudAuthType(authType) && credential) {
@@ -172,12 +177,16 @@ export async function callUpstream(args: {
             destination: target.destination,
             url
         });
-        const response = await fetch(url, {
-            method: "POST",
-            headers,
-            body,
-            signal
-        });
+        const init = { method: "POST", headers, body, signal };
+        const response =
+            target.gerbil.kind === "reachableAt"
+                ? await fetch(url, init)
+                : await gerbilRouterFetch(
+                      secret,
+                      target.gerbil,
+                      routerPath,
+                      init
+                  );
         return { response, url };
     }
 
