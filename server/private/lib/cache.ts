@@ -12,7 +12,7 @@
  */
 
 import logger from "@server/logger";
-import { createLocalCache } from "@server/lib/createLocalCache";
+import { assertClaimTtl, createLocalCache } from "@server/lib/createLocalCache";
 import { redisManager, regionalRedisManager } from "#private/lib/redis";
 
 export const localCache = createLocalCache();
@@ -85,6 +85,36 @@ class AdaptiveCache {
         //     logger.debug(`Set key in local cache: ${key}`);
         // }
         return success;
+    }
+
+    /**
+     * Set a key only if it does not exist yet: SET NX in Redis, so exactly one
+     * caller across every node succeeds. When Redis is in use but the command
+     * fails, nothing is claimed: claiming in this node's local cache could let
+     * another node claim the same key in Redis.
+     * @param key - Cache key
+     * @param value - Value to cache (will be JSON stringified for Redis)
+     * @param ttl - Time to live in seconds, above 0
+     * @returns true if this call created the key, false if it already existed
+     * or could not be claimed
+     */
+    async setIfAbsent(key: string, value: any, ttl: number): Promise<boolean> {
+        assertClaimTtl(ttl);
+
+        if (this.useRedis()) {
+            const created = await redisManager.setIfAbsent(
+                key,
+                JSON.stringify(value),
+                ttl
+            );
+            if (created === null) {
+                logger.warn(`Redis SET NX failed for key ${key}, not claimed`);
+                return false;
+            }
+            return created;
+        }
+
+        return localCache.setIfAbsent(key, value, ttl);
     }
 
     /**
@@ -214,6 +244,29 @@ class AdaptiveCache {
 
         // Use local cache as fallback or primary
         return localCache.has(key);
+    }
+
+    /**
+     * Like mget, but read from the Redis primary in one MGET rather than from
+     * a replica, so it sees every write already made, such as chunks just
+     * written by handlers on other nodes. If Redis is in use but the read
+     * fails, every key comes back missing instead of being read from this
+     * node's local cache, which does not hold what other nodes wrote.
+     * @param keys - Array of cache keys
+     * @returns Array of values (undefined for missing keys)
+     */
+    async mgetFromPrimary<T = any>(keys: string[]): Promise<(T | undefined)[]> {
+        if (this.useRedis()) {
+            const values = await redisManager.mgetFromPrimary(keys);
+            if (values === null) {
+                return keys.map(() => undefined);
+            }
+            return values.map((value) =>
+                value === null ? undefined : (JSON.parse(value) as T)
+            );
+        }
+
+        return keys.map((key) => localCache.get<T>(key));
     }
 
     /**
