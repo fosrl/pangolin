@@ -483,16 +483,26 @@ export default function SitesTable({
                         build == "saas" &&
                         originalRow.exitNodeName &&
                         [
+                            "neptune",
+                            "mars",
+                            "earth",
+                            "erid",
                             "mercury",
                             "venus",
-                            "earth",
-                            "mars",
-                            "jupiter",
-                            "saturn",
                             "uranus",
-                            "neptune",
+                            "saturn",
                             "pluto",
-                            "erid"
+                            "jupiter",
+                            "platypus",
+                            "armadillo",
+                            "gopher",
+                            "aardvark",
+                            "wombat",
+                            "meerkat",
+                            "star-nosed-mole",
+                            "echidna",
+                            "marmot",
+                            "hamster"
                         ].includes(originalRow.exitNodeName.toLowerCase());
 
                     if (isCloudNode) {
