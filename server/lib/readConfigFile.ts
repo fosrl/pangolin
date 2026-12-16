@@ -486,6 +486,11 @@ export const configSchema = z
                     .optional()
                     .default("config/letsencrypt/acme.json"),
                 acme_http_endpoint: z.string().optional(),
+                // Directory of externally issued PEM certificates (BYOC, or a
+                // Traefik file provider with no ACME resolver). Scanned
+                // recursively. Each certificate is paired with the private key
+                // in its directory, and the hostnames come from the certificate.
+                pem_cert_dir: z.string().optional(),
                 sync_interval_ms: z.number().optional().default(5000)
             })
             .optional(),
