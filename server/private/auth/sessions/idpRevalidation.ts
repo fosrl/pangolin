@@ -31,6 +31,8 @@ import { isLicensedOrSubscribed } from "#private/lib/isLicencedOrSubscribed";
 import { tierMatrix } from "@server/lib/billing/tierMatrix";
 import { decrypt, encrypt } from "@server/lib/crypto";
 import { postToTokenEndpoint } from "@server/lib/idp/tokenRequest";
+import { getOutboundPolicy } from "@server/lib/outboundUrlGuard";
+import { build } from "@server/build";
 import logger from "@server/logger";
 import { encodeBase32LowerCaseNoPadding, encodeBase64 } from "@oslojs/encoding";
 import * as arctic from "arctic";
@@ -359,7 +361,8 @@ async function redeemRefreshToken(
             Accept: "application/json",
             Authorization: `Basic ${credentials}`
         },
-        body
+        body,
+        build === "saas" ? getOutboundPolicy() : null
     );
     const data: unknown = await response.json().catch(() => null);
 
