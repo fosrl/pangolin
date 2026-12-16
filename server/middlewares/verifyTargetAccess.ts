@@ -7,7 +7,7 @@ import HttpCode from "@server/types/HttpCode";
 import { canUserAccessResource } from "../auth/canUserAccessResource";
 import { checkOrgAccessPolicy } from "#dynamic/lib/checkOrgAccessPolicy";
 import { getUserOrgRoleIds } from "@server/lib/userOrgRoles";
-import { getFirstString } from "@server/lib/requestParams";
+import { getFirstString, parseId } from "@server/lib/requestParams";
 import { ownUserOrg } from "@server/lib/requestAuthState";
 
 export async function verifyTargetAccess(
@@ -17,7 +17,7 @@ export async function verifyTargetAccess(
 ) {
     const userId = req.user!.userId;
     const targetIdRaw = getFirstString(req.params.targetId);
-    const targetId = Number.parseInt(targetIdRaw ?? "", 10);
+    const targetId = parseId(targetIdRaw);
 
     if (!userId) {
         return next(

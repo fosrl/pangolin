@@ -3,7 +3,7 @@ import { aiBudgets, apiKeyOrg, db } from "@server/db";
 import { and, eq } from "drizzle-orm";
 import createHttpError from "http-errors";
 import HttpCode from "@server/types/HttpCode";
-import { getFirstString } from "@server/lib/requestParams";
+import { getFirstString, parseId } from "@server/lib/requestParams";
 import { ownApiKeyOrg } from "@server/lib/requestAuthState";
 
 export async function verifyApiKeyAiBudgetAccess(
@@ -14,7 +14,7 @@ export async function verifyApiKeyAiBudgetAccess(
     try {
         const apiKey = req.apiKey;
         const budgetIdRaw = getFirstString(req.params.budgetId);
-        const budgetId = Number.parseInt(budgetIdRaw ?? "", 10);
+        const budgetId = parseId(budgetIdRaw);
 
         if (!apiKey) {
             return next(
