@@ -9,6 +9,8 @@ import { fromError } from "zod-validation-error";
 import { OpenAPITags, registry } from "@server/openApi";
 import { eq } from "drizzle-orm";
 import { listCatalogModelsForType } from "@server/lib/aiModelCatalog";
+import config from "@server/lib/config";
+import { discoverProviderModels } from "@server/lib/aiProviderModelDiscovery";
 import type { AiProviderType } from "@server/lib/aiProviderDefaults";
 import type { ListCatalogModelsResponse } from "@server/routers/aiProvider/types";
 
@@ -83,11 +85,33 @@ export async function listCatalogModels(
             );
         }
 
+        const query = parsedQuery.data.query;
         const models = listCatalogModelsForType(
             provider.type as AiProviderType,
-            parsedQuery.data.query,
+            query,
             provider.niceId
         );
+
+        // A provider with discovery enabled contributes the ids its upstream
+        // reports, so the model picker suggests the models the endpoint
+        // actually serves rather than nothing at all.
+        const discovered = await discoverProviderModels(
+            provider,
+            config.getRawConfig().server.secret!
+        );
+        const seen = new Set(models.map((entry) => entry.model));
+        const needle = query?.toLowerCase();
+        for (const model of discovered) {
+            if (needle && !model.toLowerCase().includes(needle)) {
+                continue;
+            }
+            if (seen.has(model)) {
+                continue;
+            }
+            seen.add(model);
+            models.push({ model });
+        }
+        models.sort((a, b) => a.model.localeCompare(b.model));
 
         return response<ListCatalogModelsResponse>(res, {
             data: { models },

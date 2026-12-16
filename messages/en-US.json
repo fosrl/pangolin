@@ -1993,6 +1993,8 @@
     "aiProviderCreated": "AI provider created",
     "aiProviderUpdated": "AI provider updated",
     "aiProviderDeleted": "AI provider deleted",
+    "aiProviderDiscoverModels": "Discover Models from Upstream",
+    "aiProviderDiscoverModelsDescription": "Fetch this provider's model list from its upstream URL and offer those models below. Use this for self-hosted or custom OpenAI-compatible endpoints that have no catalog of their own. Discovered models are also advertised by the AI gateway's /v1/models endpoint.",
     "aiProviderDelete": "Delete Provider",
     "aiProviderDeleteConfirm": "Delete Provider",
     "aiProviderQuestionRemove": "Are you sure you want to delete this AI provider?",

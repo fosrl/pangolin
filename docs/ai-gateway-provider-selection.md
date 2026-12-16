@@ -139,19 +139,20 @@ not pick one provider - it returns the **union** of what every attached
 provider advertising `v1_models` would accept, deduplicated by model id
 (lowest `providerId` wins a collision).
 
-Discovery is answered from the gateway's own view of the allow/block lists,
-never proxied upstream. Providers that expose no `/v1/models` endpoint of their
-own still get a working listing, and a model an allow/block list forbids is
-never advertised.
+Discovery is answered from the gateway's own view of the allow/block lists
+rather than proxied, so a model an allow/block list forbids is never
+advertised, and providers that expose no `/v1/models` endpoint of their own
+still get a working listing.
 
-Each provider's candidate ids come from two places:
+Each provider's candidate ids come from three places:
 
 | Source | Contributes |
 |--------|-------------|
 | Exact (non-wildcard) allow entries | the model key itself |
 | The model catalog for the provider's type | every catalog id matching an allow pattern |
+| The provider's upstream `GET /v1/models`, when `discoverModels` is on | every id the endpoint reports, matching an allow pattern |
 
-Both sources are then filtered through the same
+All three sources are then filtered through the same
 `isAllowedByLists(id, allows, blocks)` check step 2 applies, so a block pattern
 hides a model from discovery exactly as it would reject it at request time.
 
@@ -159,7 +160,31 @@ The catalog source is what makes a wildcard allow such as `claude-*`
 enumerable. Provider types with no catalog mapping (`openRouter`,
 `vercelAiGateway`, `custom`) have nothing to expand against, so a wildcard
 allow on those types lists nothing - **add exact allow entries to make their
-models discoverable.**
+models discoverable, or enable model discovery for the provider.**
+
+### Discovery from the provider
+
+A provider with `discoverModels` set asks its own `GET /v1/models` (joined onto
+`upstreamUrl`) and treats the answer as a third candidate source. It is meant
+for endpoints with no catalog of their own: a self-hosted vLLM, llama.cpp or
+Ollama box, or any OpenAI-compatible server whose model list changes with what
+is loaded.
+
+- The call uses the provider's auth type, API key, custom headers and
+  `skipTlsVerification`, so it authenticates exactly like inference does. A
+  provider routed through site targets has no upstream URL and cannot discover.
+- Ids are cached in memory for five minutes, keyed by the provider id and
+  invalidated by any provider edit. Failures are cached for 30 seconds, so a
+  host that just woke up is not invisible for the whole TTL, and one upstream
+  call is shared by concurrent listings.
+- Discovery is additive: exact allow entries keep listing even when the
+  upstream is unreachable (an inference host that sleeps), so a known model
+  stays advertised.
+- The same ids feed the model picker on the provider's Models page, which is
+  where an administrator adds them to the allow list.
+
+Discovered ids carry no catalog data, so they report `null` token limits and
+capabilities - see below.
 
 ### Where each field comes from
 
@@ -186,8 +211,8 @@ execution, PDF input, or context management. Anything it reports as unknown
 (`null`) is surfaced as unsupported rather than invented, so `capabilities`
 understates rather than overstates what a model can do.
 
-The gateway does **not** query the provider's own `/v1/models`. Discovery is
-answered entirely from local state.
+The gateway does **not** query the provider's own `/v1/models` for a provider
+with discovery off. Discovery is then answered entirely from local state.
 
 Results are ordered newest-first with the id as tie-break, and paginated with
 Anthropic's `limit` / `after_id` / `before_id` semantics (default 20, max
