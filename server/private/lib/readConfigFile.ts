@@ -404,7 +404,10 @@ export const privateConfigSchema = z
                     "openai-compatible"
                 ]),
                 model: z.string().min(1),
-                api_key: z.string().optional(),
+                api_key: z
+                    .string()
+                    .optional()
+                    .transform(getEnvOrYaml("AI_ASSISTANT_API_KEY")),
                 // required for openai-compatible (OpenRouter, vLLM, a
                 // Pangolin AI Gateway resource, ...)
                 base_url: z.string().url().optional(),
