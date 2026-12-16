@@ -84,7 +84,14 @@ export const orgs = sqliteTable("orgs", {
     )
         .notNull()
         .default(false),
-    settingsJitModeLimit: integer("settingsJitModeLimit").notNull().default(250)
+    settingsJitModeLimit: integer("settingsJitModeLimit")
+        .notNull()
+        .default(250),
+    // Epoch seconds when logs were last dropped for going over the log rate
+    // limit. Refreshed at most once an hour while logs keep being dropped.
+    requestLogsRateLimitedAt: integer("requestLogsRateLimitedAt"),
+    connectionLogsRateLimitedAt: integer("connectionLogsRateLimitedAt"),
+    dnsLogsRateLimitedAt: integer("dnsLogsRateLimitedAt")
 });
 
 export const userDomains = sqliteTable("userDomains", {

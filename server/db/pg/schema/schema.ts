@@ -85,7 +85,20 @@ export const orgs = pgTable("orgs", {
     )
         .notNull()
         .default(false),
-    settingsJitModeLimit: integer("settingsJitModeLimit").notNull().default(250)
+    settingsJitModeLimit: integer("settingsJitModeLimit")
+        .notNull()
+        .default(250),
+    // Epoch seconds when logs were last dropped for going over the log rate
+    // limit. Refreshed at most once an hour while logs keep being dropped.
+    requestLogsRateLimitedAt: bigint("requestLogsRateLimitedAt", {
+        mode: "number"
+    }),
+    connectionLogsRateLimitedAt: bigint("connectionLogsRateLimitedAt", {
+        mode: "number"
+    }),
+    dnsLogsRateLimitedAt: bigint("dnsLogsRateLimitedAt", {
+        mode: "number"
+    })
 });
 
 export const orgDomains = pgTable("orgDomains", {
