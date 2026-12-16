@@ -220,6 +220,9 @@ export const configSchema = z
                             .positive()
                             .optional()
                             .default(5000),
+                        // Fail a query that gets no reply for this long and
+                        // close its connection. Unset: no timeout.
+                        query_timeout_ms: z.number().positive().optional(),
                         jit_mode: z.boolean().default(false)
                     })
                     .prefault({})
@@ -259,7 +262,10 @@ export const configSchema = z
                             .number()
                             .positive()
                             .optional()
-                            .default(5000)
+                            .default(5000),
+                        // Fail a query that gets no reply for this long and
+                        // close its connection. Unset: no timeout.
+                        query_timeout_ms: z.number().positive().optional()
                     })
                     .prefault({})
             })
