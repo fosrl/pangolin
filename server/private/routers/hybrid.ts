@@ -2669,9 +2669,13 @@ hybridRouter.post(
                 destinations: destinations
             });
         } catch (error) {
+            // Stale clients keep hole punching, so these are expected and
+            // would flood the log
             if (!(
                 error instanceof Error &&
-                error.message === "Exit node not allowed"
+                ["Unauthorized", "Exit node not allowed"].includes(
+                    error.message
+                )
             )) {
                 logger.error(error);
             }

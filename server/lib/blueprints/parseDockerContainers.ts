@@ -1,5 +1,5 @@
 import logger from "@server/logger";
-import { setNestedProperty } from "./parseDotNotation";
+import { MAX_ARRAY_INDEX, setNestedProperty } from "./parseDotNotation";
 
 export type DockerLabels = {
     [key: string]: string;
@@ -158,7 +158,7 @@ function processResourceLabels(
     Object.entries(resourceLabels).forEach(([key, value]) => {
         if (!setNestedProperty(tempResult, key, value)) {
             logger.warn(
-                `Ignoring Docker label with a reserved key in container ${container.name}`
+                `Ignoring Docker label with a reserved key or an array index above ${MAX_ARRAY_INDEX} in container ${container.name}`
             );
         }
     });

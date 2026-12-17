@@ -336,7 +336,10 @@ export type BatchedStatusHistoryResponse = Record<
     StatusHistoryResponse
 >;
 
+// Only rows of orgId are read: the ids come from the query string and are not
+// checked against the org, so another org's ids read as having no data.
 export async function getBatchedStatusHistory(
+    orgId: string,
     entityType: string,
     entityIds: number[],
     days: number,
@@ -352,6 +355,7 @@ export async function getBatchedStatusHistory(
         .from(statusHistory)
         .where(
             and(
+                eq(statusHistory.orgId, orgId),
                 eq(statusHistory.entityType, entityType),
                 inArray(statusHistory.entityId, entityIds),
                 gte(statusHistory.timestamp, startSec)
@@ -385,6 +389,7 @@ export async function getBatchedStatusHistory(
         .from(statusHistory)
         .where(
             and(
+                eq(statusHistory.orgId, orgId),
                 eq(statusHistory.entityType, entityType),
                 inArray(statusHistory.entityId, entityIds),
                 lt(statusHistory.timestamp, startSec)

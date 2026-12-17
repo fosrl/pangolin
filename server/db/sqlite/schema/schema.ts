@@ -84,7 +84,14 @@ export const orgs = sqliteTable("orgs", {
     )
         .notNull()
         .default(false),
-    settingsJitModeLimit: integer("settingsJitModeLimit").notNull().default(250)
+    settingsJitModeLimit: integer("settingsJitModeLimit")
+        .notNull()
+        .default(250),
+    // Epoch seconds when logs were last dropped for going over the log rate
+    // limit. Refreshed at most once an hour while logs keep being dropped.
+    requestLogsRateLimitedAt: integer("requestLogsRateLimitedAt"),
+    connectionLogsRateLimitedAt: integer("connectionLogsRateLimitedAt"),
+    dnsLogsRateLimitedAt: integer("dnsLogsRateLimitedAt")
 });
 
 export const userDomains = sqliteTable("userDomains", {
@@ -145,6 +152,12 @@ export const sites = sqliteTable(
             .notNull()
             .default(false),
         autoUpdateOverrideOrg: integer("autoUpdateOverrideOrg", {
+            mode: "boolean"
+        })
+            .notNull()
+            .default(false),
+        // SaaS, paid: only connect to exit nodes with `fixed` set
+        requireFixedExitNode: integer("requireFixedExitNode", {
             mode: "boolean"
         })
             .notNull()
@@ -552,7 +565,8 @@ export const exitNodes = sqliteTable("exitNodes", {
     online: integer("online", { mode: "boolean" }).notNull().default(false),
     lastPing: integer("lastPing"),
     type: text("type").default("gerbil"), // gerbil, remoteExitNode
-    region: text("region")
+    region: text("region"),
+    fixed: integer("fixed", { mode: "boolean" }).notNull().default(false) // public IP never changes
 });
 
 export const siteResources = sqliteTable("siteResources", {

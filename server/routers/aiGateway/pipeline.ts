@@ -89,6 +89,7 @@ import {
 import { streamAiGatewayResponse } from "@server/routers/aiGateway/streamAiGatewayResponse";
 import { logAiSession } from "#dynamic/routers/aiGateway/logAiSession";
 import { canUserAccessSiteResource } from "@server/auth/canUserAccessSiteResource";
+import { isMachineClientGrantedSiteResource } from "./machineClientAccess";
 
 const EXIT_NODE_RANGES_CACHE_KEY = "aiGateway:exitNodeRanges";
 const EXIT_NODE_RANGES_TTL_SEC = 6000;
@@ -186,9 +187,14 @@ export type RequestUser = {
 // user (if any) plus the virtual API key that authenticated the request (if
 // any) - a manual virtual API key with no associated user has a
 // virtualApiKeyId but no user.
+//
+// machineClientId is set when a private (site-resource) request came from a
+// machine client (a client with no owning user). It has no user to attribute
+// the request to, but it can still be granted the site resource.
 export type RequestIdentity = {
     user: RequestUser | null;
     virtualApiKeyId: string | null;
+    machineClientId?: number | null;
 };
 
 // Identity headers forwarded to the upstream inference endpoint when the
@@ -351,8 +357,15 @@ async function resolveRequestUser(
     }
 
     const client = await findClientByIp(ip);
-    if (!client || !client.userId) {
+    if (!client) {
         return { user: null, virtualApiKeyId: null };
+    }
+    if (!client.userId) {
+        return {
+            user: null,
+            virtualApiKeyId: null,
+            machineClientId: client.clientId
+        };
     }
 
     return {
@@ -968,18 +981,27 @@ export async function handleAiGatewayProxy(
         const requestUser = identity.user;
 
         // A private (site-resource) gateway spends the owning org's provider
-        // keys, so only members granted that site resource may use it. This
-        // also stops clients of other orgs on a shared exit node.
+        // keys, so only members, or machine clients, granted that site
+        // resource may use it. This also stops clients of other orgs on a
+        // shared exit node.
         if (siteResourceId != null) {
-            const allowed =
-                requestUser != null &&
-                orgId != null &&
-                (await isGrantedSiteResource(
-                    requestUser.userId,
-                    orgId,
-                    siteResourceId,
-                    requestUser.roleIds ?? []
-                ));
+            let allowed = false;
+            if (orgId != null) {
+                if (requestUser != null) {
+                    allowed = await isGrantedSiteResource(
+                        requestUser.userId,
+                        orgId,
+                        siteResourceId,
+                        requestUser.roleIds ?? []
+                    );
+                } else if (identity.machineClientId != null) {
+                    allowed = await isMachineClientGrantedSiteResource({
+                        clientId: identity.machineClientId,
+                        orgId,
+                        siteResourceId
+                    });
+                }
+            }
             if (!allowed) {
                 return res
                     .status(HttpCode.FORBIDDEN)

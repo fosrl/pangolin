@@ -4,6 +4,7 @@ import { ColumnFilterButton } from "@app/components/ColumnFilterButton";
 import { DateTimeValue } from "@app/components/DateTimePicker";
 import { LogDataTable } from "@app/components/LogDataTable";
 import LogRetentionWarning from "@app/components/LogRetentionWarning";
+import LogRateLimitWarning from "@app/components/LogRateLimitWarning";
 import { PaidFeaturesAlert } from "@app/components/PaidFeaturesAlert";
 import SettingsSectionTitle from "@app/components/SettingsSectionTitle";
 import { Timestamp } from "@app/components/Timestamp";
@@ -401,6 +402,13 @@ export default function DnsLogsPage() {
                     logTypeLabel={t("dnsLogsTitle")}
                 />
             )}
+
+            <LogRateLimitWarning
+                orgId={orgId as string}
+                logType="dns"
+                logTypeLabel={t("dnsLogsTitle")}
+                rateLimitedAt={org.org.dnsLogsRateLimitedAt}
+            />
 
             <LogDataTable
                 columns={columns}

@@ -24,6 +24,7 @@ import {
     DnsQueryLogRecord
 } from "#private/lib/dnsBlocklist/logDnsQueries";
 import { getListMatcher } from "#private/lib/dnsBlocklist/listMatcher";
+import { consumeLogQuota } from "#private/lib/logRateLimit";
 
 const zlibInflate = promisify(inflate);
 
@@ -144,7 +145,13 @@ export const handleDnsQueryLogMessage: MessageHandler = async (context) => {
         });
     }
 
-    if (records.length > 0) {
-        logDnsQueries(records);
+    if (records.length === 0) {
+        return;
+    }
+
+    // Rows over the org's log rate limit are dropped
+    const allowed = await consumeLogQuota(orgId, "dns", records.length);
+    if (allowed > 0) {
+        logDnsQueries(records.slice(0, allowed));
     }
 };

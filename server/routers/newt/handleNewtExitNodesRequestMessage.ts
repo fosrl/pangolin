@@ -12,7 +12,7 @@ export const handleNewtExitNodesRequestMessage: MessageHandler = async (
     const { message, client, sendToClient } = context;
     const newt = client as Newt;
 
-    logger.info("Handling exit nodes request newt message!");
+    logger.debug("Handling exit nodes request newt message!");
 
     if (!newt) {
         logger.warn("Newt not found");
@@ -42,7 +42,9 @@ export const handleNewtExitNodesRequestMessage: MessageHandler = async (
         site.orgId,
         true,
         noCloud || false,
-        newt.siteId
+        newt.siteId,
+        false,
+        true // fixed exit nodes only as a fallback unless the site requires one
     ); // filter for only the online ones
 
     let lastExitNodeId = null;

@@ -30,6 +30,27 @@ import axios from "axios";
 import config from "../config";
 import { resourceHostCondition } from "@server/db/queries/verifySessionQueries";
 import { pickResourceForHost } from "@server/lib/traefik/rule";
+import { build } from "@server/build";
+import { isLicensedOrSubscribed } from "#private/lib/isLicencedOrSubscribed";
+import { tierMatrix, TierFeature } from "@server/lib/billing/tierMatrix";
+
+/**
+ * Whether the site may only connect to fixed exit nodes (gerbil nodes whose
+ * public IP never changes). SaaS only, and only while the org pays for it, so
+ * a site keeps working if the org downgrades before the flag is cleared.
+ */
+export async function siteRequiresFixedExitNode(site: {
+    orgId: string;
+    requireFixedExitNode: boolean;
+}): Promise<boolean> {
+    if (build !== "saas" || !site.requireFixedExitNode) {
+        return false;
+    }
+    return isLicensedOrSubscribed(
+        site.orgId,
+        tierMatrix[TierFeature.FixedExitNodes]
+    );
+}
 
 /**
  * Checks if an exit node is actually online by making HTTP requests to its endpoint/ping
@@ -156,7 +177,11 @@ export async function listExitNodes(
     filterOnline = false,
     noCloud = false,
     siteId?: number,
-    noRemote = false
+    noRemote = false,
+    // Fixed nodes are kept for sites that require one. Callers listing nodes
+    // for any other site pass true to leave them out unless no other gerbil
+    // node is available. Clients leave it false.
+    excludeFixed = false
 ) {
     const allExitNodes = await db
         .select({
@@ -173,7 +198,8 @@ export async function listExitNodes(
             lastPing: exitNodes.lastPing,
             type: exitNodes.type,
             orgId: exitNodeOrgs.orgId,
-            region: exitNodes.region
+            region: exitNodes.region,
+            fixed: exitNodes.fixed
         })
         .from(exitNodes)
         .leftJoin(
@@ -244,16 +270,55 @@ export async function listExitNodes(
     //     })
     // );
 
+    if (siteId !== undefined) {
+        const [site] = await db
+            .select({
+                orgId: sites.orgId,
+                requireFixedExitNode: sites.requireFixedExitNode
+            })
+            .from(sites)
+            .where(eq(sites.siteId, siteId))
+            .limit(1);
+
+        // The site must connect to a fixed node, so remote nodes and the
+        // site's noCloud preference don't apply. If none is online the site
+        // gets an empty list and stays down rather than using another node.
+        if (site && (await siteRequiresFixedExitNode(site))) {
+            const fixedExitNodes = allExitNodes.filter(
+                (node) =>
+                    node.type === "gerbil" &&
+                    node.fixed &&
+                    (!filterOnline || node.online)
+            );
+            if (fixedExitNodes.length === 0) {
+                logger.warn(
+                    `Site ${siteId} requires a fixed exit node but none is available`
+                );
+            }
+            return fixedExitNodes;
+        }
+    }
+
     let remoteExitNodesList = allExitNodes.filter(
         (node) =>
             node.type === "remoteExitNode" &&
             !noRemote &&
             (!filterOnline || node.online)
     );
-    const gerbilExitNodes = allExitNodes.filter(
+    let gerbilExitNodes = allExitNodes.filter(
         (node) =>
             node.type === "gerbil" && (!filterOnline || node.online) && !noCloud
     );
+    if (excludeFixed) {
+        const nonFixedExitNodes = gerbilExitNodes.filter((node) => !node.fixed);
+        if (nonFixedExitNodes.length > 0) {
+            gerbilExitNodes = nonFixedExitNodes;
+        } else if (gerbilExitNodes.length > 0) {
+            logger.warn(
+                `No exit node without a fixed IP is available${siteId !== undefined ? ` for site ${siteId}` : ""}; falling back to fixed exit nodes`
+            );
+        }
+    }
 
     // Apply label-based filtering to remote exit nodes if siteId is provided
     if (siteId !== undefined && remoteExitNodesList.length > 0) {

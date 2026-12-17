@@ -85,7 +85,20 @@ export const orgs = pgTable("orgs", {
     )
         .notNull()
         .default(false),
-    settingsJitModeLimit: integer("settingsJitModeLimit").notNull().default(250)
+    settingsJitModeLimit: integer("settingsJitModeLimit")
+        .notNull()
+        .default(250),
+    // Epoch seconds when logs were last dropped for going over the log rate
+    // limit. Refreshed at most once an hour while logs keep being dropped.
+    requestLogsRateLimitedAt: bigint("requestLogsRateLimitedAt", {
+        mode: "number"
+    }),
+    connectionLogsRateLimitedAt: bigint("connectionLogsRateLimitedAt", {
+        mode: "number"
+    }),
+    dnsLogsRateLimitedAt: bigint("dnsLogsRateLimitedAt", {
+        mode: "number"
+    })
 });
 
 export const orgDomains = pgTable("orgDomains", {
@@ -132,6 +145,10 @@ export const sites = pgTable(
             .notNull()
             .default(false),
         autoUpdateOverrideOrg: boolean("autoUpdateOverrideOrg")
+            .notNull()
+            .default(false),
+        // SaaS, paid: only connect to exit nodes with `fixed` set
+        requireFixedExitNode: boolean("requireFixedExitNode")
             .notNull()
             .default(false),
         status: varchar("status")
@@ -464,6 +481,7 @@ export const targets = pgTable(
             t.name
         ),
         index("idx_targets_providerid_siteid").on(t.providerId, t.siteId),
+        index("idx_targets_siteid").on(t.siteId),
         index("idx_targets_site_enabled_priority_target_resource")
             .on(t.siteId, t.priority.desc(), t.targetId, t.resourceId)
             .where(sql`${t.enabled} = true`)
@@ -524,7 +542,8 @@ export const exitNodes = pgTable("exitNodes", {
     online: boolean("online").notNull().default(false),
     lastPing: integer("lastPing"),
     type: text("type").default("gerbil"), // gerbil, remoteExitNode
-    region: varchar("region")
+    region: varchar("region"),
+    fixed: boolean("fixed").notNull().default(false) // public IP never changes
 });
 
 export const siteResources = pgTable(
@@ -584,7 +603,10 @@ export const siteResources = pgTable(
             .$type<"pending" | "approved">()
             .default("approved")
     },
-    (t) => [index("idx_siteresources_orgid_niceid").on(t.orgId, t.niceId)]
+    (t) => [
+        index("idx_siteresources_orgid_niceid").on(t.orgId, t.niceId),
+        index("idx_siteresources_networkid").on(t.networkId)
+    ]
 );
 
 export const siteResourceAiProviders = pgTable(

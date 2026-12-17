@@ -11,6 +11,11 @@ export const NewtErrorCodes = {
         code: "DUPLICATE_SITE_CONNECTION",
         message:
             "Another newt is connected with this site's ID and secret. The two keep replacing each other, which drops the tunnel each time. Stop the extra newt, or give it its own site."
+    },
+    NO_FIXED_EXIT_NODE: {
+        code: "NO_FIXED_EXIT_NODE",
+        message:
+            "This site is set to connect only to exit nodes with fixed IP addresses, and none is reachable right now."
     }
 } as const;
 
