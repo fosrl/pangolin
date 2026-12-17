@@ -6,6 +6,7 @@ import ConfirmDeleteDialog from "@app/components/ConfirmDeleteDialog";
 import HealthCheckCredenza, {
     HealthCheckRow
 } from "@app/components/HealthCheckCredenza";
+import HealthCheckStatusHint from "@app/components/HealthCheckStatusHint";
 import { ColumnFilterButton } from "@app/components/ColumnFilterButton";
 import { Badge } from "@app/components/ui/badge";
 import { Button } from "@app/components/ui/button";
@@ -534,28 +535,31 @@ export default function HealthChecksTable({
             ),
             cell: ({ row }) => {
                 const health = row.original.hcHealth;
-                if (health === "healthy") {
-                    return (
+                const label =
+                    health === "healthy"
+                        ? t("standaloneHcHealthStateHealthy")
+                        : health === "unhealthy"
+                          ? t("standaloneHcHealthStateUnhealthy")
+                          : t("standaloneHcHealthStateUnknown");
+                const colorClass =
+                    health === "healthy"
+                        ? "bg-green-500"
+                        : health === "unhealthy"
+                          ? "bg-red-500"
+                          : "bg-neutral-500";
+                return (
+                    <HealthCheckStatusHint fields={row.original}>
                         <span className="flex items-center space-x-2">
-                            <div className="w-2 h-2 bg-green-500 rounded-full" />
-                            <span>{t("standaloneHcHealthStateHealthy")}</span>
+                            <div
+                                className={cn(
+                                    colorClass,
+                                    "w-2 h-2 rounded-full"
+                                )}
+                            />
+                            <span>{label}</span>
                         </span>
-                    );
-                } else if (health === "unhealthy") {
-                    return (
-                        <span className="flex items-center space-x-2">
-                            <div className="w-2 h-2 bg-red-500 rounded-full" />
-                            <span>{t("standaloneHcHealthStateUnhealthy")}</span>
-                        </span>
-                    );
-                } else {
-                    return (
-                        <span className="flex items-center space-x-2">
-                            <div className="w-2 h-2 bg-neutral-500 rounded-full" />
-                            <span>{t("standaloneHcHealthStateUnknown")}</span>
-                        </span>
-                    );
-                }
+                    </HealthCheckStatusHint>
+                );
             }
         },
         {
