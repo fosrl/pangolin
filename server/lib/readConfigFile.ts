@@ -598,26 +598,6 @@ export const configSchema = z
     })
     .refine(
         (data) => {
-            const keys = Object.keys(data.domains || {});
-            // The standalone log streamer never reads domains
-            if (
-                data.flags?.disable_config_managed_domains ||
-                getRunMode() === "logStreamer"
-            ) {
-                return true;
-            }
-
-            if (keys.length === 0) {
-                return false;
-            }
-            return true;
-        },
-        {
-            error: "At least one domain must be defined"
-        }
-    )
-    .refine(
-        (data) => {
             // The standalone DNS server never uses the secret
             if (getRunMode() === "dns") {
                 return true;
