@@ -18,6 +18,8 @@ import HttpCode from "@server/types/HttpCode";
 import createHttpError from "http-errors";
 import logger from "@server/logger";
 import { fromError } from "zod-validation-error";
+import { db, targetHealthCheck } from "@server/db";
+import { and, eq } from "drizzle-orm";
 import {
     getCachedStatusHistory,
     statusHistoryQuerySchema,
@@ -25,7 +27,11 @@ import {
 } from "@server/lib/statusHistory";
 
 const healthCheckParamsSchema = z.object({
-    healthCheckId: z.string().transform((v) => parseInt(v, 10))
+    orgId: z.string().nonempty(),
+    healthCheckId: z
+        .string()
+        .transform(Number)
+        .pipe(z.number().int().positive())
 });
 
 export async function getHealthCheckStatusHistory(
@@ -53,8 +59,29 @@ export async function getHealthCheckStatusHistory(
             );
         }
 
+        const { orgId, healthCheckId } = parsedParams.data;
+
+        const [healthCheck] = await db
+            .select({ id: targetHealthCheck.targetHealthCheckId })
+            .from(targetHealthCheck)
+            .where(
+                and(
+                    eq(targetHealthCheck.targetHealthCheckId, healthCheckId),
+                    eq(targetHealthCheck.orgId, orgId)
+                )
+            )
+            .limit(1);
+        if (!healthCheck) {
+            return next(
+                createHttpError(
+                    HttpCode.NOT_FOUND,
+                    `Health check with ID ${healthCheckId} not found`
+                )
+            );
+        }
+
         const entityType = "health_check";
-        const entityId = parsedParams.data.healthCheckId;
+        const entityId = healthCheckId;
         const { days, tzOffsetMinutes } = parsedQuery.data;
 
         const data = await getCachedStatusHistory(
