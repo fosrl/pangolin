@@ -19,6 +19,7 @@ import { eq, and, ne, inArray, isNotNull } from "drizzle-orm";
 import { Config } from "./types";
 import { getOrCreateLabelIds, syncSiteResourceLabels } from "./labels";
 import { resolveOrgUserIds } from "./findOrgUser";
+import { resolvePrivateResourcePorts } from "./privateResourcePorts";
 import logger from "@server/logger";
 import { defaultRoleAllowedActions } from "@server/routers/role/createRole";
 import { getNextAvailableAliasAddress } from "../ip";
@@ -312,24 +313,7 @@ export async function updatePrivateResources(
                     enabled: resourceEnabled,
                     alias: resourceData.alias || null,
                     cidrAlias,
-                    disableIcmp: isGateway
-                        ? false // gateway always allows icmp
-                        : resourceData["disable-icmp"] ||
-                          (resourceData.mode == "http" || isInference
-                              ? true
-                              : false), // default to true for http/inference resources, otherwise false
-                    tcpPortRangeString:
-                        resourceData.mode == "http" || isInference
-                            ? "443,80"
-                            : isGateway
-                              ? "*"
-                              : resourceData["tcp-ports"],
-                    udpPortRangeString:
-                        resourceData.mode == "http" || isInference
-                            ? ""
-                            : isGateway
-                              ? "*"
-                              : resourceData["udp-ports"],
+                    ...resolvePrivateResourcePorts(resourceData),
                     fullDomain: resourceData["full-domain"] || null,
                     subdomain: domainInfo ? domainInfo.subdomain : null,
                     domainId: domainInfo ? domainInfo.domainId : null,
@@ -654,24 +638,7 @@ export async function updatePrivateResources(
                     alias: resourceData.alias || null,
                     aliasAddress: aliasAddress,
                     cidrAlias,
-                    disableIcmp: isGateway
-                        ? false // gateway always allows icmp
-                        : resourceData["disable-icmp"] ||
-                          (resourceData.mode == "http" || isInference
-                              ? true
-                              : false), // default to true for http/inference resources, otherwise false
-                    tcpPortRangeString:
-                        resourceData.mode == "http" || isInference
-                            ? "443,80"
-                            : isGateway
-                              ? "*"
-                              : resourceData["tcp-ports"],
-                    udpPortRangeString:
-                        resourceData.mode == "http" || isInference
-                            ? ""
-                            : isGateway
-                              ? "*"
-                              : resourceData["udp-ports"],
+                    ...resolvePrivateResourcePorts(resourceData),
                     fullDomain: resourceData["full-domain"] || null,
                     subdomain: domainInfo ? domainInfo.subdomain : null,
                     domainId: domainInfo ? domainInfo.domainId : null,
