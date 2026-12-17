@@ -63,7 +63,7 @@ function errorResponse(
 // Provider-level allow/block lists, plus the display name and creation time of
 // every catalog row, so explicitly configured models are reported with the name
 // the administrator gave them rather than a bare model id.
-async function loadProviderModelLists(
+export async function loadProviderModelLists(
     providerIds: number[]
 ): Promise<ProviderModelLists> {
     const lists: ProviderModelLists = {
@@ -129,7 +129,7 @@ function catalogMetadataForProvider(
     return metadata;
 }
 
-function buildDiscoveryProviders(
+export function buildDiscoveryProviders(
     attachments: ProviderAttachment[],
     resourceListsByProvider: Map<number, ProviderPatternLists>,
     lists: ProviderModelLists

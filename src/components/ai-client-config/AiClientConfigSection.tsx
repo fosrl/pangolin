@@ -11,7 +11,8 @@ import {
 import {
     AI_CLIENT_IDS,
     AI_CLIENT_NAMES,
-    type AiClientAuthInput
+    type AiClientAuthInput,
+    type AiClientModel
 } from "@app/lib/aiClientConfig";
 import { cn } from "@app/lib/cn";
 import { useTranslations } from "next-intl";
@@ -33,6 +34,11 @@ type AiClientConfigSectionProps = {
      * own resource picker.
      */
     resourceNiceId?: string;
+    /**
+     * The models the resource allows, when known, so client configs that
+     * list models offer exactly these.
+     */
+    models?: readonly AiClientModel[];
 };
 
 // Each logo file is named for its own color, not the theme it belongs on, so
@@ -66,7 +72,8 @@ export function AiClientConfigSection({
     auth,
     layout = "compact",
     className,
-    resourceNiceId
+    resourceNiceId,
+    models
 }: AiClientConfigSectionProps) {
     const t = useTranslations();
     const isWide = layout === "wide";
@@ -107,6 +114,7 @@ export function AiClientConfigSection({
                                 description={descriptions[clientId]}
                                 iconSrc={CLIENT_LOGOS[clientId]}
                                 resourceNiceId={resourceNiceId}
+                                models={models}
                             />
                         ))}
                     </div>

@@ -46,7 +46,7 @@ import {
     TableContainer
 } from "@app/components/ui/table";
 import { useMyVirtualApiKeySecret } from "@app/hooks/useMyVirtualApiKeySecret";
-import type { AiConfigBlock } from "@app/lib/aiClientConfig";
+import type { AiClientModel, AiConfigBlock } from "@app/lib/aiClientConfig";
 import { cn } from "@app/lib/cn";
 import {
     derivePublicAuthState,
@@ -498,6 +498,18 @@ function PublicResourceAuthMethods({
     );
 }
 
+/**
+ * The concrete models the resource allows, for the AI client configs. Uses
+ * the same query as the "Available models" section, so it adds no request.
+ */
+function useLauncherAiClientModels(
+    orgId: string,
+    params: Parameters<typeof launcherQueries.aiModels>[1]
+): AiClientModel[] | undefined {
+    const { data } = useQuery(launcherQueries.aiModels(orgId, params));
+    return data?.clientModels;
+}
+
 function PublicResourceDetails({
     orgId,
     launcherResource,
@@ -526,6 +538,12 @@ function PublicResourceDetails({
         ...launcherQueries.myVirtualApiKeys(orgId, resource.resourceGuid),
         enabled: isInference
     });
+    const aiClientModels = useLauncherAiClientModels(
+        orgId,
+        isInference
+            ? { resourceType: "public", resourceId: resource.resourceId }
+            : null
+    );
     const { getCopyText: getAiKeyCopyText } = useMyVirtualApiKeySecret(
         orgId,
         aiKeysData?.userKey.virtualApiKeyId ?? ""
@@ -629,6 +647,7 @@ function PublicResourceDetails({
                                 getKeyText: getAiKeyCopyText
                             }}
                             resourceNiceId={launcherResource.niceId}
+                            models={aiClientModels}
                         />
                     ) : null}
                 </>
@@ -654,6 +673,12 @@ function PrivateResourceDetails({
     const isInference = resource.mode === "inference";
     const isSsh = resource.mode === "ssh";
     const isExitNode = resource.mode === "gateway";
+    const aiClientModels = useLauncherAiClientModels(
+        orgId,
+        isInference
+            ? { resourceType: "site", siteResourceId: resource.siteResourceId }
+            : null
+    );
 
     return (
         <div className="space-y-4">
@@ -738,6 +763,7 @@ function PrivateResourceDetails({
                         endpoint={launcherResource.accessUrl ?? ""}
                         auth={{ mode: "keyless" }}
                         resourceNiceId={launcherResource.niceId}
+                        models={aiClientModels}
                     />
                 </>
             ) : null}

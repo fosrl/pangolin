@@ -1,5 +1,9 @@
 import { db, resources, siteResources } from "@server/db";
 import { listEffectiveAllowModels } from "@server/lib/aiInferenceResource";
+import {
+    listClientModels,
+    type ClientModel
+} from "@server/routers/aiGateway/clientModels";
 import { response } from "@server/lib/response";
 import HttpCode from "@server/types/HttpCode";
 import { and, eq } from "drizzle-orm";
@@ -20,6 +24,8 @@ const siteParamsSchema = z.strictObject({
 
 export type ListLauncherAiModelsResponse = {
     models: Awaited<ReturnType<typeof listEffectiveAllowModels>>;
+    /** Concrete model ids (wildcards expanded) for AI client configs. */
+    clientModels: ClientModel[];
 };
 
 export async function listLauncherPublicAiModels(
@@ -50,7 +56,8 @@ export async function listLauncherPublicAiModels(
         const [resource] = await db
             .select({
                 resourceId: resources.resourceId,
-                mode: resources.mode
+                mode: resources.mode,
+                fullDomain: resources.fullDomain
             })
             .from(resources)
             .where(
@@ -70,9 +77,12 @@ export async function listLauncherPublicAiModels(
             );
         }
 
-        const models = await listEffectiveAllowModels({ resourceId });
+        const [models, clientModels] = await Promise.all([
+            listEffectiveAllowModels({ resourceId }),
+            listClientModels(resource.fullDomain, "resource")
+        ]);
         return response<ListLauncherAiModelsResponse>(res, {
-            data: { models },
+            data: { models, clientModels },
             success: true,
             error: false,
             message: "Launcher AI models retrieved successfully",
@@ -124,6 +134,7 @@ export async function listLauncherSiteAiModels(
                     .select({
                         siteResourceId: siteResources.siteResourceId,
                         mode: siteResources.mode,
+                        fullDomain: siteResources.fullDomain,
                         orgId: siteResources.orgId
                     })
                     .from(siteResources)
@@ -149,9 +160,12 @@ export async function listLauncherSiteAiModels(
             );
         }
 
-        const models = await listEffectiveAllowModels({ siteResourceId });
+        const [models, clientModels] = await Promise.all([
+            listEffectiveAllowModels({ siteResourceId }),
+            listClientModels(siteResource.fullDomain, "site-resource")
+        ]);
         return response<ListLauncherAiModelsResponse>(res, {
-            data: { models },
+            data: { models, clientModels },
             success: true,
             error: false,
             message: "Launcher AI models retrieved successfully",

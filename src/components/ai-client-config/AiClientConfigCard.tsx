@@ -11,6 +11,7 @@ import { OptionSelect } from "@app/components/OptionSelect";
 import type {
     AiClientAuthInput,
     AiClientId,
+    AiClientModel,
     AiClientPresetId
 } from "@app/lib/aiClientConfig";
 import { buildAiClientGuide } from "@app/lib/aiClientConfig";
@@ -29,6 +30,7 @@ type AiClientConfigCardProps = {
     description: string;
     iconSrc: { light: string; dark: string };
     resourceNiceId?: string;
+    models?: readonly AiClientModel[];
 };
 
 type SetupMode = "cli" | "manual";
@@ -40,7 +42,8 @@ export function AiClientConfigCard({
     keyAuth,
     description,
     iconSrc,
-    resourceNiceId
+    resourceNiceId,
+    models
 }: AiClientConfigCardProps) {
     const t = useTranslations();
     const { theme } = useTheme();
@@ -91,7 +94,8 @@ export function AiClientConfigCard({
                 clientId,
                 endpoint,
                 { mode: "keyless" },
-                resourceNiceId
+                resourceNiceId,
+                models
             );
         }
         if (revealedKey === null) {
@@ -101,9 +105,10 @@ export function AiClientConfigCard({
             clientId,
             endpoint,
             { mode: "keyed", key: revealedKey },
-            resourceNiceId
+            resourceNiceId,
+            models
         );
-    }, [clientId, endpoint, keyAuth.mode, revealedKey, resourceNiceId]);
+    }, [clientId, endpoint, keyAuth.mode, revealedKey, resourceNiceId, models]);
 
     const preset =
         guide?.presets.find((p) => p.id === presetId) ?? guide?.presets[0];
