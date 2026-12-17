@@ -10,6 +10,7 @@ import {
     notFoundMiddleware
 } from "@server/middlewares";
 import { authenticated, unauthenticated } from "#dynamic/routers/integration";
+import { invalidateVerifySessionCacheOnWrite } from "@server/middlewares/invalidateVerifySessionCacheOnWrite";
 import { logIncomingMiddleware } from "./middlewares/logIncoming";
 import helmet from "helmet";
 import swaggerUi from "swagger-ui-express";
@@ -45,11 +46,13 @@ export function createIntegrationApiServer() {
 
     const openApiDocumentation = getOpenApiDocumentation();
 
-    apiServer.use(
-        "/v1/docs",
-        swaggerUi.serve,
-        swaggerUi.setup(openApiDocumentation)
-    );
+    if (!config.getRawConfig().flags?.disable_integration_api_docs) {
+        apiServer.use(
+            "/v1/docs",
+            swaggerUi.serve,
+            swaggerUi.setup(openApiDocumentation)
+        );
+    }
 
     // Unauthenticated OpenAPI spec endpoints
     apiServer.get("/v1/openapi.json", (_req, res) => {
@@ -64,6 +67,8 @@ export function createIntegrationApiServer() {
     // API routes
     const prefix = `/v1`;
     apiServer.use(logIncomingMiddleware);
+    // Drops the verifySession cache of the org a successful write changed
+    apiServer.use(prefix, invalidateVerifySessionCacheOnWrite);
     apiServer.use(prefix, unauthenticated);
     apiServer.use(prefix, authenticated);
 

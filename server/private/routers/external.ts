@@ -12,6 +12,7 @@
  */
 
 import { createStore } from "#private/lib/rateLimitStore";
+import { privateConfig } from "#private/lib/config";
 import * as billing from "#private/routers/billing";
 import * as remoteExitNode from "#private/routers/remoteExitNode";
 import * as loginPage from "#private/routers/loginPage";
@@ -423,6 +424,51 @@ if (build === "saas") {
             store: createStore()
         }),
         misc.sendSupportEmail
+    );
+
+    // "Ask Pangolin AI" in the dashboard sidebar; configured by the
+    // `ai_assistant` section of the private config file
+    authenticated.post(
+        "/ai-assistant/chat",
+        rateLimit({
+            windowMs: 60 * 1000,
+            max: () =>
+                privateConfig.getRawPrivateConfig().ai_assistant
+                    ?.rate_limit_per_minute ?? 10,
+            keyGenerator: (req) =>
+                `aiAssistantChat:${req.user?.userId || ipKeyGenerator(req.ip || "")}`,
+            handler: (req, res, next) => {
+                return next(
+                    createHttpError(
+                        HttpCode.TOO_MANY_REQUESTS,
+                        "Too many questions. Please wait a minute and try again."
+                    )
+                );
+            },
+            store: createStore()
+        }),
+        misc.askAiAssistant
+    );
+
+    // thumbs up/down on an "Ask Pangolin AI" answer
+    authenticated.post(
+        "/ai-assistant/feedback",
+        rateLimit({
+            windowMs: 60 * 1000,
+            max: 60,
+            keyGenerator: (req) =>
+                `aiAssistantFeedback:${req.user?.userId || ipKeyGenerator(req.ip || "")}`,
+            handler: (req, res, next) => {
+                return next(
+                    createHttpError(
+                        HttpCode.TOO_MANY_REQUESTS,
+                        "Too many requests. Please wait a minute and try again."
+                    )
+                );
+            },
+            store: createStore()
+        }),
+        misc.aiAssistantFeedback
     );
 }
 

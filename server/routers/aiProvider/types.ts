@@ -10,6 +10,7 @@ import {
     type AiCapability
 } from "@server/lib/aiCapabilities";
 import { decrypt } from "@server/lib/crypto";
+import { authTypeUsesJsonCredential } from "@server/lib/aiProviderCredentials";
 import config from "@server/lib/config";
 import "@server/extendZod";
 import { z } from "zod";
@@ -25,7 +26,11 @@ export type AiProviderPublic = Omit<
     AiProvider,
     "apiKey" | "capabilities" | "headers"
 > & {
+    // The decrypted key, only for plain-key auth types. A JSON credential
+    // (AWS keys, Google service account key) is never returned:
+    // apiKeyLastChars identifies it instead.
     apiKey?: string | null;
+    apiKeyConfigured: boolean;
     capabilities: AiCapability[];
     headers: AiProviderHeader[] | null;
     effectiveUpstreamUrl: string | null;
@@ -71,8 +76,11 @@ export function toPublicAiProvider(
         ...rest
     } = provider;
 
+    const includeApiKey =
+        options?.includeApiKey &&
+        !authTypeUsesJsonCredential(provider.authType as AiProviderAuthType);
     let apiKey: string | null | undefined;
-    if (options?.includeApiKey) {
+    if (includeApiKey) {
         if (encryptedApiKey) {
             apiKey = decrypt(
                 encryptedApiKey,
@@ -90,7 +98,8 @@ export function toPublicAiProvider(
 
     return {
         ...rest,
-        ...(options?.includeApiKey ? { apiKey } : {}),
+        ...(includeApiKey ? { apiKey } : {}),
+        apiKeyConfigured: Boolean(encryptedApiKey),
         capabilities: parseCapabilities(rawCapabilities),
         headers: parsedHeaders.length > 0 ? parsedHeaders : null,
         effectiveUpstreamUrl: provider.upstreamUrl,

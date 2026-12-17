@@ -137,7 +137,7 @@ export default function IdpLoginButtons({
                                     key={idp.idpId}
                                     type="button"
                                     variant="outline"
-                                    className="w-full inline-flex items-center space-x-2  after:absolute after:inset-0 after:z-10"
+                                    className="w-full inline-flex items-center space-x-2"
                                     onClick={() => {
                                         startTransition(() =>
                                             loginWithIdp(idp.idpId)
@@ -154,7 +154,7 @@ export default function IdpLoginButtons({
                                 </Button>
 
                                 {idp.lastUsed && (
-                                    <div className="absolute inset-0">
+                                    <div className="pointer-events-none absolute inset-0">
                                         <span className="absolute top-0 right-0 text-xs bg-primary text-primary-foreground rounded-bl-sm rounded-tr-sm px-2 py-0.5">
                                             {t("idpLastUsed")}
                                         </span>

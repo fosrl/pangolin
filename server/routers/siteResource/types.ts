@@ -4,6 +4,11 @@ import { createSelectSchema } from "drizzle-zod";
 import { siteResources } from "@server/db";
 
 export const SiteResourceSchema = createSelectSchema(siteResources, {
+    allowAiTranslation: (s) =>
+        s.openapi({
+            description:
+                "For inference-mode resources: whether the AI gateway serves client API formats an attached provider doesn't speak natively, by translating requests and responses."
+        }),
     alias: (s) =>
         s.openapi({
             description:

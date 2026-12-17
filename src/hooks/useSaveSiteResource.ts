@@ -69,7 +69,11 @@ export function useSaveSiteResource() {
                 jit: merged.jit ?? false,
                 authDaemonMode: merged.authDaemonMode ?? null,
                 authDaemonPort: merged.authDaemonPort ?? null,
-                pamMode: merged.pamMode ?? null
+                pamMode: merged.pamMode ?? null,
+                allowAiTranslation:
+                    merged.allowAiTranslation ??
+                    siteResource.allowAiTranslation ??
+                    false
             });
 
             toast({

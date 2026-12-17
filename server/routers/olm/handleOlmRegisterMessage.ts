@@ -30,6 +30,7 @@ import {
 } from "#dynamic/lib/exitNodes";
 import { getUniqueSubnetForExitNode } from "@server/lib/exitNodes";
 import { addPeer, deletePeer } from "../gerbil/peers";
+import { getStalePeer } from "../gerbil/stalePeer";
 import { formatEndpoint } from "@server/lib/ip";
 import { shouldUseJitMode } from "@server/lib/jitMode";
 import { getJitOnlySiteIds } from "@server/lib/jitResources";
@@ -483,10 +484,26 @@ export const handleOlmRegisterMessage: MessageHandler = async (context) => {
         }
     }
 
-    if (client.pubKey && client.pubKey !== publicKey && client.exitNodeId) {
-        // test the old client to see if its different then remove
-        logger.info("Public key mismatch. Deleting old peer...");
-        await deletePeer(client.exitNodeId, client.pubKey);
+    // client is the row from before this register. Remove its peer when the
+    // key changed or it moved to another exit node. No exit node picked means
+    // the row keeps the old one.
+    const stalePeer = getStalePeer(
+        { exitNodeId: client.exitNodeId, pubKey: client.pubKey },
+        { exitNodeId: exitNodeId ?? client.exitNodeId, pubKey: publicKey }
+    );
+    if (stalePeer) {
+        logger.info(
+            `[handleOlmRegisterMessage] Client moved or changed key. Deleting old peer from exit node ${stalePeer.exitNodeId}...`,
+            { orgId: client.orgId, clientId: client.clientId }
+        );
+        try {
+            await deletePeer(stalePeer.exitNodeId, stalePeer.publicKey);
+        } catch (error) {
+            logger.error(
+                `[handleOlmRegisterMessage] Failed to delete old peer from exit node ${stalePeer.exitNodeId}: ${error}`,
+                { orgId: client.orgId, clientId: client.clientId }
+            );
+        }
     }
 
     if (clientSubnet && exitNodeId) {

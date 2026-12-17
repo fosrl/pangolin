@@ -54,6 +54,7 @@ export async function fetchSiteResourceByNiceId(
         subdomain: match.subdomain ?? null,
         domainId: match.domainId ?? null,
         fullDomain: match.fullDomain ?? null,
+        allowAiTranslation: match.allowAiTranslation ?? false,
         labels: match.labels ?? [],
         enabled: match.enabled
     };

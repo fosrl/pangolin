@@ -396,6 +396,7 @@ export const PublicResourceSchema = z
         "proxy-protocol-version": z.int().min(1).optional(),
         labels: z.array(z.string().min(1)).optional(),
         "ai-providers": z.array(AiProviderAttachmentSchema).optional(),
+        "ai-translation": z.boolean().optional(),
         "ai-budget": AiBudgetListSchema
     })
     .refine(
@@ -609,6 +610,24 @@ export const PublicResourceSchema = z
                 return true;
             }
 
+            const effectiveMode = resource.mode ?? resource.protocol;
+            if (effectiveMode === "inference") {
+                return true;
+            }
+
+            return resource["ai-translation"] !== true;
+        },
+        {
+            path: ["ai-translation"],
+            error: "'ai-translation' can only be enabled when mode is 'inference'"
+        }
+    )
+    .refine(
+        (resource) => {
+            if (isTargetsOnlyResource(resource)) {
+                return true;
+            }
+
             // If protocol/mode is tcp or udp, it must have both proxy-port
             const effectiveProtocol2 = resource.mode ?? resource.protocol;
             if (effectiveProtocol2 === "tcp" || effectiveProtocol2 === "udp") {
@@ -798,6 +817,7 @@ export const PrivateResourceSchema = z
             .array(AiProviderAttachmentSchema)
             .optional()
             .default([]),
+        "ai-translation": z.boolean().optional(),
         "ai-budget": AiBudgetListSchemaWithDefault
     })
     .refine(
@@ -834,6 +854,18 @@ export const PrivateResourceSchema = z
         {
             path: ["ai-providers"],
             error: "'ai-providers' can only be set when mode is 'inference'"
+        }
+    )
+    .refine(
+        (data) => {
+            if (data.mode === "inference") {
+                return true;
+            }
+            return data["ai-translation"] !== true;
+        },
+        {
+            path: ["ai-translation"],
+            error: "'ai-translation' can only be enabled when mode is 'inference'"
         }
     )
     .refine(

@@ -15,6 +15,10 @@ import CopyTextBox from "@app/components/CopyTextBox";
 import CopyToClipboard from "@app/components/CopyToClipboard";
 import { AiClientConfigSection } from "@app/components/ai-client-config/AiClientConfigSection";
 import {
+    AttributedKeyBudgets,
+    PersonalKeyBudgets
+} from "@app/components/MyAiBudgets";
+import {
     SettingsContainer,
     SettingsFormCell,
     SettingsFormGrid,
@@ -157,7 +161,7 @@ function IdentityKeyCenterpiece({
             <p className="mt-3 text-muted-foreground max-w-lg text-sm">
                 {description}
             </p>
-            <div className="mt-8 w-full max-w-2xl">
+            <div className="mt-8 w-full max-w-2xl rounded-lg border bg-card p-4 md:p-6">
                 <div className="[&_pre]:text-base [&_code]:font-mono [&_code]:tracking-wide">
                     <CopyTextBox
                         text={displayValue}
@@ -185,6 +189,11 @@ function IdentityKeyCenterpiece({
                         {t("myVirtualApiKeysRotate")}
                     </Button>
                 </div>
+                <PersonalKeyBudgets
+                    orgId={orgId}
+                    virtualApiKeyId={virtualApiKeyId}
+                    className="mt-4 border-t pt-6"
+                />
             </div>
             <ConfirmDeleteDialog
                 open={rotateOpen}
@@ -237,6 +246,11 @@ function ManualKeyRow({
                     {t("created")} <Timestamp value={keyRow.createdAt} />
                 </p>
             </div>
+            <AttributedKeyBudgets
+                orgId={orgId}
+                virtualApiKeyId={keyRow.virtualApiKeyId}
+                className="border-t pt-3"
+            />
         </div>
     );
 }

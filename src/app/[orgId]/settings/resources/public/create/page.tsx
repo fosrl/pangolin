@@ -249,6 +249,7 @@ export default function Page() {
     const [selectedProviders, setSelectedProviders] = useState<
         SelectedAiProvider[]
     >([]);
+    const [allowAiTranslation, setAllowAiTranslation] = useState(true);
 
     // SSH-specific state
     const [sshServerMode, setSshServerMode] = useState<"standard" | "native">(
@@ -506,7 +507,8 @@ export default function Page() {
                     Object.assign(payload, {
                         aiProviders: selectedProviders.map((provider) => ({
                             providerId: parseInt(provider.id, 10)
-                        }))
+                        })),
+                        allowAiTranslation
                     });
                 } else if (resourceType === "ssh") {
                     const effectiveMode = isNative
@@ -1479,6 +1481,23 @@ export default function Page() {
                                                             }}
                                                         />
                                                     </div>
+                                                </SettingsFormCell>
+                                                <SettingsFormCell span="full">
+                                                    <SwitchInput
+                                                        id="create-resource-allow-ai-translation"
+                                                        label={t(
+                                                            "aiResourceAllowTranslation"
+                                                        )}
+                                                        description={t(
+                                                            "aiResourceAllowTranslationDescription"
+                                                        )}
+                                                        checked={
+                                                            allowAiTranslation
+                                                        }
+                                                        onCheckedChange={
+                                                            setAllowAiTranslation
+                                                        }
+                                                    />
                                                 </SettingsFormCell>
                                             </SettingsFormGrid>
                                         </SettingsSectionForm>

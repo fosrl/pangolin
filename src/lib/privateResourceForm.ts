@@ -45,6 +45,7 @@ export type PrivateResourceFormValues = {
     users?: PrivateResourceAccessTag[];
     clients?: PrivateResourceClient[];
     providerIds?: number[];
+    allowAiTranslation?: boolean;
 };
 
 export type SiteResourceAccess = {
@@ -221,6 +222,7 @@ export function buildCreateSiteResourcePayload(
             aiProviders: (data.providerIds ?? []).map((providerId) => ({
                 providerId
             })),
+            allowAiTranslation: data.allowAiTranslation ?? true,
             ssl: data.ssl ?? false,
             domainId: data.httpConfigDomainId
                 ? data.httpConfigDomainId
@@ -314,6 +316,7 @@ export function buildUpdateSiteResourcePayload(
                 data.alias.trim()
                     ? data.alias
                     : null,
+            allowAiTranslation: data.allowAiTranslation ?? false,
             ssl: data.ssl ?? false,
             domainId: data.httpConfigDomainId
                 ? data.httpConfigDomainId
@@ -382,7 +385,8 @@ export function siteResourceToFormValues(
         pamMode: inferSshPamMode(resource.authDaemonMode, resource.pamMode),
         niceId: resource.niceId,
         enabled: resource.enabled,
-        jit: resource.jit ?? false
+        jit: resource.jit ?? false,
+        allowAiTranslation: resource.allowAiTranslation ?? false
     };
 }
 
@@ -479,7 +483,8 @@ export function createCreateFormSchema(t: TranslateFn) {
             tcpPortRangeString: createPortRangeStringSchema(t),
             udpPortRangeString: createPortRangeStringSchema(t),
             disableIcmp: z.boolean().optional(),
-            providerIds: z.array(z.number().int().positive()).optional()
+            providerIds: z.array(z.number().int().positive()).optional(),
+            allowAiTranslation: z.boolean().optional()
         })
         .superRefine((data, ctx) => {
             const isNativeSsh =

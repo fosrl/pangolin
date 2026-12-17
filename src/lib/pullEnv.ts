@@ -82,7 +82,9 @@ export function pullEnv(): Env {
             disableLoginOrgNames:
                 process.env.FLAGS_DISABLE_LOGIN_ORG_NAMES === "true"
                     ? true
-                    : false
+                    : false,
+            aiAssistantEnabled:
+                build === "saas" && process.env.AI_ASSISTANT_ENABLED === "true"
         },
 
         branding: {

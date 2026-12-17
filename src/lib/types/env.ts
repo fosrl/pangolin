@@ -39,6 +39,7 @@ export type Env = {
         disableVirtualApiKeysUi: boolean;
         enableApiCreateUserSessions: boolean;
         disableLoginOrgNames: boolean;
+        aiAssistantEnabled: boolean;
     };
     branding: {
         appName?: string;

@@ -26,6 +26,7 @@ import {
     SettingsSubsectionTitle
 } from "@app/components/Settings";
 import HeaderTitle from "@app/components/SettingsSectionTitle";
+import { AiProviderApiKeyFormItem } from "@app/components/AiProviderApiKeyInput";
 import { AiProviderAuthTypeSelect } from "@app/components/AiProviderAuthTypeSelect";
 import { AiProviderCapabilitiesSelect } from "@app/components/AiProviderCapabilitiesSelect";
 import {
@@ -56,6 +57,7 @@ import { toast } from "@app/hooks/useToast";
 import { createApiClient, formatAxiosError } from "@app/lib/api";
 import {
     aiProviderTypeValues,
+    authTypeUsesJsonCredential,
     createAiProviderCreateFormSchema,
     defaultAuthTypeForProvider,
     defaultCapabilitiesForProvider,
@@ -76,7 +78,7 @@ import type { AxiosResponse } from "axios";
 import { useTranslations } from "next-intl";
 import { useParams, useRouter } from "next/navigation";
 import { useMemo, useRef, useState } from "react";
-import { useForm } from "react-hook-form";
+import { useForm, useWatch } from "react-hook-form";
 
 export default function CreateAiProviderPage() {
     const { env } = useEnvContext();
@@ -105,13 +107,14 @@ export default function CreateAiProviderPage() {
             capabilities: defaultCapabilitiesForProvider("openai"),
             headers: [],
             skipTlsVerification: false,
+            dropUnsupportedParams: true,
             enabled: true
         }
     });
 
     const providerType = form.watch("type");
     const routingMode = form.watch("routingMode");
-    const authType = form.watch("authType");
+    const authType = useWatch({ control: form.control, name: "authType" });
 
     const showUpstream = showsUpstreamUrlField(providerType, routingMode);
     const showRoutingMode = providerType === "custom";
@@ -176,7 +179,13 @@ export default function CreateAiProviderPage() {
             >(`/ai-provider/${providerId}/model`, {
                 modelKey: item.modelKey,
                 name: item.modelKey,
-                listType: item.listType
+                listType: item.listType,
+                ...(item.upstreamModelKey
+                    ? { upstreamModelKey: item.upstreamModelKey }
+                    : {}),
+                ...(item.defaultMaxTokens && item.listType === "allow"
+                    ? { defaultMaxTokens: item.defaultMaxTokens }
+                    : {})
             });
             await persistPendingModelBudgets({
                 api,
@@ -609,6 +618,36 @@ export default function CreateAiProviderPage() {
                                         />
                                     </SettingsFormCell>
 
+                                    <SettingsFormCell span="full">
+                                        <FormField
+                                            control={form.control}
+                                            name="dropUnsupportedParams"
+                                            render={({ field }) => (
+                                                <FormItem>
+                                                    <FormControl>
+                                                        <SwitchInput
+                                                            id="drop-unsupported-params"
+                                                            label={t(
+                                                                "aiProviderDropUnsupportedParams"
+                                                            )}
+                                                            description={t(
+                                                                "aiProviderDropUnsupportedParamsDescription"
+                                                            )}
+                                                            checked={
+                                                                field.value ??
+                                                                true
+                                                            }
+                                                            onCheckedChange={
+                                                                field.onChange
+                                                            }
+                                                        />
+                                                    </FormControl>
+                                                    <FormMessage />
+                                                </FormItem>
+                                            )}
+                                        />
+                                    </SettingsFormCell>
+
                                     {showUpstream && (
                                         <SettingsFormCell span="half">
                                             <FormField
@@ -760,37 +799,28 @@ export default function CreateAiProviderPage() {
                                     </SettingsFormCell>
 
                                     {showApiKey && (
-                                        <SettingsFormCell span="half">
+                                        <SettingsFormCell
+                                            span={
+                                                authTypeUsesJsonCredential(
+                                                    authType
+                                                )
+                                                    ? "full"
+                                                    : "half"
+                                            }
+                                        >
                                             <FormField
                                                 control={form.control}
                                                 name="apiKey"
                                                 render={({ field }) => (
-                                                    <FormItem>
-                                                        <FormLabel>
-                                                            {t(
-                                                                "aiProviderApiKey"
-                                                            )}
-                                                        </FormLabel>
-                                                        <FormControl>
-                                                            <Input
-                                                                type="password"
-                                                                autoComplete="new-password"
-                                                                value={
-                                                                    field.value ??
-                                                                    ""
-                                                                }
-                                                                onChange={
-                                                                    field.onChange
-                                                                }
-                                                            />
-                                                        </FormControl>
-                                                        <FormDescription>
-                                                            {t(
-                                                                "aiProviderApiKeyDescription"
-                                                            )}
-                                                        </FormDescription>
-                                                        <FormMessage />
-                                                    </FormItem>
+                                                    <AiProviderApiKeyFormItem
+                                                        authType={
+                                                            authType ?? "bearer"
+                                                        }
+                                                        value={field.value}
+                                                        onChange={
+                                                            field.onChange
+                                                        }
+                                                    />
                                                 )}
                                             />
                                         </SettingsFormCell>

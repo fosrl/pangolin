@@ -213,6 +213,7 @@ function querySiteResourcesBase() {
             udpPortRangeString: siteResources.udpPortRangeString,
             disableIcmp: siteResources.disableIcmp,
             jit: siteResources.jit,
+            allowAiTranslation: siteResources.allowAiTranslation,
             authDaemonMode: siteResources.authDaemonMode,
             authDaemonPort: siteResources.authDaemonPort,
             pamMode: siteResources.pamMode,

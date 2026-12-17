@@ -5,6 +5,7 @@ import { eq, and } from "drizzle-orm";
 import createHttpError from "http-errors";
 import HttpCode from "@server/types/HttpCode";
 import { ownApiKeyOrg } from "@server/lib/requestAuthState";
+import { parseId } from "@server/lib/requestParams";
 
 export async function verifyApiKeyResourceAccess(
     req: Request,
@@ -12,12 +13,19 @@ export async function verifyApiKeyResourceAccess(
     next: NextFunction
 ) {
     const apiKey = req.apiKey;
-    const resourceId =
-        req.params.resourceId || req.body.resourceId || req.query.resourceId;
+    const resourceId = parseId(
+        req.params.resourceId || req.body.resourceId || req.query.resourceId
+    );
 
     if (!apiKey) {
         return next(
             createHttpError(HttpCode.UNAUTHORIZED, "Key not authenticated")
+        );
+    }
+
+    if (isNaN(resourceId)) {
+        return next(
+            createHttpError(HttpCode.BAD_REQUEST, "Invalid resource ID")
         );
     }
 

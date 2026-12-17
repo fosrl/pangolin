@@ -178,6 +178,13 @@ const updateHttpResourceBodySchema = z
         pamMode: z.enum(["passthrough", "push"]).optional(),
         authDaemonMode: z.enum(["site", "remote", "native"]).optional(),
         authDaemonPort: z.int().min(1).max(65535).nullable().optional(),
+        // Inference settings
+        allowAiTranslation: z
+            .boolean()
+            .optional()
+            .describe(
+                "For inference-mode resources: let the AI gateway serve client API formats an attached provider doesn't speak natively, by translating requests and responses."
+            ),
         resourcePolicyId: z
             .number()
             .nullable()
@@ -616,6 +623,15 @@ async function updateHttpResource(
                 )
             );
         }
+    }
+
+    if (updateData.allowAiTranslation && resource.mode !== "inference") {
+        return next(
+            createHttpError(
+                HttpCode.BAD_REQUEST,
+                "AI translation can only be enabled on inference-mode resources"
+            )
+        );
     }
 
     // Wildcard subdomains are not allowed for inference-mode resources

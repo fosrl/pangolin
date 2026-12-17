@@ -63,7 +63,8 @@ export default function AiProviderGeneralPage() {
                         .min(1, { message: t("nameRequired") }),
                     niceId: z.string().min(1).max(255).optional(),
                     enabled: z.boolean(),
-                    capabilities: z.array(z.enum(AI_CAPABILITIES)).optional()
+                    capabilities: z.array(z.enum(AI_CAPABILITIES)).optional(),
+                    dropUnsupportedParams: z.boolean()
                 })
                 .superRefine((data, ctx) => {
                     if (!data.capabilities || data.capabilities.length === 0) {
@@ -85,7 +86,8 @@ export default function AiProviderGeneralPage() {
             name: provider.name,
             niceId: provider.niceId,
             enabled: provider.enabled,
-            capabilities: provider.capabilities ?? []
+            capabilities: provider.capabilities ?? [],
+            dropUnsupportedParams: provider.dropUnsupportedParams ?? true
         }
     });
 
@@ -97,11 +99,13 @@ export default function AiProviderGeneralPage() {
                 niceId?: string;
                 enabled: boolean;
                 capabilities?: AiCapability[];
+                dropUnsupportedParams: boolean;
             } = {
                 name: values.name.trim(),
                 niceId: values.niceId,
                 enabled: values.enabled,
-                capabilities: values.capabilities ?? []
+                capabilities: values.capabilities ?? [],
+                dropUnsupportedParams: values.dropUnsupportedParams
             };
 
             const res = await api.post<
@@ -113,7 +117,8 @@ export default function AiProviderGeneralPage() {
                 name: updated.name,
                 niceId: updated.niceId,
                 enabled: updated.enabled,
-                capabilities: updated.capabilities ?? []
+                capabilities: updated.capabilities ?? [],
+                dropUnsupportedParams: updated.dropUnsupportedParams ?? true
             });
             toast({
                 title: t("success"),
@@ -265,6 +270,35 @@ export default function AiProviderGeneralPage() {
                                                             "aiProviderCapabilitiesDescription"
                                                         )}
                                                     </FormDescription>
+                                                    <FormMessage />
+                                                </FormItem>
+                                            )}
+                                        />
+                                    </SettingsFormCell>
+
+                                    <SettingsFormCell span="full">
+                                        <FormField
+                                            control={form.control}
+                                            name="dropUnsupportedParams"
+                                            render={({ field }) => (
+                                                <FormItem>
+                                                    <FormControl>
+                                                        <SwitchInput
+                                                            id="edit-drop-unsupported-params"
+                                                            label={t(
+                                                                "aiProviderDropUnsupportedParams"
+                                                            )}
+                                                            description={t(
+                                                                "aiProviderDropUnsupportedParamsDescription"
+                                                            )}
+                                                            checked={
+                                                                field.value
+                                                            }
+                                                            onCheckedChange={
+                                                                field.onChange
+                                                            }
+                                                        />
+                                                    </FormControl>
                                                     <FormMessage />
                                                 </FormItem>
                                             )}

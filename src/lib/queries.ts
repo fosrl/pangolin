@@ -11,7 +11,10 @@ import {
     StatusHistoryResponse,
     type BatchedStatusHistoryResponse
 } from "@server/lib/statusHistory";
-import type { ListAiBudgetsByScopeResponse } from "@server/routers/aiBudget/types";
+import type {
+    ListAiBudgetsByScopeResponse,
+    ListMyAiBudgetsResponse
+} from "@server/routers/aiBudget/types";
 import type {
     ListAiModelsResponse,
     ListAiProvidersResponse,
@@ -54,6 +57,7 @@ import type {
 import { ListHealthChecksResponse } from "@server/routers/healthChecks/types";
 import type { ListOrgLabelsResponse } from "@server/routers/labels/types";
 import type { ListLauncherAiModelsResponse } from "@server/routers/launcher/listLauncherAiModels";
+import type { ListLauncherAiBudgetsResponse } from "@server/routers/launcher/listLauncherAiBudgets";
 import type {
     LauncherResource,
     ListLauncherGroupsResponse,
@@ -2600,6 +2604,26 @@ export const launcherQueries = {
                 return res.data.data;
             }
         }),
+    aiBudgets: (
+        orgId: string,
+        params:
+            | { resourceType: "public"; resourceId: number }
+            | { resourceType: "site"; siteResourceId: number }
+    ) =>
+        queryOptions({
+            queryKey: ["ORG", orgId, "LAUNCHER", "AI_BUDGETS", params] as const,
+            refetchInterval: 60_000,
+            queryFn: async ({ signal, meta }) => {
+                const path =
+                    params.resourceType === "public"
+                        ? `/org/${orgId}/launcher/resource/${params.resourceId}/ai-budgets`
+                        : `/org/${orgId}/launcher/site-resource/${params.siteResourceId}/ai-budgets`;
+                const res = await meta!.api.get<
+                    AxiosResponse<ListLauncherAiBudgetsResponse>
+                >(path, { signal });
+                return res.data.data;
+            }
+        }),
     myVirtualApiKeys: (orgId: string, resourceGuid: string | null) =>
         queryOptions({
             queryKey: [
@@ -2621,6 +2645,17 @@ export const launcherQueries = {
                     `/org/${orgId}/my-virtual-api-keys?resourceGuid=${encodeURIComponent(resourceGuid)}`,
                     { signal }
                 );
+                return res.data.data;
+            }
+        }),
+    myAiBudgets: (orgId: string) =>
+        queryOptions({
+            queryKey: ["ORG", orgId, "LAUNCHER", "MY_AI_BUDGETS"] as const,
+            refetchInterval: 60_000,
+            queryFn: async ({ signal, meta }) => {
+                const res = await meta!.api.get<
+                    AxiosResponse<ListMyAiBudgetsResponse>
+                >(`/org/${orgId}/my-ai-budgets`, { signal });
                 return res.data.data;
             }
         })

@@ -194,7 +194,7 @@ async function sumUsageAmount(
  */
 export async function sumUsageForBudget(
     budget: AiBudget,
-    ctx: BudgetScopeContext,
+    ctx: Pick<BudgetScopeContext, "orgId">,
     now: number
 ): Promise<number> {
     const start = usageWindowStartSec(budget.period, now);
@@ -308,9 +308,9 @@ export async function sumUsageForBudget(
  * top the cached sum up via applyUsageToBudgetCache below rather than
  * forcing a re-aggregation on every request.
  */
-async function getBudgetUsage(
+export async function getBudgetUsage(
     budget: AiBudget,
-    ctx: BudgetScopeContext,
+    ctx: Pick<BudgetScopeContext, "orgId">,
     now: number
 ): Promise<number> {
     const cacheKey = budgetUsageCacheKey(budget.budgetId);

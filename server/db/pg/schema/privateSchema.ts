@@ -158,18 +158,22 @@ export const usage = pgTable("usage", {
     nextRolloverAt: bigint("nextRolloverAt", { mode: "number" })
 });
 
-export const limits = pgTable("limits", {
-    limitId: varchar("limitId", { length: 255 }).primaryKey(),
-    featureId: varchar("featureId", { length: 255 }).notNull(),
-    orgId: varchar("orgId")
-        .references(() => orgs.orgId, {
-            onDelete: "cascade"
-        })
-        .notNull(),
-    value: real("value"),
-    override: boolean("override").default(false),
-    description: text("description")
-});
+export const limits = pgTable(
+    "limits",
+    {
+        limitId: varchar("limitId", { length: 255 }).primaryKey(),
+        featureId: varchar("featureId", { length: 255 }).notNull(),
+        orgId: varchar("orgId")
+            .references(() => orgs.orgId, {
+                onDelete: "cascade"
+            })
+            .notNull(),
+        value: real("value"),
+        override: boolean("override").default(false),
+        description: text("description")
+    },
+    (t) => [index("idx_limits_orgid_featureid").on(t.orgId, t.featureId)]
+);
 
 export const usageNotifications = pgTable("usageNotifications", {
     notificationId: serial("notificationId").primaryKey(),
@@ -819,6 +823,7 @@ export const aiSessionLog = pgTable(
             { onDelete: "set null" }
         ),
         capability: varchar("capability").notNull(),
+        upstreamCapability: varchar("upstreamCapability"),
         resourceId: integer("resourceId").references(
             () => resources.resourceId,
             { onDelete: "set null" }

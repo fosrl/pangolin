@@ -1,0 +1,4 @@
+config.json
+results/
+node_modules/
+package-lock.json

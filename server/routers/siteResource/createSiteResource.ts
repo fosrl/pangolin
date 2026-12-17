@@ -107,6 +107,12 @@ const createSiteResourceSchema = z
             .optional()
             .describe(
                 "For inference-mode site resources: AI providers to attach. Providers are attached in inherit mode, using each provider's own allow/block lists. Effective allow model keys must be unique across attached providers."
+            ),
+        allowAiTranslation: z
+            .boolean()
+            .optional()
+            .describe(
+                "For inference-mode resources: let the AI gateway serve client API formats an attached provider doesn't speak natively, by translating requests and responses."
             )
     })
     .strict()
@@ -331,7 +337,8 @@ export async function createSiteResource(
             pamMode,
             domainId,
             subdomain,
-            aiProviders: aiProviderInputs
+            aiProviders: aiProviderInputs,
+            allowAiTranslation
         } = parsedBody.data;
 
         // Backward compatibility: merge deprecated siteId into siteIds array
@@ -364,6 +371,15 @@ export async function createSiteResource(
                 createHttpError(
                     HttpCode.BAD_REQUEST,
                     "AI providers can only be attached to inference-mode resources"
+                )
+            );
+        }
+
+        if (allowAiTranslation && mode !== "inference") {
+            return next(
+                createHttpError(
+                    HttpCode.BAD_REQUEST,
+                    "AI translation can only be enabled on inference-mode resources"
                 )
             );
         }
@@ -657,7 +673,11 @@ export async function createSiteResource(
                     domainId,
                     subdomain: finalSubdomain,
                     fullDomain,
-                    requiresExitNodeConnection: mode === "inference" // in the future we might want to have different modes that do this
+                    requiresExitNodeConnection: mode === "inference", // in the future we might want to have different modes that do this
+                    allowAiTranslation:
+                        mode === "inference"
+                            ? (allowAiTranslation ?? false)
+                            : false
                 };
 
                 if (authDaemonPort !== undefined)

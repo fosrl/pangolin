@@ -129,6 +129,12 @@ const createHttpResourceSchema = z
             .optional()
             .describe(
                 "For inference-mode resources: AI providers to attach. Providers are attached in inherit mode, using each provider's own allow/block lists. Effective allow model keys must be unique across attached providers."
+            ),
+        allowAiTranslation: z
+            .boolean()
+            .optional()
+            .describe(
+                "For inference-mode resources: let the AI gateway serve client API formats an attached provider doesn't speak natively, by translating requests and responses."
             )
     })
     .refine(
@@ -372,7 +378,8 @@ async function createHttpResource(
         authDaemonMode,
         pamMode,
         requestLogging,
-        aiProviders: aiProviderInputs
+        aiProviders: aiProviderInputs,
+        allowAiTranslation
     } = parsedBody.data;
     const subdomain = parsedBody.data.subdomain;
     const stickySession = parsedBody.data.stickySession;
@@ -402,6 +409,15 @@ async function createHttpResource(
             createHttpError(
                 HttpCode.BAD_REQUEST,
                 "AI providers can only be attached to inference-mode resources"
+            )
+        );
+    }
+
+    if (allowAiTranslation && effectiveMode !== "inference") {
+        return next(
+            createHttpError(
+                HttpCode.BAD_REQUEST,
+                "AI translation can only be enabled on inference-mode resources"
             )
         );
     }
@@ -593,6 +609,10 @@ async function createHttpResource(
                 stickySession: stickySession,
                 postAuthPath: postAuthPath,
                 requestLogging: requestLogging ?? true,
+                allowAiTranslation:
+                    effectiveMode === "inference"
+                        ? (allowAiTranslation ?? false)
+                        : false,
                 wildcard,
                 matchBaseDomain,
                 health: "unknown",

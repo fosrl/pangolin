@@ -3,6 +3,7 @@ import { MessageHandler } from "@server/routers/ws";
 import { exitNodes, Newt, sites } from "@server/db";
 import { eq } from "drizzle-orm";
 import { addPeer, deletePeer } from "../gerbil/peers";
+import { getStalePeer } from "../gerbil/stalePeer";
 import logger from "@server/logger";
 import config from "@server/lib/config";
 import {
@@ -12,7 +13,10 @@ import {
 } from "#dynamic/lib/exitNodes";
 import { getUniqueSubnetForExitNode } from "@server/lib/exitNodes";
 import { fetchContainers } from "./dockerSocket";
-import { buildTargetConfigurationForNewtClient } from "./buildConfiguration";
+import {
+    buildClientConfigurationForNewtClient,
+    buildTargetConfigurationForNewtClient
+} from "./buildConfiguration";
 import { canCompress } from "@server/lib/clientVersionChecks";
 import { getNewtVersionUpdate } from "@server/lib/agentVersions";
 import { NewtErrorCodes, sendNewtError } from "./error";
@@ -229,9 +233,24 @@ export const handleNewtRegisterMessage: MessageHandler = async (context) => {
         .where(eq(exitNodes.exitNodeId, exitNodeIdToQuery))
         .limit(1);
 
-    if (oldSite.pubKey && oldSite.pubKey !== publicKey && oldSite.exitNodeId) {
-        logger.info("Public key mismatch. Deleting old peer...");
-        await deletePeer(oldSite.exitNodeId, oldSite.pubKey);
+    // oldSite is the row from before this register. Remove its peer when the
+    // key changed or the site moved to another exit node; a newt keeps its key
+    // when it moves, so the old node would otherwise keep the peer.
+    const stalePeer = getStalePeer(
+        { exitNodeId: oldSite.exitNodeId, pubKey: oldSite.pubKey },
+        { exitNodeId: exitNodeIdToQuery, pubKey: publicKey }
+    );
+    if (stalePeer) {
+        logger.info(
+            `Site ${siteId} moved or changed key. Deleting old peer from exit node ${stalePeer.exitNodeId}...`
+        );
+        try {
+            await deletePeer(stalePeer.exitNodeId, stalePeer.publicKey);
+        } catch (error) {
+            logger.error(
+                `Failed to delete old peer from exit node ${stalePeer.exitNodeId}: ${error}`
+            );
+        }
     }
 
     if (!siteSubnet) {
@@ -247,6 +266,26 @@ export const handleNewtRegisterMessage: MessageHandler = async (context) => {
         });
     } catch (error) {
         logger.error(`Failed to add peer to exit node: ${error}`);
+    }
+
+    // Connected clients relay through the site's exit node. They are otherwise
+    // only told which one that is when newt asks for its client config, which it
+    // does when its process starts, so a site that moves without restarting
+    // would leave them on the old node. This sends them the peer update.
+    if (oldSite.exitNodeId !== exitNodeIdToQuery && oldSite.publicKey) {
+        buildClientConfigurationForNewtClient(
+            {
+                ...oldSite,
+                exitNodeId: exitNodeIdToQuery,
+                exitNodeSubnet: siteSubnet,
+                pubKey: publicKey
+            },
+            exitNode
+        ).catch((error) => {
+            logger.error(
+                `Failed to tell clients that site ${siteId} moved: ${error}`
+            );
+        });
     }
 
     let remoteExitNodeId: string | undefined;

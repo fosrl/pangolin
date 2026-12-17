@@ -186,6 +186,9 @@ export const resources = pgTable(
         emailWhitelistEnabled: boolean("emailWhitelistEnabled"),
         applyRules: boolean("applyRules"),
         enabled: boolean("enabled").notNull().default(true),
+        allowAiTranslation: boolean("allowAiTranslation")
+            .notNull()
+            .default(false),
         stickySession: boolean("stickySession").notNull().default(false),
         loadBalancingStrategy: varchar("loadBalancingStrategy", { length: 32 })
             .$type<"wrr" | "p2c" | "hrw" | "leasttime">()
@@ -465,6 +468,7 @@ export const targets = pgTable(
             t.name
         ),
         index("idx_targets_providerid_siteid").on(t.providerId, t.siteId),
+        index("idx_targets_siteid").on(t.siteId),
         index("idx_targets_site_enabled_priority_target_resource")
             .on(t.siteId, t.priority.desc(), t.targetId, t.resourceId)
             .where(sql`${t.enabled} = true`)
@@ -573,6 +577,9 @@ export const siteResources = pgTable(
         // lookup or API request) instead of at connect, unless another
         // non-JIT resource already needs the site
         jit: boolean("jit").notNull().default(false),
+        allowAiTranslation: boolean("allowAiTranslation")
+            .notNull()
+            .default(false),
         authDaemonPort: integer("authDaemonPort").default(22123),
         pamMode: varchar("pamMode", { length: 32 })
             .$type<"passthrough" | "push">()
@@ -589,7 +596,10 @@ export const siteResources = pgTable(
             .$type<"pending" | "approved">()
             .default("approved")
     },
-    (t) => [index("idx_siteresources_orgid_niceid").on(t.orgId, t.niceId)]
+    (t) => [
+        index("idx_siteresources_orgid_niceid").on(t.orgId, t.niceId),
+        index("idx_siteresources_networkid").on(t.networkId)
+    ]
 );
 
 export const siteResourceAiProviders = pgTable(
@@ -2026,6 +2036,8 @@ export const aiProviders = pgTable(
                 | "x-goog-api-key"
                 | "hec"
                 | "cf-aig-authorization"
+                | "aws-sigv4"
+                | "google-service-account"
                 | "none"
                 | "passthrough"
             >()
@@ -2039,6 +2051,9 @@ export const aiProviders = pgTable(
         skipTlsVerification: boolean("skipTlsVerification")
             .notNull()
             .default(false),
+        dropUnsupportedParams: boolean("dropUnsupportedParams")
+            .notNull()
+            .default(true),
         enabled: boolean("enabled").notNull().default(true),
         createdAt: bigint("createdAt", { mode: "number" }).notNull(),
         updatedAt: bigint("updatedAt", { mode: "number" }).notNull()
@@ -2054,6 +2069,10 @@ export const aiModels = pgTable(
             .notNull()
             .references(() => aiProviders.providerId, { onDelete: "cascade" }),
         modelKey: varchar("modelKey").notNull(),
+        upstreamModelKey: varchar("upstreamModelKey"),
+        // max_tokens to send when a translated request has none; null uses
+        // the model catalog's output limit.
+        defaultMaxTokens: integer("defaultMaxTokens"),
         name: varchar("name").notNull(),
         listType: varchar("listType")
             .$type<"allow" | "block">()

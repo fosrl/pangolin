@@ -199,6 +199,9 @@ export const resources = sqliteTable(
         enabled: integer("enabled", { mode: "boolean" })
             .notNull()
             .default(true),
+        allowAiTranslation: integer("allowAiTranslation", { mode: "boolean" })
+            .notNull()
+            .default(false),
         stickySession: integer("stickySession", { mode: "boolean" })
             .notNull()
             .default(false),
@@ -601,6 +604,9 @@ export const siteResources = sqliteTable("siteResources", {
     // lookup or API request) instead of at connect, unless another
     // non-JIT resource already needs the site
     jit: integer("jit", { mode: "boolean" }).notNull().default(false),
+    allowAiTranslation: integer("allowAiTranslation", { mode: "boolean" })
+        .notNull()
+        .default(false),
     authDaemonPort: integer("authDaemonPort").default(22123),
     pamMode: text("pamMode")
         .$type<"passthrough" | "push">()
@@ -2105,6 +2111,8 @@ export const aiProviders = sqliteTable(
                 | "x-goog-api-key"
                 | "hec"
                 | "cf-aig-authorization"
+                | "aws-sigv4"
+                | "google-service-account"
                 | "none"
                 | "passthrough"
             >()
@@ -2118,6 +2126,11 @@ export const aiProviders = sqliteTable(
         skipTlsVerification: integer("skipTlsVerification", { mode: "boolean" })
             .notNull()
             .default(false),
+        dropUnsupportedParams: integer("dropUnsupportedParams", {
+            mode: "boolean"
+        })
+            .notNull()
+            .default(true),
         enabled: integer("enabled", { mode: "boolean" })
             .notNull()
             .default(true),
@@ -2135,6 +2148,10 @@ export const aiModels = sqliteTable(
             .notNull()
             .references(() => aiProviders.providerId, { onDelete: "cascade" }),
         modelKey: text("modelKey").notNull(),
+        upstreamModelKey: text("upstreamModelKey"),
+        // max_tokens to send when a translated request has none; null uses
+        // the model catalog's output limit.
+        defaultMaxTokens: integer("defaultMaxTokens"),
         name: text("name").notNull(),
         listType: text("listType")
             .$type<"allow" | "block">()

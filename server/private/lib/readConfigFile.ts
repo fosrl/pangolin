@@ -193,12 +193,33 @@ export const privateConfigSchema = z
                     .default("http://log-streamer:8054")
             })
             .prefault({}),
+        // For instances without SMTP (exit nodes serving login pages): ask
+        // the main server to send email through its integration API.
+        // api_key must be a root API key.
+        email_relay: z
+            .object({
+                integration_api_url: z.url(), // e.g. https://api.example.com/v1
+                api_key: z
+                    .string()
+                    .optional()
+                    .transform(getEnvOrYaml("EMAIL_RELAY_API_KEY"))
+                    .pipe(z.string().min(1))
+            })
+            .optional(),
         flags: z
             .object({
                 enable_redis: z.boolean().optional().default(false),
                 // Handle devices connected through the standalone WebSocket
                 // gateway (Dockerfile.ws). Needs redis.regional_redis.
                 enable_ws_gateway: z.boolean().optional().default(false),
+                // Serve no device WebSockets on this node: no upgrade handler,
+                // no subscription to the cross-node websocket_messages channel
+                // and no gateway bridge. Messages for devices are still
+                // published to Redis, so the nodes they are connected to
+                // deliver them. For nodes no device connects to, such as
+                // remote pops, which would otherwise receive every node's
+                // device traffic over Redis only to drop it.
+                disable_ws_server: z.boolean().optional().default(false),
                 use_pangolin_dns: z.boolean().optional().default(false),
                 use_org_only_idp: z.boolean().optional(),
                 // @deprecated Moved to the public config file as
@@ -381,6 +402,51 @@ export const privateConfigSchema = z
                 // s3Region: z.string().default("us-east-1"),
                 // localFilePath: z.string().optional()
             })
+            .optional(),
+        // "Ask Pangolin AI" help assistant in the dashboard sidebar (SaaS
+        // only). Leave the section out to show only the email support form.
+        ai_assistant: z
+            .object({
+                enabled: z.boolean().optional().default(true),
+                provider: z.enum([
+                    "anthropic",
+                    "openai",
+                    "google",
+                    "openai-compatible"
+                ]),
+                model: z.string().min(1),
+                api_key: z
+                    .string()
+                    .optional()
+                    .transform(getEnvOrYaml("AI_ASSISTANT_API_KEY")),
+                // required for openai-compatible (OpenRouter, vLLM, a
+                // Pangolin AI Gateway resource, ...)
+                base_url: z.string().url().optional(),
+                // MCP servers the assistant uses for answers: the docs
+                // (search, pages, release notes) and the website (pricing,
+                // plan features, articles)
+                docs_mcp_url: z
+                    .string()
+                    .url()
+                    .optional()
+                    .default("https://docs.pangolin.net/mcp"),
+                website_mcp_url: z
+                    .string()
+                    .url()
+                    .optional()
+                    .default("https://pangolin.net/mcp"),
+                max_steps: z.int().positive().optional().default(8),
+                rate_limit_per_minute: z.int().positive().optional().default(10)
+            })
+            .refine(
+                (data) =>
+                    data.provider !== "openai-compatible" || !!data.base_url,
+                {
+                    message:
+                        "ai_assistant.base_url is required when provider is openai-compatible",
+                    path: ["base_url"]
+                }
+            )
             .optional()
     })
     .transform((data) => {
