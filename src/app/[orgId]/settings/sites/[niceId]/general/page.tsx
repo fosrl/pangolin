@@ -44,7 +44,7 @@ import { usePaidStatus } from "@app/hooks/usePaidStatus";
 import { tierMatrix, TierFeature } from "@server/lib/billing/tierMatrix";
 import { Button as ButtonUI } from "@/components/ui/button";
 import { PaidFeaturesAlert } from "@app/components/PaidFeaturesAlert";
-import SiteFixedExitNodeSection from "@app/components/SiteFixedExitNodeSection";
+import LearnMoreLink from "@app/components/LearnMoreLink";
 import { build } from "@server/build";
 
 const GeneralFormSchema = z.object({
@@ -52,7 +52,8 @@ const GeneralFormSchema = z.object({
     niceId: z.string().min(1).max(255).optional(),
     dockerSocketEnabled: z.boolean().optional(),
     autoUpdateEnabled: z.boolean().optional(),
-    autoUpdateOverrideOrg: z.boolean().optional()
+    autoUpdateOverrideOrg: z.boolean().optional(),
+    requireFixedExitNode: z.boolean().optional()
 });
 
 type GeneralFormValues = z.infer<typeof GeneralFormSchema>;
@@ -69,6 +70,9 @@ export default function GeneralPage() {
     const { isPaidUser } = usePaidStatus();
     const hasAutoUpdateFeature = isPaidUser(
         tierMatrix[TierFeature.NewtAutoUpdate]
+    );
+    const hasFixedExitNodeFeature = isPaidUser(
+        tierMatrix[TierFeature.FixedExitNodes]
     );
 
     const [loading, setLoading] = useState(false);
@@ -87,7 +91,8 @@ export default function GeneralPage() {
             autoUpdateEnabled: site?.autoUpdateOverrideOrg
                 ? (site?.autoUpdateEnabled ?? false)
                 : orgAutoUpdate,
-            autoUpdateOverrideOrg: site?.autoUpdateOverrideOrg ?? false
+            autoUpdateOverrideOrg: site?.autoUpdateOverrideOrg ?? false,
+            requireFixedExitNode: site?.requireFixedExitNode ?? false
         },
         mode: "onChange"
     });
@@ -101,7 +106,8 @@ export default function GeneralPage() {
                 niceId: data.niceId,
                 dockerSocketEnabled: data.dockerSocketEnabled,
                 autoUpdateEnabled: data.autoUpdateEnabled,
-                autoUpdateOverrideOrg: data.autoUpdateOverrideOrg
+                autoUpdateOverrideOrg: data.autoUpdateOverrideOrg,
+                requireFixedExitNode: data.requireFixedExitNode
             });
 
             updateSite({
@@ -109,7 +115,8 @@ export default function GeneralPage() {
                 niceId: data.niceId,
                 dockerSocketEnabled: data.dockerSocketEnabled,
                 autoUpdateEnabled: data.autoUpdateEnabled,
-                autoUpdateOverrideOrg: data.autoUpdateOverrideOrg
+                autoUpdateOverrideOrg: data.autoUpdateOverrideOrg,
+                requireFixedExitNode: data.requireFixedExitNode
             });
 
             if (data.niceId && data.niceId !== site?.niceId) {
@@ -357,6 +364,48 @@ export default function GeneralPage() {
                                             }}
                                         />
                                     )}
+
+                                {build === "saas" && site?.type === "newt" && (
+                                    <>
+                                        <PaidFeaturesAlert
+                                            tiers={tierMatrix.fixedExitNodes}
+                                        />
+                                        <FormField
+                                            control={form.control}
+                                            name="requireFixedExitNode"
+                                            render={({ field }) => (
+                                                <FormItem>
+                                                    <FormControl>
+                                                        <SwitchInput
+                                                            id="require-fixed-exit-node"
+                                                            label={t(
+                                                                "siteFixedExitNodeLabel"
+                                                            )}
+                                                            checked={
+                                                                field.value
+                                                            }
+                                                            onCheckedChange={
+                                                                field.onChange
+                                                            }
+                                                            // still allow turning it off
+                                                            disabled={
+                                                                !hasFixedExitNodeFeature &&
+                                                                !field.value
+                                                            }
+                                                        />
+                                                    </FormControl>
+                                                    <FormDescription>
+                                                        {t(
+                                                            "siteFixedExitNodeDescription"
+                                                        )}{" "}
+                                                        <LearnMoreLink href="/manage/endpoints-and-pops" />
+                                                    </FormDescription>
+                                                    <FormMessage />
+                                                </FormItem>
+                                            )}
+                                        />
+                                    </>
+                                )}
                             </form>
                         </Form>
                     </SettingsSectionForm>
@@ -372,9 +421,6 @@ export default function GeneralPage() {
                     </Button>
                 </SettingsSectionFooter>
             </SettingsSection>
-            {build === "saas" && site?.type === "newt" && (
-                <SiteFixedExitNodeSection />
-            )}
         </SettingsContainer>
     );
 }

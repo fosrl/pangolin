@@ -2360,8 +2360,6 @@
     "siteAutoUpdateDescription": "When enabled, this site's connector will automatically download the latest version and restart itself.",
     "siteAutoUpdateOrgSettingsHelp": "To enable auto-update for all sites, toggle it in <orgSettingsLink>organization general settings</orgSettingsLink>.",
     "siteAutoUpdateResetToOrg": "Reset to Organization Default",
-    "siteFixedExitNodeTitle": "Fixed IP Address",
-    "siteFixedExitNodeSectionDescription": "Choose which exit nodes this site can connect through.",
     "siteFixedExitNodeLabel": "Only Use Fixed Exit Nodes",
     "siteFixedExitNodeDescription": "The exit node a site uses can change, and with it the public IP address your traffic comes from. If you need static IP addresses that never change, for example to allowlist them in a firewall, turn this on and the site will only connect to exit nodes whose IP addresses are fixed. If none of them is reachable, the site stays offline. The documentation lists these exit nodes and their IP addresses.",
     "viewDockerContainers": "View Docker Containers",
