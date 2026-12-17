@@ -42,7 +42,9 @@ export const handleNewtExitNodesRequestMessage: MessageHandler = async (
         site.orgId,
         true,
         noCloud || false,
-        newt.siteId
+        newt.siteId,
+        false,
+        true // fixed exit nodes only as a fallback unless the site requires one
     ); // filter for only the online ones
 
     let lastExitNodeId = null;

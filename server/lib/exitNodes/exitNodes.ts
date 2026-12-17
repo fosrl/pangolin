@@ -33,7 +33,9 @@ export async function listExitNodes(
     siteId?: number,
     // Same as above: accepted for parity, unused since the OSS build has no
     // remote exit nodes to exclude.
-    noRemote = false
+    noRemote = false,
+    // Same as above: fixed exit nodes are SaaS only.
+    excludeFixed = false
 ) {
     // TODO: pick which nodes to send and ping better than just all of them that are not remote
     const allExitNodes = await db
