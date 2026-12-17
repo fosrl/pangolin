@@ -1,15 +1,18 @@
 // RP-initiated logout (OpenID Connect RP-Initiated Logout 1.0): the URLs the
 // browser is sent to after a Pangolin logout so the IdP session ends too.
 
+import { jumpcloudRegion, jumpcloudUrls } from "./jumpcloudRegions";
+
 type EndSessionConfig = {
-    variant: "oidc" | "google" | "azure";
+    variant: "oidc" | "google" | "azure" | "jumpcloud";
     authUrl: string;
     endSessionUrl: string | null;
 };
 
 /**
  * The IdP's end-session endpoint, or null when it has none. Azure derives it
- * from the tenant's authorize URL; Google has no end-session endpoint.
+ * from the tenant's authorize URL and JumpCloud from its region's; Google has
+ * no end-session endpoint.
  */
 export function resolveEndSessionUrl(config: EndSessionConfig): string | null {
     if (config.variant === "google") return null;
@@ -19,6 +22,10 @@ export function resolveEndSessionUrl(config: EndSessionConfig): string | null {
             /^(https:\/\/login\.microsoftonline\.com\/[^/]+\/oauth2\/v2\.0)\/authorize\/?$/
         );
         return match ? `${match[1]}/logout` : null;
+    }
+    if (config.variant === "jumpcloud") {
+        const region = jumpcloudRegion(config.authUrl);
+        return region ? jumpcloudUrls(region).endSessionUrl : null;
     }
     return null;
 }

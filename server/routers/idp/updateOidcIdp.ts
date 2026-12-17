@@ -61,7 +61,7 @@ const bodySchema = z.strictObject({
     defaultSyncCreateMissingRoles: z.boolean().optional(),
     defaultMappingsLinked: z.boolean().optional(),
     tags: z.string().optional(),
-    variant: z.enum(["oidc", "google", "azure"]).optional()
+    variant: z.enum(["oidc", "google", "azure", "jumpcloud"]).optional()
 });
 
 export type UpdateIdpResponse = z.infer<typeof UpdateIdpResponseDataSchema>;
