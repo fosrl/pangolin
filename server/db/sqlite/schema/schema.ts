@@ -156,6 +156,12 @@ export const sites = sqliteTable(
         })
             .notNull()
             .default(false),
+        // SaaS, paid: only connect to exit nodes with `fixed` set
+        requireFixedExitNode: integer("requireFixedExitNode", {
+            mode: "boolean"
+        })
+            .notNull()
+            .default(false),
         status: text("status")
             .$type<"pending" | "approved">()
             .default("approved")
@@ -559,7 +565,8 @@ export const exitNodes = sqliteTable("exitNodes", {
     online: integer("online", { mode: "boolean" }).notNull().default(false),
     lastPing: integer("lastPing"),
     type: text("type").default("gerbil"), // gerbil, remoteExitNode
-    region: text("region")
+    region: text("region"),
+    fixed: integer("fixed", { mode: "boolean" }).notNull().default(false) // public IP never changes
 });
 
 export const siteResources = sqliteTable("siteResources", {
