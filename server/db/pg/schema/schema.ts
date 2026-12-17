@@ -1493,7 +1493,10 @@ export const licenseKey = pgTable("licenseKey", {
 
 export const hostMeta = pgTable("hostMeta", {
     hostMetaId: varchar("hostMetaId").primaryKey().notNull(),
-    createdAt: bigint("createdAt", { mode: "number" }).notNull()
+    createdAt: bigint("createdAt", { mode: "number" }).notNull(),
+    lastStartupTelemetryAt: bigint("lastStartupTelemetryAt", {
+        mode: "number"
+    })
 });
 
 export const apiKeys = pgTable("apiKeys", {

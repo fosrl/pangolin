@@ -1841,7 +1841,8 @@ export const licenseKey = sqliteTable("licenseKey", {
 
 export const hostMeta = sqliteTable("hostMeta", {
     hostMetaId: text("hostMetaId").primaryKey().notNull(),
-    createdAt: integer("createdAt").notNull()
+    createdAt: integer("createdAt").notNull(),
+    lastStartupTelemetryAt: integer("lastStartupTelemetryAt")
 });
 
 export const apiKeys = sqliteTable("apiKeys", {
