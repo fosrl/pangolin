@@ -4,6 +4,7 @@ import http from "node:http";
 import os from "node:os";
 import type { AddressInfo } from "node:net";
 import express from "express";
+import rateLimit from "express-rate-limit";
 import {
     aiModels,
     aiProviders,
@@ -130,6 +131,9 @@ before(async () => {
     const app = express();
     app.set("trust proxy", true);
     app.use(express.json());
+    // The real gateway sits behind the API server's rate limiter; this keeps
+    // the test route rate-limited too.
+    app.use(rateLimit({ windowMs: 60_000, limit: 1000 }));
     app.post("/v1/messages", (req, res) =>
         handleAiGatewayProxy(req, res, "anthropic_messages")
     );
