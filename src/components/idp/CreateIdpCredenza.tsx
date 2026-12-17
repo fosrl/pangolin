@@ -110,7 +110,7 @@ export default function CreateIdpCredenza({
                 if (!value) form.reset();
             }}
         >
-            <CredenzaContent>
+            <CredenzaContent className="md:top-[clamp(1rem,5vh,64px)] md:max-h-[calc(100dvh-clamp(1rem,5vh,64px)-1rem)]">
                 <CredenzaHeader>
                     <CredenzaTitle>{t("idpCreate")}</CredenzaTitle>
                     <CredenzaDescription>
