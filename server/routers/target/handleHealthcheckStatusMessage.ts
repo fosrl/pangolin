@@ -88,6 +88,8 @@ export const handleHealthcheckStatusMessage: MessageHandler = async (
                     targetHealthCheckId: targetHealthCheck.targetHealthCheckId,
                     name: targetHealthCheck.name,
                     hcHealth: targetHealthCheck.hcHealth,
+                    hcLastError: targetHealthCheck.hcLastError,
+                    hcLastCheckedAt: targetHealthCheck.hcLastCheckedAt,
                     hcEnabled: targetHealthCheck.hcEnabled
                 })
                 .from(targetHealthCheck)
@@ -114,21 +116,41 @@ export const handleHealthcheckStatusMessage: MessageHandler = async (
                 continue;
             }
 
-            // check if the status has changed
-            if (targetCheck.hcHealth === healthStatus.status) {
+            const parsedLastCheck = healthStatus.lastCheck
+                ? Math.floor(Date.parse(healthStatus.lastCheck) / 1000)
+                : NaN;
+            const lastCheckedAt = Number.isFinite(parsedLastCheck)
+                ? parsedLastCheck
+                : null;
+            const lastError =
+                healthStatus.status === "healthy"
+                    ? null
+                    : healthStatus.lastError
+                      ? healthStatus.lastError.slice(0, 1000)
+                      : null;
+            const statusChanged = targetCheck.hcHealth !== healthStatus.status;
+            const errorChanged =
+                (targetCheck.hcLastError ?? null) !== lastError;
+            const checkedChanged =
+                lastCheckedAt !== null &&
+                targetCheck.hcLastCheckedAt !== lastCheckedAt;
+
+            if (!statusChanged && !errorChanged && !checkedChanged) {
                 logger.debug(
                     `Health status for target ${targetId} is already ${healthStatus.status}, skipping update`
                 );
                 continue;
             }
 
-            // Update the target's health status in the database and fire alert in a transaction
             await db.transaction(async (trx) => {
                 await trx
                     .update(targetHealthCheck)
                     .set({
                         hcHealth: healthStatus.status as
-                            "unknown" | "healthy" | "unhealthy"
+                            "unknown" | "healthy" | "unhealthy",
+                        hcLastError: lastError,
+                        hcLastCheckedAt:
+                            lastCheckedAt ?? targetCheck.hcLastCheckedAt ?? null
                     })
                     .where(
                         eq(
@@ -137,8 +159,7 @@ export const handleHealthcheckStatusMessage: MessageHandler = async (
                         )
                     );
 
-                // because we are checking above if there was a change we can fire the alert here because it changed
-                if (healthStatus.status === "unhealthy") {
+                if (statusChanged && healthStatus.status === "unhealthy") {
                     await fireHealthCheckUnhealthyAlert(
                         targetCheck.orgId,
                         targetCheck.targetHealthCheckId,
@@ -148,7 +169,7 @@ export const handleHealthcheckStatusMessage: MessageHandler = async (
                         true,
                         trx
                     );
-                } else if (healthStatus.status === "healthy") {
+                } else if (statusChanged && healthStatus.status === "healthy") {
                     await fireHealthCheckHealthyAlert(
                         targetCheck.orgId,
                         targetCheck.targetHealthCheckId,

@@ -48,6 +48,15 @@ export const HealthCheckListItemSchema = createSelectSchema(targetHealthCheck, {
         s.openapi({
             description:
                 "Consecutive failed checks needed to mark the target unhealthy."
+        }),
+    hcLastError: (s) =>
+        s.openapi({
+            description:
+                "Reason the last check failed, as reported by the site."
+        }),
+    hcLastCheckedAt: (s) =>
+        s.openapi({
+            description: "Epoch seconds of the last check the site reported."
         })
 })
     .pick({
@@ -67,7 +76,9 @@ export const HealthCheckListItemSchema = createSelectSchema(targetHealthCheck, {
         hcStatus: true,
         hcTlsServerName: true,
         hcHealthyThreshold: true,
-        hcUnhealthyThreshold: true
+        hcUnhealthyThreshold: true,
+        hcLastError: true,
+        hcLastCheckedAt: true
     })
     .extend({
         name: z.string().openapi({ description: "Health check name." }),

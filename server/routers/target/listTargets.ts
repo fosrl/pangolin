@@ -73,6 +73,8 @@ function queryTargets(owner: { resourceId: number } | { providerId: number }) {
             hcMethod: targetHealthCheck.hcMethod,
             hcStatus: targetHealthCheck.hcStatus,
             hcHealth: targetHealthCheck.hcHealth,
+            hcLastError: targetHealthCheck.hcLastError,
+            hcLastCheckedAt: targetHealthCheck.hcLastCheckedAt,
             hcTlsServerName: targetHealthCheck.hcTlsServerName,
             hcHealthyThreshold: targetHealthCheck.hcHealthyThreshold,
             hcUnhealthyThreshold: targetHealthCheck.hcUnhealthyThreshold,
@@ -131,6 +133,8 @@ const TargetListItemSchema = TargetSchema.pick({
             hcMethod: true,
             hcStatus: true,
             hcHealth: true,
+            hcLastError: true,
+            hcLastCheckedAt: true,
             hcTlsServerName: true,
             hcHealthyThreshold: true,
             hcUnhealthyThreshold: true

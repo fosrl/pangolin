@@ -75,6 +75,8 @@ export type HealthCheckRow = {
     name: string;
     hcEnabled: boolean;
     hcHealth: "unknown" | "healthy" | "unhealthy";
+    hcLastError: string | null;
+    hcLastCheckedAt: number | null;
     hcMode: string | null;
     hcHostname: string | null;
     hcPort: number | null;

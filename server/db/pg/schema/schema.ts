@@ -518,6 +518,8 @@ export const targetHealthCheck = pgTable(
         hcHealth: text("hcHealth")
             .$type<"unknown" | "healthy" | "unhealthy">()
             .default("unknown"), // "unknown", "healthy", "unhealthy"
+        hcLastError: text("hcLastError"),
+        hcLastCheckedAt: bigint("hcLastCheckedAt", { mode: "number" }),
         hcTlsServerName: text("hcTlsServerName"),
         hcHealthyThreshold: integer("hcHealthyThreshold").default(1),
         hcUnhealthyThreshold: integer("hcUnhealthyThreshold").default(1)

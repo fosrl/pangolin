@@ -1,6 +1,7 @@
 "use client";
 
 import HealthCheckCredenza from "@/components/HealthCheckCredenza";
+import HealthCheckStatusHint from "@app/components/HealthCheckStatusHint";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
@@ -345,18 +346,20 @@ export const ProxyResourceTargetsForm = forwardRef<
                 return (
                     <div className="flex items-center justify-center w-full">
                         {row.original.siteType === "newt" ? (
-                            <Button
-                                variant="outline"
-                                className="flex items-center space-x-2 w-full text-left cursor-pointer"
-                                onClick={() =>
-                                    openHealthCheckDialog(row.original)
-                                }
-                            >
-                                <div
-                                    className={`w-2 h-2 rounded-full ${status === "healthy" ? "bg-green-500" : status === "unhealthy" ? "bg-destructive" : "bg-neutral-500"}`}
-                                ></div>
-                                <span>{getStatusText(status)}</span>
-                            </Button>
+                            <HealthCheckStatusHint fields={row.original}>
+                                <Button
+                                    variant="outline"
+                                    className="flex items-center space-x-2 w-full text-left cursor-pointer"
+                                    onClick={() =>
+                                        openHealthCheckDialog(row.original)
+                                    }
+                                >
+                                    <div
+                                        className={`w-2 h-2 rounded-full ${status === "healthy" ? "bg-green-500" : status === "unhealthy" ? "bg-destructive" : "bg-neutral-500"}`}
+                                    ></div>
+                                    <span>{getStatusText(status)}</span>
+                                </Button>
+                            </HealthCheckStatusHint>
                         ) : (
                             <span>-</span>
                         )}
@@ -654,6 +657,8 @@ export const ProxyResourceTargetsForm = forwardRef<
             hcHostname: null,
             hcPort: null,
             hcHealth: "unknown",
+            hcLastError: null,
+            hcLastCheckedAt: null,
             hcStatus: null,
             hcMode: null,
             hcUnhealthyInterval: null,
