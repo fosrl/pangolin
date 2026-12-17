@@ -59,7 +59,10 @@ import {
     SettingsSectionHeader,
     SettingsSectionTitle
 } from "@app/components/Settings";
-import { usesLegacyIdentifier } from "@app/lib/idpApiConfig";
+import {
+    supportsApiIntegration,
+    usesLegacyIdentifier
+} from "@app/lib/idpApiConfig";
 import IdpUserIdentityFields, {
     type IdpUserIdentifierMode
 } from "@app/components/IdpUserIdentityFields";
@@ -137,7 +140,7 @@ export default function Page() {
         roles: roleTagsFieldSchema
     });
 
-    const googleAzureFormSchema = z
+    const idpWithAPIIntegrationFormSchema = z
         .object({
             identifierMode: z.enum(["legacy", "id", "lookup"]),
             userId: z.string().trim().optional(),
@@ -185,6 +188,8 @@ export default function Page() {
                 return t("idpGoogleDescription");
             case "azure":
                 return t("idpAzureDescription");
+            case "okta":
+                return t("idpOktaDescription");
             default:
                 return type;
         }
@@ -281,8 +286,8 @@ export default function Page() {
         }
     });
 
-    const googleAzureForm = useForm({
-        resolver: zodResolver(googleAzureFormSchema),
+    const idpWithAPIIntegrationForm = useForm({
+        resolver: zodResolver(idpWithAPIIntegrationFormSchema),
         defaultValues: {
             identifierMode: "id" as IdpUserIdentifierMode,
             userId: "",
@@ -391,7 +396,7 @@ export default function Page() {
     }
 
     async function onSubmitGoogleAzure(
-        values: z.infer<typeof googleAzureFormSchema>
+        values: z.infer<typeof idpWithAPIIntegrationFormSchema>
     ) {
         const selectedUserOption = userOptions.find(
             (opt) => opt.id === selectedOption
@@ -498,7 +503,7 @@ export default function Page() {
             setIsInviteDialogOpen(false);
             setExpiresInDays(1);
         } else {
-            googleAzureForm.reset({
+            idpWithAPIIntegrationForm.reset({
                 identifierMode: googleAzureIdentifierMode(
                     userOptions.find((opt) => opt.id === value)
                 ),
@@ -699,7 +704,7 @@ export default function Page() {
                                 </SettingsSectionHeader>
                                 <SettingsSectionBody>
                                     <SettingsSectionForm>
-                                        {/* Google/Azure Form */}
+                                        {/* Idp with API integration Form */}
                                         {(() => {
                                             const selectedUserOption =
                                                 userOptions.find(
@@ -707,16 +712,15 @@ export default function Page() {
                                                         opt.id ===
                                                         selectedOption
                                                 );
-                                            return (
-                                                selectedUserOption?.variant ===
-                                                    "google" ||
-                                                selectedUserOption?.variant ===
-                                                    "azure"
+                                            return supportsApiIntegration(
+                                                selectedUserOption?.variant
                                             );
                                         })() && (
-                                            <Form {...googleAzureForm}>
+                                            <Form
+                                                {...idpWithAPIIntegrationForm}
+                                            >
                                                 <form
-                                                    onSubmit={googleAzureForm.handleSubmit(
+                                                    onSubmit={idpWithAPIIntegrationForm.handleSubmit(
                                                         onSubmitGoogleAzure
                                                     )}
                                                     className="space-y-4"
@@ -728,7 +732,7 @@ export default function Page() {
                                                                 selectedUserOption.idpId
                                                             }
                                                             form={
-                                                                googleAzureForm
+                                                                idpWithAPIIntegrationForm
                                                             }
                                                             mode={
                                                                 googleAzureMode
@@ -747,7 +751,7 @@ export default function Page() {
 
                                                     <FormField
                                                         control={
-                                                            googleAzureForm.control
+                                                            idpWithAPIIntegrationForm.control
                                                         }
                                                         name="name"
                                                         render={({ field }) => (
@@ -768,7 +772,9 @@ export default function Page() {
                                                     />
 
                                                     <OrgRolesTagField
-                                                        form={googleAzureForm}
+                                                        form={
+                                                            idpWithAPIIntegrationForm
+                                                        }
                                                         name="roles"
                                                         orgId={orgId as string}
                                                         supportsMultipleRolesPerUser={
@@ -793,11 +799,8 @@ export default function Page() {
                                                         opt.id ===
                                                         selectedOption
                                                 );
-                                            return (
-                                                selectedUserOption?.variant !==
-                                                    "google" &&
-                                                selectedUserOption?.variant !==
-                                                    "azure"
+                                            return !supportsApiIntegration(
+                                                selectedUserOption?.variant
                                             );
                                         })() && (
                                             <Form {...genericOidcForm}>

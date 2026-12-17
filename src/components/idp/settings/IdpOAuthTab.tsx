@@ -63,6 +63,34 @@ function azureUrls(tenantId: string) {
         tokenUrl: `https://login.microsoftonline.com/${tenantId}/oauth2/v2.0/token`
     };
 }
+/**
+ * Okta URL formats:
+ * - custom auth server: https://{okta-domain}/oauth2/{auth-server-id}/v1/authorize
+ * - org auth server:    https://{okta-domain}/oauth2/v1/authorize (authServerId = "")
+ */
+export function oktaUrlParts(authUrl: string | undefined): {
+    oktaDomain: string;
+    authServerId: string;
+} {
+    const match = authUrl?.match(
+        /^https?:\/\/([^/]+)\/oauth2\/(?:([^/]+)\/)?v1\//
+    );
+    return {
+        oktaDomain: match?.[1] ?? "",
+        authServerId: match?.[2] ?? ""
+    };
+}
+
+/** A blank `authServerId` targets the org auth server. */
+function oktaUrls(oktaDomain: string, authServerId?: string) {
+    const base = authServerId?.trim()
+        ? `https://${oktaDomain}/oauth2/${authServerId.trim()}/v1`
+        : `https://${oktaDomain}/oauth2/v1`;
+    return {
+        authUrl: `${base}/authorize`,
+        tokenUrl: `${base}/token`
+    };
+}
 
 /**
  * "OAuth" tab: the OAuth client, (generic OIDC) the token claims, signing out
@@ -141,6 +169,17 @@ function OAuthSection() {
             variant === "azure"
                 ? z.string().min(1, { message: t("idpTenantIdRequired") })
                 : z.string().optional(),
+        oktaDomain:
+            variant === "okta"
+                ? z
+                      .string()
+                      .trim()
+                      .regex(/^[a-z0-9.-]+$/i, {
+                          message: t("idpOktaDomainInvalid")
+                      })
+                : z.string().optional(),
+        // blank = Okta's org auth server
+        authServerId: z.string().trim().optional(),
         authUrl: isOidc
             ? z.url({ message: t("idpErrorAuthUrlInvalid") })
             : z.string().optional(),
@@ -164,6 +203,7 @@ function OAuthSection() {
             // the saved secret, masked (a new IdP has none yet)
             clientSecret: config?.clientSecret ?? "",
             tenantId: azureTenantId(config?.authUrl),
+            ...oktaUrlParts(config?.authUrl),
             authUrl: config?.authUrl ?? "",
             tokenUrl: config?.tokenUrl ?? "",
             identifierPath: config?.identifierPath ?? "sub",
@@ -180,6 +220,11 @@ function OAuthSection() {
         }
         if (variant === "azure") {
             Object.assign(payload, azureUrls(values.tenantId ?? ""));
+        } else if (variant === "okta") {
+            Object.assign(
+                payload,
+                oktaUrls(values.oktaDomain ?? "", values.authServerId)
+            );
         } else if (isOidc) {
             Object.assign(payload, {
                 authUrl: values.authUrl,
@@ -201,24 +246,37 @@ function OAuthSection() {
         await persist(values);
     }
 
-    const descriptions =
-        variant === "google"
-            ? {
-                  section: t("idpConnectionClientDescriptionGoogle"),
-                  clientId: t("idpGoogleClientIdDescription"),
-                  clientSecret: t("idpGoogleClientSecretDescription")
-              }
-            : variant === "azure"
-              ? {
-                    section: t("idpConnectionClientDescriptionAzure"),
-                    clientId: t("idpAzureClientIdDescription"),
-                    clientSecret: t("idpAzureClientSecretDescription")
-                }
-              : {
-                    section: t("idpConnectionClientDescriptionOidc"),
-                    clientId: t("idpClientIdDescription"),
-                    clientSecret: t("idpClientSecretDescription")
-                };
+    let descriptions;
+    switch (variant) {
+        case "google":
+            descriptions = {
+                section: t("idpConnectionClientDescriptionGoogle"),
+                clientId: t("idpGoogleClientIdDescription"),
+                clientSecret: t("idpGoogleClientSecretDescription")
+            };
+            break;
+        case "azure":
+            descriptions = {
+                section: t("idpConnectionClientDescriptionAzure"),
+                clientId: t("idpAzureClientIdDescription"),
+                clientSecret: t("idpAzureClientSecretDescription")
+            };
+            break;
+        case "okta":
+            descriptions = {
+                section: t("idpConnectionClientDescriptionOkta"),
+                clientId: t("idpOktaClientIdDescription"),
+                clientSecret: t("idpOktaClientSecretDescription")
+            };
+            break;
+        default:
+            descriptions = {
+                section: t("idpConnectionClientDescriptionOidc"),
+                clientId: t("idpClientIdDescription"),
+                clientSecret: t("idpClientSecretDescription")
+            };
+            break;
+    }
 
     const clientFields = (
         <SettingsFormGrid>
@@ -231,6 +289,26 @@ function OAuthSection() {
                         description={t("idpAzureTenantIdDescription")}
                     />
                 </SettingsFormCell>
+            )}
+            {variant === "okta" && (
+                <>
+                    <SettingsFormCell span="half">
+                        <TextField
+                            control={form.control}
+                            name="oktaDomain"
+                            label={t("idpOktaDomain")}
+                            description={t("idpOktaDomainDescription")}
+                        />
+                    </SettingsFormCell>
+                    <SettingsFormCell span="half">
+                        <TextField
+                            control={form.control}
+                            name="authServerId"
+                            label={t("idpOktaAuthServerId")}
+                            description={t("idpOktaAuthServerIdDescription")}
+                        />
+                    </SettingsFormCell>
+                </>
             )}
             <SettingsFormCell span="half">
                 <TextField
@@ -417,17 +495,15 @@ function SignOutSection() {
     const { idp, variant } = useIdpContext();
     const { save, saving } = useSaveIdp();
     const config = idp.idpOidcConfig;
-    // Azure derives the endpoint from the tenant, so the URL is an override
+    // Azure and Okta derive the endpoint from the authorize URL, so the URL is an override
     const urlRequired = variant === "oidc";
-    // the tenant's logout endpoint, prefilled so admins see nothing is needed
+    // the derived logout endpoint, prefilled so admins see nothing is needed
     const derivedEndSessionUrl =
-        variant === "azure"
-            ? (resolveEndSessionUrl({
-                  variant,
-                  authUrl: config?.authUrl ?? "",
-                  endSessionUrl: null
-              }) ?? "")
-            : "";
+        resolveEndSessionUrl({
+            variant,
+            authUrl: config?.authUrl ?? "",
+            endSessionUrl: null
+        }) ?? "";
 
     const schema = z
         .object({
@@ -510,9 +586,13 @@ function SignOutSection() {
                                                 ? t(
                                                       "idpEndSessionUrlDescription"
                                                   )
-                                                : t(
-                                                      "idpEndSessionUrlAzureDescription"
-                                                  )
+                                                : variant === "okta"
+                                                  ? t(
+                                                        "idpEndSessionUrlOktaDescription"
+                                                    )
+                                                  : t(
+                                                        "idpEndSessionUrlAzureDescription"
+                                                    )
                                         }
                                     />
                                     <div className="space-y-2">

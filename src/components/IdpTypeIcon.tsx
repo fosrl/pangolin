@@ -28,15 +28,23 @@ export default function IdpTypeIcon({
     let src: string | null = null;
     let defaultAlt = "";
 
-    if (effectiveType === "google") {
-        src = "/idp/google.png";
-        defaultAlt = "Google";
-    } else if (effectiveType === "azure") {
-        src = "/idp/azure.png";
-        defaultAlt = "Azure";
-    } else if (effectiveType === "oidc") {
-        src = "/idp/openid.png";
-        defaultAlt = "OAuth2/OIDC";
+    switch (effectiveType) {
+        case "google":
+            src = "/idp/google.png";
+            defaultAlt = "Google";
+            break;
+        case "azure":
+            src = "/idp/azure.png";
+            defaultAlt = "Azure";
+            break;
+        case "okta":
+            src = "/idp/okta.png";
+            defaultAlt = "Okta";
+            break;
+        case "oidc":
+            src = "/idp/openid.png";
+            defaultAlt = "OAuth2/OIDC";
+            break;
     }
 
     if (!src) {
