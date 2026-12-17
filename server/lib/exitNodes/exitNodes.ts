@@ -15,6 +15,14 @@ export async function verifyExitNodeOrgAccess(
     return { hasAccess: true, exitNode };
 }
 
+// Fixed exit nodes are a SaaS feature, so the OSS build never restricts a site.
+export async function siteRequiresFixedExitNode(site: {
+    orgId: string;
+    requireFixedExitNode: boolean;
+}): Promise<boolean> {
+    return false;
+}
+
 export async function listExitNodes(
     orgId: string,
     filterOnline = false,
@@ -42,7 +50,8 @@ export async function listExitNodes(
             online: exitNodes.online,
             lastPing: exitNodes.lastPing,
             type: exitNodes.type,
-            region: exitNodes.region
+            region: exitNodes.region,
+            fixed: exitNodes.fixed
         })
         .from(exitNodes);
 

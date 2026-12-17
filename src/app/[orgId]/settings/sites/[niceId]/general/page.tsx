@@ -44,6 +44,8 @@ import { usePaidStatus } from "@app/hooks/usePaidStatus";
 import { tierMatrix, TierFeature } from "@server/lib/billing/tierMatrix";
 import { Button as ButtonUI } from "@/components/ui/button";
 import { PaidFeaturesAlert } from "@app/components/PaidFeaturesAlert";
+import SiteFixedExitNodeSection from "@app/components/SiteFixedExitNodeSection";
+import { build } from "@server/build";
 
 const GeneralFormSchema = z.object({
     name: z.string().nonempty("Name is required"),
@@ -348,6 +350,9 @@ export default function GeneralPage() {
                     </Button>
                 </SettingsSectionFooter>
             </SettingsSection>
+            {build === "saas" && site?.type === "newt" && (
+                <SiteFixedExitNodeSection />
+            )}
         </SettingsContainer>
     );
 }

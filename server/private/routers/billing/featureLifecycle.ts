@@ -28,6 +28,7 @@ import {
     resources,
     roles,
     siteResources,
+    sites,
     userOrgRoles,
     siteProvisioningKeyOrg,
     siteProvisioningKeys,
@@ -378,6 +379,10 @@ async function disableFeature(
                 await disableCustomDnsRecords(orgId);
                 break;
 
+            case TierFeature.FixedExitNodes:
+                await disableFixedExitNodes(orgId);
+                break;
+
             default:
                 logger.warn(
                     `Unknown feature ${feature} for org ${orgId}, skipping`
@@ -397,6 +402,21 @@ async function disableFeature(
 }
 
 async function disableOrgOidc(orgId: string): Promise<void> {}
+
+async function disableFixedExitNodes(orgId: string): Promise<void> {
+    // Sites stay on the node they are on. They are free to move the next
+    // time they reconnect.
+    await db
+        .update(sites)
+        .set({ requireFixedExitNode: false })
+        .where(
+            and(eq(sites.orgId, orgId), eq(sites.requireFixedExitNode, true))
+        );
+
+    logger.info(
+        `Disabled fixed exit node requirement on sites for org ${orgId}`
+    );
+}
 
 async function disableDeviceApprovals(orgId: string): Promise<void> {
     await db

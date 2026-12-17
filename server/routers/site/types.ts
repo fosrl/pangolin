@@ -72,6 +72,11 @@ export const SiteSchema = createSelectSchema(sites, {
         s.openapi({ description: "Legacy WireGuard public key of the site." }),
     publicKey: (s) =>
         s.openapi({ description: "WireGuard public key of the site." }),
+    requireFixedExitNode: (s) =>
+        s.openapi({
+            description:
+                "Whether the site only connects to exit nodes whose public IP address never changes (Pangolin Cloud only)."
+        }),
     siteId: (s) => s.openapi({ description: "Numeric ID of the site." }),
     status: z.enum(["approved", "pending"]).nullable().openapi({
         description:

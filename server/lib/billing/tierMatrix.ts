@@ -32,7 +32,8 @@ export enum TierFeature {
     CustomDnsRecords = "customDnsRecords", // handle downgrade by disabling custom DNS records
     ResourceSessions = "resourceSessions",
     ClientSettings = "clientSettings", // handle downgrade by returning no settings (checked when resolving them)
-    DnsBlocking = "dnsBlocking" // handle downgrade by sending clients an empty blocklist and setting log retention to none
+    DnsBlocking = "dnsBlocking", // handle downgrade by sending clients an empty blocklist and setting log retention to none
+    FixedExitNodes = "fixedExitNodes" // handle downgrade by turning off requireFixedExitNode on the org's sites
 }
 
 export const tierMatrix: Record<TierFeature, Tier[]> = {
@@ -82,5 +83,6 @@ export const tierMatrix: Record<TierFeature, Tier[]> = {
     [TierFeature.CustomDnsRecords]: ["tier1", "tier2", "tier3", "enterprise"],
     [TierFeature.ResourceSessions]: ["tier2", "tier3", "enterprise"],
     [TierFeature.ClientSettings]: ["tier3", "enterprise"],
-    [TierFeature.DnsBlocking]: ["tier3", "enterprise"]
+    [TierFeature.DnsBlocking]: ["tier3", "enterprise"],
+    [TierFeature.FixedExitNodes]: ["tier1", "tier2", "tier3", "enterprise"]
 };
