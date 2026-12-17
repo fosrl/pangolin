@@ -384,7 +384,10 @@ export async function updateTarget(
                     hcTlsServerName: parsedBody.data.hcTlsServerName,
                     hcHealthyThreshold: parsedBody.data.hcHealthyThreshold,
                     hcUnhealthyThreshold: parsedBody.data.hcUnhealthyThreshold,
-                    hcHealth: hcHealthValue
+                    hcHealth: hcHealthValue,
+                    hcLastError: hcHealthValue !== undefined ? null : undefined,
+                    hcLastCheckedAt:
+                        hcHealthValue !== undefined ? null : undefined
                 })
                 .where(eq(targetHealthCheck.targetId, targetId))
                 .returning();

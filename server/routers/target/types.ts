@@ -103,6 +103,15 @@ export const TargetHealthCheckSchema = createSelectSchema(targetHealthCheck, {
         s.openapi({
             description: "HTTP status code a check must return to be healthy."
         }),
+    hcLastError: (s) =>
+        s.openapi({
+            description:
+                "Reason the last check failed, as reported by the site."
+        }),
+    hcLastCheckedAt: (s) =>
+        s.openapi({
+            description: "Epoch seconds of the last check the site reported."
+        }),
     hcTimeout: (s) =>
         s.openapi({ description: "Seconds before a check times out." }),
     hcTlsServerName: (s) =>

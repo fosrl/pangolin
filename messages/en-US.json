@@ -2657,6 +2657,7 @@
     "healthCheckIntervalHint": "Checked every {seconds}s",
     "healthCheckTimeoutHint": "Timeout {seconds}s",
     "healthCheckNoResultHint": "No result yet — waiting for the first check from the site",
+    "healthCheckLastCheckedHint": "Last checked {time}",
     "healthCheck": "Health Check",
     "configureHealthCheck": "Configure Health Check",
     "configureHealthCheckDescription": "Set up monitoring for your resource to ensure it is always available",

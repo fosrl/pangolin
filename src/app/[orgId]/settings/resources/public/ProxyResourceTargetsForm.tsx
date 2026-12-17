@@ -657,6 +657,8 @@ export const ProxyResourceTargetsForm = forwardRef<
             hcHostname: null,
             hcPort: null,
             hcHealth: "unknown",
+            hcLastError: null,
+            hcLastCheckedAt: null,
             hcStatus: null,
             hcMode: null,
             hcUnhealthyInterval: null,

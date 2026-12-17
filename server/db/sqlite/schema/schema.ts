@@ -541,6 +541,8 @@ export const targetHealthCheck = sqliteTable("targetHealthCheck", {
     hcHealth: text("hcHealth")
         .$type<"unknown" | "healthy" | "unhealthy">()
         .default("unknown"), // "unknown", "healthy", "unhealthy"
+    hcLastError: text("hcLastError"),
+    hcLastCheckedAt: integer("hcLastCheckedAt"),
     hcTlsServerName: text("hcTlsServerName"),
     hcHealthyThreshold: integer("hcHealthyThreshold").default(1),
     hcUnhealthyThreshold: integer("hcUnhealthyThreshold").default(1)

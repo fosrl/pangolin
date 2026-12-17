@@ -155,6 +155,8 @@ export async function listHealthChecks(
                 siteNiceId: sites.niceId,
                 hcEnabled: targetHealthCheck.hcEnabled,
                 hcHealth: targetHealthCheck.hcHealth,
+                hcLastError: targetHealthCheck.hcLastError,
+                hcLastCheckedAt: targetHealthCheck.hcLastCheckedAt,
                 hcMode: targetHealthCheck.hcMode,
                 hcHostname: targetHealthCheck.hcHostname,
                 hcPort: targetHealthCheck.hcPort,
@@ -199,6 +201,8 @@ export async function listHealthChecks(
                     hcEnabled: row.hcEnabled,
                     hcHealth: (row.hcHealth ?? "unknown") as
                         "unknown" | "healthy" | "unhealthy",
+                    hcLastError: row.hcLastError ?? null,
+                    hcLastCheckedAt: row.hcLastCheckedAt ?? null,
                     hcMode: row.hcMode ?? null,
                     hcHostname: row.hcHostname ?? null,
                     hcPort: row.hcPort ?? null,

@@ -101,7 +101,7 @@ export async function fireSiteOfflineAlert(
 
         const unhealthyHealthChecks = await trx
             .update(targetHealthCheck)
-            .set({ hcHealth: "unhealthy" })
+            .set({ hcHealth: "unhealthy", hcLastError: null })
             .where(
                 and(
                     eq(targetHealthCheck.orgId, orgId),

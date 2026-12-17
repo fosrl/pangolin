@@ -11,6 +11,8 @@ import type { ReactNode } from "react";
 export type HealthCheckHintFields = {
     hcEnabled?: boolean | null;
     hcHealth?: string | null;
+    hcLastError?: string | null;
+    hcLastCheckedAt?: number | null;
     hcMode?: string | null;
     hcHostname?: string | null;
     hcPort?: number | null;
@@ -59,6 +61,9 @@ export default function HealthCheckStatusHint({
     if (fields.hcEnabled === false) {
         lines.push(t("healthCheckDisabledStateDescription"));
     } else {
+        if (fields.hcLastError) {
+            lines.push(fields.hcLastError);
+        }
         const target = formatHintTarget(fields);
         if (target) {
             lines.push(target);
@@ -78,6 +83,15 @@ export default function HealthCheckStatusHint({
         if (fields.hcTimeout != null) {
             lines.push(
                 t("healthCheckTimeoutHint", { seconds: fields.hcTimeout })
+            );
+        }
+        if (fields.hcLastCheckedAt != null) {
+            lines.push(
+                t("healthCheckLastCheckedHint", {
+                    time: new Date(
+                        fields.hcLastCheckedAt * 1000
+                    ).toLocaleString()
+                })
             );
         }
         if (health === "unknown") {
