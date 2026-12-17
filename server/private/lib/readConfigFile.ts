@@ -376,6 +376,18 @@ export const privateConfigSchema = z
                         subtitle_text: z.string().optional()
                     })
                     .optional(),
+                error_pages: z
+                    .object({
+                        show_logo: z.boolean().optional(),
+                        hide_powered_by: z.boolean().optional(),
+                        support: z
+                            .object({
+                                text: z.string().min(1),
+                                href: z.string().optional()
+                            })
+                            .optional()
+                    })
+                    .optional(),
                 emails: z
                     .object({
                         signature: z.string().optional(),
