@@ -99,11 +99,12 @@ export const handleNewtRegisterMessage: MessageHandler = async (context) => {
         return;
     }
 
-    // A site that requires a fixed exit node may only pick from those. Newt
-    // pings what it was sent, which can predate the setting being turned on.
+    // A site that requires a fixed exit node may only pick from those, and
+    // any other site only falls back to one when newt reached no other node.
+    // Newt pings what it was sent, which can predate either setting.
     const requireFixedExitNode = await siteRequiresFixedExitNode(oldSite);
     let candidatePingResults = pingResults as ExitNodePingResult[] | undefined;
-    if (requireFixedExitNode && candidatePingResults?.length) {
+    if (candidatePingResults?.length) {
         const fixedIds = new Set(
             (
                 await db
@@ -121,9 +122,23 @@ export const handleNewtRegisterMessage: MessageHandler = async (context) => {
                     )
             ).map((r) => r.exitNodeId)
         );
-        candidatePingResults = candidatePingResults.filter((r) =>
-            fixedIds.has(r.exitNodeId)
-        );
+        if (requireFixedExitNode) {
+            candidatePingResults = candidatePingResults.filter((r) =>
+                fixedIds.has(r.exitNodeId)
+            );
+        } else if (fixedIds.size > 0) {
+            const nonFixedPingResults = candidatePingResults.filter(
+                (r) => !fixedIds.has(r.exitNodeId)
+            );
+            // Same test selectBestExitNode uses for a usable node.
+            if (nonFixedPingResults.some((r) => !r.error && r.weight > 0)) {
+                candidatePingResults = nonFixedPingResults;
+            } else {
+                logger.warn(
+                    `Site ${siteId} reached no exit node without a fixed IP; falling back to fixed exit nodes`
+                );
+            }
+        }
     }
 
     let exitNodeId: number | undefined;

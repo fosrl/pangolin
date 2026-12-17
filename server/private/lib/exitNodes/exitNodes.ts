@@ -177,7 +177,11 @@ export async function listExitNodes(
     filterOnline = false,
     noCloud = false,
     siteId?: number,
-    noRemote = false
+    noRemote = false,
+    // Fixed nodes are kept for sites that require one. Callers listing nodes
+    // for any other site pass true to leave them out unless no other gerbil
+    // node is available. Clients leave it false.
+    excludeFixed = false
 ) {
     const allExitNodes = await db
         .select({
@@ -301,10 +305,20 @@ export async function listExitNodes(
             !noRemote &&
             (!filterOnline || node.online)
     );
-    const gerbilExitNodes = allExitNodes.filter(
+    let gerbilExitNodes = allExitNodes.filter(
         (node) =>
             node.type === "gerbil" && (!filterOnline || node.online) && !noCloud
     );
+    if (excludeFixed) {
+        const nonFixedExitNodes = gerbilExitNodes.filter((node) => !node.fixed);
+        if (nonFixedExitNodes.length > 0) {
+            gerbilExitNodes = nonFixedExitNodes;
+        } else if (gerbilExitNodes.length > 0) {
+            logger.warn(
+                `No exit node without a fixed IP is available${siteId !== undefined ? ` for site ${siteId}` : ""}; falling back to fixed exit nodes`
+            );
+        }
+    }
 
     // Apply label-based filtering to remote exit nodes if siteId is provided
     if (siteId !== undefined && remoteExitNodesList.length > 0) {
