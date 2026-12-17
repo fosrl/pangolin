@@ -1,11 +1,18 @@
-import { clients, clientSiteResourcesAssociationsCache, db } from "@server/db";
+import {
+    clientOrgRoles,
+    clients,
+    clientSiteResources,
+    db,
+    roleSiteResources
+} from "@server/db";
 import { and, eq, isNull } from "drizzle-orm";
 
 /**
  * Whether a machine client (a client with no owning user) may use a private
- * AI gateway. A machine client is granted site resources through its roles or
- * directly, and rebuildClientAssociations resolves both into
- * clientSiteResourcesAssociationsCache, so a row there is the grant.
+ * AI gateway. Mirrors canUserAccessSiteResource: the client is granted the
+ * site resource through one of its roles (clientOrgRoles, in the org that
+ * owns the site resource, matched against roleSiteResources) or directly
+ * (clientSiteResources).
  *
  * The client must belong to the org that owns the site resource, so a client
  * of another org on a shared exit node is refused even if its tunnel IP
@@ -35,18 +42,34 @@ export async function isMachineClientGrantedSiteResource({
         return false;
     }
 
-    const [grant] = await db
-        .select({ clientId: clientSiteResourcesAssociationsCache.clientId })
-        .from(clientSiteResourcesAssociationsCache)
+    const [roleGrant] = await db
+        .select({ roleId: clientOrgRoles.roleId })
+        .from(clientOrgRoles)
+        .innerJoin(
+            roleSiteResources,
+            eq(roleSiteResources.roleId, clientOrgRoles.roleId)
+        )
         .where(
             and(
-                eq(clientSiteResourcesAssociationsCache.clientId, clientId),
-                eq(
-                    clientSiteResourcesAssociationsCache.siteResourceId,
-                    siteResourceId
-                )
+                eq(clientOrgRoles.clientId, clientId),
+                eq(clientOrgRoles.orgId, orgId),
+                eq(roleSiteResources.siteResourceId, siteResourceId)
             )
         )
         .limit(1);
-    return grant !== undefined;
+    if (roleGrant) {
+        return true;
+    }
+
+    const [directGrant] = await db
+        .select({ clientId: clientSiteResources.clientId })
+        .from(clientSiteResources)
+        .where(
+            and(
+                eq(clientSiteResources.clientId, clientId),
+                eq(clientSiteResources.siteResourceId, siteResourceId)
+            )
+        )
+        .limit(1);
+    return directGrant !== undefined;
 }

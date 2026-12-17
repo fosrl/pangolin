@@ -8,9 +8,12 @@ import {
     aiModels,
     aiProviders,
     clients,
-    clientSiteResourcesAssociationsCache,
+    clientOrgRoles,
+    clientSiteResources,
     db,
     exitNodes,
+    roles,
+    roleSiteResources,
     siteResourceAiProviders,
     siteResources,
     users
@@ -37,12 +40,18 @@ let orgId: string;
 let userId: string;
 let exitNodeId: number;
 let siteResourceId: number;
+let grantedRole: number;
+let otherRole: number;
 let upstream: http.Server;
 let gateway: http.Server;
 let gatewayPort: number;
 let upstreamHits = 0;
 
-async function insertClient(ip: string, owner: string | null): Promise<number> {
+async function insertClient(
+    ip: string,
+    owner: string | null,
+    roleId?: number
+): Promise<number> {
     const [row] = await db
         .insert(clients)
         .values({
@@ -55,6 +64,11 @@ async function insertClient(ip: string, owner: string | null): Promise<number> {
             userId: owner
         })
         .returning({ clientId: clients.clientId });
+    if (roleId !== undefined) {
+        await db
+            .insert(clientOrgRoles)
+            .values({ clientId: row.clientId, orgId, roleId });
+    }
     return row.clientId;
 }
 
@@ -147,6 +161,19 @@ before(async () => {
         .returning({ siteResourceId: siteResources.siteResourceId });
     siteResourceId = siteResource.siteResourceId;
 
+    const [granted, other] = await db
+        .insert(roles)
+        .values([
+            { orgId, name: testId("role") },
+            { orgId, name: testId("role") }
+        ])
+        .returning({ roleId: roles.roleId });
+    grantedRole = granted.roleId;
+    otherRole = other.roleId;
+    await db
+        .insert(roleSiteResources)
+        .values({ roleId: grantedRole, siteResourceId });
+
     const now = Date.now();
     const [provider] = await db
         .insert(aiProviders)
@@ -185,27 +212,28 @@ after(async () => {
     if (userId) await db.delete(users).where(eq(users.userId, userId));
 });
 
-test("a machine client granted the private gateway is let through", async () => {
+test("a machine client whose role is granted the private gateway is let through", async () => {
     const ip = "100.77.0.10";
+    await insertClient(ip, null, grantedRole);
+    const before = upstreamHits;
+    const result = await call(ip);
+    assert.equal(result.status, 200, JSON.stringify(result.body));
+    assert.equal(upstreamHits, before + 1);
+});
+
+test("a machine client granted the private gateway directly is let through", async () => {
+    const ip = "100.77.0.14";
     const clientId = await insertClient(ip, null);
-    await db
-        .insert(clientSiteResourcesAssociationsCache)
-        .values({ clientId, siteResourceId });
-    try {
-        const before = upstreamHits;
-        const result = await call(ip);
-        assert.equal(result.status, 200, JSON.stringify(result.body));
-        assert.equal(upstreamHits, before + 1);
-    } finally {
-        await db
-            .delete(clientSiteResourcesAssociationsCache)
-            .where(eq(clientSiteResourcesAssociationsCache.clientId, clientId));
-    }
+    await db.insert(clientSiteResources).values({ clientId, siteResourceId });
+    const before = upstreamHits;
+    const result = await call(ip);
+    assert.equal(result.status, 200, JSON.stringify(result.body));
+    assert.equal(upstreamHits, before + 1);
 });
 
 test("a machine client with no grant gets 403 and never reaches the upstream", async () => {
-    const ip = "100.77.0.14";
-    await insertClient(ip, null);
+    const ip = "100.77.0.18";
+    await insertClient(ip, null, otherRole);
     const before = upstreamHits;
     const result = await call(ip);
     assert.equal(result.status, 403);
@@ -217,24 +245,15 @@ test("a machine client with no grant gets 403 and never reaches the upstream", a
 });
 
 test("a user-owned client the user is not granted still gets 403", async () => {
-    const ip = "100.77.0.18";
-    const clientId = await insertClient(ip, userId);
-    // A cached client grant must not stand in for the owning user's grant.
-    await db
-        .insert(clientSiteResourcesAssociationsCache)
-        .values({ clientId, siteResourceId });
-    try {
-        const before = upstreamHits;
-        const result = await call(ip);
-        assert.equal(result.status, 403);
-        assert.match(
-            result.body.error.message,
-            /do not have access to this inference resource/
-        );
-        assert.equal(upstreamHits, before);
-    } finally {
-        await db
-            .delete(clientSiteResourcesAssociationsCache)
-            .where(eq(clientSiteResourcesAssociationsCache.clientId, clientId));
-    }
+    const ip = "100.77.0.22";
+    // The client's own role grant must not stand in for its owner's grant.
+    await insertClient(ip, userId, grantedRole);
+    const before = upstreamHits;
+    const result = await call(ip);
+    assert.equal(result.status, 403);
+    assert.match(
+        result.body.error.message,
+        /do not have access to this inference resource/
+    );
+    assert.equal(upstreamHits, before);
 });
