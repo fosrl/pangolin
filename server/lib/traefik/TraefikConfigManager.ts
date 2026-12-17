@@ -12,7 +12,10 @@ import {
     hasExitNodeCheckedIn
 } from "@server/lib/exitNodes";
 import { getParkedCertDomains, getTraefikConfig } from "#dynamic/lib/traefik";
-import { getValidCertificatesForDomains } from "@server/lib/certificates";
+import {
+    getValidCertificateInfoForDomains,
+    getValidCertificatesForDomains
+} from "@server/lib/certificates";
 import { sendToExitNode } from "#dynamic/lib/exitNodes";
 import { build } from "@server/build";
 import license from "#dynamic/license/license";
@@ -613,17 +616,46 @@ export class TraefikConfigManager {
                     }
 
                     if (domainsToFetch.size > 0) {
-                        // Get valid certificates for domains not covered by wildcards
-                        validCertificates =
-                            await getValidCertificatesForDomains(
-                                domainsToFetch,
-                                true
+                        // Which certificate each domain has, without the
+                        // PEMs (kept in this process for a minute). Only
+                        // the ones missing on disk or newer than the local
+                        // copy are fetched with their certificate and key:
+                        // a fetch runs on every routed-domain change, and
+                        // fetching every PEM each time moved ~10 KB per
+                        // domain from Redis (9 MB per fetch on a pop with
+                        // ~900 domains, ~100 times an hour).
+                        const certInfos =
+                            await getValidCertificateInfoForDomains(
+                                domainsToFetch
                             );
+                        const needFiles = new Set<string>();
+                        for (const info of certInfos) {
+                            if (await this.certificateFilesOutdated(info)) {
+                                needFiles.add(info.queriedDomain);
+                            }
+                        }
+                        const withFiles =
+                            needFiles.size > 0
+                                ? await getValidCertificatesForDomains(
+                                      needFiles,
+                                      true
+                                  )
+                                : [];
+                        const withFilesByDomain = new Map(
+                            withFiles.map((cert) => [cert.queriedDomain, cert])
+                        );
+                        // Up-to-date certificates go through without PEMs:
+                        // processValidCertificates keeps their files.
+                        validCertificates = certInfos.map(
+                            (info) =>
+                                withFilesByDomain.get(info.queriedDomain) ??
+                                info
+                        );
                         this.lastCertificateFetch = new Date();
                         this.lastKnownDomains = new Set(domains);
 
                         logger.info(
-                            `Fetched ${validCertificates.length} certificates from remote (${domains.size - domainsToFetch.size} domains covered by wildcards)`
+                            `Fetched ${certInfos.length} certificates from remote, ${withFiles.length} with files (${domains.size - domainsToFetch.size} domains covered by wildcards)`
                         );
 
                         // Download and decrypt new certificates
@@ -1250,24 +1282,16 @@ export class TraefikConfigManager {
 
         for (const cert of validCertificates) {
             try {
-                if (
-                    !cert.certFile ||
-                    !cert.keyFile ||
-                    cert.certFile.length === 0 ||
-                    cert.keyFile.length === 0
-                ) {
-                    logger.warn(
-                        `Certificate for domain ${cert.domain} is missing cert or key file`
-                    );
-                    continue;
-                }
+                const hasFiles =
+                    !!cert.certFile &&
+                    !!cert.keyFile &&
+                    cert.certFile.length > 0 &&
+                    cert.keyFile.length > 0;
 
                 const domainDir = path.join(
                     config.getRawConfig().traefik.certificates_path,
                     cert.domain
                 );
-                await this.ensureDirectoryExists(domainDir);
-
                 const certPath = path.join(domainDir, "cert.pem");
                 const keyPath = path.join(domainDir, "key.pem");
                 const lastUpdatePath = path.join(domainDir, ".last_update");
@@ -1280,6 +1304,18 @@ export class TraefikConfigManager {
                     lastUpdatePath
                 );
 
+                // Fetched without PEMs because the local copy was current
+                // (see HandleTraefikConfig). If it has changed since, the
+                // next fetch brings the files.
+                if (!hasFiles && shouldUpdate) {
+                    logger.warn(
+                        `Certificate for domain ${cert.domain} is missing cert or key file`
+                    );
+                    continue;
+                }
+
+                await this.ensureDirectoryExists(domainDir);
+
                 if (shouldUpdate) {
                     logger.info(
                         `Processing certificate for domain: ${cert.domain}`
@@ -1288,8 +1324,8 @@ export class TraefikConfigManager {
                     // Write atomically (temp file + rename) so Traefik's
                     // file watcher never observes a partially written
                     // cert/key and fails with "failed to find any PEM data".
-                    this.atomicWriteFileSync(certPath, cert.certFile, 0o644);
-                    this.atomicWriteFileSync(keyPath, cert.keyFile, 0o600);
+                    this.atomicWriteFileSync(certPath, cert.certFile!, 0o644);
+                    this.atomicWriteFileSync(keyPath, cert.keyFile!, 0o600);
 
                     // Write/update .last_update file with current timestamp
                     this.atomicWriteFileSync(
@@ -1354,6 +1390,28 @@ export class TraefikConfigManager {
             this.atomicWriteFileSync(dynamicConfigPath, newConfigYaml);
             logger.info("Dynamic cert config updated");
         }
+    }
+
+    /**
+     * True if the certificate's files on disk are missing or older than the
+     * certificate in the database, so its PEMs have to be fetched.
+     */
+    private async certificateFilesOutdated(cert: {
+        id: number;
+        domain: string;
+        expiresAt: number | null;
+        updatedAt?: number | null;
+    }): Promise<boolean> {
+        const domainDir = path.join(
+            config.getRawConfig().traefik.certificates_path,
+            cert.domain
+        );
+        return this.shouldUpdateCertificate(
+            cert,
+            path.join(domainDir, "cert.pem"),
+            path.join(domainDir, "key.pem"),
+            path.join(domainDir, ".last_update")
+        );
     }
 
     /**
