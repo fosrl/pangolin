@@ -62,6 +62,11 @@ import {
     getExitNodeScopeForResources,
     notifyTraefikConfigChanged
 } from "@server/lib/traefik/configUpdates";
+import {
+    ListenerChange,
+    publishListenerChange,
+    setRawResourceEnabled
+} from "@server/lib/rawResourceListeners";
 
 function notifyResourceUpdated(resourceId: number) {
     // targets, mode and attached redirects don't change here, so the nodes
@@ -967,6 +972,7 @@ async function updateRawResource(
 
     const updateData = parsedBody.data;
     let updatedResource: Resource | null = null;
+    let listenerChange: ListenerChange | undefined;
 
     if (updateData.resourcePolicyId != null) {
         const isLicensed = await isLicensedOrSubscribed(
@@ -1034,6 +1040,15 @@ async function updateRawResource(
             trx
         ); // none of these are supported on raw resources
 
+        // before the update below, which would hide whether it flipped
+        if (updateData.enabled !== undefined) {
+            listenerChange = await setRawResourceEnabled(
+                trx,
+                resource.resourceId,
+                updateData.enabled
+            );
+        }
+
         // we should make sure sso, emailWhitelistEnabled, and applyRules are null because this is a raw resource
         const realUpdateData = {
             ...updateData,
@@ -1057,6 +1072,10 @@ async function updateRawResource(
                 `Resource with ID ${resource.resourceId} not found`
             )
         );
+    }
+
+    if (listenerChange) {
+        await publishListenerChange(listenerChange);
     }
 
     notifyResourceUpdated(resource.resourceId);

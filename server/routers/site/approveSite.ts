@@ -27,6 +27,11 @@ import {
     rebuildClientAssociationsFromSiteResource,
     waitForSiteResourceRebuildIdle
 } from "@server/lib/rebuildClientAssociations";
+import {
+    ListenerChange,
+    publishListenerChange,
+    setRawResourceEnabled
+} from "@server/lib/rawResourceListeners";
 
 const approveSiteParamsSchema = z.strictObject({
     siteId: z.coerce.number().int().positive()
@@ -98,6 +103,7 @@ export async function approveSite(
         let updatedSite: Site | undefined;
         const siteResourceEnableSideEffects: SiteResourceEnableSideEffect[] =
             [];
+        const listenerChanges: ListenerChange[] = [];
 
         await db.transaction(async (trx) => {
             [updatedSite] = await trx
@@ -130,18 +136,15 @@ export async function approveSite(
                     .set({ status: "approved" })
                     .where(inArray(resources.resourceId, resourceIds));
 
-                if (pendingDisabledResources.length > 0) {
-                    await trx
-                        .update(resources)
-                        .set({ enabled: true })
-                        .where(
-                            inArray(
-                                resources.resourceId,
-                                pendingDisabledResources.map(
-                                    (r) => r.resourceId
-                                )
-                            )
-                        );
+                for (const { resourceId } of pendingDisabledResources) {
+                    const change = await setRawResourceEnabled(
+                        trx,
+                        resourceId,
+                        true
+                    );
+                    if (change) {
+                        listenerChanges.push(change);
+                    }
                 }
             }
 
@@ -200,6 +203,10 @@ export async function approveSite(
                 }
             }
         });
+
+        for (const change of listenerChanges) {
+            await publishListenerChange(change);
+        }
 
         for (const sideEffect of siteResourceEnableSideEffects) {
             rebuildClientAssociationsFromSiteResource(sideEffect.updated)
