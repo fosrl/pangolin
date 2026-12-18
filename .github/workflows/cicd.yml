@@ -50,10 +50,10 @@ jobs:
         # runs-on: [self-hosted, linux, arm64, us-east-1]
         runs-on: [self-hosted, macos, arm64, pangolin-release]
         # needs: [pre-run]
-        if: >-
-            ${{
-                needs.pre-run.result == 'success'
-            }}
+        # if: >-
+        #     ${{
+        #         needs.pre-run.result == 'success'
+        #     }}
         # Job-level timeout to avoid runaway or stuck runs
         timeout-minutes: 120
         env:
@@ -122,11 +122,11 @@ jobs:
         name: Build and Release (AMD64)
         # runs-on: [self-hosted, linux, x64, us-east-1]
         runs-on: [self-hosted, macos, arm64, pangolin-release]
-        needs: [pre-run]
-        if: >-
-            ${{
-                needs.pre-run.result == 'success'
-            }}
+        # needs: [pre-run]
+        # if: >-
+        #     ${{
+        #         needs.pre-run.result == 'success'
+        #     }}
         # Job-level timeout to avoid runaway or stuck runs
         timeout-minutes: 120
         env:
