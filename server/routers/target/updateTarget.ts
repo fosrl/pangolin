@@ -11,6 +11,7 @@ import logger from "@server/logger";
 import { fromError } from "zod-validation-error";
 import { addPeer } from "../gerbil/peers";
 import { addTargets } from "../newt/targets";
+import { listenableTargets } from "@server/lib/rawResourceRules";
 import {
     fireHealthCheckHealthyAlert,
     fireHealthCheckUnknownAlert,
@@ -461,7 +462,7 @@ export async function updateTarget(
                 ) {
                     await addTargets(
                         newt.newtId,
-                        [updatedTarget],
+                        listenableTargets(resource, [updatedTarget]),
                         [updatedHc],
                         provider
                             ? "tcp"

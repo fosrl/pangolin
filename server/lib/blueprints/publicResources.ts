@@ -76,11 +76,16 @@ import {
     isLocalSiteServedByPangolin,
     localSiteTargetOptions
 } from "@server/lib/localSiteTargetPolicy";
+import {
+    ListenerChange,
+    setRawResourceEnabled
+} from "@server/lib/rawResourceListeners";
 
 export type PublicResourcesResults = {
     proxyResource: Resource;
     targetsToUpdate: Target[];
     healthchecksToUpdate: TargetHealthCheck[];
+    listenerChange?: ListenerChange;
 }[];
 
 export async function updatePublicResources(
@@ -96,6 +101,7 @@ export async function updatePublicResources(
     )) {
         const targetsToUpdate: Target[] = [];
         const healthchecksToUpdate: TargetHealthCheck[] = [];
+        let listenerChange: ListenerChange | undefined;
 
         let resource: Resource;
         let resourceStatusFromSite: "approved" | "pending" = "approved";
@@ -374,6 +380,12 @@ export async function updatePublicResources(
                 resource = existingResource;
             } else {
                 // Update existing resource
+                // before the update below, which would hide whether it flipped
+                listenerChange = await setRawResourceEnabled(
+                    trx,
+                    existingResource.resourceId,
+                    resourceEnabled
+                );
 
                 const isLicensed = await isLicensedOrSubscribed(
                     orgId,
@@ -1655,7 +1667,8 @@ export async function updatePublicResources(
         results.push({
             proxyResource: resource,
             targetsToUpdate,
-            healthchecksToUpdate
+            healthchecksToUpdate,
+            listenerChange
         });
     }
 
