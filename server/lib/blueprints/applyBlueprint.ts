@@ -47,6 +47,8 @@ import {
     rebuildClientAssociationsFromSiteResource,
     waitForSiteResourceRebuildIdle
 } from "../rebuildClientAssociations";
+import { publishListenerChange } from "../rawResourceListeners";
+import { listenableTargets } from "../rawResourceRules";
 
 type ApplyBlueprintArgs = {
     orgId: string;
@@ -144,6 +146,10 @@ export async function applyBlueprint({
 
         // We need to update the targets on the newts from the successfully updated information
         for (const result of publicResourcesResults) {
+            if (result.listenerChange) {
+                await publishListenerChange(result.listenerChange);
+            }
+
             for (const target of result.targetsToUpdate) {
                 // read from the primary: this determines whether/how we push
                 // the just-created target to the newt, so a lagging replica
@@ -184,7 +190,12 @@ export async function applyBlueprint({
                         if (["http", "tcp", "udp"].includes(target.mode)) {
                             await addProxyTargets(
                                 site.newt.newtId,
-                                [target],
+                                // a toggle has just sent every target above
+                                result.listenerChange
+                                    ? []
+                                    : listenableTargets(result.proxyResource, [
+                                          target
+                                      ]),
                                 matchingHealthcheck
                                     ? [matchingHealthcheck]
                                     : [],
