@@ -473,7 +473,7 @@ export class JumpcloudDirectorySyncProvider extends IDPAPIProvider {
                           }
                         : undefined
                 });
-                return body.results?.[0].id;
+                return body?.results?.[0].id;
             },
             readGroups: async (token) => {
                 const apiConfig = this.#getAPIConfig(this.idp);
