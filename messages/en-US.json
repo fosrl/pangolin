@@ -1009,7 +1009,6 @@
     "clientSettingsMatchDomainAdd": "Add Name",
     "clientSettingsMatchDomainRemove": "Remove name",
     "clientSettingsMatchDomainDomain": "Name",
-    "clientSettingsMatchDomainDomainPlaceholder": "*.corp.internal",
     "clientSettingsMatchDomainRequired": "Enter a name.",
     "clientSettingsMatchDomainServers": "DNS Servers",
     "clientSettingsMatchDomainServersPlaceholder": "Upstream DNS servers",

@@ -686,9 +686,6 @@ function MatchDomainRowFields<
                                     "clientSettingsMatchDomainDomain"
                                 )}
                                 aria-invalid={!!domainError}
-                                placeholder={t(
-                                    "clientSettingsMatchDomainDomainPlaceholder"
-                                )}
                                 className={segmentClassName}
                             />
                         )}
