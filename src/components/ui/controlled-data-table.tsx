@@ -34,6 +34,7 @@ import {
 import { Input } from "@app/components/ui/input";
 import { useStoredColumnVisibility } from "@app/hooks/useStoredColumnVisibility";
 import { dataTableFilterDropdownContentClassName } from "@app/lib/dataTableFilterPopover";
+import { writeTablePageSizeCookie } from "@app/lib/tablePageSize";
 
 import {
     ChevronDown,
@@ -105,6 +106,8 @@ type ControlledDataTableProps<TData, TValue> = {
     stickyRightColumn?: string; // Column ID or accessorKey for right sticky column (typically "actions")
     rowCount: number;
     pagination: PaginationState;
+    /** Persist selected page size to a cookie keyed by `tableId` for SSR reads. */
+    persistPageSize?: boolean;
     /** Renders details below a row; rows become expandable when set. */
     renderExpandedRow?: (row: TData) => ReactNode;
     /** Stable row ids keep rows expanded across refreshes. */
@@ -147,6 +150,7 @@ export function ControlledDataTable<TData, TValue>({
     onPaginationChange,
     stickyRightColumn,
     rowCount,
+    persistPageSize = false,
     isNavigatingToAddPage,
     renderExpandedRow,
     getRowId
@@ -225,6 +229,9 @@ export function ControlledDataTable<TData, TValue>({
         onPaginationChange: (state) => {
             const newState =
                 typeof state === "function" ? state(pagination) : state;
+            if (persistPageSize && newState.pageSize !== pagination.pageSize) {
+                writeTablePageSizeCookie(tableId, newState.pageSize);
+            }
             onPaginationChange(newState);
         },
         manualFiltering: true,
@@ -741,12 +748,15 @@ export function ControlledDataTable<TData, TValue>({
                         <DataTablePagination
                             table={table}
                             totalCount={rowCount}
-                            onPageSizeChange={(pageSize) =>
+                            onPageSizeChange={(pageSize) => {
+                                if (persistPageSize) {
+                                    writeTablePageSizeCookie(tableId, pageSize);
+                                }
                                 onPaginationChange({
                                     ...pagination,
                                     pageSize
-                                })
-                            }
+                                });
+                            }}
                             onPageChange={(pageIndex) => {
                                 onPaginationChange({
                                     ...pagination,
