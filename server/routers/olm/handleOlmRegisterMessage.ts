@@ -34,7 +34,6 @@ import { getStalePeer } from "../gerbil/stalePeer";
 import { formatEndpoint } from "@server/lib/ip";
 import { shouldUseJitMode } from "@server/lib/jitMode";
 import { getJitOnlySiteIds } from "@server/lib/jitResources";
-import { sendDnsBlocklistToOlm } from "@server/lib/dnsBlocklist";
 import { getClientLastHolePunch } from "@server/lib/holePunchAccumulator";
 import { sendPoliciesToOlm } from "@server/lib/dnsBlocklist";
 
@@ -597,10 +596,6 @@ export const handleOlmRegisterMessage: MessageHandler = async (context) => {
     // olm was loaded when the websocket connected, before the version update
     // above, so after a client upgrade its version is stale. Use the version the
     // client just reported for the support check.
-    void sendDnsBlocklistToOlm(
-        olmVersion ? { ...olm, version: olmVersion } : olm
-    );
-
     void sendPoliciesToOlm(olmVersion ? { ...olm, version: olmVersion } : olm);
 
     // NOTE: its important that the client here is the old client and the public key is the new key

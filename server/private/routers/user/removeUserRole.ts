@@ -25,7 +25,6 @@ import { OpenAPITags, registry } from "@server/openApi";
 import { UserOrgRoleSchema } from "@server/routers/user/types";
 import { createApiSuccessResponses } from "@server/lib/openapi/createApiResponseSchema";
 import { rebuildClientAssociationsFromClient } from "@server/lib/rebuildClientAssociations";
-import { pushBlocklistForUser } from "@server/lib/dnsBlocklist";
 import {
     applyRoleRowChanges,
     getUserOrgRoleRows

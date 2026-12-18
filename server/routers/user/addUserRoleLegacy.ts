@@ -19,7 +19,6 @@ import {
     rebuildClientAssociationsFromClient,
     isOrgRebuildRateLimited
 } from "@server/lib/rebuildClientAssociations";
-import { pushBlocklistForUser } from "@server/lib/dnsBlocklist";
 import {
     applyRoleRowChanges,
     getUserOrgRoleRows

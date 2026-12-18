@@ -63,7 +63,6 @@ import jsonwebtoken from "jsonwebtoken";
 import { z } from "zod";
 import { fromError } from "zod-validation-error";
 import { isEmailBanned } from "@server/lib/bannedEmails";
-import { pushBlocklistForUser } from "@server/lib/dnsBlocklist";
 import { rebuildClientAssociationsFromClient } from "@server/lib/rebuildClientAssociations";
 import { pushPoliciesForUser } from "@server/lib/dnsBlocklist";
 

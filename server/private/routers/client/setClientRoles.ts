@@ -26,7 +26,6 @@ import {
     rebuildClientAssociationsFromClient,
     isOrgRebuildRateLimited
 } from "@server/lib/rebuildClientAssociations";
-import { pushBlocklistForClient } from "@server/lib/dnsBlocklist";
 import { callerIsOrgAdmin } from "@server/lib/callerIsOrgAdmin";
 import { pushPoliciesForClient } from "@server/lib/dnsBlocklist";
 

@@ -29,7 +29,6 @@ import {
     isOrgRebuildRateLimited
 } from "@server/lib/rebuildClientAssociations";
 import { AddUserRoleResponse } from "@server/routers/user/types";
-import { pushBlocklistForUser } from "@server/lib/dnsBlocklist";
 import {
     applyRoleRowChanges,
     getUserOrgRoleRows

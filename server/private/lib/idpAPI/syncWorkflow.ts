@@ -29,7 +29,7 @@ import { generateId } from "@server/auth/sessions/app";
 import { tierMatrix } from "@server/lib/billing/tierMatrix";
 import { calculateUserClientsForOrgs } from "@server/lib/calculateUserClientsForOrgs";
 import { pushClientIdentitiesForUser } from "@server/lib/clientIdentities";
-import { pushBlocklistForUser } from "@server/lib/dnsBlocklist";
+import { pushPoliciesForUser } from "@server/lib/dnsBlocklist";
 import { rebuildClientAssociationsFromClient } from "@server/lib/rebuildClientAssociations";
 import {
     createRoles,
@@ -988,7 +988,7 @@ async function syncIdpOrg(
 
         // roles changed
         if (roleChangedUserIds.has(userId)) {
-            void pushBlocklistForUser(orgId, userId);
+            void pushPoliciesForUser(orgId, userId);
         }
 
         // name, email or username changed
