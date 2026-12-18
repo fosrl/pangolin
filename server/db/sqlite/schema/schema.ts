@@ -1773,7 +1773,7 @@ export const idpOidcConfig = sqliteTable("idpOidcConfig", {
     }),
     variant: text("variant")
         .notNull()
-        .$type<"oidc" | "google" | "azure" | "okta">()
+        .$type<"oidc" | "google" | "azure" | "okta" | "jumpcloud">()
         .default("oidc"),
     idpId: integer("idpId")
         .notNull()

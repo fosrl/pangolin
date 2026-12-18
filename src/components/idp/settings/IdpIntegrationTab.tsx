@@ -8,6 +8,11 @@ import {
     refineGoogleDirectorySyncFields
 } from "@app/components/GoogleIDPAPIConfigFields";
 import {
+    buildJumpcloudIDPAPIConfig,
+    jumpcloudAPIFormFields,
+    refineJumpcloudAPIFields
+} from "@app/components/JumpcloudIDPAPIConfigFields";
+import {
     buildOktaIDPAPIConfig,
     oktaIDPAPIConfigFormFields,
     refineOktaIDPAPIConfigFields
@@ -38,34 +43,50 @@ import { z } from "zod";
 import { useSaveIdp } from "./useSaveIdp";
 
 /**
- * "Integration" tab (google/azure/okta): the API integration, read access to the
+ * "Integration" tab (google/azure/jumpcloud/okta): the API integration, read access to the
  * provider's directory for directory sync and groups at sign-in.
  */
 export default function IdpIntegrationTab() {
     const t = useTranslations();
     const { idp, variant, apiBase } = useIdpContext();
     const { save, saving } = useSaveIdp();
-    const configuredServiceAccountEmail =
+    const googleServiceAccountEmailConfigured =
         idp.idp.apiConfig?.serviceAccountEmail;
-    const configuredOktaClientId = idp.idp.apiConfig?.oktaClientId;
+    // the client ID is only stored together with its secret
+    const jumpcloudSecretConfigured =
+        variant === "jumpcloud" && Boolean(idp.idp.apiConfig?.clientId);
+    const oktaClientIdConfigured = idp.idp.apiConfig?.oktaClientId;
 
     const schema = z
         .object({
             apiIntegrationEnabled: z.boolean(),
             ...googleDirectorySyncFormFields,
+            ...jumpcloudAPIFormFields,
             ...oktaIDPAPIConfigFormFields
         })
         .superRefine((data, ctx) => {
             if (variant === "google") {
                 refineGoogleDirectorySyncFields(data, ctx, {
                     // the saved key is kept unless it's replaced or removed
-                    keyRequired: !configuredServiceAccountEmail,
+                    keyRequired: !googleServiceAccountEmailConfigured,
                     t
                 });
             } else if (variant === "okta") {
                 refineOktaIDPAPIConfigFields(data, ctx, {
                     // the saved key is kept unless it's replaced or removed
-                    keyRequired: !configuredOktaClientId,
+                    keyRequired: !oktaClientIdConfigured,
+                    t
+                });
+            }
+            if (variant === "jumpcloud") {
+                refineJumpcloudAPIFields(data, ctx, {
+                    secretRequired: !jumpcloudSecretConfigured,
+                    t
+                });
+            }
+            if (variant === "jumpcloud") {
+                refineJumpcloudAPIFields(data, ctx, {
+                    secretRequired: !jumpcloudSecretConfigured,
                     t
                 });
             }
@@ -79,10 +100,12 @@ export default function IdpIntegrationTab() {
             googleRemoveServiceAccountKey: false,
             googleAdminEmail: idp.idp.apiConfig?.adminEmail ?? "",
             googleCustomerId: idp.idp.apiConfig?.customerId ?? "",
-            oktaClientId: configuredOktaClientId ?? "",
+            oktaClientId: oktaClientIdConfigured ?? "",
             oktaPrivateKey: "",
             oktaRemovePrivateKey: false,
-            oktaKeyId: idp.idp.apiConfig?.oktaKeyId ?? ""
+            oktaKeyId: idp.idp.apiConfig?.oktaKeyId ?? "",
+            jumpcloudClientId: idp.idp.apiConfig?.clientId ?? "",
+            jumpcloudClientSecret: ""
         }
     });
     const apiIntegrationEnabled = useWatch({
@@ -90,14 +113,18 @@ export default function IdpIntegrationTab() {
         name: "apiIntegrationEnabled"
     });
 
-    // the tab is only listed for google/azure/okta, this covers opening its URL
+    // the tab is only listed for google/azure/jumpcloud/okta, this covers opening its URL
     if (!supportsApiIntegration(variant)) {
         return null;
     }
 
     function apiConfigOf(values: Values) {
+        // the fields are hidden while the integration is off: keep what's stored
         if (variant === "google") {
             return { apiConfig: buildGoogleIDPAPIConfig(values) };
+        }
+        if (variant === "jumpcloud" && values.apiIntegrationEnabled) {
+            return { apiConfig: buildJumpcloudIDPAPIConfig(values) };
         }
         if (variant === "okta") {
             return { apiConfig: buildOktaIDPAPIConfig(values) };
@@ -115,11 +142,12 @@ export default function IdpIntegrationTab() {
             ...apiConfigOf(values)
         });
         if (ok) {
-            // the key field goes back to "keep the saved key"
+            // the secret fields go back to "keep the saved one"
             form.reset({
                 ...values,
                 googleServiceAccountKey: "",
                 googleRemoveServiceAccountKey: false,
+                jumpcloudClientSecret: "",
                 oktaPrivateKey: "",
                 oktaRemovePrivateKey: false
             });
@@ -156,7 +184,7 @@ export default function IdpIntegrationTab() {
                     <SettingsSectionDescription>
                         {t("idpApiIntegrationDescription")}{" "}
                         <LearnMoreLink
-                            href={`/manage/identity-providers/${variant === "azure" ? "azure" : "google"}#set-up-the-api-integration`}
+                            href={`/manage/identity-providers/${variant}#set-up-the-api-integration`}
                         />
                     </SettingsSectionDescription>
                 </SettingsSectionHeader>
@@ -180,11 +208,14 @@ export default function IdpIntegrationTab() {
                                             { shouldDirty: true }
                                         )
                                     }
-                                    configuredServiceAccountEmail={
-                                        configuredServiceAccountEmail
+                                    googleServiceAccountEmailConfigured={
+                                        googleServiceAccountEmailConfigured
                                     }
-                                    configuredOktaClientId={
-                                        configuredOktaClientId
+                                    jumpcloudSecretConfigured={
+                                        jumpcloudSecretConfigured
+                                    }
+                                    oktaClientIdConfigured={
+                                        oktaClientIdConfigured
                                     }
                                     testApiBase={apiBase}
                                     // tests the values in this form, saved or not

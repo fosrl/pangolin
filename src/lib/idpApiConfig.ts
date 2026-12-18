@@ -122,15 +122,27 @@ export const oktaIDPAPIConfigSchema = z.strictObject({
 
 export type OktaIDPAPIConfig = z.output<typeof oktaIDPAPIConfigSchema>;
 
+/** Credentials of the JumpCloud service account, separate from the OIDC application's. */
+export const jumpcloudIDPAPIConfigSchema = z.strictObject({
+    clientId: z.string().trim().nonempty(),
+    clientSecret: z.string().trim().nonempty()
+});
+
+export type JumpcloudIDPAPIConfig = z.output<
+    typeof jumpcloudIDPAPIConfigSchema
+>;
+
 export const idpAPIConfigSchemas = {
     google: googleIDPAPIConfigSchema,
-    okta: oktaIDPAPIConfigSchema
+    okta: oktaIDPAPIConfigSchema,
+    jumpcloud: jumpcloudIDPAPIConfigSchema
 } satisfies Partial<Record<IDPAPIVariant, z.ZodType>>;
 
 /** The secret field of each config: omitted on update keeps the stored one, `null` removes it. */
 export const IDP_API_CONFIG_SECRET_KEYS = {
     google: "serviceAccountKey",
-    okta: "privateKey"
+    okta: "privateKey",
+    jumpcloud: "clientSecret"
 } as const satisfies Record<keyof typeof idpAPIConfigSchemas, string>;
 
 export function variantRequiresIDPAPIConfig(
@@ -147,6 +159,8 @@ export type RedactedIDPAPIConfig = {
     /** Okta: client ID of the API service app, set when a private key is stored. */
     oktaClientId?: string;
     oktaKeyId?: string;
+    /** JumpCloud service account. */
+    clientId?: string;
 };
 
 export function redactIDPAPIConfig(
@@ -170,6 +184,11 @@ export function redactIDPAPIConfig(
                 oktaClientId: parsed.data.clientId,
                 oktaKeyId: parsed.data.keyId
             };
+        }
+        case "jumpcloud": {
+            const parsed = jumpcloudIDPAPIConfigSchema.safeParse(config);
+            if (!parsed.success) return null;
+            return { clientId: parsed.data.clientId };
         }
         default: {
             return null;
