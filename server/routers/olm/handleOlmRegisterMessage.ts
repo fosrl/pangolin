@@ -36,6 +36,7 @@ import { shouldUseJitMode } from "@server/lib/jitMode";
 import { getJitOnlySiteIds } from "@server/lib/jitResources";
 import { sendDnsBlocklistToOlm } from "@server/lib/dnsBlocklist";
 import { getClientLastHolePunch } from "@server/lib/holePunchAccumulator";
+import { sendPoliciesToOlm } from "@server/lib/dnsBlocklist";
 
 const HOLEPUNCH_STALE_CHAIN_THRESHOLD = 18;
 const HOLEPUNCH_STALE_CHAIN_TTL_SECONDS = 1800;
@@ -599,6 +600,8 @@ export const handleOlmRegisterMessage: MessageHandler = async (context) => {
     void sendDnsBlocklistToOlm(
         olmVersion ? { ...olm, version: olmVersion } : olm
     );
+
+    void sendPoliciesToOlm(olmVersion ? { ...olm, version: olmVersion } : olm);
 
     // NOTE: its important that the client here is the old client and the public key is the new key
     await waitForClientRebuildIdle(olm.clientId);

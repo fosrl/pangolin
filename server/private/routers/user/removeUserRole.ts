@@ -36,6 +36,7 @@ import {
     isAdminRoleEditError,
     planAdminRoleEdit
 } from "@server/lib/userOrgRoleSources";
+import { pushPoliciesForUser } from "@server/lib/dnsBlocklist";
 
 const removeUserRoleParamsSchema = z.strictObject({
     userId: z.string(),
@@ -175,7 +176,7 @@ export async function removeUserRole(
         }
 
         // The user's devices pick up the new blocklist right away.
-        pushBlocklistForUser(role.orgId, userId);
+        pushPoliciesForUser(role.orgId, userId);
 
         return response<RemoveUserRoleResponse>(res, {
             data: {

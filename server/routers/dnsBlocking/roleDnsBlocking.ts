@@ -14,7 +14,7 @@ import {
     isDnsBlockCategory
 } from "@server/lib/dnsBlocklist/source";
 import { parseCategories } from "@server/lib/dnsBlocklist/resolve";
-import { pushBlocklistForRoles } from "@server/lib/dnsBlocklist";
+import { pushPoliciesForRoles } from "@server/lib/dnsBlocklist";
 import { getDnsBlockEntitlements } from "#dynamic/lib/dnsBlocklist/entitlements";
 import {
     allListsBelongToOrg,
@@ -274,7 +274,7 @@ export async function updateRoleDnsBlocking(
         });
 
         // Devices of everyone in this role pick up the change right away.
-        await pushBlocklistForRoles(role.orgId, [roleId]);
+        await pushPoliciesForRoles(role.orgId, [roleId]);
 
         return response<UpdateRoleDnsBlockingResponse>(res, {
             data: { enabled: body.enabled, categories, listIds },

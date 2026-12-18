@@ -65,6 +65,7 @@ import { fromError } from "zod-validation-error";
 import { isEmailBanned } from "@server/lib/bannedEmails";
 import { pushBlocklistForUser } from "@server/lib/dnsBlocklist";
 import { rebuildClientAssociationsFromClient } from "@server/lib/rebuildClientAssociations";
+import { pushPoliciesForUser } from "@server/lib/dnsBlocklist";
 
 const ensureTrailingSlash = (url: string): string => {
     return url;
@@ -662,7 +663,7 @@ export async function validateOidcCallback(
             // The sync may have changed the user's roles in any of these orgs,
             // so their connected devices need the matching blocklists.
             for (const orgInfo of userOrgInfo) {
-                void pushBlocklistForUser(orgInfo.orgId, userId!);
+                void pushPoliciesForUser(orgInfo.orgId, userId!);
             }
 
             calculateUserClientsForOrgs(userId!).catch((err) => {

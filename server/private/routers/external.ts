@@ -41,6 +41,7 @@ import * as policy from "#private/routers/policy";
 import * as customDnsRecord from "#private/routers/customDnsRecord";
 import * as roleClientSettings from "#private/routers/roleClientSettings";
 import * as dnsBlocking from "#private/routers/dnsBlocking";
+import * as aiGovernance from "#private/routers/aiGovernance";
 import {
     verifyOrgAccess,
     verifyDomainAccess,
@@ -1320,4 +1321,26 @@ authenticated.get(
     verifyOrgAccess,
     verifyUserHasAction(ActionsEnum.viewLogs),
     dnsBlocking.queryDnsAnalytics
+);
+
+// AI app governance event log (lists and role settings are in the public router)
+
+authenticated.get(
+    "/org/:orgId/logs/ai-governance",
+    verifyValidLicense,
+    verifyValidSubscription(tierMatrix.aiGovernance),
+    verifyOrgAccess,
+    verifyUserHasAction(ActionsEnum.viewLogs),
+    aiGovernance.queryAiGovernanceLogs
+);
+
+authenticated.get(
+    "/org/:orgId/logs/ai-governance/export",
+    verifyValidLicense,
+    verifyValidSubscription(tierMatrix.aiGovernance),
+    verifyValidSubscription(tierMatrix.logExport),
+    verifyOrgAccess,
+    verifyUserHasAction(ActionsEnum.exportLogs),
+    logActionAudit(ActionsEnum.exportLogs),
+    aiGovernance.exportAiGovernanceLogs
 );

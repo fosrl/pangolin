@@ -41,6 +41,7 @@ import {
     planAdminRoleEdit
 } from "@server/lib/userOrgRoleSources";
 import { callerIsOrgAdmin } from "@server/lib/callerIsOrgAdmin";
+import { pushPoliciesForUser } from "@server/lib/dnsBlocklist";
 
 const addUserRoleParamsSchema = z.strictObject({
     userId: z.string(),
@@ -189,7 +190,7 @@ export async function addUserRole(
         }
 
         // The user's devices pick up the new blocklist right away.
-        pushBlocklistForUser(role.orgId, userId);
+        pushPoliciesForUser(role.orgId, userId);
 
         return response<AddUserRoleResponse>(res, {
             data: {
