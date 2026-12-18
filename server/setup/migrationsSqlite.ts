@@ -13,6 +13,7 @@ import {
 import { SqliteError } from "better-sqlite3";
 import fs from "fs";
 import { build } from "@server/build";
+import { exitAfterMigrationFailure } from "./migrationFailure";
 import m1 from "./scriptsSqlite/1.0.0-beta1";
 import m2 from "./scriptsSqlite/1.0.0-beta2";
 import m3 from "./scriptsSqlite/1.0.0-beta3";
@@ -200,7 +201,10 @@ export async function runMigrations() {
                 });
                 console.log("Migrations completed successfully.");
             } catch (error) {
-                console.error("Error running migrations:", error);
+                // Don't record the version: the schema was not created, and
+                // the next start must try again instead of skipping setup.
+                console.error("Error creating the database schema:", error);
+                throw error;
             }
 
             await db
@@ -219,9 +223,8 @@ export async function runMigrations() {
         ) {
             throw e;
         }
-        await new Promise((resolve) =>
-            setTimeout(resolve, 1000 * 60 * 60 * 24 * 1)
-        );
+        // Exits non-zero so the server is not started on this database.
+        await exitAfterMigrationFailure(e);
     }
 }
 
