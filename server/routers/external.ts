@@ -583,6 +583,7 @@ authenticated.put(
 
 authenticated.get(
     "/site/:siteId/resources",
+    verifySiteAccess,
     verifyUserHasAction(ActionsEnum.listResources),
     resource.listResources
 );

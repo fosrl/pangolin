@@ -188,12 +188,6 @@ authenticated.delete(
     site.deleteSite
 );
 
-authenticated.get(
-    "/org/:orgId/user-resources",
-    verifyApiKeyOrgAccess,
-    resource.getUserResources
-);
-
 // Site Resource endpoints
 authenticated.put(
     ["/org/:orgId/site-resource", "/org/:orgId/private-resource"],
@@ -489,18 +483,6 @@ authenticated.post(
 
 authenticated.put(
     ["/org/:orgId/resource", "/org/:orgId/public-resource"],
-    verifyApiKeyOrgAccess,
-    verifyLimits,
-    verifyApiKeyHasAction(ActionsEnum.createResource),
-    logActionAudit(ActionsEnum.createResource),
-    resource.createResource
-);
-
-authenticated.put(
-    [
-        "/org/:orgId/site/:siteId/resource",
-        "/org/:orgId/site/:siteId/public-resource"
-    ],
     verifyApiKeyOrgAccess,
     verifyLimits,
     verifyApiKeyHasAction(ActionsEnum.createResource),

@@ -1,0 +1,532 @@
+import { z } from "zod";
+import { idpAPIConfigSchemas } from "@app/lib/idpApiConfig";
+import { azureUrls, oktaUrls } from "@app/lib/idpProviderUrls";
+import { ApiError } from "../apiCaller";
+import type { OperationCatalog, OperationKey } from "../operations";
+import {
+    compact,
+    dashboardLink,
+    defineTool,
+    type AnyTool,
+    type ToolContext
+} from "../tool";
+
+const DOCS = {
+    overview: "https://docs.pangolin.net/manage/identity-providers/add-an-idp",
+    google: "https://docs.pangolin.net/manage/identity-providers/google",
+    azure: "https://docs.pangolin.net/manage/identity-providers/azure",
+    oidc: "https://docs.pangolin.net/manage/identity-providers/openid-connect",
+    autoProvisioning:
+        "https://docs.pangolin.net/manage/identity-providers/auto-provisioning",
+    jmespath: "https://docs.pangolin.net/manage/identity-providers/jmespath",
+    directorySync:
+        "https://docs.pangolin.net/manage/identity-providers/directory-sync",
+    testing: "https://docs.pangolin.net/manage/identity-providers/testing"
+};
+
+/** org IdPs: Cloud and Enterprise with identity_provider_mode "org" */
+const ORG_CREATE: OperationKey = "PUT /org/{orgId}/idp/oidc";
+const ORG_LIST: OperationKey = "GET /org/{orgId}/idp";
+const ORG_GET: OperationKey = "GET /org/{orgId}/idp/{idpId}";
+const ORG_UPDATE: OperationKey = "POST /org/{orgId}/idp/{idpId}/oidc";
+const ORG_DELETE: OperationKey = "DELETE /org/{orgId}/idp/{idpId}";
+const ORG_SYNC: OperationKey = "POST /org/{orgId}/idp/{idpId}/sync";
+const ORG_TEST_API: OperationKey =
+    "POST /org/{orgId}/idp/{idpId}/api-integration/test";
+/** global IdPs: managed server-wide with a root API key */
+const GLOBAL_CREATE: OperationKey = "PUT /idp/oidc";
+const GLOBAL_LIST: OperationKey = "GET /idp";
+const GLOBAL_GET: OperationKey = "GET /idp/{idpId}";
+const GLOBAL_UPDATE: OperationKey = "POST /idp/{idpId}/oidc";
+const GLOBAL_DELETE: OperationKey = "DELETE /idp/{idpId}";
+const GLOBAL_SYNC: OperationKey = "POST /idp/{idpId}/sync";
+const GLOBAL_TEST_API: OperationKey = "POST /idp/{idpId}/api-integration/test";
+const GLOBAL_POLICY: OperationKey = "PUT /idp/{idpId}/org/{orgId}";
+
+const SCOPE_TEXT =
+    "On Pangolin Cloud and on Enterprise servers in org IdP mode, the IdP belongs to the organization (orgId). Otherwise (always on Community Edition) IdPs are global, managed with a root API key, and the organization's mappings are set as a policy on it.";
+
+/** is this the error the org routes return when the server uses global IdPs */
+function isGlobalModeError(e: unknown) {
+    return (
+        e instanceof ApiError &&
+        e.status === 400 &&
+        /identity provider mode/i.test(e.message)
+    );
+}
+
+function commonInput(c: OperationCatalog) {
+    return {
+        orgId: z
+            .string()
+            .optional()
+            .describe(
+                "The organization the IdP is for. Required for organization IdPs; for global IdPs, the organization to add a provisioning policy to."
+            ),
+        name: c
+            .field(GLOBAL_CREATE, "name")
+            .describe("Name shown on the sign-in button."),
+        clientId: c
+            .field(GLOBAL_CREATE, "clientId")
+            .describe(
+                "OAuth client ID from the provider. Can be set later with update_identity_provider; sign-in works once it is."
+            ),
+        clientSecret: c
+            .field(GLOBAL_CREATE, "clientSecret")
+            .describe("OAuth client secret from the provider."),
+        autoProvision: c
+            .field(GLOBAL_CREATE, "autoProvision")
+            .describe(
+                `Create users automatically at first sign-in, placed by roleMapping (just-in-time provisioning). Docs: ${DOCS.autoProvisioning}`
+            ),
+        allowManualProvisioning: c.field(
+            GLOBAL_CREATE,
+            "allowManualProvisioning"
+        ),
+        roleMapping: c
+            .field(GLOBAL_POLICY, "roleMapping")
+            .describe(
+                `JMESPath expression over the user's claims that returns the role name(s) to give, e.g. "'Member'" or "contains(groupNames, 'Engineering') && 'Engineering' || 'Member'". Docs: ${DOCS.jmespath}`
+            ),
+        orgMapping: c
+            .field(GLOBAL_POLICY, "orgMapping")
+            .describe(
+                "JMESPath expression deciding whether the user joins the organization (global IdPs and shared IdPs)."
+            ),
+        createMissingRoles: c.field(GLOBAL_POLICY, "createMissingRoles")
+    };
+}
+
+type CommonInput = {
+    orgId?: string;
+    name: string;
+    clientId?: string;
+    clientSecret?: string;
+    autoProvision?: boolean;
+    allowManualProvisioning?: boolean;
+    roleMapping?: string;
+    orgMapping?: string | null;
+    createMissingRoles?: boolean;
+};
+
+async function createIdp(
+    ctx: ToolContext,
+    input: CommonInput,
+    body: Record<string, unknown>
+) {
+    const mapping = compact({
+        roleMapping: input.roleMapping,
+        orgMapping: input.orgMapping,
+        createMissingRoles: input.createMissingRoles
+    });
+    const common = compact({
+        name: input.name,
+        clientId: input.clientId,
+        clientSecret: input.clientSecret,
+        autoProvision: input.autoProvision,
+        allowManualProvisioning: input.allowManualProvisioning,
+        ...body
+    });
+
+    if (input.orgId && ctx.catalog.has(ORG_CREATE)) {
+        try {
+            const created = await ctx.api.call(ORG_CREATE, {
+                params: { orgId: input.orgId },
+                body: { ...common, ...mapping }
+            });
+            return {
+                scope: "organization",
+                idpId: created.idpId,
+                redirectUrl: created.redirectUrl,
+                next: nextSteps(input),
+                dashboard: dashboardLink(
+                    ctx,
+                    `/${input.orgId}/settings/idp/${created.idpId}`
+                )
+            };
+        } catch (e) {
+            if (!isGlobalModeError(e)) throw e;
+        }
+    }
+
+    if (!ctx.key.isRoot) {
+        throw new Error(
+            "This server uses global identity providers, which need a root API key (this key is scoped to organizations)."
+        );
+    }
+    const created = await ctx.api.call(GLOBAL_CREATE, { body: common });
+    let policy: unknown;
+    if (input.orgId) {
+        policy = await ctx.api
+            .call(GLOBAL_POLICY, {
+                params: { idpId: created.idpId, orgId: input.orgId },
+                body: mapping
+            })
+            .then(() => `added a provisioning policy for ${input.orgId}`)
+            .catch(
+                (e: Error) =>
+                    `IdP created, but adding the policy for ${input.orgId} failed: ${e.message}`
+            );
+    }
+    return {
+        scope: "global",
+        idpId: created.idpId,
+        redirectUrl: created.redirectUrl,
+        policy,
+        next: nextSteps(input),
+        dashboard: dashboardLink(ctx, `/admin/idp/${created.idpId}`)
+    };
+}
+
+function nextSteps(input: CommonInput) {
+    const steps = [
+        "Register redirectUrl as an allowed redirect/callback URL in the provider's OAuth app.",
+        `Sign in with a test link (dashboard: IdP > Test & Debug) to check the claims and mappings. Docs: ${DOCS.testing}`
+    ];
+    if (!input.clientId) {
+        steps.unshift(
+            "Set the OAuth client ID and secret with update_identity_provider; sign-in doesn't work until then."
+        );
+    }
+    if (!input.autoProvision) {
+        steps.push(
+            "Users must be added before they can sign in (create_idp_user), or turn on autoProvision with a roleMapping."
+        );
+    }
+    return steps;
+}
+
+const createOps = {
+    operations: [GLOBAL_CREATE, GLOBAL_POLICY] as OperationKey[],
+    optionalOperations: [ORG_CREATE] as OperationKey[]
+};
+
+const createGoogleIdp = defineTool({
+    name: "create_google_idp",
+    title: "Add Google Workspace sign-in",
+    description: `Let users sign in with their Google Workspace accounts. Create an OAuth client (type "Web application") in Google Cloud Console, then pass its client ID and secret; Google's endpoints and the permanent user ID (sub) are set for you. Optionally connect the Admin SDK (directoryApi: a service account key with domain-wide delegation) for group-based roles and directory sync. Returns the redirect URL to register on the OAuth client. ${SCOPE_TEXT} The Google type needs Cloud or Enterprise. Docs: ${DOCS.google}`,
+    kind: "write",
+    ...createOps,
+    input: (c) =>
+        z.object({
+            ...commonInput(c),
+            directoryApi: idpAPIConfigSchemas.google
+                .optional()
+                .describe(
+                    "Google Admin SDK access for group lookup and directory sync: the service account's JSON key (as an object), the admin to impersonate, and optionally the customer ID."
+                ),
+            directorySyncEnabled: c
+                .field(GLOBAL_CREATE, "directorySyncEnabled")
+                .describe(
+                    `Create, update and remove users from the Google directory in the background (needs directoryApi). Docs: ${DOCS.directorySync}`
+                )
+        }),
+    run: async (input, ctx) =>
+        createIdp(ctx, input as CommonInput, {
+            variant: "google",
+            apiIntegrationEnabled: input.directoryApi ? true : undefined,
+            apiConfig: input.directoryApi,
+            directorySyncEnabled: input.directorySyncEnabled
+        })
+});
+
+const createAzureIdp = defineTool({
+    name: "create_azure_idp",
+    title: "Add Microsoft Entra ID (Azure AD) sign-in",
+    description: `Let users sign in with Microsoft Entra ID (Azure AD). Register an app in Entra (Web platform), create a client secret, and pass the tenant ID, client ID and secret; the endpoints and the permanent user ID (oid) are set for you. apiIntegrationEnabled uses the same app (with Microsoft Graph User.Read.All and GroupMember.Read.All application permissions) for group-based roles and directory sync. Returns the redirect URL to add to the app registration. ${SCOPE_TEXT} The Azure type needs Cloud or Enterprise. Docs: ${DOCS.azure}`,
+    kind: "write",
+    ...createOps,
+    input: (c) =>
+        z.object({
+            ...commonInput(c),
+            tenantId: z
+                .string()
+                .min(1)
+                .describe(
+                    "Directory (tenant) ID of the Entra tenant, from the app registration's overview."
+                ),
+            apiIntegrationEnabled: c.field(
+                GLOBAL_CREATE,
+                "apiIntegrationEnabled"
+            ),
+            directorySyncEnabled: c
+                .field(GLOBAL_CREATE, "directorySyncEnabled")
+                .describe(
+                    `Create, update and remove users from Entra in the background (needs apiIntegrationEnabled). Docs: ${DOCS.directorySync}`
+                )
+        }),
+    run: async (input, ctx) =>
+        createIdp(ctx, input as CommonInput, {
+            variant: "azure",
+            ...azureUrls(input.tenantId.trim()),
+            apiIntegrationEnabled: input.apiIntegrationEnabled,
+            directorySyncEnabled: input.directorySyncEnabled
+        })
+});
+
+const createOktaIdp = defineTool({
+    name: "create_okta_idp",
+    title: "Add Okta sign-in",
+    description: `Let users sign in with Okta. Create an OIDC Web Application in Okta, and pass your Okta domain (e.g. "acme.okta.com"), the client ID and secret; leave authServerId empty for the org authorization server or give a custom one ("default"). directoryApi connects an Okta API service app (private key JWT) for group lookup and directory sync. Returns the redirect URL to add as a sign-in redirect URI. ${SCOPE_TEXT} Docs: ${DOCS.oidc}`,
+    kind: "write",
+    ...createOps,
+    input: (c) =>
+        z.object({
+            ...commonInput(c),
+            oktaDomain: z
+                .string()
+                .min(1)
+                .describe(
+                    'Your Okta domain without https://, e.g. "acme.okta.com".'
+                ),
+            authServerId: z
+                .string()
+                .optional()
+                .describe(
+                    'Custom authorization server ID, e.g. "default". Omit for the org authorization server.'
+                ),
+            directoryApi: idpAPIConfigSchemas.okta
+                .optional()
+                .describe(
+                    "Okta API service app for group lookup and directory sync: its client ID, PEM private key and key ID."
+                ),
+            directorySyncEnabled: c.field(GLOBAL_CREATE, "directorySyncEnabled")
+        }),
+    run: async (input, ctx) =>
+        createIdp(ctx, input as CommonInput, {
+            variant: "okta",
+            ...oktaUrls(
+                input.oktaDomain
+                    .replace(/^https?:\/\//, "")
+                    .replace(/\/+$/, ""),
+                input.authServerId
+            ),
+            apiIntegrationEnabled: input.directoryApi ? true : undefined,
+            apiConfig: input.directoryApi,
+            directorySyncEnabled: input.directorySyncEnabled
+        })
+});
+
+const createOidcIdp = defineTool({
+    name: "create_oidc_idp",
+    title: "Add a generic OpenID Connect provider",
+    description: `Let users sign in with any OpenID Connect provider (Authentik, Keycloak, Zitadel, Pocket ID, JumpCloud...). Pass the provider's authorization and token endpoints, client ID and secret. identifierPath picks the claim that identifies a user (default "sub"; use one that never changes, not email). For Google, Microsoft Entra ID or Okta use their own tools instead. ${SCOPE_TEXT} Docs: ${DOCS.oidc}`,
+    kind: "write",
+    ...createOps,
+    input: (c) =>
+        z.object({
+            ...commonInput(c),
+            authUrl: c.field(GLOBAL_CREATE, "authUrl"),
+            tokenUrl: c.field(GLOBAL_CREATE, "tokenUrl"),
+            identifierPath: c.field(GLOBAL_CREATE, "identifierPath"),
+            emailPath: c.field(GLOBAL_CREATE, "emailPath"),
+            namePath: c.field(GLOBAL_CREATE, "namePath"),
+            scopes: c
+                .field(GLOBAL_CREATE, "scopes")
+                .describe(
+                    'Space-separated scopes (default "openid profile email").'
+                )
+        }),
+    run: async (input, ctx) =>
+        createIdp(
+            ctx,
+            input as CommonInput,
+            compact({
+                variant: "oidc",
+                authUrl: input.authUrl,
+                tokenUrl: input.tokenUrl,
+                identifierPath: input.identifierPath,
+                emailPath: input.emailPath,
+                namePath: input.namePath,
+                scopes: input.scopes
+            })
+        )
+});
+
+/** runs a call against the org route when the server has org IdPs, else the global one */
+async function orgOrGlobal<T>(
+    ctx: ToolContext,
+    orgId: string | undefined,
+    org: () => Promise<T>,
+    global: () => Promise<T>
+): Promise<T> {
+    if (orgId && ctx.catalog.has(ORG_LIST)) {
+        try {
+            return await org();
+        } catch (e) {
+            if (!isGlobalModeError(e)) throw e;
+        }
+    }
+    return global();
+}
+
+const idpRef = {
+    idpId: z.number().int().positive(),
+    orgId: z
+        .string()
+        .optional()
+        .describe("The organization, for organization IdPs.")
+};
+
+const listIdps = defineTool({
+    name: "list_identity_providers",
+    title: "List identity providers",
+    description: `List identity providers: the organization's own (pass orgId; Cloud and Enterprise in org mode) or the server's global ones (root API key). Shows each IdP's type (google, azure, okta, oidc). Docs: ${DOCS.overview}`,
+    kind: "read",
+    operations: [GLOBAL_LIST],
+    optionalOperations: [ORG_LIST],
+    input: () => z.object({ orgId: z.string().optional() }),
+    run: async ({ orgId }, ctx) => {
+        const result: Record<string, unknown> = {};
+        if (orgId && ctx.catalog.has(ORG_LIST)) {
+            result.organization = await ctx.api
+                .call(ORG_LIST, { params: { orgId }, query: { limit: 1000 } })
+                .catch((e: Error) => `unavailable: ${e.message}`);
+        }
+        if (ctx.key.isRoot) {
+            result.global = await ctx.api
+                .call(GLOBAL_LIST, { query: { limit: 1000 } })
+                .catch((e: Error) => `unavailable: ${e.message}`);
+        }
+        return result;
+    }
+});
+
+const getIdp = defineTool({
+    name: "get_identity_provider",
+    title: "Get identity provider",
+    description:
+        "Get an identity provider's settings: type, OAuth endpoints, identifier and claim paths, provisioning, mappings, API integration and directory sync (secrets are not returned).",
+    kind: "read",
+    operations: [GLOBAL_GET],
+    optionalOperations: [ORG_GET],
+    input: () => z.object(idpRef),
+    run: ({ idpId, orgId }, ctx) =>
+        orgOrGlobal(
+            ctx,
+            orgId,
+            () => ctx.api.call(ORG_GET, { params: { orgId: orgId!, idpId } }),
+            () => ctx.api.call(GLOBAL_GET, { params: { idpId } })
+        )
+});
+
+const updateIdp = defineTool({
+    name: "update_identity_provider",
+    title: "Update identity provider",
+    description: `Change an identity provider: OAuth client ID/secret and endpoints, claim paths, scopes, provisioning (autoProvision, allowManualProvisioning), mappings (roleMapping, orgMapping, and sync* for directory sync), API integration (apiConfig) and directory sync. Only the fields in "changes" are updated; omitted secrets are kept. For global IdPs, an organization's mappings live on its policy (POST /idp/{idpId}/org/{orgId}). Docs: ${DOCS.autoProvisioning}`,
+    kind: "write",
+    idempotent: true,
+    operations: [GLOBAL_UPDATE],
+    optionalOperations: [ORG_UPDATE],
+    input: () =>
+        z.object({
+            ...idpRef,
+            changes: z
+                .record(z.string(), z.unknown())
+                .describe(
+                    "Fields to change, as in the create tools: clientId, clientSecret, authUrl, tokenUrl, identifierPath, emailPath, namePath, scopes, autoProvision, allowManualProvisioning, roleMapping, orgMapping, createMissingRoles, apiIntegrationEnabled, apiConfig, directorySyncEnabled, directorySyncDeletions, sessionRevalidation, name. Use describe_api_operation on the update route for the full list."
+                )
+        }),
+    run: ({ idpId, orgId, changes }, ctx) =>
+        orgOrGlobal(
+            ctx,
+            orgId,
+            () =>
+                ctx.api.call(ORG_UPDATE, {
+                    params: { orgId: orgId!, idpId },
+                    body: changes
+                }),
+            () =>
+                ctx.api.call(GLOBAL_UPDATE, {
+                    params: { idpId },
+                    body: changes
+                })
+        )
+});
+
+const deleteIdp = defineTool({
+    name: "delete_identity_provider",
+    title: "Delete identity provider",
+    description:
+        "Delete an identity provider. Its users can no longer sign in and lose their access. Confirm with the user first.",
+    kind: "destructive",
+    operations: [GLOBAL_DELETE],
+    optionalOperations: [ORG_DELETE],
+    input: () => z.object(idpRef),
+    run: ({ idpId, orgId }, ctx) =>
+        orgOrGlobal(
+            ctx,
+            orgId,
+            () =>
+                ctx.api.call(ORG_DELETE, { params: { orgId: orgId!, idpId } }),
+            () => ctx.api.call(GLOBAL_DELETE, { params: { idpId } })
+        )
+});
+
+const syncIdp = defineTool({
+    name: "sync_identity_provider",
+    title: "Run directory sync",
+    description: `Run an identity provider's directory sync now instead of waiting for the next run. With dryRun=true (recommended first) it only reports which users would be created, updated or removed. Needs the API integration (Google, Entra ID, Okta). Docs: ${DOCS.directorySync}`,
+    kind: "write",
+    operations: [GLOBAL_SYNC],
+    optionalOperations: [ORG_SYNC],
+    input: () =>
+        z.object({
+            ...idpRef,
+            dryRun: z.boolean().optional()
+        }),
+    run: ({ idpId, orgId, dryRun }, ctx) =>
+        orgOrGlobal(
+            ctx,
+            orgId,
+            () =>
+                ctx.api.call(ORG_SYNC, {
+                    params: { orgId: orgId!, idpId },
+                    body: compact({ dryRun })
+                }),
+            () =>
+                ctx.api.call(GLOBAL_SYNC, {
+                    params: { idpId },
+                    body: compact({ dryRun, orgId })
+                })
+        )
+});
+
+const testIdpApi = defineTool({
+    name: "test_idp_api_integration",
+    title: "Test IdP API integration",
+    description:
+        "Check that an identity provider's API integration credentials work (reads a user and groups from the directory).",
+    kind: "read",
+    operations: [GLOBAL_TEST_API],
+    optionalOperations: [ORG_TEST_API],
+    input: () => z.object(idpRef),
+    run: ({ idpId, orgId }, ctx) =>
+        orgOrGlobal(
+            ctx,
+            orgId,
+            () =>
+                ctx.api.call(ORG_TEST_API, {
+                    params: { orgId: orgId!, idpId },
+                    body: {}
+                }),
+            () =>
+                ctx.api.call(GLOBAL_TEST_API, {
+                    params: { idpId },
+                    body: {}
+                })
+        )
+});
+
+export const identityProviderTools: AnyTool[] = [
+    listIdps,
+    getIdp,
+    createGoogleIdp,
+    createAzureIdp,
+    createOktaIdp,
+    createOidcIdp,
+    updateIdp,
+    deleteIdp,
+    syncIdp,
+    testIdpApi
+];

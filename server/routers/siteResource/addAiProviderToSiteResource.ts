@@ -32,6 +32,25 @@ registry.registerPath({
     path: "/site-resource/{siteResourceId}/ai-providers/add",
     description:
         "Add or replace a single AI provider attachment on an inference site resource. The provider is attached in inherit mode, using its own allow/block lists.",
+    tags: [OpenAPITags.PrivateResourceLegacy],
+    request: {
+        params: addAiProviderToSiteResourceParamsSchema,
+        body: {
+            content: {
+                "application/json": {
+                    schema: addAiProviderToSiteResourceBodySchema
+                }
+            }
+        }
+    },
+    responses: createApiSuccessResponses(EmptyDataSchema, 201)
+});
+
+registry.registerPath({
+    method: "post",
+    path: "/private-resource/{siteResourceId}/ai-providers/add",
+    description:
+        "Add or replace a single AI provider attachment on an inference site resource. The provider is attached in inherit mode, using its own allow/block lists.",
     tags: [OpenAPITags.PrivateResource],
     request: {
         params: addAiProviderToSiteResourceParamsSchema,

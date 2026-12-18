@@ -22,6 +22,7 @@ import { APP_PATH } from "./lib/consts";
 import * as yaml from "js-yaml";
 import { z } from "zod";
 import { stripIntegerBounds } from "./lib/openapi/stripIntegerBounds";
+import { createMcpRouter } from "./mcp";
 
 const dev = process.env.ENVIRONMENT !== "prod";
 const externalPort = config.getRawConfig().server.integration_port;
@@ -70,6 +71,13 @@ export function createIntegrationApiServer() {
     // Drops the verifySession cache of the org a successful write changed
     apiServer.use(prefix, invalidateVerifySessionCacheOnWrite);
     apiServer.use(prefix, unauthenticated);
+    if (config.getRawConfig().mcp.enabled) {
+        // MCP server for AI agents at /v1/mcp, calling the routes below
+        apiServer.use(
+            prefix,
+            createMcpRouter({ integrationRouter: authenticated })
+        );
+    }
     apiServer.use(prefix, authenticated);
 
     // Error handling

@@ -618,6 +618,24 @@ export const configSchema = z
                     .int()
                     .default(DEFAULT_OFFLINE_THRESHOLDS.remoteExitNodeMs)
             })
+            .prefault({}),
+        // MCP server for AI agents, served by the integration API at /v1/mcp
+        // (so only when flags.enable_integration_api is on). Agents sign in
+        // with an integration API key; the key's orgs and actions limit what
+        // they can do.
+        mcp: z
+            .object({
+                enabled: z.boolean().optional().default(true),
+                // search_api_operations / call_api_operation: reach any
+                // integration API operation, not just the product tools
+                generic_api_tools: z.boolean().optional().default(true),
+                // docs search tools, passed through from the docs MCP server
+                docs_tools: z.boolean().optional().default(true),
+                docs_mcp_url: z
+                    .url()
+                    .optional()
+                    .default("https://docs.pangolin.net/mcp")
+            })
             .prefault({})
     })
     .refine(

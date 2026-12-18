@@ -21,6 +21,7 @@ to the detailed docs so you don't have to search for where things live.
 | Writing and running tests, tests that touch the DB | `docs/testing.md` |
 | Changing what goes onto an exit node's Traefik config, signalling nodes to reload | `docs/traefik-config-sync.md` |
 | Translating `messages/*.json` (scripts, runbook) | `docs/translations.md` |
+| MCP server for AI agents (`server/mcp/`): tools, adding one, tests | `docs/mcp.md` |
 
 ## Hard rules
 
@@ -69,6 +70,10 @@ to the detailed docs so you don't have to search for where things live.
 - A change to org membership, roles, a user's name, email or username, or clients must also update the devices: call the follow-up helpers listed in `docs/client-device-sync.md`, after commit. IdP login, directory sync and rekey must make the same calls as the CRUD routes.
 - Add and remove members only through `assignUserToOrg` / `removeUserFromOrg`. Delete users only through `server/lib/userDeletion.ts`, never by deleting the row alone.
 - Change a user's roles only through `planAdminRoleEdit` / `planSyncedRoles` + `applyRoleRowChanges`, never by deleting and re-inserting `userOrgRoles` rows: each row records whether an admin or the IdP added it. See `docs/role-management.md`.
+
+### MCP server
+- MCP tools (`server/mcp/`) call integration API routes through an `ApiCaller`, never the database or route handlers, so permissions, limits and audit logging stay in one place. Take tool input fields from the routes' schemas (`catalog.field`, `operationTool`) rather than retyping them.
+- When you add or change an integration API route, check whether an MCP tool should cover it or needs updating. See `docs/mcp.md`.
 
 ### API verb convention
 `PUT` = create, `POST` = update. Don't "fix" this.
