@@ -53,8 +53,8 @@ export default function IdpIntegrationTab() {
     const googleServiceAccountEmailConfigured =
         idp.idp.apiConfig?.serviceAccountEmail;
     // the client ID is only stored together with its secret
-    const jumpcloudSecretConfigured =
-        variant === "jumpcloud" && Boolean(idp.idp.apiConfig?.clientId);
+    const jumpcloudClientIdConfigured =
+        variant === "jumpcloud" ? idp.idp.apiConfig?.clientId : undefined;
     const oktaClientIdConfigured = idp.idp.apiConfig?.oktaClientId;
 
     const schema = z
@@ -77,16 +77,10 @@ export default function IdpIntegrationTab() {
                     keyRequired: !oktaClientIdConfigured,
                     t
                 });
-            }
-            if (variant === "jumpcloud") {
+            } else if (variant === "jumpcloud") {
                 refineJumpcloudAPIFields(data, ctx, {
-                    secretRequired: !jumpcloudSecretConfigured,
-                    t
-                });
-            }
-            if (variant === "jumpcloud") {
-                refineJumpcloudAPIFields(data, ctx, {
-                    secretRequired: !jumpcloudSecretConfigured,
+                    // the saved secret is kept unless it's replaced or removed
+                    secretRequired: !jumpcloudClientIdConfigured,
                     t
                 });
             }
@@ -104,8 +98,9 @@ export default function IdpIntegrationTab() {
             oktaPrivateKey: "",
             oktaRemovePrivateKey: false,
             oktaKeyId: idp.idp.apiConfig?.oktaKeyId ?? "",
-            jumpcloudClientId: idp.idp.apiConfig?.clientId ?? "",
-            jumpcloudClientSecret: ""
+            jumpcloudClientId: jumpcloudClientIdConfigured ?? "",
+            jumpcloudClientSecret: "",
+            jumpcloudRemoveClientSecret: false
         }
     });
     const apiIntegrationEnabled = useWatch({
@@ -119,12 +114,12 @@ export default function IdpIntegrationTab() {
     }
 
     function apiConfigOf(values: Values) {
-        // the fields are hidden while the integration is off: keep what's stored
         if (variant === "google") {
             return { apiConfig: buildGoogleIDPAPIConfig(values) };
         }
-        if (variant === "jumpcloud" && values.apiIntegrationEnabled) {
-            return { apiConfig: buildJumpcloudIDPAPIConfig(values) };
+        if (variant === "jumpcloud") {
+            const apiConfig = buildJumpcloudIDPAPIConfig(values);
+            return apiConfig ? { apiConfig } : {};
         }
         if (variant === "okta") {
             return { apiConfig: buildOktaIDPAPIConfig(values) };
@@ -148,6 +143,7 @@ export default function IdpIntegrationTab() {
                 googleServiceAccountKey: "",
                 googleRemoveServiceAccountKey: false,
                 jumpcloudClientSecret: "",
+                jumpcloudRemoveClientSecret: false,
                 oktaPrivateKey: "",
                 oktaRemovePrivateKey: false
             });
@@ -211,8 +207,8 @@ export default function IdpIntegrationTab() {
                                     googleServiceAccountEmailConfigured={
                                         googleServiceAccountEmailConfigured
                                     }
-                                    jumpcloudSecretConfigured={
-                                        jumpcloudSecretConfigured
+                                    jumpcloudClientIdConfigured={
+                                        jumpcloudClientIdConfigured
                                     }
                                     oktaClientIdConfigured={
                                         oktaClientIdConfigured

@@ -17,8 +17,8 @@ type ApiIntegrationConfigWidgetProps = {
     onApiIntegrationEnabledChange: (checked: boolean) => void;
     /** Service account of the stored Google key, the key field becomes optional when set. */
     googleServiceAccountEmailConfigured?: string;
-    /** A JumpCloud client secret is stored, the secret field becomes optional. */
-    jumpcloudSecretConfigured?: boolean;
+    /** Service account client ID of the stored JumpCloud config, the secret field becomes optional when set. */
+    jumpcloudClientIdConfigured?: string;
     /** Service app client ID of the stored Okta config, the private key field becomes optional when set. */
     oktaClientIdConfigured?: string;
     disabled?: boolean;
@@ -40,7 +40,7 @@ export default function ApiIntegrationConfigWidget({
     apiIntegrationEnabled,
     onApiIntegrationEnabledChange,
     googleServiceAccountEmailConfigured: configuredServiceAccountEmail,
-    jumpcloudSecretConfigured: jumpcloudSecretConfigured = false,
+    jumpcloudClientIdConfigured,
     oktaClientIdConfigured: configuredOktaClientId,
     disabled = false,
     switchId = "api-integration-toggle",
@@ -74,7 +74,7 @@ export default function ApiIntegrationConfigWidget({
 
             {apiIntegrationEnabled && variant === "jumpcloud" && (
                 <JumpcloudIDPAPIConfigFields
-                    secretConfigured={jumpcloudSecretConfigured}
+                    configuredClientId={jumpcloudClientIdConfigured}
                 />
             )}
 
