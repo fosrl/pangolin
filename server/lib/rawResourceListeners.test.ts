@@ -230,3 +230,17 @@ test("listenableTargets is empty only for a disabled raw resource", () => {
     );
     assert.equal(listenableTargets(undefined, list), list);
 });
+
+test("a late open does not reopen a resource disabled in the meantime", async () => {
+    const { resourceId } = await createResource("udp");
+    await setRawResourceEnabled(db, resourceId, false);
+    const { calls, messenger } = fakeMessenger();
+
+    // an enable whose message is only sent after a later disable committed
+    await publishListenerChange(
+        { resourceId, protocol: "udp", action: "open" },
+        messenger
+    );
+
+    assert.deepEqual(calls, []);
+});

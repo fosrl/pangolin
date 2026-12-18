@@ -98,15 +98,23 @@ export async function publishListenerChange(
     const affected =
         change.action === "close"
             ? change.targets
-            : await primaryDb
-                  .select()
-                  .from(targets)
-                  .where(
-                      and(
-                          eq(targets.resourceId, resourceId),
-                          eq(targets.enabled, true)
+            : // nothing if a disable has committed since the enable
+              (
+                  await primaryDb
+                      .select({ target: targets })
+                      .from(targets)
+                      .innerJoin(
+                          resources,
+                          eq(targets.resourceId, resources.resourceId)
                       )
-                  );
+                      .where(
+                          and(
+                              eq(targets.resourceId, resourceId),
+                              eq(targets.enabled, true),
+                              eq(resources.enabled, true)
+                          )
+                      )
+              ).map((row) => row.target);
     if (affected.length === 0) {
         return;
     }
