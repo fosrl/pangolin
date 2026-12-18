@@ -1,33 +1,46 @@
+import type { OidcIdpVariant } from "@server/lib/idp/oidcClientDefaults";
+
 // RP-initiated logout (OpenID Connect RP-Initiated Logout 1.0): the URLs the
 // browser is sent to after a Pangolin logout so the IdP session ends too.
 
 import { jumpcloudRegion, jumpcloudUrls } from "./jumpcloudRegions";
 
 type EndSessionConfig = {
-    variant: "oidc" | "google" | "azure" | "jumpcloud";
+    variant: OidcIdpVariant;
     authUrl: string;
     endSessionUrl: string | null;
 };
 
 /**
- * The IdP's end-session endpoint, or null when it has none. Azure derives it
- * from the tenant's authorize URL and JumpCloud from its region's; Google has
- * no end-session endpoint.
+ * The IdP's end-session endpoint, or null when it has none.
  */
 export function resolveEndSessionUrl(config: EndSessionConfig): string | null {
-    if (config.variant === "google") return null;
     if (config.endSessionUrl) return config.endSessionUrl;
-    if (config.variant === "azure") {
-        const match = config.authUrl.match(
-            /^(https:\/\/login\.microsoftonline\.com\/[^/]+\/oauth2\/v2\.0)\/authorize\/?$/
-        );
-        return match ? `${match[1]}/logout` : null;
+
+    switch (config.variant) {
+        case "azure": {
+            const match = config.authUrl.match(
+                /^(https:\/\/login\.microsoftonline\.com\/[^/]+\/oauth2\/v2\.0)\/authorize\/?$/
+            );
+            return match ? `${match[1]}/logout` : null;
+        }
+        case "okta": {
+            // org (/oauth2/v1) or custom (/oauth2/{id}/v1) authorization server
+            const match = config.authUrl.match(
+                /^(https:\/\/[^/]+\/oauth2\/(?:[^/]+\/)?v1)\/authorize\/?$/
+            );
+            return match ? `${match[1]}/logout` : null;
+        }
+        case "jumpcloud": {
+            const region = jumpcloudRegion(config.authUrl);
+            return region ? jumpcloudUrls(region).endSessionUrl : null;
+        }
+        //  Google has no end-session endpoint.
+        // case "oidc":
+        // case "google":
+        default:
+            return null;
     }
-    if (config.variant === "jumpcloud") {
-        const region = jumpcloudRegion(config.authUrl);
-        return region ? jumpcloudUrls(region).endSessionUrl : null;
-    }
-    return null;
 }
 
 /**

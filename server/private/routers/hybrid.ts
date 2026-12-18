@@ -397,7 +397,8 @@ hybridRouter.get(
                 true, // allow raw resources
                 pangolinUIUrl, // generate maintenance page
                 pangolinUIUrl, // generate browser gateway targets
-                null // dont generate ai gateway resources
+                null, // dont generate ai gateway resources
+                null // no error pages: remote exit nodes cannot reach this server's internal API
             );
 
             return response(res, {

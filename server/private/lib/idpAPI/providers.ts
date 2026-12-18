@@ -17,6 +17,7 @@ import {
 } from "@app/lib/idpApiConfig";
 import { AzureDirectorySyncProvider } from "./azure";
 import { GoogleDirectorySyncProvider } from "./google";
+import { OktaDirectorySyncProvider } from "./okta";
 import { JumpcloudDirectorySyncProvider } from "./jumpcloud";
 import type { IDPAPIProvider, IDPAPIProviderIdp } from "./types";
 
@@ -24,6 +25,7 @@ import type { IDPAPIProvider, IDPAPIProviderIdp } from "./types";
 export const idpAPIProviderClasses = {
     azure: AzureDirectorySyncProvider,
     google: GoogleDirectorySyncProvider,
+    okta: OktaDirectorySyncProvider,
     jumpcloud: JumpcloudDirectorySyncProvider
 } satisfies Record<
     APIIntegrationVariant,

@@ -15,6 +15,7 @@ import {
 } from "@server/middlewares";
 import * as ws from "@server/routers/ws";
 import * as browserTarget from "@server/routers/browserGatewayTarget";
+import * as errorPages from "@server/routers/errorPages";
 
 // Root routes
 export const internalRouter = Router();
@@ -24,6 +25,8 @@ internalRouter.get("/", (_, res) => {
 });
 
 internalRouter.get("/traefik-config", traefik.traefikConfigProvider);
+
+internalRouter.get("/error-pages/:code", errorPages.serveErrorPage);
 
 internalRouter.get(
     "/resource-session/:resourceId/:token",

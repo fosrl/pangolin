@@ -3,7 +3,7 @@ import { decrypt } from "@server/lib/crypto";
 import type { IdpOidcConfig } from "@server/db";
 import { jumpcloudUrls } from "./jumpcloudRegions";
 
-export type OidcIdpVariant = "oidc" | "google" | "azure" | "jumpcloud";
+export type OidcIdpVariant = "oidc" | "google" | "azure" | "jumpcloud" | "okta";
 
 /**
  * OIDC config for a new IdP whose client isn't set yet (created from just a
@@ -23,7 +23,7 @@ export function oidcClientDefaults(variant: OidcIdpVariant) {
     return {
         authUrl,
         tokenUrl,
-        // immutable user IDs, stored as the username (`sub` is pairwise per app in Entra)
+        // immutable user IDs, stored as the username, only azure uses `oid` the reste is `sub`
         identifierPath: variant === "azure" ? "oid" : "sub",
         emailPath: "email",
         namePath: "name",

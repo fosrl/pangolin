@@ -37,11 +37,15 @@ export default function IdpTypeIcon({
             src = "/idp/azure.png";
             defaultAlt = "Azure";
             break;
+        case "okta":
+            src = "/idp/okta.png";
+            defaultAlt = "Okta";
+            break;
         case "jumpcloud":
             src = "/idp/jumpcloud.jpeg";
             defaultAlt = "Jumpcloud";
             break;
-        default:
+        case "oidc":
             src = "/idp/openid.png";
             defaultAlt = "OAuth2/OIDC";
             break;

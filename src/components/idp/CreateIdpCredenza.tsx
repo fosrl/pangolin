@@ -59,7 +59,7 @@ export default function CreateIdpCredenza({
 
     const schema = z.object({
         name: z.string().min(2, { message: t("nameMin", { len: 2 }) }),
-        type: z.enum(["oidc", "google", "azure", "jumpcloud"])
+        type: z.enum(["oidc", "google", "azure", "okta", "jumpcloud"])
     });
     type Values = z.infer<typeof schema>;
     const form = useForm<Values>({
@@ -110,7 +110,7 @@ export default function CreateIdpCredenza({
                 if (!value) form.reset();
             }}
         >
-            <CredenzaContent>
+            <CredenzaContent className="md:top-[clamp(1rem,5vh,64px)] md:max-h-[calc(100dvh-clamp(1rem,5vh,64px)-1rem)]">
                 <CredenzaHeader>
                     <CredenzaTitle>{t("idpCreate")}</CredenzaTitle>
                     <CredenzaDescription>

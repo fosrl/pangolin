@@ -1,8 +1,9 @@
 "use client";
 
-import LearnMoreLink from "@app/components/LearnMoreLink";
+import CopyToClipboard from "@app/components/CopyToClipboard";
 import IdpIdentifierChangeDialog from "@app/components/IdpIdentifierChangeDialog";
 import IdpSessionRevalidationDescription from "@app/components/IdpSessionRevalidationDescription";
+import LearnMoreLink from "@app/components/LearnMoreLink";
 import { PaidFeaturesAlert } from "@app/components/PaidFeaturesAlert";
 import {
     SettingsContainer,
@@ -21,7 +22,6 @@ import {
 } from "@app/components/Settings";
 import { SwitchInput } from "@app/components/SwitchInput";
 import { Button } from "@app/components/ui/button";
-import CopyToClipboard from "@app/components/CopyToClipboard";
 import {
     Form,
     FormControl,
@@ -44,6 +44,12 @@ import { useIdpContext } from "@app/hooks/useIdpContext";
 import { usePaidStatus } from "@app/hooks/usePaidStatus";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { tierMatrix } from "@server/lib/billing/tierMatrix";
+import { resolveEndSessionUrl } from "@server/lib/idp/endSessionUrl";
+import {
+    JUMPCLOUD_REGIONS,
+    jumpcloudRegion,
+    jumpcloudUrls
+} from "@server/lib/idp/jumpcloudRegions";
 import { useTranslations } from "next-intl";
 import { useState } from "react";
 import {
@@ -54,12 +60,6 @@ import {
 } from "react-hook-form";
 import { z } from "zod";
 import { useSaveIdp } from "./useSaveIdp";
-import { resolveEndSessionUrl } from "@server/lib/idp/endSessionUrl";
-import {
-    JUMPCLOUD_REGIONS,
-    jumpcloudRegion,
-    jumpcloudUrls
-} from "@server/lib/idp/jumpcloudRegions";
 
 /** Azure URL format: https://login.microsoftonline.com/{tenant-id}/oauth2/v2.0/authorize */
 export function azureTenantId(authUrl: string | undefined): string {
@@ -73,6 +73,34 @@ function azureUrls(tenantId: string) {
     return {
         authUrl: `https://login.microsoftonline.com/${tenantId}/oauth2/v2.0/authorize`,
         tokenUrl: `https://login.microsoftonline.com/${tenantId}/oauth2/v2.0/token`
+    };
+}
+/**
+ * Okta URL formats:
+ * - custom auth server: https://{okta-domain}/oauth2/{auth-server-id}/v1/authorize
+ * - org auth server:    https://{okta-domain}/oauth2/v1/authorize (authServerId = "")
+ */
+export function oktaUrlParts(authUrl: string | undefined): {
+    oktaDomain: string;
+    authServerId: string;
+} {
+    const match = authUrl?.match(
+        /^https?:\/\/([^/]+)\/oauth2\/(?:([^/]+)\/)?v1\//
+    );
+    return {
+        oktaDomain: match?.[1] ?? "",
+        authServerId: match?.[2] ?? ""
+    };
+}
+
+/** A blank `authServerId` targets the org auth server. */
+function oktaUrls(oktaDomain: string, authServerId?: string) {
+    const base = authServerId?.trim()
+        ? `https://${oktaDomain}/oauth2/${authServerId.trim()}/v1`
+        : `https://${oktaDomain}/oauth2/v1`;
+    return {
+        authUrl: `${base}/authorize`,
+        tokenUrl: `${base}/token`
     };
 }
 
@@ -156,6 +184,17 @@ function OAuthSection() {
             variant === "azure"
                 ? z.string().min(1, { message: t("idpTenantIdRequired") })
                 : z.string().optional(),
+        oktaDomain:
+            variant === "okta"
+                ? z
+                      .string()
+                      .trim()
+                      .regex(/^[a-z0-9.-]+$/i, {
+                          message: t("idpOktaDomainInvalid")
+                      })
+                : z.string().optional(),
+        // blank = Okta's org auth server
+        authServerId: z.string().trim().optional(),
         region:
             variant === "jumpcloud"
                 ? z.enum(JUMPCLOUD_REGIONS, { message: t("selectRegion") })
@@ -183,6 +222,7 @@ function OAuthSection() {
             // the saved secret, masked (a new IdP has none yet)
             clientSecret: config?.clientSecret ?? "",
             tenantId: azureTenantId(config?.authUrl),
+            ...oktaUrlParts(config?.authUrl),
             region: jumpcloudRegion(config?.authUrl) ?? "us",
             authUrl: config?.authUrl ?? "",
             tokenUrl: config?.tokenUrl ?? "",
@@ -200,6 +240,11 @@ function OAuthSection() {
         }
         if (variant === "azure") {
             Object.assign(payload, azureUrls(values.tenantId ?? ""));
+        } else if (variant === "okta") {
+            Object.assign(
+                payload,
+                oktaUrls(values.oktaDomain ?? "", values.authServerId)
+            );
         } else if (variant === "jumpcloud" && values.region) {
             const { authUrl, tokenUrl } = jumpcloudUrls(values.region);
             Object.assign(payload, { authUrl, tokenUrl });
@@ -224,36 +269,43 @@ function OAuthSection() {
         await persist(values);
     }
 
-    const descriptions =
-        variant === "google"
-            ? {
-                  section: t("idpConnectionClientDescriptionGoogle"),
-                  clientId: t("idpGoogleClientIdDescription"),
-                  clientSecret: t("idpGoogleClientSecretDescription")
-              }
-            : variant === "azure"
-              ? {
-                    section: t("idpConnectionClientDescriptionAzure"),
-                    clientId: t("idpAzureClientIdDescription"),
-                    clientSecret: t("idpAzureClientSecretDescription")
-                }
-              : variant === "jumpcloud"
-                ? {
-                      section: t("idpConnectionClientDescriptionJumpcloud"),
-                      clientId: t("idpJumpcloudClientIdDescription"),
-                      clientSecret: t("idpJumpcloudClientSecretDescription")
-                  }
-                : {
-                      section: t("idpConnectionClientDescriptionOidc"),
-                      clientId: t("idpClientIdDescription"),
-                      clientSecret: t("idpClientSecretDescription")
-                  };
-
+    let descriptions;
     const regionLabels = {
         us: t("idpJumpcloudRegionUs"),
         eu: t("idpJumpcloudRegionEu"),
         in: t("idpJumpcloudRegionIn")
     };
+    switch (variant) {
+        case "google":
+            descriptions = {
+                section: t("idpConnectionClientDescriptionGoogle"),
+                clientId: t("idpGoogleClientIdDescription"),
+                clientSecret: t("idpGoogleClientSecretDescription")
+            };
+            break;
+        case "azure":
+            descriptions = {
+                section: t("idpConnectionClientDescriptionAzure"),
+                clientId: t("idpAzureClientIdDescription"),
+                clientSecret: t("idpAzureClientSecretDescription")
+            };
+            break;
+        case "okta":
+            descriptions = {
+                section: t("idpConnectionClientDescriptionOkta"),
+                clientId: t("idpOktaClientIdDescription"),
+                clientSecret: t("idpOktaClientSecretDescription")
+            };
+            break;
+
+        default:
+            descriptions = {
+                section: t("idpConnectionClientDescriptionOidc"),
+                clientId: t("idpClientIdDescription"),
+                clientSecret: t("idpClientSecretDescription")
+            };
+            break;
+    }
 
     const clientFields = (
         <SettingsFormGrid>
@@ -266,6 +318,26 @@ function OAuthSection() {
                         description={t("idpAzureTenantIdDescription")}
                     />
                 </SettingsFormCell>
+            )}
+            {variant === "okta" && (
+                <>
+                    <SettingsFormCell span="half">
+                        <TextField
+                            control={form.control}
+                            name="oktaDomain"
+                            label={t("idpOktaDomain")}
+                            description={t("idpOktaDomainDescription")}
+                        />
+                    </SettingsFormCell>
+                    <SettingsFormCell span="half">
+                        <TextField
+                            control={form.control}
+                            name="authServerId"
+                            label={t("idpOktaAuthServerId")}
+                            description={t("idpOktaAuthServerIdDescription")}
+                        />
+                    </SettingsFormCell>
+                </>
             )}
             {variant === "jumpcloud" && (
                 <SettingsFormCell span="half">
@@ -491,18 +563,17 @@ function SignOutSection() {
     const { idp, variant } = useIdpContext();
     const { save, saving } = useSaveIdp();
     const config = idp.idpOidcConfig;
+    // Azure and Okta derive the endpoint from the authorize URL, so the URL is an override
     // Azure and JumpCloud derive the endpoint from the tenant or region, so the
     // URL is an override
     const urlRequired = variant === "oidc";
     // the derived logout endpoint, prefilled so admins see nothing is needed
     const derivedEndSessionUrl =
-        variant === "azure" || variant === "jumpcloud"
-            ? (resolveEndSessionUrl({
-                  variant,
-                  authUrl: config?.authUrl ?? "",
-                  endSessionUrl: null
-              }) ?? "")
-            : "";
+        resolveEndSessionUrl({
+            variant,
+            authUrl: config?.authUrl ?? "",
+            endSessionUrl: null
+        }) ?? "";
 
     const schema = z
         .object({
@@ -585,13 +656,17 @@ function SignOutSection() {
                                                 ? t(
                                                       "idpEndSessionUrlDescription"
                                                   )
-                                                : variant === "jumpcloud"
+                                                : variant === "okta"
                                                   ? t(
-                                                        "idpEndSessionUrlJumpcloudDescription"
+                                                        "idpEndSessionUrlOktaDescription"
                                                     )
-                                                  : t(
-                                                        "idpEndSessionUrlAzureDescription"
-                                                    )
+                                                  : variant === "jumpcloud"
+                                                    ? t(
+                                                          "idpEndSessionUrlJumpcloudDescription"
+                                                      )
+                                                    : t(
+                                                          "idpEndSessionUrlAzureDescription"
+                                                      )
                                         }
                                     />
                                     <div className="space-y-2">

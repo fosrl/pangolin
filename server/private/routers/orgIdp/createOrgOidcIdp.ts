@@ -60,7 +60,7 @@ const bodySchema = z.strictObject({
     directorySyncEnabled: z.boolean().optional(),
     sessionRevalidation: z.boolean().optional(),
     variant: z
-        .enum(["oidc", "google", "azure", "jumpcloud"])
+        .enum(["oidc", "google", "azure", "okta"])
         .optional()
         .default("oidc"),
     roleMapping: z.string().optional(),
