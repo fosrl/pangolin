@@ -107,7 +107,7 @@ export function SitePriceCalculator({
                             <p className="text-muted-foreground text-sm mt-2 text-center">
                                 {t("licensePricingPage")}
                                 <a
-                                    href="https://docs.fossorial.io/pricing"
+                                    href="https://pangolin.net/pricing"
                                     target="_blank"
                                     rel="noopener noreferrer"
                                     className="underline"

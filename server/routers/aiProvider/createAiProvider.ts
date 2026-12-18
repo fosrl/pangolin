@@ -25,6 +25,10 @@ import {
     refineProviderUpstreamFields
 } from "@server/routers/aiProvider/validation";
 import { serializeCapabilities } from "@server/lib/aiCapabilities";
+import {
+    computeApiKeyLastChars,
+    validateAiProviderCredential
+} from "@server/lib/aiProviderCredentials";
 import { getUniqueProviderName, getUniqueResourceName } from "@server/db/names";
 import {
     assertSafeOutboundUrl,
@@ -46,6 +50,12 @@ const bodySchema = z
         capabilities: aiCapabilitiesSchema.optional(),
         headers: aiProviderHeadersSchema,
         skipTlsVerification: z.boolean().optional(),
+        dropUnsupportedParams: z
+            .boolean()
+            .optional()
+            .describe(
+                "Drop request parameters the upstream API doesn't support when translating between API formats, instead of rejecting the request. Defaults to true."
+            ),
         enabled: z.boolean().optional()
     })
     .superRefine((data, ctx) => {
@@ -111,6 +121,7 @@ export async function createAiProvider(
             capabilities,
             headers,
             skipTlsVerification,
+            dropUnsupportedParams,
             enabled
         } = parsedBody.data;
 
@@ -127,16 +138,31 @@ export async function createAiProvider(
             }
         }
 
-        const key = config.getRawConfig().server.secret!;
-        const encryptedApiKey = apiKey ? encrypt(apiKey, key) : null;
-        const apiKeyLastChars = apiKey ? apiKey.slice(-4) : null;
-        const now = Date.now();
         const resolved = resolveAiProviderCreateFields({
             type,
             upstreamUrl,
             authType,
             routingMode
         });
+
+        if (apiKey) {
+            const credentialError = validateAiProviderCredential(
+                resolved.authType,
+                apiKey
+            );
+            if (credentialError) {
+                return next(
+                    createHttpError(HttpCode.BAD_REQUEST, credentialError)
+                );
+            }
+        }
+
+        const key = config.getRawConfig().server.secret!;
+        const encryptedApiKey = apiKey ? encrypt(apiKey, key) : null;
+        const apiKeyLastChars = apiKey
+            ? computeApiKeyLastChars(resolved.authType, apiKey)
+            : null;
+        const now = Date.now();
         const resolvedCapabilities = resolveCapabilitiesForCreate({
             type,
             capabilities
@@ -168,6 +194,7 @@ export async function createAiProvider(
                 capabilities: serializeCapabilities(resolvedCapabilities),
                 headers: serializeAiProviderHeaders(headers, key),
                 skipTlsVerification: skipTlsVerification ?? false,
+                dropUnsupportedParams: dropUnsupportedParams ?? true,
                 enabled: enabled ?? true,
                 createdAt: now,
                 updatedAt: now

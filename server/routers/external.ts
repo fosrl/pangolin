@@ -10,6 +10,7 @@ import * as user from "./user";
 import * as auth from "./auth";
 import * as role from "./role";
 import * as dnsBlocking from "./dnsBlocking";
+import * as aiGovernance from "./aiGovernance";
 import * as client from "./client";
 import * as siteResource from "./siteResource";
 import * as supporterKey from "./supporterKey";
@@ -155,6 +156,15 @@ authenticated.get(
     verifySiteAccess,
     verifyUserHasAction(ActionsEnum.getSite),
     site.getSite
+);
+
+authenticated.get(
+    "/site/:siteId/blueprint",
+    verifySiteAccess,
+    verifyUserHasAction(ActionsEnum.getSite),
+    verifyUserHasAction(ActionsEnum.getResource),
+    verifyUserHasAction(ActionsEnum.getSiteResource),
+    site.exportSiteBlueprint
 );
 
 authenticated.get(
@@ -644,6 +654,20 @@ authenticated.get(
 );
 
 authenticated.get(
+    "/org/:orgId/launcher/resource/:resourceId/ai-budgets",
+    verifyOrgAccess,
+    verifyResourceAccess,
+    launcher.listLauncherPublicAiBudgets
+);
+
+authenticated.get(
+    "/org/:orgId/launcher/site-resource/:siteResourceId/ai-budgets",
+    verifyOrgAccess,
+    verifySiteResourceAccess,
+    launcher.listLauncherSiteAiBudgets
+);
+
+authenticated.get(
     "/org/:orgId/launcher/sites",
     verifyOrgAccess,
     launcher.listLauncherSites
@@ -927,6 +951,62 @@ authenticated.post(
     verifyUserHasAction(ActionsEnum.updateRoleDnsBlocking),
     logActionAudit(ActionsEnum.updateRoleDnsBlocking),
     dnsBlocking.updateRoleDnsBlocking
+);
+
+// AI app governance: app lists and per-role settings. Blocking apps is free;
+// regulate lists check the org's license when they are saved.
+
+authenticated.get(
+    "/org/:orgId/ai-app-lists",
+    verifyOrgAccess,
+    verifyUserHasAction(ActionsEnum.listAiAppLists),
+    aiGovernance.listAiAppLists
+);
+
+authenticated.get(
+    "/org/:orgId/ai-app-list/:listId",
+    verifyOrgAccess,
+    verifyUserHasAction(ActionsEnum.getAiAppList),
+    aiGovernance.getAiAppList
+);
+
+authenticated.put(
+    "/org/:orgId/ai-app-list",
+    verifyOrgAccess,
+    verifyUserHasAction(ActionsEnum.createAiAppList),
+    logActionAudit(ActionsEnum.createAiAppList),
+    aiGovernance.createAiAppList
+);
+
+authenticated.post(
+    "/org/:orgId/ai-app-list/:listId",
+    verifyOrgAccess,
+    verifyUserHasAction(ActionsEnum.updateAiAppList),
+    logActionAudit(ActionsEnum.updateAiAppList),
+    aiGovernance.updateAiAppList
+);
+
+authenticated.delete(
+    "/org/:orgId/ai-app-list/:listId",
+    verifyOrgAccess,
+    verifyUserHasAction(ActionsEnum.deleteAiAppList),
+    logActionAudit(ActionsEnum.deleteAiAppList),
+    aiGovernance.deleteAiAppList
+);
+
+authenticated.get(
+    "/role/:roleId/ai-governance",
+    verifyRoleAccess,
+    verifyUserHasAction(ActionsEnum.getRoleAiGovernance),
+    aiGovernance.getRoleAiGovernance
+);
+
+authenticated.post(
+    "/role/:roleId/ai-governance",
+    verifyRoleAccess,
+    verifyUserHasAction(ActionsEnum.updateRoleAiGovernance),
+    logActionAudit(ActionsEnum.updateRoleAiGovernance),
+    aiGovernance.updateRoleAiGovernance
 );
 
 authenticated.get(
@@ -1368,6 +1448,20 @@ authenticated.post(
     verifyIsLoggedInUser,
     verifyOlmAccess,
     olm.unarchiveUserOlm
+);
+
+authenticated.post(
+    "/user/:userId/olm/:olmId/block",
+    verifyIsLoggedInUser,
+    verifyOlmAccess,
+    olm.blockUserOlm
+);
+
+authenticated.post(
+    "/user/:userId/olm/:olmId/unblock",
+    verifyIsLoggedInUser,
+    verifyOlmAccess,
+    olm.unblockUserOlm
 );
 
 authenticated.get(
@@ -1943,6 +2037,19 @@ authenticated.get(
     "/org/:orgId/my-virtual-api-keys/:virtualApiKeyId",
     verifyOrgAccess,
     virtualApiKey.getMyVirtualApiKey
+);
+
+authenticated.get(
+    "/org/:orgId/my-ai-budgets",
+    verifyOrgAccess,
+    aiBudget.listMyAiBudgets
+);
+
+authenticated.post(
+    "/org/:orgId/my-virtual-api-keys/rotate",
+    verifyOrgAccess,
+    virtualApiKey.rotateMyVirtualApiKeyRateLimit,
+    virtualApiKey.rotateMyVirtualApiKey
 );
 
 authenticated.get(

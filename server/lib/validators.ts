@@ -1720,3 +1720,22 @@ const validTlds = [
     "ZW",
     ""
 ];
+
+// Values the dashboard pastes into install and setup commands (site and
+// client IDs, resource niceIds) must not be able to carry shell syntax.
+// Generated IDs are lowercase letters and digits. The first character can't
+// be `-` or `.`, so a value can't be read as an option or a path.
+const COMMAND_SAFE_ID = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
+
+export function isCommandSafeId(value: string): boolean {
+    return COMMAND_SAFE_ID.test(value);
+}
+
+export const commandSafeIdSchema = z
+    .string()
+    .min(1)
+    .max(255)
+    .regex(
+        COMMAND_SAFE_ID,
+        "ID can only contain letters, numbers, dots, underscores and dashes, and must start with a letter or number"
+    );

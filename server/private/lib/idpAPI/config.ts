@@ -16,6 +16,7 @@ import config from "@server/lib/config";
 import logger from "@server/logger";
 import { fromError } from "zod-validation-error";
 import {
+    IDP_API_CONFIG_SECRET_KEYS,
     idpAPIConfigSchemas,
     variantRequiresIDPAPIConfig,
     type IDPAPIVariant
@@ -62,23 +63,26 @@ export function resolveIDPAPIConfig({
         return { success: true, value: undefined };
     }
 
+    const secretKey = IDP_API_CONFIG_SECRET_KEYS[variant];
     const existing = decryptIDPAPIConfig(existingEncryptedApiConfig);
-    const keyRemoved = incomingApiConfig?.serviceAccountKey === null;
+    const keyRemoved = incomingApiConfig?.[secretKey] === null;
     const merged = incomingApiConfig
         ? {
               ...incomingApiConfig,
-              serviceAccountKey: keyRemoved
+              [secretKey]: keyRemoved
                   ? undefined
-                  : (incomingApiConfig.serviceAccountKey ??
-                    existing?.serviceAccountKey)
+                  : (incomingApiConfig[secretKey] ?? existing?.[secretKey])
           }
         : existing;
 
-    if (!merged?.serviceAccountKey) {
+    if (!merged?.[secretKey]) {
         if (apiIntegrationEnabled) {
             return {
                 success: false,
-                error: "A service account key is required to enable the API integration"
+                error:
+                    variant === "okta"
+                        ? "A private key is required to enable the API integration"
+                        : "A service account key is required to enable the API integration"
             };
         }
         // removed: the config is useless without its key, clear it.

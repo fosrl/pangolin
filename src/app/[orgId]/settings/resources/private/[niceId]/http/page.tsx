@@ -1,5 +1,7 @@
 "use client";
 
+import LearnMoreLink from "@app/components/LearnMoreLink";
+
 import {
     SettingsContainer,
     SettingsFormCell,
@@ -85,7 +87,8 @@ export default function PrivateResourceHttpPage() {
                     <SettingsSectionDescription>
                         {t(
                             "editInternalResourceDialogHttpConfigurationDescription"
-                        )}
+                        )}{" "}
+                        <LearnMoreLink href="/manage/resources/private/private-http" />
                     </SettingsSectionDescription>
                 </SettingsSectionHeader>
 

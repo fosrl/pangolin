@@ -33,8 +33,8 @@ import {
 } from "#private/lib/aiAssistant/model";
 import {
     connectMcp,
-    DOCS_TOOLS,
-    WEBSITE_TOOLS
+    DOCS_EXCLUDED_TOOLS,
+    WEBSITE_EXCLUDED_TOOLS
 } from "#private/lib/aiAssistant/mcp";
 import { getAiAssistantSystemPrompt } from "#private/lib/aiAssistant/prompt";
 import {
@@ -178,8 +178,8 @@ export async function askAiAssistant(
     }
 
     const [docs, website] = await Promise.all([
-        connectMcp(cfg.docs_mcp_url, DOCS_TOOLS),
-        connectMcp(cfg.website_mcp_url, WEBSITE_TOOLS)
+        connectMcp(cfg.docs_mcp_url, DOCS_EXCLUDED_TOOLS),
+        connectMcp(cfg.website_mcp_url, WEBSITE_EXCLUDED_TOOLS)
     ]);
     const docsAvailable = Object.keys(docs.tools).length > 0;
     const websiteAvailable = Object.keys(website.tools).length > 0;

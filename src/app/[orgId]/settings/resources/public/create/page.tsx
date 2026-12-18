@@ -1,6 +1,12 @@
 "use client";
 
 import CopyTextBox from "@app/components/CopyTextBox";
+import LearnMoreLink from "@app/components/LearnMoreLink";
+import {
+    SshDocsLink,
+    SshSettingLabel
+} from "@app/components/SshServerSettingsFields";
+import { PUBLIC_RESOURCE_TYPE_DOCS } from "@app/lib/docsLinks";
 import DomainPicker from "@app/components/DomainPicker";
 import {
     SettingsContainer,
@@ -75,7 +81,7 @@ import {
     type SelectedAiProvider
 } from "@app/components/AiProvidersSelector";
 import { AxiosResponse } from "axios";
-import { ChevronsUpDown, ExternalLink } from "lucide-react";
+import { ChevronsUpDown } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { useParams, useRouter } from "next/navigation";
 import { toASCII } from "punycode";
@@ -243,6 +249,7 @@ export default function Page() {
     const [selectedProviders, setSelectedProviders] = useState<
         SelectedAiProvider[]
     >([]);
+    const [allowAiTranslation, setAllowAiTranslation] = useState(true);
 
     // SSH-specific state
     const [sshServerMode, setSshServerMode] = useState<"standard" | "native">(
@@ -500,7 +507,8 @@ export default function Page() {
                     Object.assign(payload, {
                         aiProviders: selectedProviders.map((provider) => ({
                             providerId: parseInt(provider.id, 10)
-                        }))
+                        })),
+                        allowAiTranslation
                     });
                 } else if (resourceType === "ssh") {
                     const effectiveMode = isNative
@@ -876,7 +884,14 @@ export default function Page() {
                                                     <p className="text-muted-foreground text-sm">
                                                         {t(
                                                             "resourceTypeDescription"
-                                                        )}
+                                                        )}{" "}
+                                                        <LearnMoreLink
+                                                            href={
+                                                                PUBLIC_RESOURCE_TYPE_DOCS[
+                                                                    resourceType
+                                                                ]
+                                                            }
+                                                        />
                                                     </p>
                                                 </div>
                                             </SettingsFormCell>
@@ -1122,9 +1137,12 @@ export default function Page() {
                                             <SettingsFormGrid>
                                                 <SettingsFormCell span="full">
                                                     <div className="space-y-2">
-                                                        <p className="font-semibold text-sm">
-                                                            {t("sshServerMode")}
-                                                        </p>
+                                                        <SshSettingLabel
+                                                            label={t(
+                                                                "sshServerMode"
+                                                            )}
+                                                            anchor="mode"
+                                                        />
                                                         <StrategySelect<
                                                             "standard" | "native"
                                                         >
@@ -1142,11 +1160,12 @@ export default function Page() {
 
                                                 <SettingsFormCell span="full">
                                                     <div className="space-y-2">
-                                                        <p className="font-semibold text-sm">
-                                                            {t(
+                                                        <SshSettingLabel
+                                                            label={t(
                                                                 "sshAuthenticationMethod"
                                                             )}
-                                                        </p>
+                                                            anchor="authentication-method"
+                                                        />
                                                         <StrategySelect<
                                                             "passthrough" | "push"
                                                         >
@@ -1163,11 +1182,12 @@ export default function Page() {
                                                 {showDaemonLocation && (
                                                     <SettingsFormCell span="full">
                                                         <div className="space-y-2">
-                                                            <p className="font-semibold text-sm">
-                                                                {t(
+                                                            <SshSettingLabel
+                                                                label={t(
                                                                     "sshAuthDaemonLocation"
                                                                 )}
-                                                            </p>
+                                                                anchor="auth-daemon-location"
+                                                            />
                                                             <StrategySelect<
                                                                 "site" | "remote"
                                                             >
@@ -1185,18 +1205,7 @@ export default function Page() {
                                                             <p className="text-sm text-muted-foreground">
                                                                 {t(
                                                                     "sshDaemonDisclaimer"
-                                                                )}{" "}
-                                                                <a
-                                                                    href="https://docs.pangolin.net/manage/ssh"
-                                                                    target="_blank"
-                                                                    rel="noopener noreferrer"
-                                                                    className="text-primary hover:underline inline-flex items-center gap-1"
-                                                                >
-                                                                    {t(
-                                                                        "learnMore"
-                                                                    )}
-                                                                    <ExternalLink className="size-3.5 shrink-0" />
-                                                                </a>
+                                                                )}
                                                             </p>
                                                         </div>
                                                     </SettingsFormCell>
@@ -1216,11 +1225,14 @@ export default function Page() {
                                                                     field
                                                                 }) => (
                                                                     <FormItem>
-                                                                        <FormLabel>
-                                                                            {t(
-                                                                                "sshDaemonPort"
-                                                                            )}
-                                                                        </FormLabel>
+                                                                        <div className="flex items-center gap-2">
+                                                                            <FormLabel>
+                                                                                {t(
+                                                                                    "sshDaemonPort"
+                                                                                )}
+                                                                            </FormLabel>
+                                                                            <SshDocsLink anchor="daemon-port" />
+                                                                        </div>
                                                                         <FormControl>
                                                                             <Input
                                                                                 type="number"
@@ -1326,7 +1338,7 @@ export default function Page() {
                                                                 sitesField="selectedSites"
                                                                 destinationField="destination"
                                                                 destinationPortField="destinationPort"
-                                                                learnMoreHref="https://docs.pangolin.net/manage/resources/public/ssh#site-and-host-configuration"
+                                                                learnMoreHref="/manage/resources/public/ssh#site-and-host-configuration"
                                                                 defaultPort={22}
                                                             />
                                                         </Form>
@@ -1347,7 +1359,7 @@ export default function Page() {
                                                                 siteField="selectedSite"
                                                                 destinationField="destination"
                                                                 destinationPortField="destinationPort"
-                                                                learnMoreHref="https://docs.pangolin.net/manage/resources/public/ssh#site-and-host-configuration"
+                                                                learnMoreHref="/manage/resources/public/ssh#site-and-host-configuration"
                                                                 defaultPort={22}
                                                             />
                                                         </Form>
@@ -1380,7 +1392,7 @@ export default function Page() {
                                                     sitesField="selectedSites"
                                                     destinationField="destination"
                                                     destinationPortField="destinationPort"
-                                                    learnMoreHref="https://docs.pangolin.net/manage/resources/public/rdp#site-and-host-configuration"
+                                                    learnMoreHref="/manage/resources/public/rdp#site-and-host-configuration"
                                                     defaultPort={3389}
                                                 />
                                             </Form>
@@ -1411,7 +1423,7 @@ export default function Page() {
                                                     sitesField="selectedSites"
                                                     destinationField="destination"
                                                     destinationPortField="destinationPort"
-                                                    learnMoreHref="https://docs.pangolin.net/manage/resources/public/vnc#site-and-host-configuration"
+                                                    learnMoreHref="/manage/resources/public/vnc#site-and-host-configuration"
                                                     defaultPort={5900}
                                                 />
                                             </Form>
@@ -1469,6 +1481,23 @@ export default function Page() {
                                                             }}
                                                         />
                                                     </div>
+                                                </SettingsFormCell>
+                                                <SettingsFormCell span="full">
+                                                    <SwitchInput
+                                                        id="create-resource-allow-ai-translation"
+                                                        label={t(
+                                                            "aiResourceAllowTranslation"
+                                                        )}
+                                                        description={t(
+                                                            "aiResourceAllowTranslationDescription"
+                                                        )}
+                                                        checked={
+                                                            allowAiTranslation
+                                                        }
+                                                        onCheckedChange={
+                                                            setAllowAiTranslation
+                                                        }
+                                                    />
                                                 </SettingsFormCell>
                                             </SettingsFormGrid>
                                         </SettingsSectionForm>
@@ -1547,15 +1576,7 @@ export default function Page() {
                                     </SettingsSectionTitle>
                                     <SettingsSectionDescription>
                                         {t("resourceConfigDescription")}{" "}
-                                        <a
-                                            href="https://docs.pangolin.net/manage/resources/public/raw-resources"
-                                            target="_blank"
-                                            rel="noopener noreferrer"
-                                            className="text-primary hover:underline inline-flex items-center gap-1"
-                                        >
-                                            {t("learnMore")}
-                                            <ExternalLink className="size-3.5 shrink-0" />
-                                        </a>
+                                        <LearnMoreLink href="/manage/resources/public/raw-resources" />
                                     </SettingsSectionDescription>
                                 </SettingsSectionHeader>
                                 <SettingsSectionBody>

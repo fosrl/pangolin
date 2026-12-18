@@ -67,4 +67,11 @@ func TestCreateConfigFilesProtectsConfigYml(t *testing.T) {
 			t.Errorf("after re-run %s mode = %o, want the admin's 640", f, perm)
 		}
 	}
+	dirInfo, err = os.Stat("config")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if perm := dirInfo.Mode().Perm(); perm != 0o750 {
+		t.Errorf("after re-run config directory mode = %o, want the admin's 750", perm)
+	}
 }

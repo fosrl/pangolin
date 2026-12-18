@@ -21,6 +21,7 @@ import {
 } from "@app/components/Settings";
 import { SwitchInput } from "@app/components/SwitchInput";
 import { Button } from "@app/components/ui/button";
+import CopyToClipboard from "@app/components/CopyToClipboard";
 import {
     Form,
     FormControl,
@@ -46,6 +47,7 @@ import {
 } from "react-hook-form";
 import { z } from "zod";
 import { useSaveIdp } from "./useSaveIdp";
+import { resolveEndSessionUrl } from "@server/lib/idp/endSessionUrl";
 
 /** Azure URL format: https://login.microsoftonline.com/{tenant-id}/oauth2/v2.0/authorize */
 export function azureTenantId(authUrl: string | undefined): string {
@@ -61,16 +63,46 @@ function azureUrls(tenantId: string) {
         tokenUrl: `https://login.microsoftonline.com/${tenantId}/oauth2/v2.0/token`
     };
 }
+/**
+ * Okta URL formats:
+ * - custom auth server: https://{okta-domain}/oauth2/{auth-server-id}/v1/authorize
+ * - org auth server:    https://{okta-domain}/oauth2/v1/authorize (authServerId = "")
+ */
+export function oktaUrlParts(authUrl: string | undefined): {
+    oktaDomain: string;
+    authServerId: string;
+} {
+    const match = authUrl?.match(
+        /^https?:\/\/([^/]+)\/oauth2\/(?:([^/]+)\/)?v1\//
+    );
+    return {
+        oktaDomain: match?.[1] ?? "",
+        authServerId: match?.[2] ?? ""
+    };
+}
+
+/** A blank `authServerId` targets the org auth server. */
+function oktaUrls(oktaDomain: string, authServerId?: string) {
+    const base = authServerId?.trim()
+        ? `https://${oktaDomain}/oauth2/${authServerId.trim()}/v1`
+        : `https://${oktaDomain}/oauth2/v1`;
+    return {
+        authUrl: `${base}/authorize`,
+        tokenUrl: `${base}/token`
+    };
+}
 
 /**
- * "OAuth" tab: the OAuth client, (generic OIDC) the token claims, and session
- * revalidation, which redeems refresh tokens at the client's token endpoint.
+ * "OAuth" tab: the OAuth client, (generic OIDC) the token claims, signing out
+ * of the IdP on logout, and session revalidation, which redeems refresh tokens
+ * at the client's token endpoint.
  */
 export default function IdpOAuthTab() {
     const { env } = useEnvContext();
     return (
         <SettingsContainer>
             <OAuthSection />
+            <SignOutSection />
             {!env.flags.disableEnterpriseFeatures && (
                 <SessionRevalidationSection />
             )}
@@ -137,6 +169,17 @@ function OAuthSection() {
             variant === "azure"
                 ? z.string().min(1, { message: t("idpTenantIdRequired") })
                 : z.string().optional(),
+        oktaDomain:
+            variant === "okta"
+                ? z
+                      .string()
+                      .trim()
+                      .regex(/^[a-z0-9.-]+$/i, {
+                          message: t("idpOktaDomainInvalid")
+                      })
+                : z.string().optional(),
+        // blank = Okta's org auth server
+        authServerId: z.string().trim().optional(),
         authUrl: isOidc
             ? z.url({ message: t("idpErrorAuthUrlInvalid") })
             : z.string().optional(),
@@ -160,6 +203,7 @@ function OAuthSection() {
             // the saved secret, masked (a new IdP has none yet)
             clientSecret: config?.clientSecret ?? "",
             tenantId: azureTenantId(config?.authUrl),
+            ...oktaUrlParts(config?.authUrl),
             authUrl: config?.authUrl ?? "",
             tokenUrl: config?.tokenUrl ?? "",
             identifierPath: config?.identifierPath ?? "sub",
@@ -176,6 +220,11 @@ function OAuthSection() {
         }
         if (variant === "azure") {
             Object.assign(payload, azureUrls(values.tenantId ?? ""));
+        } else if (variant === "okta") {
+            Object.assign(
+                payload,
+                oktaUrls(values.oktaDomain ?? "", values.authServerId)
+            );
         } else if (isOidc) {
             Object.assign(payload, {
                 authUrl: values.authUrl,
@@ -197,24 +246,37 @@ function OAuthSection() {
         await persist(values);
     }
 
-    const descriptions =
-        variant === "google"
-            ? {
-                  section: t("idpConnectionClientDescriptionGoogle"),
-                  clientId: t("idpGoogleClientIdDescription"),
-                  clientSecret: t("idpGoogleClientSecretDescription")
-              }
-            : variant === "azure"
-              ? {
-                    section: t("idpConnectionClientDescriptionAzure"),
-                    clientId: t("idpAzureClientIdDescription"),
-                    clientSecret: t("idpAzureClientSecretDescription")
-                }
-              : {
-                    section: t("idpConnectionClientDescriptionOidc"),
-                    clientId: t("idpClientIdDescription"),
-                    clientSecret: t("idpClientSecretDescription")
-                };
+    let descriptions;
+    switch (variant) {
+        case "google":
+            descriptions = {
+                section: t("idpConnectionClientDescriptionGoogle"),
+                clientId: t("idpGoogleClientIdDescription"),
+                clientSecret: t("idpGoogleClientSecretDescription")
+            };
+            break;
+        case "azure":
+            descriptions = {
+                section: t("idpConnectionClientDescriptionAzure"),
+                clientId: t("idpAzureClientIdDescription"),
+                clientSecret: t("idpAzureClientSecretDescription")
+            };
+            break;
+        case "okta":
+            descriptions = {
+                section: t("idpConnectionClientDescriptionOkta"),
+                clientId: t("idpOktaClientIdDescription"),
+                clientSecret: t("idpOktaClientSecretDescription")
+            };
+            break;
+        default:
+            descriptions = {
+                section: t("idpConnectionClientDescriptionOidc"),
+                clientId: t("idpClientIdDescription"),
+                clientSecret: t("idpClientSecretDescription")
+            };
+            break;
+    }
 
     const clientFields = (
         <SettingsFormGrid>
@@ -227,6 +289,26 @@ function OAuthSection() {
                         description={t("idpAzureTenantIdDescription")}
                     />
                 </SettingsFormCell>
+            )}
+            {variant === "okta" && (
+                <>
+                    <SettingsFormCell span="half">
+                        <TextField
+                            control={form.control}
+                            name="oktaDomain"
+                            label={t("idpOktaDomain")}
+                            description={t("idpOktaDomainDescription")}
+                        />
+                    </SettingsFormCell>
+                    <SettingsFormCell span="half">
+                        <TextField
+                            control={form.control}
+                            name="authServerId"
+                            label={t("idpOktaAuthServerId")}
+                            description={t("idpOktaAuthServerIdDescription")}
+                        />
+                    </SettingsFormCell>
+                </>
             )}
             <SettingsFormCell span="half">
                 <TextField
@@ -399,6 +481,149 @@ function OAuthSection() {
                     setPending(null);
                 }}
             />
+        </SettingsSection>
+    );
+}
+
+/**
+ * RP-initiated logout: after a Pangolin logout the browser goes to the IdP's
+ * end-session endpoint, so the IdP session ends too. Google has none.
+ */
+function SignOutSection() {
+    const t = useTranslations();
+    const { env } = useEnvContext();
+    const { idp, variant } = useIdpContext();
+    const { save, saving } = useSaveIdp();
+    const config = idp.idpOidcConfig;
+    // Azure and Okta derive the endpoint from the authorize URL, so the URL is an override
+    const urlRequired = variant === "oidc";
+    // the derived logout endpoint, prefilled so admins see nothing is needed
+    const derivedEndSessionUrl =
+        resolveEndSessionUrl({
+            variant,
+            authUrl: config?.authUrl ?? "",
+            endSessionUrl: null
+        }) ?? "";
+
+    const schema = z
+        .object({
+            rpLogoutEnabled: z.boolean(),
+            endSessionUrl: z.union([
+                z.url({ message: t("idpEndSessionUrlInvalid") }),
+                z.literal("")
+            ])
+        })
+        .refine((v) => !urlRequired || !v.rpLogoutEnabled || v.endSessionUrl, {
+            message: t("idpEndSessionUrlRequired"),
+            path: ["endSessionUrl"]
+        });
+    type Values = z.infer<typeof schema>;
+    const form = useForm<Values>({
+        resolver: zodResolver(schema),
+        defaultValues: {
+            rpLogoutEnabled: Boolean(config?.rpLogoutEnabled),
+            endSessionUrl: config?.endSessionUrl || derivedEndSessionUrl
+        }
+    });
+    const rpLogoutEnabled = useWatch({
+        control: form.control,
+        name: "rpLogoutEnabled"
+    });
+
+    if (variant === "google") return null;
+
+    const postLogoutRedirectUri = `${env.app.dashboardUrl}/auth/login`;
+
+    return (
+        <SettingsSection>
+            <SettingsSectionHeader>
+                <SettingsSectionTitle>
+                    {t("idpSignOutTitle")}
+                </SettingsSectionTitle>
+                <SettingsSectionDescription>
+                    {t("idpSignOutDescription")}{" "}
+                    <LearnMoreLink href="/manage/identity-providers/sign-out" />
+                </SettingsSectionDescription>
+            </SettingsSectionHeader>
+            <SettingsSectionBody>
+                <SettingsSectionForm variant="half">
+                    <Form {...form}>
+                        <form
+                            id="idp-sign-out-form"
+                            className="space-y-6"
+                            onSubmit={form.handleSubmit(async (values) => {
+                                // the derived URL is saved as empty, so it
+                                // keeps following the tenant
+                                const endSessionUrl =
+                                    values.endSessionUrl ===
+                                    derivedEndSessionUrl
+                                        ? ""
+                                        : values.endSessionUrl;
+                                if (await save({ ...values, endSessionUrl })) {
+                                    form.reset(values);
+                                }
+                            })}
+                        >
+                            <SwitchInput
+                                id="idp-rp-logout"
+                                label={t("idpRpLogoutEnable")}
+                                description={t("idpRpLogoutEnableDescription")}
+                                checked={rpLogoutEnabled}
+                                onCheckedChange={(checked) =>
+                                    form.setValue("rpLogoutEnabled", checked, {
+                                        shouldDirty: true
+                                    })
+                                }
+                            />
+                            {rpLogoutEnabled && (
+                                <>
+                                    <TextField
+                                        control={form.control}
+                                        name="endSessionUrl"
+                                        label={t("idpEndSessionUrl")}
+                                        description={
+                                            urlRequired
+                                                ? t(
+                                                      "idpEndSessionUrlDescription"
+                                                  )
+                                                : variant === "okta"
+                                                  ? t(
+                                                        "idpEndSessionUrlOktaDescription"
+                                                    )
+                                                  : t(
+                                                        "idpEndSessionUrlAzureDescription"
+                                                    )
+                                        }
+                                    />
+                                    <div className="space-y-2">
+                                        <p className="text-sm font-medium">
+                                            {t("idpPostLogoutRedirectUri")}
+                                        </p>
+                                        <CopyToClipboard
+                                            text={postLogoutRedirectUri}
+                                        />
+                                        <p className="text-sm text-muted-foreground">
+                                            {t(
+                                                "idpPostLogoutRedirectUriDescription"
+                                            )}
+                                        </p>
+                                    </div>
+                                </>
+                            )}
+                        </form>
+                    </Form>
+                </SettingsSectionForm>
+            </SettingsSectionBody>
+            <SettingsSectionFooter>
+                <Button
+                    type="submit"
+                    form="idp-sign-out-form"
+                    loading={saving}
+                    disabled={saving}
+                >
+                    {t("saveSettings")}
+                </Button>
+            </SettingsSectionFooter>
         </SettingsSection>
     );
 }

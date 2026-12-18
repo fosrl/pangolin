@@ -76,6 +76,15 @@ export const orgs = pgTable("orgs", {
     settingsLogRetentionDaysDns: integer("settingsLogRetentionDaysDns") // where 0 = dont keep logs and -1 = keep forever and 9001 = end of the following year
         .notNull()
         .default(0),
+    settingsLogRetentionDaysAiGovernance: integer(
+        "settingsLogRetentionDaysAiGovernance"
+    ) // where 0 = dont keep logs and -1 = keep forever and 9001 = end of the following year
+        .notNull()
+        .default(0),
+    // Email the org's admins when a device or AI app approval is requested
+    approvalEmailsEnabled: boolean("approvalEmailsEnabled")
+        .notNull()
+        .default(true),
     sshCaPrivateKey: text("sshCaPrivateKey"), // Encrypted SSH CA private key (PEM format)
     sshCaPublicKey: text("sshCaPublicKey"), // SSH CA public key (OpenSSH format)
     isBillingOrg: boolean("isBillingOrg"),
@@ -203,6 +212,9 @@ export const resources = pgTable(
         emailWhitelistEnabled: boolean("emailWhitelistEnabled"),
         applyRules: boolean("applyRules"),
         enabled: boolean("enabled").notNull().default(true),
+        allowAiTranslation: boolean("allowAiTranslation")
+            .notNull()
+            .default(false),
         stickySession: boolean("stickySession").notNull().default(false),
         loadBalancingStrategy: varchar("loadBalancingStrategy", { length: 32 })
             .$type<"wrr" | "p2c" | "hrw" | "leasttime">()
@@ -232,6 +244,7 @@ export const resources = pgTable(
             .notNull()
             .default(true),
         postAuthPath: text("postAuthPath"),
+        requestLogging: boolean("requestLogging").notNull().default(true), // write HTTP request logs (and analytics) for this resource
         health: varchar("health").default("unknown"), // "healthy", "unhealthy", "unknown"
         wildcard: boolean("wildcard").notNull().default(false),
         matchBaseDomain: boolean("matchBaseDomain").notNull().default(false), // wildcard resources only: also serve the host the wildcard sits under
@@ -587,6 +600,13 @@ export const siteResources = pgTable(
             .notNull()
             .default("*"),
         disableIcmp: boolean("disableIcmp").notNull().default(false),
+        // just-in-time: clients get the resource's sites on first use (DNS
+        // lookup or API request) instead of at connect, unless another
+        // non-JIT resource already needs the site
+        jit: boolean("jit").notNull().default(false),
+        allowAiTranslation: boolean("allowAiTranslation")
+            .notNull()
+            .default(false),
         authDaemonPort: integer("authDaemonPort").default(22123),
         pamMode: varchar("pamMode", { length: 32 })
             .$type<"passthrough" | "push">()
@@ -808,6 +828,17 @@ export const sessions = pgTable(
     (t) => [index("idx_sessions_userid").on(t.userId)]
 );
 
+export const sessionIdpTokens = pgTable("sessionIdpTokens", {
+    sessionId: varchar("sessionId")
+        .primaryKey()
+        .references(() => sessions.sessionId, { onDelete: "cascade" }),
+    idpId: integer("idpId")
+        .notNull()
+        .references(() => idp.idpId, { onDelete: "cascade" }),
+    // encrypted
+    idToken: text("idToken").notNull()
+});
+
 export const idpGrants = pgTable("idpGrants", {
     grantId: varchar("grantId").primaryKey(),
     idpId: integer("idpId")
@@ -851,6 +882,8 @@ export const userOrgs = pgTable(
             .notNull(),
         isOwner: boolean("isOwner").notNull().default(false),
         autoManaged: boolean("autoManaged").default(false),
+        // with autoManaged: admins may add roles on top of the synced ones
+        allowManualRoles: boolean("allowManualRoles").notNull().default(false),
         pamUsername: varchar("pamUsername") // cleaned username for ssh and such
     },
     (t) => [
@@ -922,6 +955,77 @@ export const roleDnsBlocking = pgTable("roleDnsBlocking", {
     categories: text("categories").notNull().default("[]") // JSON array of category ids
 });
 
+// AI app governance. A list either blocks its apps or regulates them with
+// guardrails, and can send regulated API traffic through an inference
+// (AI gateway) site resource instead of straight to the provider.
+export const aiAppLists = pgTable(
+    "aiAppLists",
+    {
+        aiAppListId: serial("aiAppListId").primaryKey(),
+        orgId: varchar("orgId", { length: 255 })
+            .notNull()
+            .references(() => orgs.orgId, { onDelete: "cascade" }),
+        name: varchar("name", { length: 255 }).notNull(),
+        description: varchar("description", { length: 1000 }),
+        // "block" or "regulate", fixed when the list is created
+        mode: varchar("mode", { length: 16 })
+            .$type<"block" | "regulate">()
+            .notNull(),
+        apps: text("apps").notNull().default("[]"), // JSON array of catalog app ids
+        secretsEnabled: boolean("secretsEnabled").notNull().default(false),
+        secretsAction: varchar("secretsAction", { length: 16 })
+            .$type<"block" | "redact" | "detect">()
+            .notNull()
+            .default("block"),
+        // JSON array of AiPiiDetector: the built-in PII detectors turned on
+        piiDetectors: text("piiDetectors").notNull().default("[]"),
+        regexRules: text("regexRules").notNull().default("[]"), // JSON array of AiRegexRule
+        routing: varchar("routing", { length: 16 })
+            .$type<"device" | "gateway">()
+            .notNull()
+            .default("device"),
+        gatewaySiteResourceId: integer("gatewaySiteResourceId").references(
+            () => siteResources.siteResourceId,
+            { onDelete: "set null" }
+        ),
+        updatedAt: bigint("updatedAt", { mode: "number" }).notNull() // epoch seconds
+    },
+    (table) => [
+        index("idx_aiAppLists_orgId").on(table.orgId),
+        index("idx_aiAppLists_gateway").on(table.gatewaySiteResourceId)
+    ]
+);
+
+export const roleAiGovernance = pgTable("roleAiGovernance", {
+    roleId: integer("roleId")
+        .primaryKey()
+        .references(() => roles.roleId, { onDelete: "cascade" }),
+    orgId: varchar("orgId", { length: 255 })
+        .notNull()
+        .references(() => orgs.orgId, { onDelete: "cascade" }),
+    enabled: boolean("enabled").notNull().default(false),
+    // Regulated apps need an approved request per user before they work
+    requireApproval: boolean("requireApproval").notNull().default(false)
+});
+
+export const roleAiAppLists = pgTable(
+    "roleAiAppLists",
+    {
+        roleId: integer("roleId")
+            .notNull()
+            .references(() => roles.roleId, { onDelete: "cascade" }),
+        aiAppListId: integer("aiAppListId")
+            .notNull()
+            .references(() => aiAppLists.aiAppListId, {
+                onDelete: "cascade"
+            })
+    },
+    (table) => [
+        primaryKey({ columns: [table.roleId, table.aiAppListId] }),
+        index("idx_roleAiAppLists_list").on(table.aiAppListId)
+    ]
+);
+
 export const userOrgRoles = pgTable(
     "userOrgRoles",
     {
@@ -933,7 +1037,9 @@ export const userOrgRoles = pgTable(
             .references(() => orgs.orgId, { onDelete: "cascade" }),
         roleId: integer("roleId")
             .notNull()
-            .references(() => roles.roleId, { onDelete: "cascade" })
+            .references(() => roles.roleId, { onDelete: "cascade" }),
+        // added by an admin (kept by sync when allowManualRoles) vs. by the IdP
+        manuallyAssigned: boolean("manuallyAssigned").notNull().default(false)
     },
     (t) => [unique().on(t.userId, t.orgId, t.roleId)]
 );
@@ -1422,7 +1528,7 @@ export const idpOidcConfig = pgTable("idpOidcConfig", {
         .references(() => idp.idpId, { onDelete: "cascade" }),
     variant: varchar("variant")
         .notNull()
-        .$type<"oidc" | "google" | "azure">()
+        .$type<"oidc" | "google" | "azure" | "okta">()
         .default("oidc"),
     clientId: varchar("clientId").notNull(),
     clientSecret: varchar("clientSecret").notNull(),
@@ -1431,7 +1537,12 @@ export const idpOidcConfig = pgTable("idpOidcConfig", {
     identifierPath: varchar("identifierPath").notNull(), // gives `users.username`, should be an immutable ID (oid/sub)
     emailPath: varchar("emailPath"),
     namePath: varchar("namePath"),
-    scopes: varchar("scopes").notNull()
+    scopes: varchar("scopes").notNull(),
+    // RP-initiated logout: send the browser to the IdP's end-session endpoint
+    // after a Pangolin logout, so the IdP session ends too
+    rpLogoutEnabled: boolean("rpLogoutEnabled").notNull().default(false),
+    // The IdP's `end_session_endpoint`. Null on Azure derives it from authUrl
+    endSessionUrl: varchar("endSessionUrl")
 });
 
 // Claims of a user's last OIDC login, when the IdP has `storeLoginClaims` on
@@ -1480,7 +1591,10 @@ export const licenseKey = pgTable("licenseKey", {
 
 export const hostMeta = pgTable("hostMeta", {
     hostMetaId: varchar("hostMetaId").primaryKey().notNull(),
-    createdAt: bigint("createdAt", { mode: "number" }).notNull()
+    createdAt: bigint("createdAt", { mode: "number" }).notNull(),
+    lastStartupTelemetryAt: bigint("lastStartupTelemetryAt", {
+        mode: "number"
+    })
 });
 
 export const apiKeys = pgTable("apiKeys", {
@@ -1706,6 +1820,7 @@ export const olms = pgTable(
             onDelete: "cascade"
         }),
         archived: boolean("archived").notNull().default(false),
+        blocked: boolean("blocked").notNull().default(false),
         // set from the olm's register message: the client asked for every
         // site at connect time instead of JIT mode
         jitModeDisabled: boolean("jitModeDisabled").notNull().default(false)
@@ -2022,6 +2137,8 @@ export const aiProviders = pgTable(
                 | "x-goog-api-key"
                 | "hec"
                 | "cf-aig-authorization"
+                | "aws-sigv4"
+                | "google-service-account"
                 | "none"
                 | "passthrough"
             >()
@@ -2035,6 +2152,9 @@ export const aiProviders = pgTable(
         skipTlsVerification: boolean("skipTlsVerification")
             .notNull()
             .default(false),
+        dropUnsupportedParams: boolean("dropUnsupportedParams")
+            .notNull()
+            .default(true),
         enabled: boolean("enabled").notNull().default(true),
         createdAt: bigint("createdAt", { mode: "number" }).notNull(),
         updatedAt: bigint("updatedAt", { mode: "number" }).notNull()
@@ -2050,6 +2170,10 @@ export const aiModels = pgTable(
             .notNull()
             .references(() => aiProviders.providerId, { onDelete: "cascade" }),
         modelKey: varchar("modelKey").notNull(),
+        upstreamModelKey: varchar("upstreamModelKey"),
+        // max_tokens to send when a translated request has none; null uses
+        // the model catalog's output limit.
+        defaultMaxTokens: integer("defaultMaxTokens"),
         name: varchar("name").notNull(),
         listType: varchar("listType")
             .$type<"allow" | "block">()
@@ -2410,3 +2534,5 @@ export type ResourcePolicyMtlsCertificate = InferSelectModel<
     typeof resourcePolicyMtlsCertificates
 >;
 export type RoleDnsBlocking = InferSelectModel<typeof roleDnsBlocking>;
+export type AiAppList = InferSelectModel<typeof aiAppLists>;
+export type RoleAiGovernance = InferSelectModel<typeof roleAiGovernance>;

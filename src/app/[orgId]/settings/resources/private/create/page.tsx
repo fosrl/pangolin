@@ -1,5 +1,8 @@
 "use client";
 
+import LearnMoreLink from "@app/components/LearnMoreLink";
+import { PRIVATE_RESOURCE_MODE_DOCS } from "@app/lib/docsLinks";
+
 import {
     SettingsFormCell,
     SettingsFormGrid,
@@ -62,6 +65,7 @@ import {
     asAnySetValue,
     asAnyWatch
 } from "@app/lib/formControlUtils";
+import { SwitchInput } from "@app/components/SwitchInput";
 import {
     AiProvidersSelector,
     type SelectedAiProvider
@@ -113,7 +117,8 @@ export default function CreatePrivateResourcePage() {
             tcpPortRangeString: "*",
             udpPortRangeString: "*",
             disableIcmp: false,
-            providerIds: []
+            providerIds: [],
+            allowAiTranslation: true
         }
     });
 
@@ -358,7 +363,14 @@ export default function CreatePrivateResourcePage() {
                                                     <FormDescription>
                                                         {t(
                                                             "privateResourceTypeDescription"
-                                                        )}
+                                                        )}{" "}
+                                                        <LearnMoreLink
+                                                            href={
+                                                                PRIVATE_RESOURCE_MODE_DOCS[
+                                                                    field.value
+                                                                ]
+                                                            }
+                                                        />
                                                     </FormDescription>
                                                 </FormItem>
                                             )}
@@ -738,6 +750,33 @@ export default function CreatePrivateResourcePage() {
                                                             />
                                                         </FormControl>
                                                         <FormMessage />
+                                                    </FormItem>
+                                                )}
+                                            />
+                                        </SettingsFormCell>
+                                        <SettingsFormCell span="full">
+                                            <FormField
+                                                control={form.control}
+                                                name="allowAiTranslation"
+                                                render={({ field }) => (
+                                                    <FormItem>
+                                                        <FormControl>
+                                                            <SwitchInput
+                                                                id="create-private-resource-allow-ai-translation"
+                                                                label={t(
+                                                                    "aiResourceAllowTranslation"
+                                                                )}
+                                                                description={t(
+                                                                    "aiResourceAllowTranslationDescription"
+                                                                )}
+                                                                checked={
+                                                                    !!field.value
+                                                                }
+                                                                onCheckedChange={
+                                                                    field.onChange
+                                                                }
+                                                            />
+                                                        </FormControl>
                                                     </FormItem>
                                                 )}
                                             />

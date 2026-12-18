@@ -1,5 +1,7 @@
 "use client";
 
+import LearnMoreLink from "@app/components/LearnMoreLink";
+
 import {
     SettingsContainer,
     SettingsFormCell,
@@ -16,6 +18,7 @@ import {
     AiProviderAttachments,
     type AiProviderAttachmentValue
 } from "@app/components/AiProviderAttachments";
+import { SwitchInput } from "@app/components/SwitchInput";
 import { Button } from "@app/components/ui/button";
 import {
     Form,
@@ -45,7 +48,7 @@ export default function PublicResourceInferencePage() {
     const { env } = useEnvContext();
     const api = createApiClient({ env });
     const queryClient = useQueryClient();
-    const { resource } = useResourceContext();
+    const { resource, updateResource } = useResourceContext();
 
     useEffect(() => {
         if (resource.mode !== "inference") {
@@ -67,7 +70,8 @@ export default function PublicResourceInferencePage() {
                         enabled: z.boolean(),
                         selectedModelIds: z.array(z.number().int().positive())
                     })
-                )
+                ),
+                allowAiTranslation: z.boolean()
             }),
         []
     );
@@ -90,9 +94,11 @@ export default function PublicResourceInferencePage() {
     const form = useForm<FormValues>({
         resolver: zodResolver(formSchema),
         defaultValues: {
-            providers: []
+            providers: [],
+            allowAiTranslation: resource.allowAiTranslation ?? false
         }
     });
+
 
     useEffect(() => {
         if (!attachedQuery.data) return;
@@ -110,6 +116,7 @@ export default function PublicResourceInferencePage() {
         }
 
         form.reset({
+            allowAiTranslation: form.getValues("allowAiTranslation"),
             providers: attachedQuery.data.map((provider) => ({
                 providerId: provider.providerId,
                 niceId: provider.niceId,
@@ -135,6 +142,15 @@ export default function PublicResourceInferencePage() {
 
         const data = form.getValues();
         try {
+            if (data.allowAiTranslation !== resource.allowAiTranslation) {
+                await api.post(`/resource/${resource.resourceId}`, {
+                    allowAiTranslation: data.allowAiTranslation
+                });
+                updateResource({
+                    allowAiTranslation: data.allowAiTranslation
+                });
+            }
+
             await api.post(`/resource/${resource.resourceId}/ai-providers`, {
                 providers: data.providers.map((provider) => ({
                     providerId: provider.providerId,
@@ -201,7 +217,8 @@ export default function PublicResourceInferencePage() {
                         {t("aiResourceProviders")}
                     </SettingsSectionTitle>
                     <SettingsSectionDescription>
-                        {t("aiResourceProvidersDescription")}
+                        {t("aiResourceProvidersDescription")}{" "}
+<LearnMoreLink href="/manage/resources/public/ai-gateway" />
                     </SettingsSectionDescription>
                 </SettingsSectionHeader>
 
@@ -241,6 +258,28 @@ export default function PublicResourceInferencePage() {
                                                         />
                                                     </FormControl>
                                                     <FormMessage />
+                                                </FormItem>
+                                            )}
+                                        />
+                                    </SettingsFormCell>
+                                    <SettingsFormCell span="full">
+                                        <FormField
+                                            control={form.control}
+                                            name="allowAiTranslation"
+                                            render={({ field }) => (
+                                                <FormItem>
+                                                    <FormControl>
+                                                        <SwitchInput
+                                                            id="resource-allow-ai-translation"
+                                                            label={t("aiResourceAllowTranslation")}
+                                                            description={t(
+                                                                "aiResourceAllowTranslationDescription"
+                                                            )}
+                                                            checked={field.value}
+                                                            onCheckedChange={field.onChange}
+                                                            disabled={providersLoading}
+                                                        />
+                                                    </FormControl>
                                                 </FormItem>
                                             )}
                                         />

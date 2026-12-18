@@ -5,14 +5,14 @@ import {
     type StrategyOption
 } from "@app/components/StrategySelect";
 import { useEnvContext } from "@app/hooks/useEnvContext";
-import type { IdpOidcProviderType } from "@app/lib/idp/oidcIdpProviderDefaults";
+import type { IDPAPIVariant } from "@app/lib/idpApiConfig";
 import IdpTypeIcon from "@app/components/IdpTypeIcon";
 import { useTranslations } from "next-intl";
 import { useEffect, useMemo } from "react";
 
 type Props = {
-    value: IdpOidcProviderType;
-    onTypeChange: (type: IdpOidcProviderType) => void;
+    value: IDPAPIVariant;
+    onTypeChange: (type: IDPAPIVariant) => void;
 };
 
 export function OidcIdpProviderTypeSelect({ value, onTypeChange }: Props) {
@@ -26,9 +26,9 @@ export function OidcIdpProviderTypeSelect({ value, onTypeChange }: Props) {
         }
     }, [hideTemplates, value, onTypeChange]);
 
-    const options: ReadonlyArray<StrategyOption<IdpOidcProviderType>> =
+    const options: ReadonlyArray<StrategyOption<IDPAPIVariant>> =
         useMemo(() => {
-            const base: StrategyOption<IdpOidcProviderType>[] = [
+            const base: StrategyOption<IDPAPIVariant>[] = [
                 {
                     id: "oidc",
                     title: "OAuth2/OIDC",
@@ -52,6 +52,12 @@ export function OidcIdpProviderTypeSelect({ value, onTypeChange }: Props) {
                     title: t("idpAzureTitle"),
                     description: t("idpAzureTypeDescription"),
                     icon: <IdpTypeIcon type="azure" size={24} />
+                },
+                {
+                    id: "okta",
+                    title: t("idpOktaTitle"),
+                    description: t("idpOktaTypeDescription"),
+                    icon: <IdpTypeIcon type="okta" size={24} />
                 }
             ];
         }, [hideTemplates, t]);

@@ -25,13 +25,15 @@ type ExportBlueprintModalProps = {
     setOpen: (open: boolean) => void;
     endpoint: string;
     resourceName: string;
+    description?: string;
 };
 
 export default function ExportBlueprintModal({
     open,
     setOpen,
     endpoint,
-    resourceName
+    resourceName,
+    description
 }: ExportBlueprintModalProps) {
     const t = useTranslations();
     const { env } = useEnvContext();
@@ -106,9 +108,10 @@ export default function ExportBlueprintModal({
                 <CredenzaHeader>
                     <CredenzaTitle>{t("exportBlueprintTitle")}</CredenzaTitle>
                     <CredenzaDescription>
-                        {t("exportBlueprintDescription", {
-                            name: resourceName
-                        })}
+                        {description ??
+                            t("exportBlueprintDescription", {
+                                name: resourceName
+                            })}
                     </CredenzaDescription>
                 </CredenzaHeader>
                 <CredenzaBody>

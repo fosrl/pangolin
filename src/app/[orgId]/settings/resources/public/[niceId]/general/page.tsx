@@ -124,6 +124,7 @@ export default function GeneralForm() {
             niceId: z.string().min(1).max(255).optional(),
             domainId: z.string().optional(),
             matchBaseDomain: z.boolean(),
+            requestLogging: z.boolean(),
             proxyPort: z.number().int().min(1).max(65535).optional()
         })
         .refine(
@@ -176,6 +177,7 @@ export default function GeneralForm() {
             subdomain: resource.subdomain ? resource.subdomain : undefined,
             domainId: resource.domainId || undefined,
             matchBaseDomain: resource.matchBaseDomain,
+            requestLogging: resource.requestLogging,
             proxyPort: resource.proxyPort || undefined
         },
         mode: "onChange"
@@ -215,6 +217,9 @@ export default function GeneralForm() {
                     ...(resource.mode === "http" && {
                         matchBaseDomain: matchBaseDomain
                     }),
+                    ...(!["tcp", "udp"].includes(resource.mode) && {
+                        requestLogging: data.requestLogging
+                    }),
                     ...(resourcePolicyId !== undefined && { resourcePolicyId })
                 }
             )
@@ -241,6 +246,9 @@ export default function GeneralForm() {
                 proxyPort: data.proxyPort,
                 domainId: data.domainId,
                 matchBaseDomain,
+                ...(!["tcp", "udp"].includes(resource.mode) && {
+                    requestLogging: data.requestLogging
+                }),
                 ...(resourcePolicyId !== undefined && {
                     resourcePolicyId
                 })
@@ -598,6 +606,37 @@ export default function GeneralForm() {
                                                     />
                                                 </SettingsFormCell>
                                             )}
+                                        {!["tcp", "udp"].includes(
+                                            resource.mode
+                                        ) && (
+                                            <SettingsFormCell span="full">
+                                                <FormField
+                                                    control={form.control}
+                                                    name="requestLogging"
+                                                    render={({ field }) => (
+                                                        <FormItem>
+                                                            <FormControl>
+                                                                <SwitchInput
+                                                                    id="request-logging-toggle"
+                                                                    checked={
+                                                                        field.value
+                                                                    }
+                                                                    label={t(
+                                                                        "resourceRequestLogging"
+                                                                    )}
+                                                                    description={t(
+                                                                        "resourceRequestLoggingDescription"
+                                                                    )}
+                                                                    onCheckedChange={
+                                                                        field.onChange
+                                                                    }
+                                                                />
+                                                            </FormControl>
+                                                        </FormItem>
+                                                    )}
+                                                />
+                                            </SettingsFormCell>
+                                        )}
                                         {!["tcp", "udp", "inference"].includes(
                                             resource.mode
                                         ) &&

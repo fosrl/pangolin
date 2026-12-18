@@ -13,9 +13,11 @@ to the detailed docs so you don't have to search for where things live.
 | Public vs private resources, tables, routes, blueprint sync | `docs/resources.md` |
 | Enterprise code: `server/private`, `#private`, `#dynamic`, stubs, private config | `docs/enterprise-private-code.md` |
 | DB schema (SQLite + Postgres parity), migrations, encrypting secrets | `docs/database.md` |
+| Storing a new encrypted value: add it to `rotate-server-secret` | `docs/server-secret-rotation.md` |
 | Dashboard UI conventions (Credenza, banners, tabs, pages vs modals, i18n) | `docs/ui-conventions.md` |
 | Building a CRUD endpoint | `docs/crud-endpoints.md` |
 | Changing memberships, roles, user profiles or clients: which rebuilds and pushes to call, user usage | `docs/client-device-sync.md` |
+| IdP vs admin-managed roles (role management, `autoManaged`, `allowManualRoles`, `manuallyAssigned`), one role per user without `fullRbac` in IdP login and directory sync | `docs/role-management.md` |
 | Writing and running tests, tests that touch the DB | `docs/testing.md` |
 | Changing what goes onto an exit node's Traefik config, signalling nodes to reload | `docs/traefik-config-sync.md` |
 | Translating `messages/*.json` (scripts, runbook) | `docs/translations.md` |
@@ -36,6 +38,7 @@ to the detailed docs so you don't have to search for where things live.
 - Use only portable column types. No Postgres-only features: no `timestamp`/`date` columns, no `json`/`jsonb`, no enums, no arrays. Store times as epoch numbers (`bigint({mode:"number"})` in pg, `integer` in sqlite) or ISO strings (`varchar`/`text`). Store JSON as `text`.
 - **Never write migrations** (`server/setup/scripts*/`, `migrations*.ts`, SQL). They're generated for each release with drizzle. Instead, write migration notes in `server/setup/migrationNotes/<next-untagged-version>.md`, or update that file if it already exists. The notes cover what drizzle can't do: copying values, generating values for existing rows, renames, backfills, encryption, config changes. See `docs/database.md` § Migration notes.
 - **Encrypt sensitive values** (secrets, API keys, client secrets, passwords that must be recovered) with `encrypt`/`decrypt` from `@server/lib/crypto`, keyed with `config.getRawConfig().server.secret!`. Values that only need verifying get hashed instead.
+- **Every new encrypted column must be re-encrypted by `cli/commands/rotateServerSecret.ts`.** Add it in the same change, or a secret rotation leaves it unreadable. See `docs/server-secret-rotation.md`.
 
 ### Enterprise / private code
 - Everything in `server/private/` ships only in the enterprise and SaaS builds. Every file there needs the Fossorial Commercial License header (see `license_header_checker.py`).
@@ -65,6 +68,7 @@ to the detailed docs so you don't have to search for where things live.
 ### Devices and memberships
 - A change to org membership, roles, a user's name, email or username, or clients must also update the devices: call the follow-up helpers listed in `docs/client-device-sync.md`, after commit. IdP login, directory sync and rekey must make the same calls as the CRUD routes.
 - Add and remove members only through `assignUserToOrg` / `removeUserFromOrg`. Delete users only through `server/lib/userDeletion.ts`, never by deleting the row alone.
+- Change a user's roles only through `planAdminRoleEdit` / `planSyncedRoles` + `applyRoleRowChanges`, never by deleting and re-inserting `userOrgRoles` rows: each row records whether an admin or the IdP added it. See `docs/role-management.md`.
 
 ### API verb convention
 `PUT` = create, `POST` = update. Don't "fix" this.

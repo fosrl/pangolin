@@ -29,7 +29,7 @@ import { generateId } from "@server/auth/sessions/app";
 import { tierMatrix } from "@server/lib/billing/tierMatrix";
 import { calculateUserClientsForOrgs } from "@server/lib/calculateUserClientsForOrgs";
 import { pushClientIdentitiesForUser } from "@server/lib/clientIdentities";
-import { pushBlocklistForUser } from "@server/lib/dnsBlocklist";
+import { pushPoliciesForUser } from "@server/lib/dnsBlocklist";
 import { rebuildClientAssociationsFromClient } from "@server/lib/rebuildClientAssociations";
 import {
     createRoles,
@@ -37,6 +37,12 @@ import {
 } from "@server/lib/idp/resolveOrgMembership";
 import { isOrgIdentityProviderMode } from "@server/lib/idp/idpExistsForOrg";
 import { assignUserToOrg, removeUserFromOrg } from "@server/lib/userOrg";
+import { applyRoleRowChanges, changesRoles } from "@server/lib/userOrgRoles";
+import {
+    getRoleManagement,
+    planSyncedRoles,
+    type CurrentRoleRow
+} from "@server/lib/userOrgRoleSources";
 import { hasUserSeat } from "@server/lib/billing/userUsage";
 import logger from "@server/logger";
 import { UserType } from "@server/types/UserTypes";
@@ -77,7 +83,13 @@ export type UserSyncEntry = {
         | { operation: "skip" };
 
     membership:
-        | { operation: "add" | "updateRoles"; roles: SyncedRole[] }
+        | { operation: "add"; roles: SyncedRole[] }
+        | {
+              operation: "updateRoles";
+              roles: SyncedRole[];
+              /** The member's role management allows manual roles: sync keeps them. */
+              keepManualRoles: boolean;
+          }
         /** Removed from the org, the user itself is not deleted. */
         | { operation: "remove" }
         | {
@@ -683,7 +695,13 @@ async function syncIdpOrg(
                               reason: "deletionsDisabled"
                           };
                 } else {
-                    membershipOperation = { operation: "updateRoles", roles };
+                    membershipOperation = {
+                        operation: "updateRoles",
+                        roles,
+                        keepManualRoles:
+                            getRoleManagement(membership.userOrgs) ===
+                            "idpWithManual"
+                    };
                 }
             } else {
                 membershipOperation = {
@@ -857,20 +875,21 @@ async function syncIdpOrg(
         ];
 
         // the members' current roles, so unchanged roles aren't rewritten
-        const currentRoleIdsByUserId = new Map<string, Set<number>>();
+        const currentRolesByUserId = new Map<string, CurrentRoleRow[]>();
         for (const r of await trx
             .select({
                 userId: userOrgRoles.userId,
-                roleId: userOrgRoles.roleId
+                roleId: userOrgRoles.roleId,
+                manuallyAssigned: userOrgRoles.manuallyAssigned
             })
             .from(userOrgRoles)
             .where(eq(userOrgRoles.orgId, orgId))) {
-            let roleIds = currentRoleIdsByUserId.get(r.userId);
-            if (!roleIds) {
-                roleIds = new Set();
-                currentRoleIdsByUserId.set(r.userId, roleIds);
+            let rows = currentRolesByUserId.get(r.userId);
+            if (!rows) {
+                rows = [];
+                currentRolesByUserId.set(r.userId, rows);
             }
-            roleIds.add(r.roleId);
+            rows.push(r);
         }
 
         const operationOrder = {
@@ -920,34 +939,15 @@ async function syncIdpOrg(
                     break;
                 }
                 case "updateRoles": {
-                    const nextRoleIds = toRoleIds(entry.membership.roles);
-                    const currentRoleIds =
-                        currentRoleIdsByUserId.get(userId) ?? new Set();
-                    if (
-                        nextRoleIds.length === currentRoleIds.size &&
-                        nextRoleIds.every((id) => currentRoleIds.has(id))
-                    ) {
-                        break;
-                    }
-                    roleChangedUserIds.add(userId);
-
-                    // remove previous roles
-                    await trx
-                        .delete(userOrgRoles)
-                        .where(
-                            and(
-                                eq(userOrgRoles.userId, userId),
-                                eq(userOrgRoles.orgId, orgId)
-                            )
-                        );
-                    // add new roles
-                    await trx.insert(userOrgRoles).values(
-                        nextRoleIds.map((roleId) => ({
-                            userId,
-                            orgId: orgId,
-                            roleId
-                        }))
+                    const changes = planSyncedRoles(
+                        currentRolesByUserId.get(userId) ?? [],
+                        toRoleIds(entry.membership.roles),
+                        entry.membership.keepManualRoles
                     );
+                    if (changesRoles(changes)) {
+                        roleChangedUserIds.add(userId);
+                    }
+                    await applyRoleRowChanges(trx, userId, orgId, changes);
                     break;
                 }
                 case "remove":
@@ -988,7 +988,7 @@ async function syncIdpOrg(
 
         // roles changed
         if (roleChangedUserIds.has(userId)) {
-            void pushBlocklistForUser(orgId, userId);
+            void pushPoliciesForUser(orgId, userId);
         }
 
         // name, email or username changed

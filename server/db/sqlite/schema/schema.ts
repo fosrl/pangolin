@@ -74,6 +74,15 @@ export const orgs = sqliteTable("orgs", {
     settingsLogRetentionDaysDns: integer("settingsLogRetentionDaysDns") // where 0 = dont keep logs and -1 = keep forever and 9001 = end of the following year
         .notNull()
         .default(0),
+    settingsLogRetentionDaysAiGovernance: integer(
+        "settingsLogRetentionDaysAiGovernance"
+    ) // where 0 = dont keep logs and -1 = keep forever and 9001 = end of the following year
+        .notNull()
+        .default(0),
+    // Email the org's admins when a device or AI app approval is requested
+    approvalEmailsEnabled: integer("approvalEmailsEnabled", { mode: "boolean" })
+        .notNull()
+        .default(true),
     sshCaPrivateKey: text("sshCaPrivateKey"), // Encrypted SSH CA private key (PEM format)
     sshCaPublicKey: text("sshCaPublicKey"), // SSH CA public key (OpenSSH format)
     isBillingOrg: integer("isBillingOrg", { mode: "boolean" }),
@@ -212,6 +221,9 @@ export const resources = sqliteTable(
         enabled: integer("enabled", { mode: "boolean" })
             .notNull()
             .default(true),
+        allowAiTranslation: integer("allowAiTranslation", { mode: "boolean" })
+            .notNull()
+            .default(false),
         stickySession: integer("stickySession", { mode: "boolean" })
             .notNull()
             .default(false),
@@ -251,6 +263,9 @@ export const resources = sqliteTable(
             .notNull()
             .default(true),
         postAuthPath: text("postAuthPath"),
+        requestLogging: integer("requestLogging", { mode: "boolean" }) // write HTTP request logs (and analytics) for this resource
+            .notNull()
+            .default(true),
         health: text("health").default("unknown"), // "healthy", "unhealthy", "unknown"
         wildcard: integer("wildcard", { mode: "boolean" })
             .notNull()
@@ -608,6 +623,13 @@ export const siteResources = sqliteTable("siteResources", {
     disableIcmp: integer("disableIcmp", { mode: "boolean" })
         .notNull()
         .default(false),
+    // just-in-time: clients get the resource's sites on first use (DNS
+    // lookup or API request) instead of at connect, unless another
+    // non-JIT resource already needs the site
+    jit: integer("jit", { mode: "boolean" }).notNull().default(false),
+    allowAiTranslation: integer("allowAiTranslation", { mode: "boolean" })
+        .notNull()
+        .default(false),
     authDaemonPort: integer("authDaemonPort").default(22123),
     pamMode: text("pamMode")
         .$type<"passthrough" | "push">()
@@ -892,6 +914,9 @@ export const olms = sqliteTable(
         archived: integer("archived", { mode: "boolean" })
             .notNull()
             .default(false),
+        blocked: integer("blocked", { mode: "boolean" })
+            .notNull()
+            .default(false),
         // set from the olm's register message: the client asked for every
         // site at connect time instead of JIT mode
         jitModeDisabled: integer("jitModeDisabled", { mode: "boolean" })
@@ -1082,6 +1107,17 @@ export const sessions = sqliteTable(
     (table) => [index("idx_sessions_userId").on(table.userId)]
 );
 
+export const sessionIdpTokens = sqliteTable("sessionIdpTokens", {
+    sessionId: text("sessionId")
+        .primaryKey()
+        .references(() => sessions.sessionId, { onDelete: "cascade" }),
+    idpId: integer("idpId")
+        .notNull()
+        .references(() => idp.idpId, { onDelete: "cascade" }),
+    // encrypted
+    idToken: text("idToken").notNull()
+});
+
 export const idpGrants = sqliteTable("idpGrants", {
     grantId: text("grantId").primaryKey(),
     idpId: integer("idpId")
@@ -1137,6 +1173,10 @@ export const userOrgs = sqliteTable(
         autoManaged: integer("autoManaged", {
             mode: "boolean"
         }).default(false),
+        // with autoManaged: admins may add roles on top of the synced ones
+        allowManualRoles: integer("allowManualRoles", { mode: "boolean" })
+            .notNull()
+            .default(false),
         pamUsername: text("pamUsername") // cleaned username for ssh and such
     },
     (table) => [
@@ -1212,6 +1252,81 @@ export const roleDnsBlocking = sqliteTable("roleDnsBlocking", {
     categories: text("categories").notNull().default("[]") // JSON array of category ids
 });
 
+// AI app governance. A list either blocks its apps or regulates them with
+// guardrails, and can send regulated API traffic through an inference
+// (AI gateway) site resource instead of straight to the provider.
+export const aiAppLists = sqliteTable(
+    "aiAppLists",
+    {
+        aiAppListId: integer("aiAppListId").primaryKey({
+            autoIncrement: true
+        }),
+        orgId: text("orgId")
+            .notNull()
+            .references(() => orgs.orgId, { onDelete: "cascade" }),
+        name: text("name").notNull(),
+        description: text("description"),
+        // "block" or "regulate", fixed when the list is created
+        mode: text("mode").$type<"block" | "regulate">().notNull(),
+        apps: text("apps").notNull().default("[]"), // JSON array of catalog app ids
+        secretsEnabled: integer("secretsEnabled", { mode: "boolean" })
+            .notNull()
+            .default(false),
+        secretsAction: text("secretsAction")
+            .$type<"block" | "redact" | "detect">()
+            .notNull()
+            .default("block"),
+        // JSON array of AiPiiDetector: the built-in PII detectors turned on
+        piiDetectors: text("piiDetectors").notNull().default("[]"),
+        regexRules: text("regexRules").notNull().default("[]"), // JSON array of AiRegexRule
+        routing: text("routing")
+            .$type<"device" | "gateway">()
+            .notNull()
+            .default("device"),
+        gatewaySiteResourceId: integer("gatewaySiteResourceId").references(
+            () => siteResources.siteResourceId,
+            { onDelete: "set null" }
+        ),
+        updatedAt: integer("updatedAt").notNull() // epoch seconds
+    },
+    (table) => [
+        index("idx_aiAppLists_orgId").on(table.orgId),
+        index("idx_aiAppLists_gateway").on(table.gatewaySiteResourceId)
+    ]
+);
+
+export const roleAiGovernance = sqliteTable("roleAiGovernance", {
+    roleId: integer("roleId")
+        .primaryKey()
+        .references(() => roles.roleId, { onDelete: "cascade" }),
+    orgId: text("orgId")
+        .notNull()
+        .references(() => orgs.orgId, { onDelete: "cascade" }),
+    enabled: integer("enabled", { mode: "boolean" }).notNull().default(false),
+    // Regulated apps need an approved request per user before they work
+    requireApproval: integer("requireApproval", { mode: "boolean" })
+        .notNull()
+        .default(false)
+});
+
+export const roleAiAppLists = sqliteTable(
+    "roleAiAppLists",
+    {
+        roleId: integer("roleId")
+            .notNull()
+            .references(() => roles.roleId, { onDelete: "cascade" }),
+        aiAppListId: integer("aiAppListId")
+            .notNull()
+            .references(() => aiAppLists.aiAppListId, {
+                onDelete: "cascade"
+            })
+    },
+    (table) => [
+        primaryKey({ columns: [table.roleId, table.aiAppListId] }),
+        index("idx_roleAiAppLists_list").on(table.aiAppListId)
+    ]
+);
+
 export const userOrgRoles = sqliteTable(
     "userOrgRoles",
     {
@@ -1223,7 +1338,11 @@ export const userOrgRoles = sqliteTable(
             .references(() => orgs.orgId, { onDelete: "cascade" }),
         roleId: integer("roleId")
             .notNull()
-            .references(() => roles.roleId, { onDelete: "cascade" })
+            .references(() => roles.roleId, { onDelete: "cascade" }),
+        // added by an admin (kept by sync when allowManualRoles) vs. by the IdP
+        manuallyAssigned: integer("manuallyAssigned", { mode: "boolean" })
+            .notNull()
+            .default(false)
     },
     (t) => [unique().on(t.userId, t.orgId, t.roleId)]
 );
@@ -1752,7 +1871,7 @@ export const idpOidcConfig = sqliteTable("idpOidcConfig", {
     }),
     variant: text("variant")
         .notNull()
-        .$type<"oidc" | "google" | "azure">()
+        .$type<"oidc" | "google" | "azure" | "okta">()
         .default("oidc"),
     idpId: integer("idpId")
         .notNull()
@@ -1764,7 +1883,14 @@ export const idpOidcConfig = sqliteTable("idpOidcConfig", {
     identifierPath: text("identifierPath").notNull(), // gives `users.username`, should be an immutable ID (oid/sub)
     emailPath: text("emailPath"),
     namePath: text("namePath"),
-    scopes: text("scopes").notNull()
+    scopes: text("scopes").notNull(),
+    // RP-initiated logout: send the browser to the IdP's end-session endpoint
+    // after a Pangolin logout, so the IdP session ends too
+    rpLogoutEnabled: integer("rpLogoutEnabled", { mode: "boolean" })
+        .notNull()
+        .default(false),
+    // The IdP's `end_session_endpoint`. Null on Azure derives it from authUrl
+    endSessionUrl: text("endSessionUrl")
 });
 
 // Claims of a user's last OIDC login, when the IdP has `storeLoginClaims` on
@@ -1813,7 +1939,8 @@ export const licenseKey = sqliteTable("licenseKey", {
 
 export const hostMeta = sqliteTable("hostMeta", {
     hostMetaId: text("hostMetaId").primaryKey().notNull(),
-    createdAt: integer("createdAt").notNull()
+    createdAt: integer("createdAt").notNull(),
+    lastStartupTelemetryAt: integer("lastStartupTelemetryAt")
 });
 
 export const apiKeys = sqliteTable("apiKeys", {
@@ -2083,6 +2210,8 @@ export const aiProviders = sqliteTable(
                 | "x-goog-api-key"
                 | "hec"
                 | "cf-aig-authorization"
+                | "aws-sigv4"
+                | "google-service-account"
                 | "none"
                 | "passthrough"
             >()
@@ -2096,6 +2225,11 @@ export const aiProviders = sqliteTable(
         skipTlsVerification: integer("skipTlsVerification", { mode: "boolean" })
             .notNull()
             .default(false),
+        dropUnsupportedParams: integer("dropUnsupportedParams", {
+            mode: "boolean"
+        })
+            .notNull()
+            .default(true),
         enabled: integer("enabled", { mode: "boolean" })
             .notNull()
             .default(true),
@@ -2113,6 +2247,10 @@ export const aiModels = sqliteTable(
             .notNull()
             .references(() => aiProviders.providerId, { onDelete: "cascade" }),
         modelKey: text("modelKey").notNull(),
+        upstreamModelKey: text("upstreamModelKey"),
+        // max_tokens to send when a translated request has none; null uses
+        // the model catalog's output limit.
+        defaultMaxTokens: integer("defaultMaxTokens"),
         name: text("name").notNull(),
         listType: text("listType")
             .$type<"allow" | "block">()
@@ -2484,3 +2622,5 @@ export type ResourcePolicyMtlsCertificate = InferSelectModel<
     typeof resourcePolicyMtlsCertificates
 >;
 export type RoleDnsBlocking = InferSelectModel<typeof roleDnsBlocking>;
+export type AiAppList = InferSelectModel<typeof aiAppLists>;
+export type RoleAiGovernance = InferSelectModel<typeof roleAiGovernance>;

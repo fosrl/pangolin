@@ -1,5 +1,6 @@
 "use client";
 import ConfirmDeleteDialog from "@app/components/ConfirmDeleteDialog";
+import LearnMoreLink from "@app/components/LearnMoreLink";
 import { Button } from "@app/components/ui/button";
 import { useOrgContext } from "@app/hooks/useOrgContext";
 import { toast } from "@app/hooks/useToast";
@@ -47,7 +48,6 @@ import { SwitchInput } from "@app/components/SwitchInput";
 import { usePaidStatus } from "@app/hooks/usePaidStatus";
 import { tierMatrix, TierFeature } from "@server/lib/billing/tierMatrix";
 import { PaidFeaturesAlert } from "@app/components/PaidFeaturesAlert";
-import { ExternalLink } from "lucide-react";
 
 // Schema for general organization settings
 const GeneralFormSchema = z.object({
@@ -310,15 +310,7 @@ function GeneralSectionForm({ org }: SectionFormProps) {
                                                         {t(
                                                             "newtAutoUpdateDescription"
                                                         )}{" "}
-                                                        <a
-                                                            href="https://docs.pangolin.net/manage/sites/auto-update"
-                                                            target="_blank"
-                                                            rel="noopener noreferrer"
-                                                            className="text-primary hover:underline inline-flex items-center gap-1"
-                                                        >
-                                                            {t("learnMore")}
-                                                            <ExternalLink className="size-3.5 shrink-0" />
-                                                        </a>
+                                                        <LearnMoreLink href="/manage/sites/auto-update" />
                                                     </FormDescription>
                                                     <FormMessage />
                                                 </FormItem>

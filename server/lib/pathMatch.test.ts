@@ -397,3 +397,51 @@ test("path matching with percent-encoded patterns", () => {
         "Decoded pattern must still reject a different path"
     );
 });
+
+test("block-style rules catch case and `;` path-parameter variants", () => {
+    // PAN-1812: backends that match case-insensitively serve /Admin as /admin
+    assert.equal(isPathAllowed("/admin/*", "/Admin/secret"), true);
+    assert.equal(isPathAllowed("/admin*", "/ADMIN"), true);
+    assert.equal(isPathAllowed("/Admin/*", "/admin/secret"), true);
+    assert.equal(isPathAllowed("/admin/*", "/Admin/secret", "any"), true);
+
+    // GHSA-8w2p: Tomcat drops `;` path parameters and then resolves dot
+    // segments, so these all reach /admin/index.html
+    assert.equal(isPathAllowed("/admin/*", "/admin;x/index.html"), true);
+    assert.equal(
+        isPathAllowed("/admin/*", "/public/..;/admin/index.html"),
+        true
+    );
+    assert.equal(isPathAllowed("/admin/*", "/public//..;/admin/"), true);
+    assert.equal(
+        isPathAllowed("/admin/index.html", "/admin/index.html;x"),
+        true
+    );
+    assert.equal(isPathAllowed("/admin/*", "/;x/admin/index.html"), true);
+
+    // unrelated paths still don't match
+    assert.equal(isPathAllowed("/admin/*", "/administrator/x"), false);
+    assert.equal(isPathAllowed("/admin/*", "/public/x;admin"), false);
+});
+
+test("bypass-style rules match only when the raw and folded paths both match", () => {
+    // still matches ordinary paths
+    assert.equal(isPathAllowed("/public/*", "/public/x", "all"), true);
+    assert.equal(
+        isPathAllowed("/public/*", "/public/x;jsessionid=1", "all"),
+        true
+    );
+
+    // GHSA-8w2p: `..;` is a parent step for Tomcat, so this is /admin/...
+    assert.equal(
+        isPathAllowed("/public/*", "/public/..;/admin/index.html", "all"),
+        false
+    );
+    // folding must not make a Bypass rule wider than the raw path allows
+    assert.equal(
+        isPathAllowed("/public/*", "/secret/..;/public/x", "all"),
+        false
+    );
+    assert.equal(isPathAllowed("/public/*", "/Public/x", "all"), false);
+    assert.equal(isPathAllowed("/Public/*", "/public/x", "all"), false);
+});

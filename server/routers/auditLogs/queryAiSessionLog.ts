@@ -149,6 +149,7 @@ export function queryAiSession(data: Q) {
             orgId: aiSessionLog.orgId,
             providerId: aiSessionLog.providerId,
             capability: aiSessionLog.capability,
+            upstreamCapability: aiSessionLog.upstreamCapability,
             resourceId: aiSessionLog.resourceId,
             siteResourceId: aiSessionLog.siteResourceId,
             userId: aiSessionLog.userId,

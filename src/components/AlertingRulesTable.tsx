@@ -78,6 +78,9 @@ function sourceSummary(
     t: (k: string, o?: Record<string, number | string>) => string
 ) {
     const kind = alertRuleSourceType(rule.eventType);
+    if (kind === "ai_budget") {
+        return t("alertingSummaryAllAiBudgets");
+    }
     const { allKey, countKey, ids } =
         kind === "site"
             ? {
@@ -133,6 +136,8 @@ function triggerLabel(rule: AlertRuleRow, t: (k: string) => string) {
             return t("alertingTriggerResourceDegraded");
         case "resource_toggle":
             return t("alertingTriggerResourceToggle");
+        case "ai_budget_exceeded":
+            return t("alertingTriggerAiBudgetExceeded");
         default:
             return rule.eventType;
     }
