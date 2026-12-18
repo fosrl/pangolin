@@ -27,6 +27,8 @@ import logger from "@server/logger";
 import { fromError } from "zod-validation-error";
 import z from "zod";
 import { readOrThrow, runApiIntegrationTest } from "./testConnection";
+import { mapDirectoryUsers, uniqueLowercase } from "./types";
+import { mapWithConcurrency } from "@server/lib/mapWithConcurrency";
 import { decryptIDPAPIConfig } from "./config";
 import { jumpcloudRegion } from "@server/lib/idp/jumpcloudRegions";
 
@@ -35,21 +37,26 @@ const tokenBodySchema = z.object({
     access_token: z.string()
 });
 
+// optional profile fields come back as null or "" when unset
+const jumpcloudUserSchema = z.object({
+    id: z.string(),
+    username: z.string(),
+    // STAGED = not activated yet. Any other value is accepted, as a disabled user
+    state: z
+        .enum(["STAGED", "ACTIVATED", "SUSPENDED"])
+        .or(z.string())
+        .nullish(),
+    suspended: z.boolean().nullish(),
+    displayname: z.string().nullish(),
+    firstname: z.string().nullish(),
+    lastname: z.string().nullish(),
+    email: z.string().nullish(),
+    alternateEmail: z.string().nullish()
+});
+
 const userListBodySchema = z.object({
     totalCount: z.int(),
-    results: z.array(
-        z.object({
-            id: z.string(),
-            username: z.string(),
-            state: z.enum(["STAGED", "ACTIVATED", "SUSPENDED", "DELETED"]),
-            displayname: z.string().optional(),
-            firstname: z.string().optional(),
-            middlename: z.string().optional(),
-            lastname: z.string().optional(),
-            email: z.email(),
-            alternateEmail: z.email().optional()
-        })
-    )
+    results: z.array(jumpcloudUserSchema)
 });
 
 const groupListBodySchema = z.array(
@@ -59,24 +66,37 @@ const groupListBodySchema = z.array(
     })
 );
 
-const userGroupMembershipsBodySchema = z.array(
+/** `memberof` results: only the IDs, names need the group list. */
+const graphObjectListBodySchema = z.array(
     z.object({
         id: z.string(),
-        type: z.literal("user_group"),
-        compiledAttributes: z.object({
-            ldapGroups: z.array(
-                z.object({
-                    name: z.string()
-                })
-            )
-        })
+        type: z.string()
     })
 );
 
-type JumpCloudUserList = z.output<typeof userListBodySchema>["results"];
-type JumpCloudUserGroup = z.output<typeof groupListBodySchema>[number];
+type JumpcloudUser = z.output<typeof jumpcloudUserSchema>;
+
+function jumpcloudErrorReason(body: any): string | undefined {
+    return body?.message ?? body?.error_description ?? body?.error;
+}
+
+function toDirectoryUser(user: JumpcloudUser): IDPDirectoryUser {
+    const fullName = [user.firstname, user.lastname].filter(Boolean).join(" ");
+    return {
+        externalId: user.id,
+        username: user.username,
+        email: user.email || null,
+        emailAliases: uniqueLowercase([user.email, user.alternateEmail]),
+        name: user.displayname || fullName || user.username,
+        enabled: user.state === "ACTIVATED" && !user.suspended,
+        groups: []
+    };
+}
 
 export class JumpcloudDirectorySyncProvider extends IDPAPIProvider {
+    // number of groups whose members are fetched in parallel
+    #MEMBERS_FETCH_CONCURRENCY = 5;
+
     get #jumpcloudAPIBaseUrl() {
         const region = jumpcloudRegion(this.idp.idpOidcConfig.authUrl);
         const regionMap = {
@@ -113,7 +133,7 @@ export class JumpcloudDirectorySyncProvider extends IDPAPIProvider {
             );
         } catch (e) {
             throw new Error(
-                `Directory sync: invalid directory sync config for Okta IdP ${idpRes.idp.idpId}: ${fromError(e).toString()}`,
+                `Directory sync: invalid directory sync config for JumpCloud IdP ${idpRes.idp.idpId}: ${fromError(e).toString()}`,
                 { cause: e }
             );
         }
@@ -150,7 +170,7 @@ export class JumpcloudDirectorySyncProvider extends IDPAPIProvider {
         });
         const body: any = await res.json().catch(() => ({}));
         if (!res.ok) {
-            let reason =
+            const reason =
                 body.error_description ??
                 body.error ??
                 res.statusText ??
@@ -162,7 +182,6 @@ export class JumpcloudDirectorySyncProvider extends IDPAPIProvider {
         }
 
         try {
-            console.dir({ body }, { depth: null });
             const tokenResponse = tokenBodySchema.parse(body);
 
             logger.debug(
@@ -182,8 +201,7 @@ export class JumpcloudDirectorySyncProvider extends IDPAPIProvider {
         return {
             Accept: "application/json",
             Authorization: `Bearer ${token}`,
-            // a multi-tenant portal admin picks the organization to read
-            ...(orgId ? { "X-Org-Id": orgId } : {})
+            ...(orgId ? { "x-org-id": orgId } : {})
         };
     }
 
@@ -224,9 +242,7 @@ export class JumpcloudDirectorySyncProvider extends IDPAPIProvider {
             const body: any = await res.json().catch(() => ({}));
             if (!res.ok) {
                 const reason =
-                    body.error_description ??
-                    body.message ??
-                    body.error ??
+                    jumpcloudErrorReason(body) ??
                     res.statusText ??
                     "no error details in response";
                 throw new Error(
@@ -281,46 +297,159 @@ export class JumpcloudDirectorySyncProvider extends IDPAPIProvider {
             orgId,
             idpId,
             label: "groups",
-            parse: (body, headers) => {
-                const total = Number(headers.get("X-Total-Count") ?? NaN);
-                return {
-                    items: groupListBodySchema.parse(body),
-                    totalCount: !Number.isNaN(total) ? total : null
-                };
-            }
+            parse: (body, headers) => ({
+                items: groupListBodySchema.parse(body),
+                totalCount: Number(headers.get("X-Total-Count") ?? NaN) || null
+            })
         });
     }
 
-    fetchAllDirectoryUsers(): Promise<IDPDirectoryFetchResult> {
-        throw new Error("Method not implemented.");
+    /** IDs of the users directly in a group. */
+    #fetchGroupMemberIds(
+        token: string,
+        idpId: number,
+        groupId: string,
+        orgId?: string
+    ) {
+        return this.#fetchAllPages({
+            url: `${this.#jumpcloudAPIBaseUrl}/v2/usergroups/${encodeURIComponent(groupId)}/membership`,
+            token,
+            orgId,
+            idpId,
+            label: `members of group ${groupId}`,
+            parse: (body, headers) => ({
+                items: graphObjectListBodySchema
+                    .parse(body)
+                    .filter((member) => member.type === "user")
+                    .map((member) => member.id),
+                totalCount: Number(headers.get("X-Total-Count") ?? NaN) || null
+            })
+        });
+    }
+
+    async fetchAllDirectoryUsers(): Promise<IDPDirectoryFetchResult> {
+        const idpId = this.idp.idp.idpId;
+        const apiConfig = this.#getAPIConfig(this.idp);
+        const token = await this.#getToken(this.idp, apiConfig);
+
+        const [users, groups] = await Promise.all([
+            this.#fetchAllUsers(token, idpId, apiConfig.orgId),
+            this.#fetchAllGroups(token, idpId, apiConfig.orgId)
+        ]);
+
+        const { users: directoryUsers, failedUserCount } = mapDirectoryUsers(
+            users,
+            toDirectoryUser,
+            (user, error) =>
+                logger.error(
+                    `Directory sync: couldn't read JumpCloud user ${user.username} (id: ${user.id}) for IdP ${idpId}: ${
+                        error instanceof Error ? error.message : String(error)
+                    }`
+                )
+        );
+
+        const groupMembersUserIds = await mapWithConcurrency(
+            groups,
+            this.#MEMBERS_FETCH_CONCURRENCY,
+            (group) =>
+                this.#fetchGroupMemberIds(
+                    token,
+                    idpId,
+                    group.id,
+                    apiConfig.orgId
+                )
+        );
+
+        groups.forEach((group, index) => {
+            for (const userId of new Set(groupMembersUserIds[index])) {
+                directoryUsers[userId]?.groups.push({
+                    id: group.id,
+                    displayName: group.name
+                });
+            }
+        });
+
+        return {
+            users: Object.values(directoryUsers),
+            failedUserCount
+        };
     }
 
     async fetchUserGroups(
         user: Pick<IDPDirectoryUser, "externalId">
     ): Promise<IDPGroup[]> {
+        const idpId = this.idp.idp.idpId;
         const apiConfig = this.#getAPIConfig(this.idp);
-        const allGroups = await this.#fetchAllPages({
-            url: `${this.#jumpcloudAPIBaseUrl}/v2/users/${encodeURIComponent(user.externalId)}/memberof`,
-            token: await this.#getToken(this.idp, apiConfig),
-            orgId: apiConfig.orgId,
-            idpId: this.idp.idp.idpId,
-            label: "groups",
-            parse: (body, headers) => {
-                const total = Number(headers.get("X-Total-Count") ?? NaN);
-                return {
-                    items: userGroupMembershipsBodySchema.parse(body),
-                    totalCount: !Number.isNaN(total) ? total : null
-                };
-            }
-        });
-        return allGroups.map((g) => ({
-            id: g.id,
-            displayName: g.compiledAttributes.ldapGroups[0].name
+        const token = await this.#getToken(this.idp, apiConfig);
+
+        // `memberof` has the group IDs, but not their names
+        const [memberOf, groups] = await Promise.all([
+            this.#fetchAllPages({
+                url: `${this.#jumpcloudAPIBaseUrl}/v2/users/${encodeURIComponent(user.externalId)}/memberof`,
+                token,
+                orgId: apiConfig.orgId,
+                idpId,
+                label: `groups of user ${user.externalId}`,
+                parse: (body, headers) => ({
+                    items: graphObjectListBodySchema
+                        .parse(body)
+                        .filter((group) => group.type === "user_group"),
+                    totalCount:
+                        Number(headers.get("X-Total-Count") ?? NaN) || null
+                })
+            }),
+            this.#fetchAllGroups(token, idpId, apiConfig.orgId)
+        ]);
+
+        const names = new Map(groups.map((group) => [group.id, group.name]));
+        const groupIds = new Set(memberOf.map((group) => group.id));
+        return [...groupIds].map((id) => ({
+            id,
+            displayName: names.get(id) ?? null
         }));
     }
 
-    findDirectoryUserByEmail(email: string): Promise<IDPDirectoryUser | null> {
-        throw new Error("Method not implemented.");
+    async findDirectoryUserByEmail(
+        email: string
+    ): Promise<IDPDirectoryUser | null> {
+        const idpId = this.idp.idp.idpId;
+        const apiConfig = this.#getAPIConfig(this.idp);
+        const token = await this.#getToken(this.idp, apiConfig);
+
+        const url = new URL(`${this.#jumpcloudAPIBaseUrl}/systemusers`);
+        url.searchParams.set("filter", `email:$eq:${email}`);
+        url.searchParams.set("limit", "2");
+
+        const res = await fetch(url, {
+            headers: this.#headers(token, apiConfig.orgId)
+        });
+        const body: any = await res.json().catch(() => ({}));
+        if (!res.ok) {
+            const reason =
+                jumpcloudErrorReason(body) ??
+                res.statusText ??
+                "no error details in response";
+            throw new Error(
+                `Directory sync: Jumpcloud user lookup for IdP ${idpId} failed (HTTP ${res.status}): ${reason}`
+            );
+        }
+
+        let users: JumpcloudUser[];
+        try {
+            users = userListBodySchema.parse(body).results;
+        } catch (e) {
+            throw new Error(
+                `Directory sync: unexpected Jumpcloud user lookup response for IdP ${idpId}: ${fromError(e).toString()}`,
+                { cause: e }
+            );
+        }
+
+        if (users.length > 1) {
+            throw new Error(
+                `Several users in the directory have the email ${email}`
+            );
+        }
+        return users.length === 1 ? toDirectoryUser(users[0]) : null;
     }
 
     testConnection(): Promise<IdpApiTestResult> {
@@ -329,11 +458,15 @@ export class JumpcloudDirectorySyncProvider extends IDPAPIProvider {
                 this.#getToken(this.idp, this.#getAPIConfig(this.idp)),
             readUsers: async (token) => {
                 const apiConfig = this.#getAPIConfig(this.idp);
+                const sp = new URLSearchParams({
+                    limit: "1",
+                    fields: "id"
+                });
                 const body = await readOrThrow({
-                    url: `${this.#jumpcloudAPIBaseUrl}/systemusers?limit=1`,
+                    url: `${this.#jumpcloudAPIBaseUrl}/systemusers?${sp.toString()}`,
                     token,
                     label: "Jumpcloud directory users",
-                    reasonOf: () => "jumpcloud error",
+                    reasonOf: jumpcloudErrorReason,
                     extraHeaders: apiConfig.orgId
                         ? {
                               "X-Org-id": apiConfig.orgId
@@ -348,7 +481,7 @@ export class JumpcloudDirectorySyncProvider extends IDPAPIProvider {
                     url: `${this.#jumpcloudAPIBaseUrl}/v2/usergroups?limit=1`,
                     token,
                     label: "Jumpcloud directory groups",
-                    reasonOf: () => "jumpcloud error",
+                    reasonOf: jumpcloudErrorReason,
                     extraHeaders: apiConfig.orgId
                         ? {
                               "X-Org-id": apiConfig.orgId
@@ -365,15 +498,13 @@ export class JumpcloudDirectorySyncProvider extends IDPAPIProvider {
                     url: `${this.#jumpcloudAPIBaseUrl}/v2/users/${encodeURIComponent(userId)}/memberof`,
                     token,
                     label: "Jumpcloud user groups",
-                    reasonOf: () => "jumpcloud error",
+                    reasonOf: jumpcloudErrorReason,
                     extraHeaders: apiConfig.orgId
                         ? {
                               "X-Org-id": apiConfig.orgId
                           }
                         : undefined
                 });
-
-                console.dir({ body }, { depth: null });
 
                 return body;
             }
