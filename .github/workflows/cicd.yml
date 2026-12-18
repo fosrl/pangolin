@@ -49,7 +49,7 @@ jobs:
         name: Build and Release (ARM64)
         # runs-on: [self-hosted, linux, arm64, us-east-1]
         runs-on: [self-hosted, macos, arm64, pangolin-release]
-        needs: [pre-run]
+        # needs: [pre-run]
         if: >-
             ${{
                 needs.pre-run.result == 'success'
