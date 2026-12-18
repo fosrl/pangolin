@@ -1,6 +1,7 @@
 "use client";
 
 import { OptionSelect } from "@app/components/OptionSelect";
+import { Alert, AlertDescription, AlertTitle } from "@app/components/ui/alert";
 import { PaidFeaturesAlert } from "@app/components/PaidFeaturesAlert";
 import {
     SettingsGroupCredenza,
@@ -31,13 +32,14 @@ import { orgQueries } from "@app/lib/queries";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { tierMatrix } from "@server/lib/billing/tierMatrix";
 import {
+    matchDomainPattern,
     toMatchDomainRoute,
     type MatchDomainEntry
 } from "@server/lib/matchDomains";
 import type { RoleClientSettingsValues } from "@server/routers/role/types";
 import type { ListAllSiteResourcesByOrgResponse } from "@server/routers/siteResource";
 import { useQuery } from "@tanstack/react-query";
-import { ExternalLink, Plus, Trash2 } from "lucide-react";
+import { ExternalLink, Plus, Trash2, TriangleAlert } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { useState, type FormEvent } from "react";
 import {
@@ -221,11 +223,14 @@ export function RoleClientSettingsFields({
                         },
                         {
                             label: t("clientSettingsMatchDomains"),
-                            value: matchDomains.length
-                                ? t("clientSettingsMatchDomainsCount", {
-                                      count: matchDomains.length
-                                  })
-                                : t("clientSettingsUnmanaged")
+                            value:
+                                matchDomains.length === 0
+                                    ? t("clientSettingsUnmanaged")
+                                    : matchDomains.length === 1
+                                      ? matchDomainPattern(matchDomains[0])
+                                      : t("clientSettingsMatchDomainsCount", {
+                                            count: matchDomains.length
+                                        })
                         }
                     ]}
                 />
@@ -526,6 +531,7 @@ function DnsSettingsCredenza({
                                 {t("clientSettingsMatchDomainsDescription")}
                             </p>
                         </div>
+                        <MatchDomainsWarning />
                         {matchDomainRows.fields.map((row, index) => (
                             <MatchDomainRowFields
                                 key={row.id}
@@ -582,11 +588,12 @@ function toMatchDomainRow(entry: MatchDomainEntry): MatchDomainRow {
     };
 }
 
-// Entries without servers or a tunnel setting are saved as plain patterns,
-// the format older API integrations read.
+// Entries without servers or a Send Over Tunnel setting are saved as plain
+// names, the format older API integrations read. Send Over Tunnel only applies
+// to the name's own servers, so it's dropped when there are none.
 function fromMatchDomainRow(row: MatchDomainRow): MatchDomainEntry {
     const servers = splitServers(row.servers);
-    const tunnel = fromManagedBoolean(row.tunnel);
+    const tunnel = servers.length ? fromManagedBoolean(row.tunnel) : null;
     if (!servers.length && tunnel === null) return row.domain.trim();
     return {
         domain: row.domain.trim(),
@@ -609,6 +616,8 @@ function MatchDomainRowFields<
     const t = useTranslations();
     const name = (field: keyof MatchDomainRow) =>
         `matchDomains.${index}.${field}` as Path<T>;
+    const servers = useWatch({ control: form.control, name: name("servers") });
+    const hasServers = splitServers(String(servers ?? "")).length > 0;
 
     return (
         <div className="rounded-md border p-3 space-y-3">
@@ -673,8 +682,9 @@ function MatchDomainRowFields<
                                 {t("clientSettingsMatchDomainTunnel")}
                             </FormLabel>
                             <Select
-                                value={field.value}
+                                value={hasServers ? field.value : "unmanaged"}
                                 onValueChange={field.onChange}
+                                disabled={!hasServers}
                             >
                                 <FormControl>
                                     <SelectTrigger className="w-full">
@@ -688,12 +698,10 @@ function MatchDomainRowFields<
                                         )}
                                     </SelectItem>
                                     <SelectItem value="on">
-                                        {t("clientSettingsMatchDomainTunnelOn")}
+                                        {t("clientSettingsOn")}
                                     </SelectItem>
                                     <SelectItem value="off">
-                                        {t(
-                                            "clientSettingsMatchDomainTunnelOff"
-                                        )}
+                                        {t("clientSettingsOff")}
                                     </SelectItem>
                                 </SelectContent>
                             </Select>
@@ -703,6 +711,41 @@ function MatchDomainRowFields<
                 />
             </div>
         </div>
+    );
+}
+
+// Matches the "How lookups are routed" box in the client's Match and Route
+// Names sheet, adjusted for a role, where an empty list leaves it to the user.
+function MatchDomainsWarning() {
+    const t = useTranslations();
+    const code = (chunks: ReactNode) => (
+        <code className="font-mono">{chunks}</code>
+    );
+    return (
+        <Alert variant="warning">
+            <TriangleAlert />
+            <AlertTitle>
+                {t("clientSettingsMatchDomainsWarningTitle")}
+            </AlertTitle>
+            <AlertDescription>
+                <ul className="list-disc space-y-1 pl-4">
+                    <li>{t("clientSettingsMatchDomainsWarningAliases")}</li>
+                    <li>{t("clientSettingsMatchDomainsWarningList")}</li>
+                    <li>{t("clientSettingsMatchDomainsWarningOrder")}</li>
+                    <li>
+                        {t.rich("clientSettingsMatchDomainsWarningServers", {
+                            code
+                        })}
+                    </li>
+                    <li>{t("clientSettingsMatchDomainsWarningTunnel")}</li>
+                    <li>
+                        {t.rich("clientSettingsMatchDomainsWarningWildcard", {
+                            code
+                        })}
+                    </li>
+                </ul>
+            </AlertDescription>
+        </Alert>
     );
 }
 

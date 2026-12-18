@@ -1,22 +1,28 @@
-// Match domains for client DNS, shared by the server and the dashboard.
+// Match and Route Names: the names a client looks up through Pangolin, shared
+// by the server and the dashboard. The API and the clients call them match
+// domains.
 //
-// Each entry is a wildcard pattern (such as *.corp.internal) and, optionally,
-// where the client sends the queries it matches. Without servers the client
-// uses its primary and secondary upstream DNS servers; without tunnel, its
-// DNS Over Tunnel setting. Queries that match no entry go to the device's
-// own DNS servers.
+// Each entry is a name, which may hold * wildcards (such as *.corp.internal),
+// and optionally the DNS servers to ask for it. Names are checked top to
+// bottom and the first match is used. A name with no DNS servers uses the
+// Primary and Secondary Upstream DNS Servers. Lookups for names that match no
+// entry skip Pangolin and go to the device's own DNS servers. With no entries
+// at all, Pangolin looks up every name.
 export type MatchDomainRoute = {
+    // The name, such as *.corp.internal.
     domain: string;
-    // IP addresses of the DNS servers for this domain.
+    // IP addresses of the DNS servers to ask for this name.
     servers?: string[];
-    // Whether to query the servers through the tunnel.
+    // Send Over Tunnel: whether lookups to this name's DNS servers go through
+    // the tunnel (true) or over the local network (false). Unset follows the
+    // DNS Over Tunnel setting. It only applies when the entry has servers.
     tunnel?: boolean;
 };
 
 // How an entry is stored and returned by the role client settings API: an
-// entry with no servers or tunnel setting is a bare pattern string, the
-// format the API used before entries could name servers, so existing
-// integrations keep reading the same values.
+// entry with no DNS servers or Send Over Tunnel setting is a bare name
+// string, the format the API used before entries could name servers, so
+// existing integrations keep reading the same values.
 export type MatchDomainEntry = string | MatchDomainRoute;
 
 export function toMatchDomainRoute(entry: MatchDomainEntry): MatchDomainRoute {

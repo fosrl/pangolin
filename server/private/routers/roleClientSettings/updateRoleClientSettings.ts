@@ -32,8 +32,8 @@ const dnsServerSchema = z.union([z.ipv4(), z.ipv6()]).nullable();
 
 const matchDomainPatternSchema = z.string().trim().min(1).max(255);
 
-// A pattern string, or an object that also names the DNS servers the
-// pattern's queries go to and whether they go through the tunnel.
+// A name string, or an object that also gives the DNS servers to ask for the
+// name and whether lookups to them go through the tunnel.
 const matchDomainSchema = z.union([
     matchDomainPatternSchema,
     z
@@ -53,7 +53,7 @@ const matchDomainSchema = z.union([
                 ),
             {
                 message:
-                    "DNS servers queried through the tunnel must be IPv4 addresses",
+                    "DNS servers reached through the tunnel must be IPv4 addresses",
                 path: ["servers"]
             }
         )
