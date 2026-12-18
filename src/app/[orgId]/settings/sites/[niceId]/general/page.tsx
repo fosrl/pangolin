@@ -2,7 +2,6 @@
 
 import UptimeAlertSection from "@app/components/UptimeAlertSection";
 import LearnMoreLink from "@app/components/LearnMoreLink";
-
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 import { Button } from "@/components/ui/button";
@@ -44,7 +43,6 @@ import { usePaidStatus } from "@app/hooks/usePaidStatus";
 import { tierMatrix, TierFeature } from "@server/lib/billing/tierMatrix";
 import { Button as ButtonUI } from "@/components/ui/button";
 import { PaidFeaturesAlert } from "@app/components/PaidFeaturesAlert";
-import LearnMoreLink from "@app/components/LearnMoreLink";
 import SiteFixedExitNodeSection from "@app/components/SiteFixedExitNodeSection";
 import { build } from "@server/build";
 

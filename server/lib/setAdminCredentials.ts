@@ -52,9 +52,8 @@ export async function setServerAdminCredentials(
 }
 
 /**
- * The body of the transaction in `setServerAdminCredentials`. Exported so a
- * test can run it inside a transaction it rolls back. `email` must already be
- * trimmed and lowercased.
+ * The body of the transaction in `setServerAdminCredentials`. `email` must
+ * already be trimmed and lowercased.
  */
 export async function applyServerAdminCredentials(
     trx: Transaction,

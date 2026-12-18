@@ -44,7 +44,7 @@ const bodySchema = z.strictObject({
     sessionRevalidation: z.boolean().optional(),
     tags: z.string().optional(),
     variant: z
-        .enum(["oidc", "google", "azure", "okta"])
+        .enum(["oidc", "google", "azure", "okta", "jumpcloud"])
         .optional()
         .default("oidc")
 });

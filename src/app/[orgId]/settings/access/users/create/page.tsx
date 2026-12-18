@@ -190,6 +190,8 @@ export default function Page() {
                 return t("idpAzureDescription");
             case "okta":
                 return t("idpOktaDescription");
+            case "jumpcloud":
+                return t("idpJumpcloudDescription");
             default:
                 return type;
         }

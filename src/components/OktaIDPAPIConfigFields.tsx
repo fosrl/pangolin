@@ -98,7 +98,7 @@ type OktaIDPAPIConfigFieldsProps = {
 
 // Must be rendered inside the `<Form>` of a form with `OktaIDPAPIConfigFormValues` fields.
 export default function OktaIDPAPIConfigFields({
-    configuredClientId
+    configuredClientId: clientIdConfigured
 }: OktaIDPAPIConfigFieldsProps) {
     const t = useTranslations();
     const form = useFormContext<OktaIDPAPIConfigFormValues>();
@@ -112,8 +112,8 @@ export default function OktaIDPAPIConfigFields({
     useEffect(() => {
         // saved (or removed): back to the notice
         setReplacing(false);
-    }, [configuredClientId]);
-    const showKeyInput = !configuredClientId || replacing || Boolean(removeKey);
+    }, [clientIdConfigured]);
+    const showKeyInput = !clientIdConfigured || replacing || Boolean(removeKey);
 
     function setRemoveKey(remove: boolean) {
         form.setValue("oktaRemovePrivateKey", remove, {
@@ -199,7 +199,7 @@ export default function OktaIDPAPIConfigFields({
                             />
                         </div>
 
-                        {configuredClientId &&
+                        {clientIdConfigured &&
                             (removeKey ? (
                                 <Alert variant="warning">
                                     <AlertDescription className="flex items-center justify-between gap-3">
@@ -229,7 +229,7 @@ export default function OktaIDPAPIConfigFields({
                                                     : "idpOktaPrivateKeyConfigured",
                                                 {
                                                     clientId:
-                                                        configuredClientId,
+                                                        clientIdConfigured,
                                                     code: (children) => (
                                                         <code className="border rounded-md border-border bg-muted inline px-1 text-primary break-all">
                                                             {children}
