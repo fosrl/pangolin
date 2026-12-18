@@ -2,6 +2,7 @@ import "@server/extendZod";
 import { z } from "zod";
 import { createSelectSchema } from "drizzle-zod";
 import { roles } from "@server/db";
+import type { MatchDomainEntry } from "@server/lib/matchDomains";
 // The role's stored client settings, as edited on the role's page. Null means
 // the setting isn't managed by the server.
 export type RoleClientSettingsValues = {
@@ -14,7 +15,9 @@ export type RoleClientSettingsValues = {
     exitNodeTakesPrecedence: boolean | null;
     exitNodeSiteResourceId: number | null;
     exitNodeLocked: boolean;
-    matchDomains: string[] | null;
+    // A pattern string, or an object that also names the entry's DNS servers
+    // and whether to query them through the tunnel.
+    matchDomains: MatchDomainEntry[] | null;
     preferLocalRoutes: boolean | null;
 };
 

@@ -463,6 +463,11 @@ const AiSessionLogEntrySchema = createSelectSchema(aiSessionLog, {
         s.openapi({
             description: "Kind of request, for example chat or embeddings."
         }),
+    upstreamCapability: (s) =>
+        s.openapi({
+            description:
+                "API format the request was sent to the provider in, when the gateway translated it from the client's format (capability). Null when it was passed through as-is."
+        }),
     resourceId: (s) => s.openapi({ description: "ID of the public resource." }),
     siteResourceId: (s) =>
         s.openapi({ description: "ID of the private resource." }),
@@ -495,6 +500,7 @@ const AiSessionLogEntrySchema = createSelectSchema(aiSessionLog, {
         orgId: true,
         providerId: true,
         capability: true,
+        upstreamCapability: true,
         resourceId: true,
         siteResourceId: true,
         userId: true,

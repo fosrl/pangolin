@@ -24,6 +24,17 @@ export const aiAuthTypeSchema = z.enum(AI_PROVIDER_AUTH_TYPES);
 
 export const aiRoutingModeSchema = z.enum(["url", "target"]);
 
+export const aiUpstreamModelKeySchema = z
+    .string()
+    .trim()
+    .max(255)
+    .nullable()
+    .optional()
+    .transform((value) => (value === "" ? null : value))
+    .describe(
+        "Model id sent to the upstream provider instead of modelKey, so modelKey can be an alias. Null or blank clears it and modelKey is sent as is."
+    );
+
 export const aiCapabilitySchema = z.enum(AI_CAPABILITIES);
 
 export const aiCapabilitiesSchema = z.array(aiCapabilitySchema);
@@ -124,3 +135,11 @@ export function refineProviderUpstreamFields(
         });
     }
 }
+
+export const aiModelDefaultMaxTokensSchema = z
+    .number()
+    .int()
+    .positive()
+    .max(10_000_000)
+    .nullable()
+    .optional();

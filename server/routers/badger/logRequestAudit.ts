@@ -4,9 +4,9 @@ import { and, eq, lt, sql } from "drizzle-orm";
 import cache from "#dynamic/lib/cache";
 import { calculateCutoffTimestamp } from "@server/lib/logRetention";
 import { stripPortFromHost } from "@server/lib/ip";
-
 import { sanitizeString } from "@server/lib/sanitize";
 import { consumeLogQuota } from "#dynamic/lib/logRateLimit";
+import { isResourceRequestLoggingEnabled } from "@server/lib/resourceRequestLogging";
 
 /**
 
@@ -232,6 +232,14 @@ export async function logRequestAudit(
             if ((await consumeLogQuota(data.orgId, "request")) === 0) {
                 return;
             }
+        }
+
+        // Per-resource opt-out: skip public resources with request logging off
+        if (
+            data.resourceId &&
+            !(await isResourceRequestLoggingEnabled(data.resourceId))
+        ) {
+            return;
         }
 
         let actorType: string | undefined;

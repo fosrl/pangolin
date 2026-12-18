@@ -58,6 +58,7 @@ import {
 } from "@server/lib/mtls";
 import { resourceModeSupportsMtls } from "@server/lib/mtlsModes";
 import { checkReservedHost } from "@server/lib/reservedHosts";
+import { invalidateResourceRequestLoggingCache } from "@server/lib/resourceRequestLogging";
 import {
     getExitNodeScopeForResources,
     notifyTraefikConfigChanged
@@ -167,10 +168,23 @@ const updateHttpResourceBodySchema = z
                 "Require clients to present a certificate signed by one of the resource's trusted CA certificates. Requires SSL and at least one CA certificate. When no shared resource policy is assigned (resourcePolicyId is null), updates the resource's inline policy. When a shared policy is assigned, this applies to this resource only if the shared policy does not enable mTLS itself."
             ),
         postAuthPath: z.string().nullable().optional(),
+        requestLogging: z
+            .boolean()
+            .optional()
+            .describe(
+                "Whether to write HTTP request logs for this resource. Request analytics are built from these logs, so turning this off also removes the resource from analytics. Traefik's own access log is not affected."
+            ),
         // SSH settings
         pamMode: z.enum(["passthrough", "push"]).optional(),
         authDaemonMode: z.enum(["site", "remote", "native"]).optional(),
         authDaemonPort: z.int().min(1).max(65535).nullable().optional(),
+        // Inference settings
+        allowAiTranslation: z
+            .boolean()
+            .optional()
+            .describe(
+                "For inference-mode resources: let the AI gateway serve client API formats an attached provider doesn't speak natively, by translating requests and responses."
+            ),
         resourcePolicyId: z
             .number()
             .nullable()
@@ -611,6 +625,15 @@ async function updateHttpResource(
         }
     }
 
+    if (updateData.allowAiTranslation && resource.mode !== "inference") {
+        return next(
+            createHttpError(
+                HttpCode.BAD_REQUEST,
+                "AI translation can only be enabled on inference-mode resources"
+            )
+        );
+    }
+
     // Wildcard subdomains are not allowed for inference-mode resources
     if (
         resource.mode === "inference" &&
@@ -895,6 +918,10 @@ async function updateHttpResource(
             .where(eq(resources.resourceId, resource.resourceId))
             .returning();
 
+        if (updateData.requestLogging !== undefined) {
+            await invalidateResourceRequestLoggingCache(resource.resourceId);
+        }
+
         if (updatedResource.length === 0) {
             return next(
                 createHttpError(
@@ -920,6 +947,10 @@ async function updateHttpResource(
         .set({ ...updateData, requestHeaders, responseHeaders })
         .where(eq(resources.resourceId, resource.resourceId))
         .returning();
+
+    if (updateData.requestLogging !== undefined) {
+        await invalidateResourceRequestLoggingCache(resource.resourceId);
+    }
 
     if (updatedResource.length === 0) {
         return next(

@@ -1,8 +1,7 @@
 "use client";
 
-import ConfirmDeleteDialog from "@app/components/ConfirmDeleteDialog";
+import ActionMenuItems from "@app/components/ActionMenuItems";
 import CopyToClipboard from "@app/components/CopyToClipboard";
-import ExportBlueprintModal from "@app/components/ExportBlueprintModal";
 import { ResourceAccessCertIndicator } from "@app/components/ResourceAccessCertIndicator";
 import {
     ResourceSitesStatusCell,
@@ -21,6 +20,7 @@ import {
 import { InfoPopup } from "@app/components/ui/info-popup";
 import { Switch } from "@app/components/ui/switch";
 import { useEnvContext } from "@app/hooks/useEnvContext";
+import { useResourceActions } from "@app/hooks/useResourceActions";
 import { useNavigationContext } from "@app/hooks/useNavigationContext";
 import { useOptimisticLabels } from "@app/hooks/useOptimisticLabels";
 import { toast } from "@app/hooks/useToast";
@@ -53,7 +53,6 @@ import {
     useMemo,
     useOptimistic,
     useRef,
-    useState,
     useTransition,
     type ComponentRef
 } from "react";
@@ -141,14 +140,10 @@ export default function PublicResourcesTable({
 
     const api = createApiClient({ env });
 
-    const [isDeleteModalOpen, setIsDeleteModalOpen] = useState(false);
-    const [selectedResource, setSelectedResource] =
-        useState<ResourceRow | null>();
-
-    const [isExportModalOpen, setIsExportModalOpen] = useState(false);
-    const [exportResource, setExportResource] = useState<ResourceRow | null>(
-        null
-    );
+    const { getActions, dialogs: resourceActionDialogs } = useResourceActions({
+        kind: "public",
+        onDeleted: () => router.refresh()
+    });
 
     const [isRefreshing, startTransition] = useTransition();
     const [isNavigatingToAddPage, startNavigation] = useTransition();
@@ -183,19 +178,6 @@ export default function PublicResourcesTable({
                 });
             }
         });
-    };
-
-    const deleteResource = async (resourceId: number) => {
-        await api.delete(`/resource/${resourceId}`).catch((e) => {
-            console.error(t("resourceErrorDelte"), e);
-            toast({
-                variant: "destructive",
-                title: t("resourceErrorDelte"),
-                description: formatAxiosError(e, t("resourceErrorDelte"))
-            });
-        });
-        router.refresh();
-        setIsDeleteModalOpen(false);
     };
 
     async function toggleResourceEnabled(val: boolean, resourceId: number) {
@@ -618,32 +600,19 @@ export default function PublicResourcesTable({
                                     </Button>
                                 </DropdownMenuTrigger>
                                 <DropdownMenuContent align="end">
-                                    <Link
-                                        className="block w-full"
-                                        href={`/${resourceRow.orgId}/settings/resources/public/${resourceRow.nice}`}
-                                    >
-                                        <DropdownMenuItem>
-                                            {t("viewSettings")}
-                                        </DropdownMenuItem>
-                                    </Link>
-                                    <DropdownMenuItem
-                                        onClick={() => {
-                                            setExportResource(resourceRow);
-                                            setIsExportModalOpen(true);
-                                        }}
-                                    >
-                                        {t("exportAsBlueprint")}
-                                    </DropdownMenuItem>
-                                    <DropdownMenuItem
-                                        onClick={() => {
-                                            setSelectedResource(resourceRow);
-                                            setIsDeleteModalOpen(true);
-                                        }}
-                                    >
-                                        <span className="text-red-500">
-                                            {t("delete")}
-                                        </span>
-                                    </DropdownMenuItem>
+                                    <ActionMenuItems
+                                        actions={getActions(
+                                            {
+                                                id: resourceRow.id,
+                                                nice: resourceRow.nice ?? "",
+                                                name: resourceRow.name,
+                                                orgId: resourceRow.orgId
+                                            },
+                                            {
+                                                includeViewSettings: true
+                                            }
+                                        )}
+                                    />
                                 </DropdownMenuContent>
                             </DropdownMenu>
                             <Link
@@ -713,43 +682,7 @@ export default function PublicResourcesTable({
 
     return (
         <>
-            {selectedResource && (
-                <ConfirmDeleteDialog
-                    open={isDeleteModalOpen}
-                    setOpen={(val) => {
-                        setIsDeleteModalOpen(val);
-                        setSelectedResource(null);
-                    }}
-                    dialog={
-                        <div className="space-y-2">
-                            <p>{t("resourceQuestionRemove")}</p>
-                            <p>{t("resourceMessageRemove")}</p>
-                        </div>
-                    }
-                    buttonText={t("resourceDeleteConfirm")}
-                    onConfirm={async () =>
-                        startTransition(() =>
-                            deleteResource(selectedResource!.id)
-                        )
-                    }
-                    string={selectedResource.name}
-                    title={t("resourceDelete")}
-                />
-            )}
-
-            {exportResource && (
-                <ExportBlueprintModal
-                    open={isExportModalOpen}
-                    setOpen={(val) => {
-                        setIsExportModalOpen(val);
-                        if (!val) {
-                            setExportResource(null);
-                        }
-                    }}
-                    endpoint={`/resource/${exportResource.id}/blueprint`}
-                    resourceName={exportResource.nice || exportResource.name}
-                />
-            )}
+            {resourceActionDialogs}
 
             <ControlledDataTable
                 columns={proxyColumns}

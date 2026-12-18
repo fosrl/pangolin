@@ -289,6 +289,7 @@ function queryResourcesBase() {
             wildcard: resources.wildcard,
             mode: resources.mode,
             health: resources.health,
+            allowAiTranslation: resources.allowAiTranslation,
             headerAuthId: effectiveHeaderAuthId,
             headerAuthExtendedCompatibility:
                 effectiveHeaderAuthExtendedCompatibility
@@ -429,6 +430,11 @@ const ResourceListItemSchema = createSelectSchema(resources, {
     health: (s) =>
         s.openapi({
             description: "Aggregate health of the resource's targets."
+        }),
+    allowAiTranslation: (s) =>
+        s.openapi({
+            description:
+                "For inference-mode resources: whether the AI gateway serves client API formats an attached provider doesn't speak natively, by translating requests and responses."
         })
 })
     .pick({
@@ -441,7 +447,8 @@ const ResourceListItemSchema = createSelectSchema(resources, {
         proxyPort: true,
         enabled: true,
         wildcard: true,
-        health: true
+        health: true,
+        allowAiTranslation: true
     })
     .extend({
         mode: z
@@ -958,6 +965,7 @@ export async function listResources(
                     domainId: row.domainId,
                     headerAuthId: row.headerAuthId,
                     health: row.health ?? null,
+                    allowAiTranslation: row.allowAiTranslation,
                     targets: [],
                     sites: [],
                     labels: labelsForResources.filter(

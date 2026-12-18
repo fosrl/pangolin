@@ -40,6 +40,7 @@ import {
     unsubscribeTraefikConfigUpdates,
     type TraefikConfigUpdateChannel
 } from "#dynamic/lib/traefik/configUpdateTransport";
+import { getErrorPagesUrl } from "@server/lib/traefik/errorPages";
 
 // Flat files in the certificates dir; the per-domain directory scan and
 // cleanup only look at directories, so these don't collide with them.
@@ -823,7 +824,8 @@ export class TraefikConfigManager {
                     : config.getRawConfig().traefik.allow_raw_resources, // dont allow raw resources on saas otherwise use config
                 pangolinUIUrl, // generate maintenance pages on cloud and hybrid
                 pangolinUIUrl, // generate browser gateway targets on cloud and hybrid
-                aiGatewayUrl
+                aiGatewayUrl,
+                getErrorPagesUrl()
             );
 
             const domains = new Set<string>();

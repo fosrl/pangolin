@@ -31,6 +31,7 @@ export type PrivateResourceFormValues = {
     tcpPortRangeString?: string | null;
     udpPortRangeString?: string | null;
     disableIcmp?: boolean;
+    jit?: boolean;
     authDaemonMode?: "site" | "remote" | "native" | null;
     authDaemonPort?: number | null;
     pamMode?: "passthrough" | "push" | null;
@@ -44,6 +45,7 @@ export type PrivateResourceFormValues = {
     users?: PrivateResourceAccessTag[];
     clients?: PrivateResourceClient[];
     providerIds?: number[];
+    allowAiTranslation?: boolean;
 };
 
 export type SiteResourceAccess = {
@@ -220,6 +222,7 @@ export function buildCreateSiteResourcePayload(
             aiProviders: (data.providerIds ?? []).map((providerId) => ({
                 providerId
             })),
+            allowAiTranslation: data.allowAiTranslation ?? true,
             ssl: data.ssl ?? false,
             domainId: data.httpConfigDomainId
                 ? data.httpConfigDomainId
@@ -257,6 +260,7 @@ export function buildUpdateSiteResourcePayload(
         mode: data.mode,
         niceId: data.niceId,
         enabled: data.enabled,
+        ...(supportsJit(data.mode) && { jit: data.jit ?? false }),
         ...(isNativeSsh
             ? { destination: null, destinationPort: null }
             : data.mode !== "inference"
@@ -312,6 +316,7 @@ export function buildUpdateSiteResourcePayload(
                 data.alias.trim()
                     ? data.alias
                     : null,
+            allowAiTranslation: data.allowAiTranslation ?? false,
             ssl: data.ssl ?? false,
             domainId: data.httpConfigDomainId
                 ? data.httpConfigDomainId
@@ -332,6 +337,14 @@ export function buildUpdateSiteResourcePayload(
         userIds: access.userIds,
         clientIds: access.clientIds
     };
+}
+
+/**
+ * Gateway and inference resources aren't reached through the site peers
+ * that JIT holds back, so the server ignores JIT for them.
+ */
+export function supportsJit(mode: PrivateResourceMode): boolean {
+    return mode !== "gateway" && mode !== "inference";
 }
 
 export function inferSshPamMode(
@@ -371,7 +384,9 @@ export function siteResourceToFormValues(
         authDaemonPort: resource.authDaemonPort ?? null,
         pamMode: inferSshPamMode(resource.authDaemonMode, resource.pamMode),
         niceId: resource.niceId,
-        enabled: resource.enabled
+        enabled: resource.enabled,
+        jit: resource.jit ?? false,
+        allowAiTranslation: resource.allowAiTranslation ?? false
     };
 }
 
@@ -391,6 +406,7 @@ export function createGeneralFormSchema(
                 .max(255)
                 .regex(/^[a-zA-Z0-9-]+$/),
             enabled: z.boolean(),
+            jit: z.boolean().optional(),
             alias: z.string().nullish()
         })
         .superRefine((data, ctx) => {
@@ -467,7 +483,8 @@ export function createCreateFormSchema(t: TranslateFn) {
             tcpPortRangeString: createPortRangeStringSchema(t),
             udpPortRangeString: createPortRangeStringSchema(t),
             disableIcmp: z.boolean().optional(),
-            providerIds: z.array(z.number().int().positive()).optional()
+            providerIds: z.array(z.number().int().positive()).optional(),
+            allowAiTranslation: z.boolean().optional()
         })
         .superRefine((data, ctx) => {
             const isNativeSsh =

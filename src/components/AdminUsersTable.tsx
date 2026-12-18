@@ -1,17 +1,16 @@
 "use client";
 
-import ConfirmDeleteDialog from "@app/components/ConfirmDeleteDialog";
+import ActionMenuItems from "@app/components/ActionMenuItems";
+import { useAdminUserActions } from "@app/hooks/useAdminUserActions";
+import { useUserContext } from "@app/hooks/useUserContext";
 import { ColumnFilterButton } from "@app/components/ColumnFilterButton";
 import { Button } from "@app/components/ui/button";
 import {
     ControlledDataTable,
     type ExtendedColumnDef
 } from "@app/components/ui/controlled-data-table";
-import { useEnvContext } from "@app/hooks/useEnvContext";
 import { useNavigationContext } from "@app/hooks/useNavigationContext";
 import { toast } from "@app/hooks/useToast";
-import { createApiClient, formatAxiosError } from "@app/lib/api";
-import { getUserDisplayName } from "@app/lib/getUserDisplayName";
 import { getNextSortOrder, getSortDirection } from "@app/lib/sortColumn";
 import { type PaginationState } from "@tanstack/react-table";
 import {
@@ -24,33 +23,20 @@ import {
 } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { useRouter } from "next/navigation";
-import { useState, useTransition } from "react";
+import { useTransition } from "react";
 import { useDebouncedCallback } from "use-debounce";
 import z from "zod";
 import {
     DropdownMenu,
-    DropdownMenuItem,
     DropdownMenuContent,
     DropdownMenuTrigger
 } from "@app/components/ui/dropdown-menu";
-import {
-    Credenza,
-    CredenzaContent,
-    CredenzaDescription,
-    CredenzaHeader,
-    CredenzaTitle,
-    CredenzaBody,
-    CredenzaFooter,
-    CredenzaClose
-} from "@app/components/Credenza";
-import CopyToClipboard from "@app/components/CopyToClipboard";
 import {
     Tooltip,
     TooltipContent,
     TooltipProvider,
     TooltipTrigger
 } from "./ui/tooltip";
-import { useUserContext } from "@app/hooks/useUserContext";
 
 export type GlobalUserRow = {
     id: string;
@@ -75,12 +61,6 @@ type Props = {
     idpFilterOptions: FilterOption[];
 };
 
-type AdminGeneratePasswordResetCodeResponse = {
-    token: string;
-    email: string;
-    url: string;
-};
-
 export default function UsersTable({
     users,
     pagination,
@@ -89,20 +69,13 @@ export default function UsersTable({
 }: Props) {
     const router = useRouter();
     const t = useTranslations();
-    const api = createApiClient(useEnvContext());
 
-    const [isDeleteModalOpen, setIsDeleteModalOpen] = useState(false);
-    const [selected, setSelected] = useState<GlobalUserRow | null>(null);
-    const [isPasswordResetCodeDialogOpen, setIsPasswordResetCodeDialogOpen] =
-        useState(false);
-    const [passwordResetCodeData, setPasswordResetCodeData] =
-        useState<AdminGeneratePasswordResetCodeResponse | null>(null);
-    const [isGeneratingCode, setIsGeneratingCode] = useState(false);
-    const [isPromoteModalOpen, setIsPromoteModalOpen] = useState(false);
-    const [promoting, setPromoting] = useState<GlobalUserRow | null>(null);
-    const [isDemoteModalOpen, setIsDemoteModalOpen] = useState(false);
-    const [demoting, setDemoting] = useState<GlobalUserRow | null>(null);
     const user = useUserContext();
+
+    const { getActions, dialogs: userActionDialogs } = useAdminUserActions({
+        onChanged: () => startTransition(() => router.refresh()),
+        onDeleted: () => router.refresh()
+    });
 
     const [isRefreshing, startTransition] = useTransition();
     const {
@@ -154,100 +127,6 @@ export default function UsersTable({
                 });
             }
         });
-    };
-
-    const deleteUser = (id: string) => {
-        startTransition(() => {
-            void api
-                .delete(`/user/${id}`)
-                .catch((e) => {
-                    console.error(t("userErrorDelete"), e);
-                    toast({
-                        variant: "destructive",
-                        title: t("userErrorDelete"),
-                        description: formatAxiosError(e, t("userErrorDelete"))
-                    });
-                })
-                .then(() => {
-                    router.refresh();
-                    setIsDeleteModalOpen(false);
-                    setSelected(null);
-                });
-        });
-    };
-
-    const generatePasswordResetCode = async (userId: string) => {
-        setIsGeneratingCode(true);
-        try {
-            const res = await api.post(
-                `/user/${userId}/generate-password-reset-code`
-            );
-
-            const envelope = res.data as {
-                data?: AdminGeneratePasswordResetCodeResponse;
-            };
-            if (envelope?.data) {
-                setPasswordResetCodeData(envelope.data);
-                setIsPasswordResetCodeDialogOpen(true);
-            }
-        } catch (e) {
-            console.error("Failed to generate password reset code", e);
-            toast({
-                variant: "destructive",
-                title: t("error"),
-                description: formatAxiosError(e, t("errorOccurred"))
-            });
-        } finally {
-            setIsGeneratingCode(false);
-        }
-    };
-
-    const setServerAdmin = async (
-        targetUser: GlobalUserRow,
-        serverAdmin: boolean
-    ) => {
-        const successTitleKey = serverAdmin
-            ? "promoteServerAdminSuccess"
-            : "demoteServerAdminSuccess";
-        const successDescriptionKey = serverAdmin
-            ? "promoteServerAdminSuccessDescription"
-            : "demoteServerAdminSuccessDescription";
-        const errorKey = serverAdmin
-            ? "promoteServerAdminError"
-            : "demoteServerAdminError";
-
-        try {
-            await api.post(`/user/${targetUser.id}/server-admin`, {
-                serverAdmin
-            });
-
-            toast({
-                title: t(successTitleKey),
-                description: t(successDescriptionKey, {
-                    selectedUser: getUserDisplayName({
-                        email: targetUser.email,
-                        name: targetUser.name,
-                        username: targetUser.username
-                    })
-                })
-            });
-
-            startTransition(() => {
-                router.refresh();
-            });
-        } catch (e) {
-            console.error(t(errorKey), e);
-            toast({
-                variant: "destructive",
-                title: t(errorKey),
-                description: formatAxiosError(e, t(errorKey))
-            });
-        } finally {
-            setIsPromoteModalOpen(false);
-            setPromoting(null);
-            setIsDemoteModalOpen(false);
-            setDemoting(null);
-        }
     };
 
     function toggleSort(column: string) {
@@ -479,49 +358,7 @@ export default function UsersTable({
                                 </Button>
                             </DropdownMenuTrigger>
                             <DropdownMenuContent align="end">
-                                {r.type === "internal" && (
-                                    <DropdownMenuItem
-                                        disabled={isGeneratingCode}
-                                        onClick={() => {
-                                            void generatePasswordResetCode(
-                                                r.id
-                                            );
-                                        }}
-                                    >
-                                        {t("generatePasswordResetCode")}
-                                    </DropdownMenuItem>
-                                )}
-                                {r.type === "internal" && !r.serverAdmin && (
-                                    <DropdownMenuItem
-                                        onClick={() => {
-                                            setPromoting(r);
-                                            setIsPromoteModalOpen(true);
-                                        }}
-                                    >
-                                        {t("promoteServerAdmin")}
-                                    </DropdownMenuItem>
-                                )}
-                                {r.type === "internal" &&
-                                    r.serverAdmin &&
-                                    r.id !== user.user.userId && (
-                                        <DropdownMenuItem
-                                            onClick={() => {
-                                                setDemoting(r);
-                                                setIsDemoteModalOpen(true);
-                                            }}
-                                        >
-                                            {t("demoteServerAdmin")}
-                                        </DropdownMenuItem>
-                                    )}
-                                <DropdownMenuItem
-                                    onClick={() => {
-                                        setSelected(r);
-                                        setIsDeleteModalOpen(true);
-                                    }}
-                                    className="text-red-400"
-                                >
-                                    {t("delete")}
-                                </DropdownMenuItem>
+                                <ActionMenuItems actions={getActions(r)} />
                             </DropdownMenuContent>
                         </DropdownMenu>
                         <Button
@@ -541,124 +378,7 @@ export default function UsersTable({
 
     return (
         <>
-            {selected && (
-                <ConfirmDeleteDialog
-                    open={isDeleteModalOpen}
-                    setOpen={(val) => {
-                        setIsDeleteModalOpen(val);
-                        setSelected(null);
-                    }}
-                    dialog={
-                        <div className="space-y-2">
-                            <p>
-                                {t("userQuestionRemove", {
-                                    selectedUser: selected
-                                        ? getUserDisplayName({
-                                              email: selected.email,
-                                              name: selected.name,
-                                              username: selected.username
-                                          })
-                                        : ""
-                                })}
-                            </p>
-
-                            <p>
-                                <b>{t("userMessageRemove")}</b>
-                            </p>
-
-                            <p>{t("userMessageConfirm")}</p>
-                        </div>
-                    }
-                    buttonText={t("userDeleteConfirm")}
-                    onConfirm={async () => deleteUser(selected!.id)}
-                    string={getUserDisplayName({
-                        email: selected.email,
-                        name: selected.name,
-                        username: selected.username
-                    })}
-                    title={t("userDeleteServer")}
-                />
-            )}
-
-            {promoting && (
-                <ConfirmDeleteDialog
-                    open={isPromoteModalOpen}
-                    setOpen={(val) => {
-                        setIsPromoteModalOpen(val);
-                        if (!val) {
-                            setPromoting(null);
-                        }
-                    }}
-                    dialog={
-                        <div className="space-y-2">
-                            <p>
-                                {t("promoteServerAdminQuestion", {
-                                    selectedUser: getUserDisplayName({
-                                        email: promoting.email,
-                                        name: promoting.name,
-                                        username: promoting.username
-                                    })
-                                })}
-                            </p>
-
-                            <p>{t("promoteServerAdminMessage")}</p>
-                        </div>
-                    }
-                    buttonText={t("promoteServerAdminConfirm")}
-                    onConfirm={async () => setServerAdmin(promoting, true)}
-                    string={getUserDisplayName({
-                        email: promoting.email,
-                        name: promoting.name,
-                        username: promoting.username
-                    })}
-                    warningText={t("promoteServerAdminWarning")}
-                    title={t("promoteServerAdminTitle")}
-                />
-            )}
-
-            {demoting && (
-                <ConfirmDeleteDialog
-                    open={isDemoteModalOpen}
-                    setOpen={(val) => {
-                        setIsDemoteModalOpen(val);
-                        if (!val) {
-                            setDemoting(null);
-                        }
-                    }}
-                    dialog={
-                        <div className="space-y-2">
-                            <p>
-                                {t("demoteServerAdminQuestion", {
-                                    selectedUser: getUserDisplayName({
-                                        email: demoting.email,
-                                        name: demoting.name,
-                                        username: demoting.username
-                                    })
-                                })}
-                            </p>
-
-                            <p>
-                                {t("demoteServerAdminMessage", {
-                                    selectedUser: getUserDisplayName({
-                                        email: demoting.email,
-                                        name: demoting.name,
-                                        username: demoting.username
-                                    })
-                                })}
-                            </p>
-                        </div>
-                    }
-                    buttonText={t("demoteServerAdminConfirm")}
-                    onConfirm={async () => setServerAdmin(demoting, false)}
-                    string={getUserDisplayName({
-                        email: demoting.email,
-                        name: demoting.name,
-                        username: demoting.username
-                    })}
-                    warningText={t("demoteServerAdminWarning")}
-                    title={t("demoteServerAdminTitle")}
-                />
-            )}
+            {userActionDialogs}
 
             <ControlledDataTable
                 columns={columns}
@@ -676,58 +396,6 @@ export default function UsersTable({
                 stickyLeftColumn="username"
                 stickyRightColumn="actions"
             />
-
-            <Credenza
-                open={isPasswordResetCodeDialogOpen}
-                onOpenChange={setIsPasswordResetCodeDialogOpen}
-            >
-                <CredenzaContent>
-                    <CredenzaHeader>
-                        <CredenzaTitle>
-                            {t("passwordResetCodeGenerated")}
-                        </CredenzaTitle>
-                        <CredenzaDescription>
-                            {t("passwordResetCodeGeneratedDescription")}
-                        </CredenzaDescription>
-                    </CredenzaHeader>
-                    <CredenzaBody>
-                        {passwordResetCodeData && (
-                            <div className="space-y-4">
-                                <div>
-                                    <label className="text-sm font-medium mb-2 block">
-                                        {t("email")}
-                                    </label>
-                                    <CopyToClipboard
-                                        text={passwordResetCodeData.email}
-                                    />
-                                </div>
-                                <div>
-                                    <label className="text-sm font-medium mb-2 block">
-                                        {t("passwordResetCode")}
-                                    </label>
-                                    <CopyToClipboard
-                                        text={passwordResetCodeData.token}
-                                    />
-                                </div>
-                                <div>
-                                    <label className="text-sm font-medium mb-2 block">
-                                        {t("passwordResetUrl")}
-                                    </label>
-                                    <CopyToClipboard
-                                        text={passwordResetCodeData.url}
-                                        isLink={true}
-                                    />
-                                </div>
-                            </div>
-                        )}
-                    </CredenzaBody>
-                    <CredenzaFooter>
-                        <CredenzaClose asChild>
-                            <Button variant="outline">{t("close")}</Button>
-                        </CredenzaClose>
-                    </CredenzaFooter>
-                </CredenzaContent>
-            </Credenza>
         </>
     );
 }

@@ -16,6 +16,7 @@ import config from "@server/lib/config";
 import logger from "@server/logger";
 import { fromError } from "zod-validation-error";
 import {
+    IDP_API_CONFIG_SECRET_KEYS,
     idpAPIConfigSchemas,
     variantRequiresIDPAPIConfig,
     type IDPAPIVariant
@@ -35,6 +36,22 @@ export function decryptIDPAPIConfig(
     }
 }
 
+/** The secret field of each variant's config, never sent back to the browser. */
+const API_CONFIG_SECRETS = {
+    google: { field: "serviceAccountKey", label: "service account key" },
+    jumpcloud: {
+        field: "clientSecret",
+        label: "service account client secret"
+    },
+    okta: {
+        field: "privateKey",
+        label: "Okta Private Key"
+    }
+} satisfies Record<
+    keyof typeof idpAPIConfigSchemas,
+    { field: string; label: string }
+>;
+
 type ResolveResult =
     // `value` undefined = leave the stored column untouched
     // `value` null = clear the stored column (the key was removed)
@@ -43,8 +60,8 @@ type ResolveResult =
 
 /**
  * Validates the directory sync config sent for `variant` and returns the encrypted
- * value to store. Secrets omitted from `incomingApiConfig` (e.g. the Google service account
- * key on update) are kept from the stored config. A secret sent as `null` removes it:
+ * value to store. A secret omitted from `incomingApiConfig` (Google service account key,
+ * JumpCloud client secret) is kept from the stored config. A secret sent as `null` removes it:
  * the stored config is cleared, which needs the API integration off (or a new key).
  */
 export function resolveIDPAPIConfig({
@@ -62,30 +79,32 @@ export function resolveIDPAPIConfig({
         return { success: true, value: undefined };
     }
 
+    const secretKey = IDP_API_CONFIG_SECRET_KEYS[variant];
     const existing = decryptIDPAPIConfig(existingEncryptedApiConfig);
-    const keyRemoved = incomingApiConfig?.serviceAccountKey === null;
-    const merged = incomingApiConfig
+    const { field, label } = API_CONFIG_SECRETS[variant];
+    const secretRemoved = incomingApiConfig?.[field] === null;
+    const merged: Record<string, unknown> | null = incomingApiConfig
         ? {
               ...incomingApiConfig,
-              serviceAccountKey: keyRemoved
+              [field]: secretRemoved
                   ? undefined
-                  : (incomingApiConfig.serviceAccountKey ??
-                    existing?.serviceAccountKey)
+                  : (incomingApiConfig[field] ?? existing?.[field])
           }
         : existing;
 
-    if (!merged?.serviceAccountKey) {
+    if (!merged?.[field]) {
         if (apiIntegrationEnabled) {
             return {
                 success: false,
-                error: "A service account key is required to enable the API integration"
+                error: `A ${label} is required to enable the API integration`
             };
         }
-        // removed: the config is useless without its key, clear it.
+        // removed: the config is useless without its secret, clear it.
         // Otherwise nothing worth storing yet
         return {
             success: true,
-            value: keyRemoved && existingEncryptedApiConfig ? null : undefined
+            value:
+                secretRemoved && existingEncryptedApiConfig ? null : undefined
         };
     }
 

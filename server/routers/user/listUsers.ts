@@ -20,12 +20,9 @@ import {
 import logger from "@server/logger";
 import { fromZodError } from "zod-validation-error";
 import { OpenAPITags, registry } from "@server/openApi";
-import {
-    PaginationSchema,
-    LimitOffsetPaginationSchema
-} from "@server/lib/openapi/pagination";
+import { PaginationSchema } from "@server/lib/openapi/pagination";
+import { roleManagementValues } from "@server/lib/userOrgRoleSources";
 import { createApiSuccessResponses } from "@server/lib/openapi/createApiResponseSchema";
-import type { PaginatedResponse } from "@server/types/Pagination";
 import { UserType } from "@server/types/UserTypes";
 import { createSelectSchema } from "drizzle-zod";
 
@@ -140,6 +137,16 @@ const listUsersSchema = z.strictObject({
             type: "boolean",
             description:
                 "Filter by whether the identity provider manages the user's membership and roles"
+        }),
+    role_management: z
+        .enum(roleManagementValues)
+        .optional()
+        .catch(undefined)
+        .openapi({
+            type: "string",
+            enum: [...roleManagementValues],
+            description:
+                "Filter by who manages the user's roles: the identity provider (idp), the identity provider with manual additions (idpWithManual), or admins (manual)"
         })
 });
 
@@ -156,6 +163,7 @@ function queryUsersBase() {
             type: users.type,
             isOwner: userOrgs.isOwner,
             autoManaged: userOrgs.autoManaged,
+            allowManualRoles: userOrgs.allowManualRoles,
             idpName: idp.name,
             idpId: users.idpId,
             idpType: idp.type,
@@ -223,6 +231,13 @@ const OrgUserListItemSchema = createSelectSchema(users, {
                     "Whether the identity provider manages this user's membership and roles."
             })
             .nullable(),
+        allowManualRoles: z
+            .boolean()
+            .openapi({
+                description:
+                    "With autoManaged: whether admins can add roles on top of the ones the identity provider assigns."
+            })
+            .nullable(),
         idpName: z.string().nullable().openapi({
             description:
                 "Name of the identity provider the user belongs to. Null for internal users."
@@ -287,6 +302,7 @@ export async function listUsers(
             query,
             idp_id,
             role_id,
+            role_management,
             auto_managed
         } = parsedQuery.data;
         const roleIds = role_id?.roleIds ?? [];
@@ -371,6 +387,25 @@ export async function listUsers(
                 or(
                     eq(userOrgs.autoManaged, false),
                     isNull(userOrgs.autoManaged)
+                )
+            );
+        }
+
+        if (role_management === "manual") {
+            conditions.push(
+                or(
+                    eq(userOrgs.autoManaged, false),
+                    isNull(userOrgs.autoManaged)
+                )
+            );
+        } else if (role_management) {
+            conditions.push(
+                and(
+                    eq(userOrgs.autoManaged, true),
+                    eq(
+                        userOrgs.allowManualRoles,
+                        role_management === "idpWithManual"
+                    )
                 )
             );
         }

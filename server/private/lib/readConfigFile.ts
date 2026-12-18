@@ -182,6 +182,17 @@ export const privateConfigSchema = z
                     .default("http://gerbil:3004")
             })
             .prefault({}),
+        // SaaS runs event streaming in its own container
+        // (Dockerfile.log-streamer). The server forwards "send test event"
+        // requests from the dashboard to it here.
+        log_streamer: z
+            .object({
+                reachable_at: z
+                    .string()
+                    .optional()
+                    .default("http://log-streamer:8054")
+            })
+            .prefault({}),
         // For instances without SMTP (exit nodes serving login pages): ask
         // the main server to send email through its integration API.
         // api_key must be a root API key.
@@ -363,6 +374,18 @@ export const privateConfigSchema = z
                         hide_powered_by: z.boolean().optional(),
                         title_text: z.string().optional(),
                         subtitle_text: z.string().optional()
+                    })
+                    .optional(),
+                error_pages: z
+                    .object({
+                        show_logo: z.boolean().optional(),
+                        hide_powered_by: z.boolean().optional(),
+                        support: z
+                            .object({
+                                text: z.string().min(1),
+                                href: z.string().optional()
+                            })
+                            .optional()
                     })
                     .optional(),
                 emails: z

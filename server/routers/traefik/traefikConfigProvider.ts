@@ -6,21 +6,17 @@ import config from "@server/lib/config";
 import { build } from "@server/build";
 import { getTraefikConfig } from "#dynamic/lib/traefik";
 import { getCurrentExitNodeId } from "@server/lib/exitNodes";
+import { getErrorPagesUrl } from "@server/lib/traefik/errorPages";
 
 const badgerMiddlewareName = "badger";
 
 let warnedMissingToken = false;
 
-// The config lists every org's backends, header values and gateway trust
-// tokens, so only Traefik may read it once a token is configured.
 function isAuthorizedConfigRequest(req: Request): boolean {
     const token = config.getRawConfig().traefik.config_token;
     if (!token) {
         if (!warnedMissingToken) {
             warnedMissingToken = true;
-            // logger.warn(
-            // "traefik.config_token is not set: GET /api/v1/traefik-config is readable by anything that can reach the internal port. Set it and add the same bearer token to Traefik's HTTP provider headers."
-            // );
         }
         return true;
     }
@@ -65,7 +61,8 @@ export async function traefikConfigProvider(
             config.getRawConfig().traefik.allow_raw_resources,
             pangolinUIUrl,
             pangolinUIUrl,
-            aiGatewayUrl
+            aiGatewayUrl,
+            getErrorPagesUrl()
         );
 
         if (traefikConfig?.http?.middlewares) {

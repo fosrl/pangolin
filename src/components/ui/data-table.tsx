@@ -32,12 +32,21 @@ import {
 } from "@/components/ui/table";
 import { DataTableEmptyState } from "@/components/ui/data-table-empty-state";
 import { Button } from "@app/components/ui/button";
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import {
+    Fragment,
+    useEffect,
+    useMemo,
+    useRef,
+    useState,
+    type MouseEvent,
+    type ReactNode
+} from "react";
 import { Input } from "@app/components/ui/input";
 import { DataTablePagination } from "@app/components/DataTablePagination";
 import { dataTableFilterDropdownContentClassName } from "@app/lib/dataTableFilterPopover";
 import {
     ChevronDown,
+    ChevronRight,
     Plus,
     Search,
     RefreshCw,
@@ -214,7 +223,23 @@ type DataTableProps<TData, TValue> = {
     persistColumnVisibility?: boolean | string;
     stickyLeftColumn?: string; // Column ID or accessorKey for left sticky column
     stickyRightColumn?: string; // Column ID or accessorKey for right sticky column (typically "actions")
+    /** Renders details below a row; rows become expandable when set. */
+    renderExpandedRow?: (row: TData) => ReactNode;
+    /** Stable row ids keep rows expanded across data changes. */
+    getRowId?: (row: TData) => string;
 };
+
+const EXPAND_COLUMN_ID = "expand";
+
+// Clicks on controls inside a row shouldn't also toggle it
+export function isInteractiveTarget(event: MouseEvent): boolean {
+    const target = event.target as HTMLElement | null;
+    return Boolean(
+        target?.closest(
+            "a, button, input, select, textarea, [role='button'], [role='checkbox'], [role='menuitem']"
+        )
+    );
+}
 
 export function DataTable<TData, TValue>({
     columns,
@@ -247,9 +272,58 @@ export function DataTable<TData, TValue>({
     onSearch,
     searchQuery,
     onPaginationChange,
-    stickyRightColumn
+    stickyRightColumn,
+    renderExpandedRow,
+    getRowId
 }: DataTableProps<TData, TValue>) {
     const t = useTranslations();
+
+    const expandable = Boolean(renderExpandedRow);
+    const [expandedRows, setExpandedRows] = useState<Set<string>>(new Set());
+
+    const toggleRowExpansion = (rowId: string) => {
+        setExpandedRows((prev) => {
+            const next = new Set(prev);
+            if (next.has(rowId)) {
+                next.delete(rowId);
+            } else {
+                next.add(rowId);
+            }
+            return next;
+        });
+    };
+
+    const tableColumns = useMemo<ExtendedColumnDef<TData, TValue>[]>(() => {
+        if (!expandable) {
+            return columns;
+        }
+        const expandColumn: ExtendedColumnDef<TData, TValue> = {
+            id: EXPAND_COLUMN_ID,
+            enableHiding: false,
+            enableGlobalFilter: false,
+            header: () => null,
+            cell: ({ row }) => (
+                <Button
+                    variant="ghost"
+                    size="sm"
+                    className="h-6 w-6 p-0"
+                    aria-label={t("toggleRowDetails")}
+                    aria-expanded={expandedRows.has(row.id)}
+                    onClick={() => toggleRowExpansion(row.id)}
+                >
+                    {expandedRows.has(row.id) ? (
+                        <ChevronDown className="h-4 w-4" />
+                    ) : (
+                        <ChevronRight className="h-4 w-4" />
+                    )}
+                </Button>
+            ),
+            size: 40,
+            minSize: 40,
+            maxSize: 40
+        };
+        return [expandColumn, ...columns];
+    }, [columns, expandable, expandedRows, t]);
 
     // Determine table identifier for storage
     // Use persistPageSize string if provided, otherwise use persistColumnVisibility string, otherwise undefined
@@ -346,7 +420,8 @@ export function DataTable<TData, TValue>({
 
     const table = useReactTable({
         data: filteredData,
-        columns,
+        columns: tableColumns,
+        ...(getRowId ? { getRowId: (row: TData) => getRowId(row) } : {}),
         getCoreRowModel: getCoreRowModel(),
         getPaginationRowModel: getPaginationRowModel(),
         onSortingChange: setSorting,
@@ -732,7 +807,7 @@ export function DataTable<TData, TValue>({
                                         return (
                                             <TableHead
                                                 key={header.id}
-                                                className={`whitespace-nowrap ${stickyClasses}${header.index === 0 ? " shadow-none" : ""}`}
+                                                className={`whitespace-nowrap${columnId === EXPAND_COLUMN_ID ? " w-px" : ""} ${stickyClasses}${header.index === 0 ? " shadow-none" : ""}`}
                                             >
                                                 {header.isPlaceholder ? null : isRightSticky &&
                                                   hasHideableColumns ? (
@@ -835,47 +910,100 @@ export function DataTable<TData, TValue>({
                         <TableBody>
                             {table.getRowModel().rows?.length ? (
                                 table.getRowModel().rows.map((row) => (
-                                    <TableRow
-                                        key={row.id}
-                                        data-state={
-                                            row.getIsSelected() && "selected"
-                                        }
-                                    >
-                                        {row.getVisibleCells().map((cell) => {
-                                            const columnId = cell.column.id;
-                                            const accessorKey = (
-                                                cell.column.columnDef as any
-                                            ).accessorKey as string | undefined;
-                                            const stickyClasses =
-                                                getStickyClasses(
-                                                    columnId,
-                                                    accessorKey,
-                                                    cell.column.getIndex() === 0
-                                                );
-                                            const isRightSticky =
-                                                isStickyColumn(
-                                                    columnId,
-                                                    accessorKey,
-                                                    "right"
-                                                );
-                                            return (
-                                                <TableCell
-                                                    key={cell.id}
-                                                    className={`whitespace-nowrap ${stickyClasses} ${isRightSticky ? "text-right" : ""}`}
-                                                >
-                                                    {flexRender(
-                                                        cell.column.columnDef
-                                                            .cell,
-                                                        cell.getContext()
-                                                    )}
-                                                </TableCell>
-                                            );
-                                        })}
-                                    </TableRow>
+                                    <Fragment key={row.id}>
+                                        <TableRow
+                                            data-state={
+                                                row.getIsSelected() &&
+                                                "selected"
+                                            }
+                                            className={
+                                                expandable
+                                                    ? "cursor-pointer"
+                                                    : undefined
+                                            }
+                                            onClick={
+                                                expandable
+                                                    ? (e) => {
+                                                          if (
+                                                              !isInteractiveTarget(
+                                                                  e
+                                                              )
+                                                          ) {
+                                                              toggleRowExpansion(
+                                                                  row.id
+                                                              );
+                                                          }
+                                                      }
+                                                    : undefined
+                                            }
+                                        >
+                                            {row
+                                                .getVisibleCells()
+                                                .map((cell) => {
+                                                    const columnId =
+                                                        cell.column.id;
+                                                    const accessorKey = (
+                                                        cell.column
+                                                            .columnDef as any
+                                                    ).accessorKey as
+                                                        string | undefined;
+                                                    const atLeftEdge =
+                                                        cell.column.getIndex() ===
+                                                            0 ||
+                                                        (expandable &&
+                                                            cell.column.getIndex() ===
+                                                                1);
+                                                    const stickyClasses =
+                                                        getStickyClasses(
+                                                            columnId,
+                                                            accessorKey,
+                                                            atLeftEdge
+                                                        );
+                                                    const isRightSticky =
+                                                        isStickyColumn(
+                                                            columnId,
+                                                            accessorKey,
+                                                            "right"
+                                                        );
+                                                    return (
+                                                        <TableCell
+                                                            key={cell.id}
+                                                            className={`whitespace-nowrap${columnId === EXPAND_COLUMN_ID ? " w-px" : ""} ${stickyClasses} ${isRightSticky ? "text-right" : ""}`}
+                                                        >
+                                                            {flexRender(
+                                                                cell.column
+                                                                    .columnDef
+                                                                    .cell,
+                                                                cell.getContext()
+                                                            )}
+                                                        </TableCell>
+                                                    );
+                                                })}
+                                        </TableRow>
+                                        {expandable &&
+                                            expandedRows.has(row.id) && (
+                                                <TableRow className="hover:bg-transparent">
+                                                    <TableCell
+                                                        colSpan={
+                                                            row.getVisibleCells()
+                                                                .length
+                                                        }
+                                                        className="bg-muted/50 p-4"
+                                                    >
+                                                        {/* w-0 min-w-full keeps the details from widening the table's columns */}
+                                                        <div className="w-0 min-w-full">
+                                                            {renderExpandedRow?.(
+                                                                row.original
+                                                            )}
+                                                        </div>
+                                                    </TableCell>
+                                                </TableRow>
+                                            )}
+                                    </Fragment>
                                 ))
                             ) : (
                                 <DataTableEmptyState
-                                    colSpan={columns.length}
+                                    colSpan={tableColumns.length}
                                     action={
                                         showAddActionInEmptyState ? (
                                             <div className="hidden sm:block">

@@ -1,20 +1,17 @@
 "use client";
 
-import ConfirmDeleteDialog from "@app/components/ConfirmDeleteDialog";
+import ActionMenuItems from "@app/components/ActionMenuItems";
 import { Button } from "@app/components/ui/button";
 import {
     DropdownMenu,
     DropdownMenuContent,
-    DropdownMenuItem,
     DropdownMenuTrigger
 } from "@app/components/ui/dropdown-menu";
-import { useEnvContext } from "@app/hooks/useEnvContext";
 import { useNavigationContext } from "@app/hooks/useNavigationContext";
 import { useOrgContext } from "@app/hooks/useOrgContext";
+import { useOrgUserActions } from "@app/hooks/useOrgUserActions";
 import { toast } from "@app/hooks/useToast";
 import { useUserContext } from "@app/hooks/useUserContext";
-import { createApiClient, formatAxiosError } from "@app/lib/api";
-import { getUserDisplayName } from "@app/lib/getUserDisplayName";
 import { getNextSortOrder, getSortDirection } from "@app/lib/sortColumn";
 import { type PaginationState } from "@tanstack/react-table";
 import {
@@ -28,9 +25,13 @@ import {
 import { useTranslations } from "next-intl";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useMemo, useState, useTransition } from "react";
+import { useMemo, useTransition } from "react";
 import { useDebouncedCallback } from "use-debounce";
 import z from "zod";
+import {
+    roleManagementValues,
+    type RoleManagement
+} from "@server/lib/userOrgRoleSources";
 import { ColumnFilterButton } from "./ColumnFilterButton";
 import { ColumnMultiFilterButton } from "./ColumnMultiFilterButton";
 import IdpTypeBadge from "./IdpTypeBadge";
@@ -61,10 +62,16 @@ export type UserRow = {
     status: string;
     roleLabels: string[];
     isOwner: boolean;
-    autoManaged: boolean;
+    roleManagement: RoleManagement;
 };
 
 type FilterOption = { value: string; label: string };
+
+const ROLE_MANAGEMENT_LABEL_KEYS: Record<RoleManagement, string> = {
+    idp: "roleManagementIdp",
+    idpWithManual: "roleManagementIdpWithManual",
+    manual: "roleManagementManual"
+};
 
 type UsersTableProps = {
     users: UserRow[];
@@ -81,13 +88,14 @@ export default function UsersTable({
     idpFilterOptions,
     roleFilterOptions
 }: UsersTableProps) {
-    const [isDeleteModalOpen, setIsDeleteModalOpen] = useState(false);
-    const [selectedUser, setSelectedUser] = useState<UserRow | null>(null);
     const router = useRouter();
-    const api = createApiClient(useEnvContext());
     const { user } = useUserContext();
     const { org } = useOrgContext();
     const t = useTranslations();
+
+    const { getActions, dialogs: userActionDialogs } = useOrgUserActions({
+        onRemoved: () => router.refresh()
+    });
     const [isNavigatingToAddPage, startNavigation] = useTransition();
     const [isRefreshing, startTransition] = useTransition();
     const {
@@ -102,8 +110,8 @@ export default function UsersTable({
         .optional()
         .catch(undefined);
 
-    const autoManagedParamSchema = z
-        .enum(["true", "false"])
+    const roleManagementParamSchema = z
+        .enum(roleManagementValues)
         .optional()
         .catch(undefined);
 
@@ -119,14 +127,6 @@ export default function UsersTable({
             )
         ];
     }, [searchParams.toString()]);
-
-    const isRemovingSelf = useMemo(() => {
-        if (!selectedUser || !user) return false;
-        return (
-            `${selectedUser.username}-${selectedUser.idpId}` ===
-            `${user.username}-${user.idpId}`
-        );
-    }, [selectedUser, user]);
 
     function handleFilterChange(
         column: string,
@@ -277,27 +277,28 @@ export default function UsersTable({
             }
         },
         {
-            accessorKey: "autoManaged",
-            friendlyName: t("autoManaged"),
+            accessorKey: "roleManagement",
+            friendlyName: t("roleManagement"),
             header: () => (
                 <ColumnFilterButton
-                    options={[
-                        { value: "true", label: t("yes") },
-                        { value: "false", label: t("no") }
-                    ]}
-                    selectedValue={autoManagedParamSchema.parse(
-                        searchParams.get("auto_managed") ?? undefined
+                    options={roleManagementValues.map((value) => ({
+                        value,
+                        label: t(ROLE_MANAGEMENT_LABEL_KEYS[value])
+                    }))}
+                    selectedValue={roleManagementParamSchema.parse(
+                        searchParams.get("role_management") ?? undefined
                     )}
                     onValueChange={(value) =>
-                        handleFilterChange("auto_managed", value)
+                        handleFilterChange("role_management", value)
                     }
                     searchPlaceholder={t("searchPlaceholder")}
                     emptyMessage={t("emptySearchOptions")}
-                    label={t("autoManaged")}
+                    label={t("roleManagement")}
                     className="p-3"
                 />
             ),
-            cell: ({ row }) => (row.original.autoManaged ? t("yes") : t("no"))
+            cell: ({ row }) =>
+                t(ROLE_MANAGEMENT_LABEL_KEYS[row.original.roleManagement])
         },
         {
             id: "actions",
@@ -305,7 +306,6 @@ export default function UsersTable({
             header: () => <span className="p-3"></span>,
             cell: ({ row }) => {
                 const userRow = row.original;
-                const canRemoveFromOrg = !userRow.isOwner;
                 return (
                     <div className="flex items-center justify-end">
                         <div>
@@ -322,26 +322,15 @@ export default function UsersTable({
                                     </Button>
                                 </DropdownMenuTrigger>
                                 <DropdownMenuContent align="end">
-                                    <Link
-                                        href={`/${org?.org.orgId}/settings/access/users/${userRow.id}`}
-                                        className="block w-full"
-                                    >
-                                        <DropdownMenuItem>
-                                            {t("accessUserManage")}
-                                        </DropdownMenuItem>
-                                    </Link>
-                                    {canRemoveFromOrg && (
-                                        <DropdownMenuItem
-                                            onClick={() => {
-                                                setIsDeleteModalOpen(true);
-                                                setSelectedUser(userRow);
-                                            }}
-                                        >
-                                            <span className="text-red-500">
-                                                {t("accessUserRemove")}
-                                            </span>
-                                        </DropdownMenuItem>
-                                    )}
+                                    <ActionMenuItems
+                                        actions={getActions(
+                                            {
+                                                ...userRow,
+                                                orgId: org!.org.orgId
+                                            },
+                                            { includeManage: true }
+                                        )}
+                                    />
                                 </DropdownMenuContent>
                             </DropdownMenu>
                         </div>
@@ -358,35 +347,6 @@ export default function UsersTable({
             }
         }
     ];
-
-    async function removeUser() {
-        if (selectedUser) {
-            const res = await api
-                .delete(`/org/${org!.org.orgId}/user/${selectedUser.id}`)
-                .catch((e) => {
-                    toast({
-                        variant: "destructive",
-                        title: t("userErrorOrgRemove"),
-                        description: formatAxiosError(
-                            e,
-                            t("userErrorOrgRemoveDescription")
-                        )
-                    });
-                });
-
-            if (res && res.status === 200) {
-                toast({
-                    variant: "default",
-                    title: t("userOrgRemoved"),
-                    description: t("userOrgRemovedDescription", {
-                        email: selectedUser.email || ""
-                    })
-                });
-            }
-        }
-        router.refresh();
-        setIsDeleteModalOpen(false);
-    }
 
     function toggleSort(column: string) {
         const newSearch = getNextSortOrder(column, searchParams);
@@ -414,54 +374,7 @@ export default function UsersTable({
 
     return (
         <>
-            <ConfirmDeleteDialog
-                open={isDeleteModalOpen}
-                setOpen={(val) => {
-                    setIsDeleteModalOpen(val);
-                    setSelectedUser(null);
-                }}
-                dialog={
-                    <div className="space-y-2">
-                        <p>
-                            {t(
-                                isRemovingSelf
-                                    ? "userQuestionOrgRemoveSelf"
-                                    : "userQuestionOrgRemove"
-                            )}
-                        </p>
-                        <p>
-                            {t(
-                                isRemovingSelf
-                                    ? "userMessageOrgRemoveSelf"
-                                    : "userMessageOrgRemove"
-                            )}
-                        </p>
-                    </div>
-                }
-                buttonText={t(
-                    isRemovingSelf
-                        ? "userRemoveOrgConfirmSelf"
-                        : "userRemoveOrgConfirm"
-                )}
-                warningText={
-                    isRemovingSelf ? t("userRemoveOrgSelfWarning") : undefined
-                }
-                onConfirm={async () => startTransition(removeUser)}
-                string={
-                    isRemovingSelf
-                        ? t("userRemoveOrgConfirmPhraseSelf")
-                        : selectedUser
-                          ? getUserDisplayName({
-                                email: selectedUser.email,
-                                name: selectedUser.name,
-                                username: selectedUser.username
-                            })
-                          : ""
-                }
-                title={t(
-                    isRemovingSelf ? "userRemoveOrgSelf" : "userRemoveOrg"
-                )}
-            />
+            {userActionDialogs}
 
             <ControlledDataTable
                 columns={columns}
@@ -475,7 +388,7 @@ export default function UsersTable({
                 rows={users}
                 searchPlaceholder={t("accessUsersSearch")}
                 tableId="users-table"
-                columnVisibility={{ autoManaged: false }}
+                columnVisibility={{ roleManagement: false }}
                 enableColumnVisibility
                 stickyLeftColumn="displayUsername"
                 stickyRightColumn="actions"

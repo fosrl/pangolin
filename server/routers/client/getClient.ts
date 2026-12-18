@@ -278,6 +278,10 @@ const GetClientResponseDataSchema = ClientSchema.extend({
     agentVersion: z.string().nullable().openapi({
         description: "Version of the agent software."
     }),
+    olmBlocked: z.boolean().openapi({
+        description:
+            "Whether the device's owner blocked it from their profile. A device blocked this way is refused in every organization, and only its owner can unblock it."
+    }),
     userEmail: z
         .string()
         .nullable()
@@ -441,6 +445,16 @@ export async function getClient(
                 )
             );
 
+        let olmBlocked = false;
+        if (client.clients.olmId) {
+            const [deviceOlm] = await db
+                .select({ blocked: olms.blocked })
+                .from(olms)
+                .where(eq(olms.olmId, client.clients.olmId))
+                .limit(1);
+            olmBlocked = deviceOlm?.blocked ?? false;
+        }
+
         const data: GetClientResponse = {
             ...client.clients,
             name: clientName,
@@ -448,6 +462,7 @@ export async function getClient(
             agent: client.olms?.agent || null,
             olmVersion: client.olms?.version || null,
             agentVersion: client.olms?.agentVersion || null,
+            olmBlocked,
             userEmail: client.user?.email ?? null,
             userName: client.user?.name ?? null,
             userUsername: client.user?.username ?? null,

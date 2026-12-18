@@ -74,6 +74,7 @@ import {
 } from "drizzle-orm";
 import { resourceHostCondition } from "@server/db/queries/verifySessionQueries";
 import { pickResourceForHost } from "@server/lib/traefik/rule";
+import { getResourcesWithRequestLoggingDisabled } from "@server/lib/resourceRequestLogging";
 import { alias } from "@server/db";
 import { response } from "@server/lib/response";
 import HttpCode from "@server/types/HttpCode";
@@ -396,7 +397,8 @@ hybridRouter.get(
                 true, // allow raw resources
                 pangolinUIUrl, // generate maintenance page
                 pangolinUIUrl, // generate browser gateway targets
-                null // dont generate ai gateway resources
+                null, // dont generate ai gateway resources
+                null // no error pages: remote exit nodes cannot reach this server's internal API
             );
 
             return response(res, {
@@ -2959,10 +2961,24 @@ hybridRouter.post(
                 )
                 .limit(1);
 
+            const loggingDisabled =
+                await getResourcesWithRequestLoggingDisabled(
+                    logs
+                        .map((logEntry) => logEntry.resourceId)
+                        .filter((id): id is number => id !== undefined)
+                );
+
             // Batch insert all logs in a single query
             const logEntries = logs
                 .filter((logEntry) => {
                     if (!logEntry.orgId) {
+                        return false;
+                    }
+
+                    if (
+                        logEntry.resourceId !== undefined &&
+                        loggingDisabled.has(logEntry.resourceId)
+                    ) {
                         return false;
                     }
 

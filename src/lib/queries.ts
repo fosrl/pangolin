@@ -1,3 +1,4 @@
+import type { QueryAiGovernanceLogsResponse } from "@server/routers/aiGovernance/types";
 import {
     getAiBudgetScopeListPath,
     type AiBudgetScope
@@ -11,7 +12,10 @@ import {
     StatusHistoryResponse,
     type BatchedStatusHistoryResponse
 } from "@server/lib/statusHistory";
-import type { ListAiBudgetsByScopeResponse } from "@server/routers/aiBudget/types";
+import type {
+    ListAiBudgetsByScopeResponse,
+    ListMyAiBudgetsResponse
+} from "@server/routers/aiBudget/types";
 import type {
     ListAiModelsResponse,
     ListAiProvidersResponse,
@@ -54,6 +58,7 @@ import type {
 import { ListHealthChecksResponse } from "@server/routers/healthChecks/types";
 import type { ListOrgLabelsResponse } from "@server/routers/labels/types";
 import type { ListLauncherAiModelsResponse } from "@server/routers/launcher/listLauncherAiModels";
+import type { ListLauncherAiBudgetsResponse } from "@server/routers/launcher/listLauncherAiBudgets";
 import type {
     LauncherResource,
     ListLauncherGroupsResponse,
@@ -899,19 +904,21 @@ export const orgQueries = {
         orgId,
         siteId,
         resourceId,
-        healthCheckId
+        healthCheckId,
+        eventType
     }: {
         orgId: string;
         siteId?: number;
         resourceId?: number;
         healthCheckId?: number;
+        eventType?: string;
     }) =>
         queryOptions({
             queryKey: [
                 "ORG",
                 orgId,
                 "ALERT_RULES",
-                { siteId, resourceId, healthCheckId }
+                { siteId, resourceId, healthCheckId, eventType }
             ] as const,
             queryFn: async ({ signal, meta }) => {
                 const sp = new URLSearchParams();
@@ -921,6 +928,7 @@ export const orgQueries = {
                     sp.set("resourceId", String(resourceId));
                 if (healthCheckId != null && healthCheckId !== undefined)
                     sp.set("healthCheckId", String(healthCheckId));
+                if (eventType) sp.set("eventType", eventType);
                 const res = await meta!.api.get<
                     AxiosResponse<ListAlertRulesResponse>
                 >(`/org/${orgId}/alert-rules?${sp.toString()}`, { signal });
@@ -1358,6 +1366,17 @@ export const dnsLogsFiltersSchema = dnsAnalyticsFiltersSchema.extend({
 
 export type DnsLogFilters = z.output<typeof dnsLogsFiltersSchema>;
 
+export type AiGovernanceLogFilters = {
+    timeStart?: string;
+    timeEnd?: string;
+    page: number;
+    pageSize: number;
+    appId?: string;
+    action?: string;
+    userId?: string;
+    clientId?: number;
+};
+
 export const httpLogsFiltersSchema = z.object({
     timeStart: z
         .string()
@@ -1730,6 +1749,30 @@ export const logQueries = {
                 const res = await meta!.api.get<
                     AxiosResponse<QueryDnsQueryLogsResponse>
                 >(`/org/${orgId}/logs/dns`, {
+                    params: {
+                        ...rest,
+                        limit: pageSize,
+                        offset: page * pageSize
+                    },
+                    signal
+                });
+                return res.data.data;
+            }
+        }),
+    aiGovernance: ({
+        orgId,
+        filters
+    }: {
+        orgId: string;
+        filters: AiGovernanceLogFilters;
+    }) =>
+        queryOptions({
+            queryKey: ["AI_GOVERNANCE_LOGS", orgId, filters] as const,
+            queryFn: async ({ signal, meta }) => {
+                const { page, pageSize, ...rest } = filters;
+                const res = await meta!.api.get<
+                    AxiosResponse<QueryAiGovernanceLogsResponse>
+                >(`/org/${orgId}/logs/ai-governance`, {
                     params: {
                         ...rest,
                         limit: pageSize,
@@ -2186,7 +2229,8 @@ export const approvalFiltersSchema = z.object({
     approvalState: z
         .enum(["pending", "approved", "denied", "all"])
         .default("pending")
-        .catch("pending")
+        .catch("pending"),
+    type: z.enum(["user_device", "ai_app", "all"]).default("all").catch("all")
 });
 
 export type ApprovalItem = {
@@ -2195,7 +2239,9 @@ export type ApprovalItem = {
     clientId: number | null;
     niceId: string | null;
     decision: "pending" | "approved" | "denied";
-    type: "user_device";
+    type: "user_device" | "ai_app";
+    // Catalog id of the app, for "ai_app" approvals
+    aiAppId: string | null;
     user: {
         name: string | null;
         userId: string;
@@ -2227,6 +2273,9 @@ export const approvalQueries = {
 
                 if (filters.approvalState) {
                     sp.set("approvalState", filters.approvalState);
+                }
+                if (filters.type && filters.type !== "all") {
+                    sp.set("type", filters.type);
                 }
                 if (pageParam) {
                     sp.set("cursorPending", pageParam.cursorPending.toString());
@@ -2597,6 +2646,26 @@ export const launcherQueries = {
                 return res.data.data;
             }
         }),
+    aiBudgets: (
+        orgId: string,
+        params:
+            | { resourceType: "public"; resourceId: number }
+            | { resourceType: "site"; siteResourceId: number }
+    ) =>
+        queryOptions({
+            queryKey: ["ORG", orgId, "LAUNCHER", "AI_BUDGETS", params] as const,
+            refetchInterval: 60_000,
+            queryFn: async ({ signal, meta }) => {
+                const path =
+                    params.resourceType === "public"
+                        ? `/org/${orgId}/launcher/resource/${params.resourceId}/ai-budgets`
+                        : `/org/${orgId}/launcher/site-resource/${params.siteResourceId}/ai-budgets`;
+                const res = await meta!.api.get<
+                    AxiosResponse<ListLauncherAiBudgetsResponse>
+                >(path, { signal });
+                return res.data.data;
+            }
+        }),
     myVirtualApiKeys: (orgId: string, resourceGuid: string | null) =>
         queryOptions({
             queryKey: [
@@ -2618,6 +2687,17 @@ export const launcherQueries = {
                     `/org/${orgId}/my-virtual-api-keys?resourceGuid=${encodeURIComponent(resourceGuid)}`,
                     { signal }
                 );
+                return res.data.data;
+            }
+        }),
+    myAiBudgets: (orgId: string) =>
+        queryOptions({
+            queryKey: ["ORG", orgId, "LAUNCHER", "MY_AI_BUDGETS"] as const,
+            refetchInterval: 60_000,
+            queryFn: async ({ signal, meta }) => {
+                const res = await meta!.api.get<
+                    AxiosResponse<ListMyAiBudgetsResponse>
+                >(`/org/${orgId}/my-ai-budgets`, { signal });
                 return res.data.data;
             }
         })

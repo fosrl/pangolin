@@ -61,6 +61,10 @@ import { TargetWithSite } from "./types";
 import { sanitize, targetMapKey, validatePathRewriteConfig } from "./utils";
 import { localSiteTargetErrors } from "@server/lib/localSiteTargets";
 import { localSiteTargetOptions } from "@server/lib/localSiteTargetPolicy";
+import {
+    applyErrorPagesCatchAll,
+    applyErrorPagesConfig
+} from "@server/lib/traefik/errorPages";
 
 const redirectHttpsMiddlewareName = "redirect-to-https";
 const badgerMiddlewareName = "badger";
@@ -84,7 +88,8 @@ export async function getTraefikConfig(
     allowRawResources = true,
     maintenancePageUiUrl: string | null = null,
     browserGatewayUiUrl: string | null = null,
-    aiGatewayUrl: string | null = null
+    aiGatewayUrl: string | null = null,
+    errorPagesUrl: string | null = null
 ): Promise<any> {
     // Get the exit node but cache it for 5 minutes to avoid hitting the DB
     // too often, and keep it in this process for a minute so each config
@@ -487,7 +492,7 @@ export async function getTraefikConfig(
         siteResourcesWithFullDomain.length === 0 &&
         redirectRoutes.length === 0
     ) {
-        return {};
+        return applyErrorPagesCatchAll({}, errorPagesUrl);
     }
 
     const config_output: any = {
@@ -540,7 +545,13 @@ export async function getTraefikConfig(
             const additionalMiddlewares =
                 config.getRawConfig().traefik.additional_middlewares || [];
 
+            const errorPagesMiddleware = applyErrorPagesConfig(
+                config_output,
+                errorPagesUrl
+            );
+
             const routerMiddlewares = [
+                ...(errorPagesMiddleware ? [errorPagesMiddleware] : []),
                 badgerMiddlewareName,
                 ...additionalMiddlewares
             ];
@@ -949,5 +960,5 @@ export async function getTraefikConfig(
         }
     }
 
-    return config_output;
+    return applyErrorPagesCatchAll(config_output, errorPagesUrl);
 }

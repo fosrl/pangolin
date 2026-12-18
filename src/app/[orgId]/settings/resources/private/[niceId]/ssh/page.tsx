@@ -1,5 +1,7 @@
 "use client";
 
+import LearnMoreLink from "@app/components/LearnMoreLink";
+
 import {
     SettingsContainer,
     SettingsSection,
@@ -151,7 +153,8 @@ export default function PrivateResourceSshPage() {
                         {t("sshSettings")}
                     </SettingsSectionTitle>
                     <SettingsSectionDescription>
-                        {t("editInternalResourceDialogDestinationDescription")}
+                        {t("editInternalResourceDialogDestinationDescription")}{" "}
+                        <LearnMoreLink href="/manage/resources/private/ssh" />
                     </SettingsSectionDescription>
                 </SettingsSectionHeader>
 

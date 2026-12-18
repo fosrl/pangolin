@@ -25,10 +25,69 @@ import logger from "@server/logger";
 // Imported directly rather than through lib/logStreaming/index.ts, which
 // starts its own singleton on non-SaaS builds
 import { LogStreamingManager } from "#private/lib/logStreaming/LogStreamingManager";
+import {
+    sendTestEvent,
+    TEST_EVENT_PATH,
+    TEST_EVENT_SIGNATURE_HEADER,
+    verifyTestEventRequest
+} from "#private/lib/logStreaming/testEvent";
 
 // The streamer has no other listener, so this also keeps the process alive
-// (the manager's poll timer is unref'd)
+// (the manager's poll timer is unref'd). It also takes signed "send test
+// event" requests forwarded by the Pangolin server.
 const HEALTHCHECK_PORT = 8054;
+
+// A test request carries one destination config; nothing legitimate is close
+const MAX_TEST_BODY_BYTES = 256 * 1024;
+
+function readBody(req: http.IncomingMessage): Promise<string | null> {
+    return new Promise((resolve, reject) => {
+        const chunks: Buffer[] = [];
+        let size = 0;
+        req.on("data", (chunk: Buffer) => {
+            size += chunk.length;
+            if (size > MAX_TEST_BODY_BYTES) {
+                resolve(null);
+                req.destroy();
+                return;
+            }
+            chunks.push(chunk);
+        });
+        req.on("end", () => resolve(Buffer.concat(chunks).toString("utf8")));
+        req.on("error", reject);
+    });
+}
+
+async function handleTestEvent(
+    req: http.IncomingMessage,
+    res: http.ServerResponse
+) {
+    const body = await readBody(req);
+    if (body === null) {
+        res.writeHead(413);
+        res.end();
+        return;
+    }
+
+    const signature = req.headers[TEST_EVENT_SIGNATURE_HEADER];
+    const request = verifyTestEventRequest(
+        body,
+        typeof signature === "string" ? signature : undefined
+    );
+    if (!request) {
+        res.writeHead(401);
+        res.end();
+        return;
+    }
+
+    const result = await sendTestEvent(
+        request.orgId,
+        request.type,
+        request.config
+    );
+    res.writeHead(200, { "Content-Type": "application/json" });
+    res.end(JSON.stringify(result));
+}
 
 function start() {
     const manager = new LogStreamingManager();
@@ -39,6 +98,14 @@ function start() {
         if (req.url === "/healthz") {
             res.writeHead(200, { "Content-Type": "text/plain" });
             res.end("OK");
+        } else if (req.method === "POST" && req.url === TEST_EVENT_PATH) {
+            handleTestEvent(req, res).catch((error) => {
+                logger.error("Error handling test event request:", error);
+                if (!res.headersSent) {
+                    res.writeHead(500);
+                }
+                res.end();
+            });
         } else {
             res.writeHead(404);
             res.end();

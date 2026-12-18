@@ -7,7 +7,10 @@ import { AiSessionChatView } from "@app/components/AiSessionChatView";
 import { PaidFeaturesAlert } from "@app/components/PaidFeaturesAlert";
 import LogRetentionWarning from "@app/components/LogRetentionWarning";
 import SettingsSectionTitle from "@app/components/SettingsSectionTitle";
+import { Badge } from "@app/components/ui/badge";
 import { Button } from "@app/components/ui/button";
+import { capabilityLabelKey } from "@app/components/AiProviderCapabilitiesSelect";
+import { AI_CAPABILITIES, type AiCapability } from "@app/lib/aiCapabilities";
 import { useEnvContext } from "@app/hooks/useEnvContext";
 import { useOrgContext } from "@app/hooks/useOrgContext";
 import { usePaidStatus } from "@app/hooks/usePaidStatus";
@@ -34,18 +37,6 @@ import { useParams, useRouter, useSearchParams } from "next/navigation";
 import { useMemo, useState, useTransition } from "react";
 import { useStoredPageSize } from "@app/hooks/useStoredPageSize";
 
-const capabilityLabels: Record<string, string> = {
-    openai_chat: "OpenAI Chat Completions",
-    openai_responses: "OpenAI Responses",
-    anthropic_messages: "Anthropic Messages",
-    v1_models: "Models List",
-    gemini_generate_content: "Gemini",
-    google_generate_content: "Vertex AI (Generate Content)",
-    google_raw_predict: "Vertex AI (Raw Predict)",
-    bedrock_model_invoke: "Bedrock (Invoke Model)",
-    bedrock_converse: "Bedrock (Converse)"
-};
-
 export default function AiSessionLogsPage() {
     const router = useRouter();
     const api = createApiClient(useEnvContext());
@@ -57,6 +48,11 @@ export default function AiSessionLogsPage() {
     const { isPaidUser } = usePaidStatus();
 
     const [isExporting, startTransition] = useTransition();
+
+    const capabilityLabel = (capability: string) =>
+        (AI_CAPABILITIES as readonly string[]).includes(capability)
+            ? t(capabilityLabelKey(capability as AiCapability))
+            : capability;
 
     const [currentPage, setCurrentPage] = useState<number>(0);
     const [pageSize, setPageSize] = useStoredPageSize("ai-session-logs", 20);
@@ -295,9 +291,10 @@ export default function AiSessionLogsPage() {
                 return (
                     <div className="flex items-center gap-2 px-2">
                         <ColumnFilterButton
-                            options={Object.entries(capabilityLabels).map(
-                                ([value, label]) => ({ value, label })
-                            )}
+                            options={AI_CAPABILITIES.map((value) => ({
+                                value,
+                                label: capabilityLabel(value)
+                            }))}
                             selectedValue={filters.capability}
                             onValueChange={(value) =>
                                 handleFilterChange("capability", value)
@@ -310,11 +307,27 @@ export default function AiSessionLogsPage() {
                 );
             },
             cell: ({ row }) => {
+                const upstream = row.original.upstreamCapability;
                 return (
-                    <span className="text-xs">
-                        {capabilityLabels[row.original.capability] ||
-                            row.original.capability}
-                    </span>
+                    <div className="flex flex-col items-start gap-1">
+                        <span className="text-xs">
+                            {capabilityLabel(row.original.capability)}
+                        </span>
+                        {upstream && (
+                            <Badge
+                                variant="secondary"
+                                className="text-[10px]"
+                                title={t("aiSessionTranslatedTo", {
+                                    client: capabilityLabel(
+                                        row.original.capability
+                                    ),
+                                    upstream: capabilityLabel(upstream)
+                                })}
+                            >
+                                {t("aiSessionTranslated")}
+                            </Badge>
+                        )}
+                    </div>
                 );
             }
         },
@@ -539,6 +552,19 @@ export default function AiSessionLogsPage() {
                             {row.sessionId}
                         </p>
                     </div>
+                    {row.upstreamCapability && (
+                        <div>
+                            <strong>{t("aiSessionTranslation")}</strong>
+                            <p className="text-muted-foreground mt-1">
+                                {t("aiSessionTranslatedTo", {
+                                    client: capabilityLabel(row.capability),
+                                    upstream: capabilityLabel(
+                                        row.upstreamCapability
+                                    )
+                                })}
+                            </p>
+                        </div>
+                    )}
                     <div>
                         <strong>{t("statusCode")}</strong>
                         <p className="text-muted-foreground mt-1">

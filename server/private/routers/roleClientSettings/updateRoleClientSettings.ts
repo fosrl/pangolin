@@ -22,12 +22,42 @@ import { fromError } from "zod-validation-error";
 import { OpenAPITags, registry } from "@server/openApi";
 import { and, eq } from "drizzle-orm";
 import type { UpdateRoleClientSettingsResponse } from "@server/routers/role/types";
+import { compactMatchDomain } from "@server/lib/matchDomains";
 
 const paramsSchema = z.strictObject({
     roleId: z.coerce.number().int().positive()
 });
 
 const dnsServerSchema = z.union([z.ipv4(), z.ipv6()]).nullable();
+
+const matchDomainPatternSchema = z.string().trim().min(1).max(255);
+
+// A name string, or an object that also gives the DNS servers to ask for the
+// name and whether lookups to them go through the tunnel.
+const matchDomainSchema = z.union([
+    matchDomainPatternSchema,
+    z
+        .strictObject({
+            domain: matchDomainPatternSchema,
+            servers: z
+                .array(z.union([z.ipv4(), z.ipv6()]))
+                .max(8)
+                .optional(),
+            tunnel: z.boolean().optional()
+        })
+        .refine(
+            (entry) =>
+                !entry.tunnel ||
+                (entry.servers ?? []).every(
+                    (s) => z.ipv4().safeParse(s).success
+                ),
+            {
+                message:
+                    "DNS servers reached through the tunnel must be IPv4 addresses",
+                path: ["servers"]
+            }
+        )
+]);
 
 const bodySchema = z.strictObject({
     enabled: z.boolean(),
@@ -39,10 +69,7 @@ const bodySchema = z.strictObject({
     exitNodeTakesPrecedence: z.boolean().nullable(),
     exitNodeSiteResourceId: z.number().int().positive().nullable(),
     exitNodeLocked: z.boolean(),
-    matchDomains: z
-        .array(z.string().trim().min(1).max(255))
-        .max(256)
-        .nullable(),
+    matchDomains: z.array(matchDomainSchema).max(256).nullable(),
     preferLocalRoutes: z.boolean().nullable()
 });
 
@@ -138,13 +165,15 @@ export async function updateRoleClientSettings(
             }
         }
 
+        const matchDomains = body.matchDomains?.length
+            ? body.matchDomains.map(compactMatchDomain)
+            : null;
+
         const values = {
             ...body,
             exitNodeLocked:
                 body.exitNodeSiteResourceId !== null && body.exitNodeLocked,
-            matchDomains: body.matchDomains?.length
-                ? JSON.stringify(body.matchDomains)
-                : null
+            matchDomains: matchDomains ? JSON.stringify(matchDomains) : null
         };
 
         await db
@@ -159,9 +188,7 @@ export async function updateRoleClientSettings(
             data: {
                 ...body,
                 exitNodeLocked: values.exitNodeLocked,
-                matchDomains: body.matchDomains?.length
-                    ? body.matchDomains
-                    : null
+                matchDomains
             },
             success: true,
             error: false,
