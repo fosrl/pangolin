@@ -177,20 +177,35 @@ export function RoleFormSection({
     title,
     description,
     footer,
+    action,
     children
 }: {
     title: string;
     description: React.ReactNode;
     footer?: React.ReactNode;
+    /** Rendered at the top right of the section header. */
+    action?: React.ReactNode;
     children: React.ReactNode;
 }) {
+    const heading = (
+        <>
+            <SettingsSectionTitle>{title}</SettingsSectionTitle>
+            <SettingsSectionDescription>
+                {description}
+            </SettingsSectionDescription>
+        </>
+    );
     return (
         <SettingsSection>
             <SettingsSectionHeader>
-                <SettingsSectionTitle>{title}</SettingsSectionTitle>
-                <SettingsSectionDescription>
-                    {description}
-                </SettingsSectionDescription>
+                {action ? (
+                    <div className="flex justify-between items-start gap-4">
+                        <div>{heading}</div>
+                        {action}
+                    </div>
+                ) : (
+                    heading
+                )}
             </SettingsSectionHeader>
             <SettingsSectionBody>
                 <SettingsSectionForm variant="half">

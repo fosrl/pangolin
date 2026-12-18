@@ -340,6 +340,7 @@ export function RoleAiBudgetSettings({
         <RoleFormSection
             title={t("accessRoleInferenceBudget")}
             description={t("accessRoleInferenceBudgetDescription")}
+            action={<AiBudgetAlertButton orgId={role.orgId} />}
             footer={
                 <SaveButton
                     loading={loading}
@@ -348,11 +349,6 @@ export function RoleAiBudgetSettings({
                 />
             }
         >
-            <SettingsFormCell span="full">
-                <div className="flex justify-end">
-                    <AiBudgetAlertButton orgId={role.orgId} />
-                </div>
-            </SettingsFormCell>
             <SettingsFormCell span="full">
                 <BudgetRowsFields
                     rows={rows}
