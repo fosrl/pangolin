@@ -88,6 +88,7 @@ export function SettingsGroupCredenza({
     title,
     description,
     docsUrl,
+    className,
     onClose,
     children
 }: {
@@ -95,13 +96,14 @@ export function SettingsGroupCredenza({
     title: string;
     description: string;
     docsUrl?: string;
+    className?: string;
     onClose: () => void;
     children: ReactNode;
 }) {
     const t = useTranslations();
     return (
         <Credenza open onOpenChange={(open) => !open && onClose()}>
-            <CredenzaContent>
+            <CredenzaContent className={className}>
                 <CredenzaHeader>
                     <CredenzaTitle>{title}</CredenzaTitle>
                     <CredenzaDescription>

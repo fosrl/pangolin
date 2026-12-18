@@ -1,7 +1,6 @@
 "use client";
 
 import { OptionSelect } from "@app/components/OptionSelect";
-import { Alert, AlertDescription, AlertTitle } from "@app/components/ui/alert";
 import { PaidFeaturesAlert } from "@app/components/PaidFeaturesAlert";
 import {
     SettingsGroupCredenza,
@@ -9,6 +8,7 @@ import {
 } from "@app/components/SettingsSummaryGroup";
 import { SwitchInput } from "@app/components/SwitchInput";
 import { Button } from "@app/components/ui/button";
+import { Checkbox } from "@app/components/ui/checkbox";
 import {
     Form,
     FormControl,
@@ -28,6 +28,7 @@ import {
     SelectValue
 } from "@app/components/ui/select";
 import { createApiClient } from "@app/lib/api";
+import { cn } from "@app/lib/cn";
 import { orgQueries } from "@app/lib/queries";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { tierMatrix } from "@server/lib/billing/tierMatrix";
@@ -39,12 +40,13 @@ import {
 import type { RoleClientSettingsValues } from "@server/routers/role/types";
 import type { ListAllSiteResourcesByOrgResponse } from "@server/routers/siteResource";
 import { useQuery } from "@tanstack/react-query";
-import { ExternalLink, Plus, Trash2, TriangleAlert } from "lucide-react";
+import { ExternalLink, Plus, Trash2 } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { useState, type FormEvent } from "react";
 import {
     useFieldArray,
     useForm,
+    useFormState,
     useWatch,
     type FieldValues,
     type Path,
@@ -115,6 +117,8 @@ function fromDnsChoice(choice: string, custom: string): string | null {
     if (choice === DNS_CUSTOM) return custom.trim() || null;
     return choice;
 }
+const MATCH_DOMAINS_DOCS_URL =
+    "https://docs.pangolin.net/manage/clients/server-side-settings#match-and-route-names";
 const CLIENT_SETTINGS_DOCS_URL =
     "https://docs.pangolin.net/manage/clients/platforms#shared-preferences-all-platforms";
 const managedBooleanSchema = z.enum(["unmanaged", "on", "off"]);
@@ -394,7 +398,8 @@ function DnsSettingsCredenza({
                 z.object({
                     domain: z.string().trim(),
                     servers: z.string().trim(),
-                    tunnel: managedBooleanSchema
+                    overTunnel: z.boolean(),
+                    tunnel: z.boolean().nullable()
                 })
             )
         })
@@ -416,7 +421,7 @@ function DnsSettingsCredenza({
                         message: t("clientSettingsMatchDomainServersInvalid")
                     });
                 } else if (
-                    entry.tunnel === "on" &&
+                    entry.overTunnel &&
                     !servers.every((s) => z.ipv4().safeParse(s).success)
                 ) {
                     ctx.addIssue({
@@ -488,6 +493,7 @@ function DnsSettingsCredenza({
             formId={formId}
             title={t("clientSettingsSectionDns")}
             description={t("clientSettingsSectionDnsDescription")}
+            className="sm:max-w-2xl"
             onClose={onClose}
         >
             <Form {...form}>
@@ -528,18 +534,32 @@ function DnsSettingsCredenza({
                                 {t("clientSettingsMatchDomains")}
                             </FormLabel>
                             <p className="text-sm text-muted-foreground">
-                                {t("clientSettingsMatchDomainsDescription")}
+                                {t("clientSettingsMatchDomainsDescription")}{" "}
+                                <a
+                                    href={MATCH_DOMAINS_DOCS_URL}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className="text-primary hover:underline inline-flex items-center gap-1"
+                                >
+                                    {t("learnMore")}
+                                    <ExternalLink className="size-3.5 shrink-0" />
+                                </a>
                             </p>
                         </div>
-                        <MatchDomainsWarning />
-                        {matchDomainRows.fields.map((row, index) => (
-                            <MatchDomainRowFields
-                                key={row.id}
-                                form={form}
-                                index={index}
-                                onRemove={() => matchDomainRows.remove(index)}
-                            />
-                        ))}
+                        {matchDomainRows.fields.length > 0 && (
+                            <div className="space-y-2">
+                                {matchDomainRows.fields.map((row, index) => (
+                                    <MatchDomainRowFields
+                                        key={row.id}
+                                        form={form}
+                                        index={index}
+                                        onRemove={() =>
+                                            matchDomainRows.remove(index)
+                                        }
+                                    />
+                                ))}
+                            </div>
+                        )}
                         <Button
                             type="button"
                             variant="outline"
@@ -548,7 +568,8 @@ function DnsSettingsCredenza({
                                 matchDomainRows.append({
                                     domain: "",
                                     servers: "",
-                                    tunnel: "unmanaged"
+                                    overTunnel: false,
+                                    tunnel: null
                                 })
                             }
                         >
@@ -562,10 +583,16 @@ function DnsSettingsCredenza({
     );
 }
 
+// A match domain row being edited. Send Over Tunnel is a checkbox, as in the
+// client: checked sends lookups to the name's servers through the tunnel
+// (tunnel true), unchecked follows DNS Over Tunnel (tunnel unset). Over the
+// local network (tunnel false) can only be set through the API, so a row
+// keeps a stored false while the box stays unchecked.
 type MatchDomainRow = {
     domain: string;
     servers: string;
-    tunnel: ManagedBoolean;
+    overTunnel: boolean;
+    tunnel: boolean | null;
 };
 
 function splitServers(servers: string): string[] {
@@ -584,7 +611,8 @@ function toMatchDomainRow(entry: MatchDomainEntry): MatchDomainRow {
     return {
         domain: route.domain,
         servers: route.servers?.join(", ") ?? "",
-        tunnel: toManagedBoolean(route.tunnel ?? null)
+        overTunnel: route.tunnel === true,
+        tunnel: route.tunnel ?? null
     };
 }
 
@@ -593,7 +621,13 @@ function toMatchDomainRow(entry: MatchDomainEntry): MatchDomainRow {
 // to the name's own servers, so it's dropped when there are none.
 function fromMatchDomainRow(row: MatchDomainRow): MatchDomainEntry {
     const servers = splitServers(row.servers);
-    const tunnel = servers.length ? fromManagedBoolean(row.tunnel) : null;
+    const tunnel = !servers.length
+        ? null
+        : row.overTunnel
+          ? true
+          : row.tunnel === false
+            ? false
+            : null;
     if (!servers.length && tunnel === null) return row.domain.trim();
     return {
         domain: row.domain.trim(),
@@ -602,6 +636,8 @@ function fromMatchDomainRow(row: MatchDomainRow): MatchDomainEntry {
     };
 }
 
+// One name on a single line, laid out like the AI budget rows: the name and
+// its DNS servers share one bordered field, then Send Over Tunnel and remove.
 function MatchDomainRowFields<
     T extends FieldValues & { matchDomains: MatchDomainRow[] }
 >({
@@ -619,133 +655,102 @@ function MatchDomainRowFields<
     const servers = useWatch({ control: form.control, name: name("servers") });
     const hasServers = splitServers(String(servers ?? "")).length > 0;
 
+    const formState = useFormState({
+        control: form.control,
+        name: [name("domain"), name("servers")]
+    });
+    const domainError = form.getFieldState(name("domain"), formState).error;
+    const serversError = form.getFieldState(name("servers"), formState).error;
+    const tunnelId = `match-domain-${index}-tunnel`;
+
+    const segmentClassName =
+        "h-full min-w-0 flex-1 rounded-none border-0 text-sm shadow-none focus-visible:border-transparent focus-visible:ring-0";
+
     return (
-        <div className="rounded-md border p-3 space-y-3">
-            <div className="flex items-start gap-2">
+        <div className="space-y-1">
+            <div className="flex items-center gap-1 sm:gap-2">
+                <div
+                    className={cn(
+                        "flex h-9 min-w-0 flex-1 overflow-hidden rounded-md border border-input",
+                        "focus-within:border-ring",
+                        (domainError || serversError) && "border-destructive"
+                    )}
+                >
+                    <FormField
+                        control={form.control}
+                        name={name("domain")}
+                        render={({ field }) => (
+                            <Input
+                                {...field}
+                                aria-label={t(
+                                    "clientSettingsMatchDomainDomain"
+                                )}
+                                aria-invalid={!!domainError}
+                                placeholder={t(
+                                    "clientSettingsMatchDomainDomainPlaceholder"
+                                )}
+                                className={segmentClassName}
+                            />
+                        )}
+                    />
+                    <div className="w-px shrink-0 bg-border" aria-hidden />
+                    <FormField
+                        control={form.control}
+                        name={name("servers")}
+                        render={({ field }) => (
+                            <Input
+                                {...field}
+                                aria-label={t(
+                                    "clientSettingsMatchDomainServers"
+                                )}
+                                aria-invalid={!!serversError}
+                                placeholder={t(
+                                    "clientSettingsMatchDomainServersPlaceholder"
+                                )}
+                                className={segmentClassName}
+                            />
+                        )}
+                    />
+                </div>
                 <FormField
                     control={form.control}
-                    name={name("domain")}
+                    name={name("overTunnel")}
                     render={({ field }) => (
-                        <FormItem className="flex-1">
-                            <FormControl>
-                                <Input
-                                    {...field}
-                                    aria-label={t(
-                                        "clientSettingsMatchDomainDomain"
-                                    )}
-                                    placeholder={t(
-                                        "clientSettingsMatchDomainDomainPlaceholder"
-                                    )}
-                                />
-                            </FormControl>
-                            <FormMessage />
-                        </FormItem>
+                        <div className="flex h-9 shrink-0 items-center gap-2">
+                            <Checkbox
+                                id={tunnelId}
+                                checked={hasServers && field.value === true}
+                                onCheckedChange={(checked) =>
+                                    field.onChange(checked === true)
+                                }
+                                disabled={!hasServers}
+                            />
+                            <label
+                                htmlFor={tunnelId}
+                                className="whitespace-nowrap text-sm peer-disabled:cursor-not-allowed peer-disabled:opacity-70"
+                            >
+                                {t("clientSettingsMatchDomainTunnel")}
+                            </label>
+                        </div>
                     )}
                 />
                 <Button
                     type="button"
                     variant="ghost"
                     size="icon"
+                    className="shrink-0"
                     aria-label={t("clientSettingsMatchDomainRemove")}
                     onClick={onRemove}
                 >
                     <Trash2 className="size-4" />
                 </Button>
             </div>
-            <div className="grid gap-3 sm:grid-cols-2">
-                <FormField
-                    control={form.control}
-                    name={name("servers")}
-                    render={({ field }) => (
-                        <FormItem>
-                            <FormLabel>
-                                {t("clientSettingsMatchDomainServers")}
-                            </FormLabel>
-                            <FormControl>
-                                <Input
-                                    {...field}
-                                    placeholder={t(
-                                        "clientSettingsMatchDomainServersPlaceholder"
-                                    )}
-                                />
-                            </FormControl>
-                            <FormMessage />
-                        </FormItem>
-                    )}
-                />
-                <FormField
-                    control={form.control}
-                    name={name("tunnel")}
-                    render={({ field }) => (
-                        <FormItem>
-                            <FormLabel>
-                                {t("clientSettingsMatchDomainTunnel")}
-                            </FormLabel>
-                            <Select
-                                value={hasServers ? field.value : "unmanaged"}
-                                onValueChange={field.onChange}
-                                disabled={!hasServers}
-                            >
-                                <FormControl>
-                                    <SelectTrigger className="w-full">
-                                        <SelectValue />
-                                    </SelectTrigger>
-                                </FormControl>
-                                <SelectContent>
-                                    <SelectItem value="unmanaged">
-                                        {t(
-                                            "clientSettingsMatchDomainTunnelDefault"
-                                        )}
-                                    </SelectItem>
-                                    <SelectItem value="on">
-                                        {t("clientSettingsOn")}
-                                    </SelectItem>
-                                    <SelectItem value="off">
-                                        {t("clientSettingsOff")}
-                                    </SelectItem>
-                                </SelectContent>
-                            </Select>
-                            <FormMessage />
-                        </FormItem>
-                    )}
-                />
-            </div>
+            {(domainError || serversError) && (
+                <p className="text-destructive text-sm">
+                    {domainError?.message ?? serversError?.message}
+                </p>
+            )}
         </div>
-    );
-}
-
-// Matches the "How lookups are routed" box in the client's Match and Route
-// Names sheet, adjusted for a role, where an empty list leaves it to the user.
-function MatchDomainsWarning() {
-    const t = useTranslations();
-    const code = (chunks: ReactNode) => (
-        <code className="font-mono">{chunks}</code>
-    );
-    return (
-        <Alert variant="warning">
-            <TriangleAlert />
-            <AlertTitle>
-                {t("clientSettingsMatchDomainsWarningTitle")}
-            </AlertTitle>
-            <AlertDescription>
-                <ul className="list-disc space-y-1 pl-4">
-                    <li>{t("clientSettingsMatchDomainsWarningAliases")}</li>
-                    <li>{t("clientSettingsMatchDomainsWarningList")}</li>
-                    <li>{t("clientSettingsMatchDomainsWarningOrder")}</li>
-                    <li>
-                        {t.rich("clientSettingsMatchDomainsWarningServers", {
-                            code
-                        })}
-                    </li>
-                    <li>{t("clientSettingsMatchDomainsWarningTunnel")}</li>
-                    <li>
-                        {t.rich("clientSettingsMatchDomainsWarningWildcard", {
-                            code
-                        })}
-                    </li>
-                </ul>
-            </AlertDescription>
-        </Alert>
     );
 }
 
