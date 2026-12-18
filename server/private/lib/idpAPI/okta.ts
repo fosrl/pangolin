@@ -411,12 +411,12 @@ export class OktaDirectorySyncProvider extends IDPAPIProvider {
                 url.searchParams.append("limit", "1");
                 url.searchParams.append("fields", "id");
 
-                const body = await readOrThrow(
-                    url.toString(),
+                const body = await readOrThrow({
+                    url: url.toString(),
                     token,
-                    "Okta directory users",
-                    oktaErrorReason
-                );
+                    label: "Okta directory users",
+                    reasonOf: oktaErrorReason
+                });
 
                 return body?.[0]?.id;
             },
@@ -425,12 +425,12 @@ export class OktaDirectorySyncProvider extends IDPAPIProvider {
                 url.searchParams.append("limit", "1");
                 url.searchParams.append("fields", "id");
 
-                const body = await readOrThrow(
-                    url.toString(),
+                const body = await readOrThrow({
+                    url: url.toString(),
                     token,
-                    "Okta directory groups",
-                    oktaErrorReason
-                );
+                    label: "Okta directory groups",
+                    reasonOf: oktaErrorReason
+                });
                 return body?.[0]?.id;
             },
             readUserGroups: async (token, userId) => {
@@ -440,12 +440,12 @@ export class OktaDirectorySyncProvider extends IDPAPIProvider {
                 url.searchParams.append("limit", "1");
                 url.searchParams.append("fields", "id");
 
-                return readOrThrow(
-                    url.toString(),
+                return readOrThrow({
+                    url: url.toString(),
                     token,
-                    "Okta directory user groups",
-                    oktaErrorReason
-                );
+                    label: "Okta directory user groups",
+                    reasonOf: oktaErrorReason
+                });
             }
         });
     }

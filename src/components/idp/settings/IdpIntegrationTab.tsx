@@ -100,7 +100,8 @@ export default function IdpIntegrationTab() {
             oktaKeyId: idp.idp.apiConfig?.oktaKeyId ?? "",
             jumpcloudClientId: jumpcloudClientIdConfigured ?? "",
             jumpcloudClientSecret: "",
-            jumpcloudRemoveClientSecret: false
+            jumpcloudRemoveClientSecret: false,
+            jumpcloudOrgId: idp.idp.apiConfig?.jumpcloudOrgId ?? ""
         }
     });
     const apiIntegrationEnabled = useWatch({

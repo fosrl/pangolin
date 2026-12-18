@@ -22,12 +22,14 @@ export type JumpcloudAPIFormValues = {
     jumpcloudClientSecret?: string;
     /** Remove the stored secret on save. A new secret in the field replaces it anyway. */
     jumpcloudRemoveClientSecret?: boolean;
+    jumpcloudOrgId?: string;
 };
 
 export const jumpcloudAPIFormFields = {
     jumpcloudClientId: z.string().optional(),
     jumpcloudClientSecret: z.string().optional(),
-    jumpcloudRemoveClientSecret: z.boolean().optional()
+    jumpcloudRemoveClientSecret: z.boolean().optional(),
+    jumpcloudOrgId: z.string().optional()
 };
 
 /** `superRefine` body for forms including `jumpcloudAPIFormFields`. */
@@ -77,7 +79,8 @@ export function buildJumpcloudIDPAPIConfig(
     }
     return {
         clientId: data.jumpcloudClientId?.trim() || undefined,
-        clientSecret: secret || removedSecret
+        clientSecret: secret || removedSecret,
+        orgId: data.jumpcloudOrgId?.trim() || undefined
     };
 }
 
@@ -260,6 +263,27 @@ export default function JumpcloudIDPAPIConfigFields({
                             </>
                         )}
 
+                        <FormMessage />
+                    </FormItem>
+                )}
+            />
+
+            <FormField
+                control={form.control}
+                name="jumpcloudOrgId"
+                render={({ field }) => (
+                    <FormItem>
+                        <FormLabel>{t("idpJumpcloudOrgId")}</FormLabel>
+                        <FormControl>
+                            <Input
+                                {...field}
+                                value={field.value ?? ""}
+                                autoComplete="off"
+                            />
+                        </FormControl>
+                        <FormDescription>
+                            {t("idpJumpcloudOrgIdDescription")}
+                        </FormDescription>
                         <FormMessage />
                     </FormItem>
                 )}

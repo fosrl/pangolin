@@ -125,7 +125,12 @@ export type OktaIDPAPIConfig = z.output<typeof oktaIDPAPIConfigSchema>;
 /** Credentials of the JumpCloud service account, separate from the OIDC application's. */
 export const jumpcloudIDPAPIConfigSchema = z.strictObject({
     clientId: z.string().trim().nonempty(),
-    clientSecret: z.string().trim().nonempty()
+    clientSecret: z.string().trim().nonempty(),
+    /**
+     * Organization to read, sent as `x-org-id`. Only needed when the service
+     * account is in a multi-tenant portal (MTP) with access to several orgs.
+     */
+    orgId: z.string().trim().nonempty().optional()
 });
 
 export type JumpcloudIDPAPIConfig = z.output<
@@ -161,6 +166,7 @@ export type RedactedIDPAPIConfig = {
     oktaKeyId?: string;
     /** JumpCloud service account. */
     clientId?: string;
+    jumpcloudOrgId?: string;
 };
 
 export function redactIDPAPIConfig(
@@ -188,7 +194,10 @@ export function redactIDPAPIConfig(
         case "jumpcloud": {
             const parsed = jumpcloudIDPAPIConfigSchema.safeParse(config);
             if (!parsed.success) return null;
-            return { clientId: parsed.data.clientId };
+            return {
+                clientId: parsed.data.clientId,
+                jumpcloudOrgId: parsed.data.orgId
+            };
         }
         default: {
             return null;

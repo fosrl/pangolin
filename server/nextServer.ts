@@ -31,7 +31,7 @@ export async function createNextServer() {
     //   const app = next({ dev });
     const app = next({
         dev,
-        turbopack: false
+        turbopack: dev
     });
     const handle = app.getRequestHandler();
 

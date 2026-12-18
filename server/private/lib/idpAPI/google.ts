@@ -390,28 +390,28 @@ export class GoogleDirectorySyncProvider extends IDPAPIProvider {
             getToken: () =>
                 this.#getToken(this.idp, this.#getAPIConfig(this.idp)),
             readUsers: async (token) => {
-                const body = await readOrThrow(
-                    `${this.#googleAPIBaseUrl}/users?${searchParams("users(id)")}`,
+                const body = await readOrThrow({
+                    url: `${this.#googleAPIBaseUrl}/users?${searchParams("users(id)")}`,
                     token,
-                    "Google Workspace users",
+                    label: "Google Workspace users",
                     reasonOf
-                );
+                });
                 return body.users?.[0]?.id;
             },
             readGroups: (token) =>
-                readOrThrow(
-                    `${this.#googleAPIBaseUrl}/groups?${searchParams("groups(id)")}`,
+                readOrThrow({
+                    url: `${this.#googleAPIBaseUrl}/groups?${searchParams("groups(id)")}`,
                     token,
-                    "Google Workspace groups",
+                    label: "Google Workspace groups",
                     reasonOf
-                ),
+                }),
             readUserGroups: (token, userId) =>
-                readOrThrow(
-                    this.#memberGroupsUrl(userId, "1"),
+                readOrThrow({
+                    url: this.#memberGroupsUrl(userId, "1"),
                     token,
-                    "Google Workspace user groups",
+                    label: "Google Workspace user groups",
                     reasonOf
-                )
+                })
         });
     }
 
