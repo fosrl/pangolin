@@ -72,6 +72,10 @@ export default function LocaleSwitcher() {
                 {
                     value: "cs-CZ",
                     label: "Čeština"
+                },
+                {
+                    value: "ja-JP",
+                    label: "日本語"
                 }
             ]}
         />
