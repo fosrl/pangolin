@@ -92,7 +92,9 @@ jobs:
             - name: Update version in package.json
               run: |
                   TAG=${{ env.TAG }}
-                  sed -i "s/export const APP_VERSION = \".*\";/export const APP_VERSION = \"$TAG\";/" server/lib/consts.ts
+                  # -i.bak works with both GNU sed (Linux) and BSD sed (macOS runners)
+                  sed -i.bak "s/export const APP_VERSION = \".*\";/export const APP_VERSION = \"$TAG\";/" server/lib/consts.ts
+                  rm -f server/lib/consts.ts.bak
                   cat server/lib/consts.ts
               shell: bash
 
@@ -165,7 +167,9 @@ jobs:
             - name: Update version in package.json
               run: |
                   TAG=${{ env.TAG }}
-                  sed -i "s/export const APP_VERSION = \".*\";/export const APP_VERSION = \"$TAG\";/" server/lib/consts.ts
+                  # -i.bak works with both GNU sed (Linux) and BSD sed (macOS runners)
+                  sed -i.bak "s/export const APP_VERSION = \".*\";/export const APP_VERSION = \"$TAG\";/" server/lib/consts.ts
+                  rm -f server/lib/consts.ts.bak
                   cat server/lib/consts.ts
               shell: bash
 
@@ -275,7 +279,9 @@ jobs:
             - name: Update version in package.json
               run: |
                   TAG=${{ env.TAG }}
-                  sed -i "s/export const APP_VERSION = \".*\";/export const APP_VERSION = \"$TAG\";/" server/lib/consts.ts
+                  # -i.bak works with both GNU sed (Linux) and BSD sed (macOS runners)
+                  sed -i.bak "s/export const APP_VERSION = \".*\";/export const APP_VERSION = \"$TAG\";/" server/lib/consts.ts
+                  rm -f server/lib/consts.ts.bak
                   cat server/lib/consts.ts
               shell: bash
 
@@ -312,8 +318,13 @@ jobs:
               # skopeo: copy/inspect images between registries
               # jq: JSON parsing tool used to extract digest values
               run: |
-                  sudo apt-get update -y
-                  sudo apt-get install -y skopeo jq
+                  if [ "$RUNNER_OS" = "macOS" ]; then
+                      command -v skopeo >/dev/null || brew install skopeo
+                      command -v jq >/dev/null || brew install jq
+                  else
+                      sudo apt-get update -y
+                      sudo apt-get install -y skopeo jq
+                  fi
                   skopeo --version
               shell: bash
 
