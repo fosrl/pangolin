@@ -417,8 +417,10 @@ export class JumpcloudDirectorySyncProvider extends IDPAPIProvider {
         const token = await this.#getToken(this.idp, apiConfig);
 
         const url = new URL(`${this.#jumpcloudAPIBaseUrl}/systemusers`);
-        url.searchParams.set("filter", `email:$eq:${email}`);
-        url.searchParams.set("limit", "2");
+        url.searchParams.set("filter[or][0]", `email:$eq:${email}`);
+        url.searchParams.set("filter[or][1]", `alternateEmail:$eq:${email}`);
+        // enough to spot two users with this email next to alternate-email matches
+        url.searchParams.set("limit", "10");
 
         const res = await fetch(url, {
             headers: this.#headers(token, apiConfig.orgId)
@@ -444,12 +446,24 @@ export class JumpcloudDirectorySyncProvider extends IDPAPIProvider {
             );
         }
 
-        if (users.length > 1) {
-            throw new Error(
-                `Several users in the directory have the email ${email}`
-            );
+        if (users.length === 0) {
+            return null;
         }
-        return users.length === 1 ? toDirectoryUser(users[0]) : null;
+
+        let user = users[0];
+        if (users.length > 1) {
+            // this email can be another user's alternate email: prefer the user with this email
+            const usersWithSameEmail = users.filter(
+                (u) => u.email?.toLowerCase() === email.toLowerCase()
+            );
+            if (usersWithSameEmail.length !== 1) {
+                throw new Error(
+                    `Several users in the directory have the email ${email}`
+                );
+            }
+            user = usersWithSameEmail[0];
+        }
+        return toDirectoryUser(user);
     }
 
     testConnection(): Promise<IdpApiTestResult> {
@@ -473,7 +487,7 @@ export class JumpcloudDirectorySyncProvider extends IDPAPIProvider {
                           }
                         : undefined
                 });
-                return body?.results?.[0].id;
+                return body?.results?.[0]?.id;
             },
             readGroups: async (token) => {
                 const apiConfig = this.#getAPIConfig(this.idp);
