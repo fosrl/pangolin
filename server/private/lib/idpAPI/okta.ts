@@ -22,6 +22,7 @@ import z from "zod";
 import { fromError } from "zod-validation-error";
 import { decryptIDPAPIConfig } from "./config";
 import { readOrThrow, runApiIntegrationTest } from "./testConnection";
+import { mapDirectoryUsers, uniqueLowercase } from "./types";
 import {
     IDPAPIProvider,
     type IDPAPIProviderIdp,
@@ -52,7 +53,8 @@ const userSchema = z.object({
         firstName: z.string().nullable(),
         lastName: z.string().nullable(),
         login: z.string(),
-        email: z.email()
+        email: z.email(),
+        secondEmail: z.string().nullish().optional()
     })
 });
 
@@ -87,6 +89,24 @@ function oktaErrorReason(body: any): string | undefined {
 
 type OktaDirectoryUser = z.output<typeof userSchema>;
 type OktaDirectoryGroup = z.output<typeof groupBodySchema>[number];
+
+function toDirectoryUser(user: OktaDirectoryUser): IDPDirectoryUser {
+    const fullName = [user.profile.firstName, user.profile.lastName]
+        .filter(Boolean)
+        .join(" ");
+    return {
+        externalId: user.id,
+        username: user.profile.login,
+        email: user.profile.email,
+        emailAliases: uniqueLowercase([
+            user.profile.email,
+            user.profile.secondEmail
+        ]),
+        name: fullName || user.profile.login,
+        enabled: user.status !== "DEPROVISIONED" && user.status !== "SUSPENDED",
+        groups: []
+    };
+}
 
 export class OktaDirectorySyncProvider extends IDPAPIProvider {
     // number of groups whose members are fetched in parallel
@@ -192,7 +212,7 @@ export class OktaDirectorySyncProvider extends IDPAPIProvider {
         const url = new URL(`${this.#idpBaseURL}/api/v1/users`);
         url.searchParams.set(
             "search",
-            `profile.email eq "${email}" or profile.login eq "${email}"`
+            `profile.email eq "${email}" or profile.secondEmail eq "${email}" or profile.login eq "${email}"`
         );
 
         const token = await this.#getToken(
@@ -221,7 +241,7 @@ export class OktaDirectorySyncProvider extends IDPAPIProvider {
         let user = userList[0];
 
         if (userList.length > 1) {
-            // the search also matches logins: prefer the user with this email
+            // the search also matches second emails and logins: prefer the user with this email
             const usersWithSameEmail = userList.filter(
                 (u) => u.profile.email.toLowerCase() === email.toLowerCase()
             );
@@ -235,19 +255,7 @@ export class OktaDirectorySyncProvider extends IDPAPIProvider {
             user = usersWithSameEmail[0];
         }
 
-        let fullName = [user.profile.firstName, user.profile.lastName]
-            .filter(Boolean)
-            .join(" ");
-
-        return {
-            email: user.profile.email,
-            externalId: user.id,
-            enabled:
-                user.status !== "DEPROVISIONED" && user.status !== "SUSPENDED",
-            name: fullName || user.profile.login,
-            username: user.profile.login,
-            groups: []
-        };
+        return toDirectoryUser(user);
     }
 
     async #fetchAllUsers(token: string, idpId: number) {
@@ -276,8 +284,6 @@ export class OktaDirectorySyncProvider extends IDPAPIProvider {
     }
 
     async fetchAllDirectoryUsers(): Promise<IDPDirectoryFetchResult> {
-        const directoryUsers: Record<string, IDPDirectoryUser> = {};
-
         // 0. fetch idp and check that it is valid
         const idpRes = this.idp;
 
@@ -293,22 +299,16 @@ export class OktaDirectorySyncProvider extends IDPAPIProvider {
             this.#fetchAllGroups(token, idpId)
         ]);
 
-        for (const user of users) {
-            let fullName = [user.profile.firstName, user.profile.lastName]
-                .filter(Boolean)
-                .join(" ");
-
-            directoryUsers[user.id] = {
-                email: user.profile.email,
-                externalId: user.id,
-                enabled:
-                    user.status !== "DEPROVISIONED" &&
-                    user.status !== "SUSPENDED",
-                name: fullName || user.profile.login,
-                username: user.profile.login,
-                groups: []
-            };
-        }
+        const { users: directoryUsers, failedUserCount } = mapDirectoryUsers(
+            users,
+            toDirectoryUser,
+            (user, error) =>
+                logger.error(
+                    `Directory sync: couldn't read Okta user ${user.profile.login} (id: ${user.id}) for IdP ${idpId}: ${
+                        error instanceof Error ? error.message : String(error)
+                    }`
+                )
+        );
 
         // 3. get group members
         const allGroupMembers = await mapWithConcurrency(
@@ -338,7 +338,7 @@ export class OktaDirectorySyncProvider extends IDPAPIProvider {
         });
         return {
             users: Object.values(directoryUsers),
-            failedUserCount: 0
+            failedUserCount
         };
     }
 
@@ -411,12 +411,12 @@ export class OktaDirectorySyncProvider extends IDPAPIProvider {
                 url.searchParams.append("limit", "1");
                 url.searchParams.append("fields", "id");
 
-                const body = await readOrThrow(
-                    url.toString(),
+                const body = await readOrThrow({
+                    url: url.toString(),
                     token,
-                    "Okta directory users",
-                    oktaErrorReason
-                );
+                    label: "Okta directory users",
+                    reasonOf: oktaErrorReason
+                });
 
                 return body?.[0]?.id;
             },
@@ -425,12 +425,12 @@ export class OktaDirectorySyncProvider extends IDPAPIProvider {
                 url.searchParams.append("limit", "1");
                 url.searchParams.append("fields", "id");
 
-                const body = await readOrThrow(
-                    url.toString(),
+                const body = await readOrThrow({
+                    url: url.toString(),
                     token,
-                    "Okta directory groups",
-                    oktaErrorReason
-                );
+                    label: "Okta directory groups",
+                    reasonOf: oktaErrorReason
+                });
                 return body?.[0]?.id;
             },
             readUserGroups: async (token, userId) => {
@@ -440,12 +440,12 @@ export class OktaDirectorySyncProvider extends IDPAPIProvider {
                 url.searchParams.append("limit", "1");
                 url.searchParams.append("fields", "id");
 
-                return readOrThrow(
-                    url.toString(),
+                return readOrThrow({
+                    url: url.toString(),
                     token,
-                    "Okta directory user groups",
-                    oktaErrorReason
-                );
+                    label: "Okta directory user groups",
+                    reasonOf: oktaErrorReason
+                });
             }
         });
     }

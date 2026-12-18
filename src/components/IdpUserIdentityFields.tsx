@@ -135,7 +135,8 @@ export default function IdpUserIdentityFields<
     const idpDescription = {
         azure: t("idpUserIdAzureDescription"),
         google: t("idpUserIdGoogleDescription"),
-        okta: t("idpUserIdOktaDescription")
+        okta: t("idpUserIdOktaDescription"),
+        jumpcloud: t("idpUserIdJumpcloudDescription")
     } satisfies Record<APIIntegrationVariant, string>;
 
     const userIdField = mode !== "legacy" && (
@@ -149,9 +150,7 @@ export default function IdpUserIdentityFields<
                         <Input {...field} value={field.value ?? ""} />
                     </FormControl>
                     <p className="text-sm text-muted-foreground mt-1">
-                        {!!variant
-                            ? idpDescription[variant as APIIntegrationVariant]
-                            : ""}{" "}
+                        {idpDescription[variant as APIIntegrationVariant]}{" "}
                         {mode === "lookup"
                             ? t("idpUserIdLookupDescription")
                             : t("idpUserIdNoLookupDescription")}{" "}

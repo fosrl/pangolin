@@ -58,6 +58,12 @@ export function OidcIdpProviderTypeSelect({ value, onTypeChange }: Props) {
                     title: t("idpOktaTitle"),
                     description: t("idpOktaTypeDescription"),
                     icon: <IdpTypeIcon type="okta" size={24} />
+                },
+                {
+                    id: "jumpcloud",
+                    title: t("idpJumpcloudTitle"),
+                    description: t("idpJumpcloudTypeDescription"),
+                    icon: <IdpTypeIcon type="jumpcloud" size={24} />
                 }
             ];
         }, [hideTemplates, t]);
@@ -67,11 +73,13 @@ export function OidcIdpProviderTypeSelect({ value, onTypeChange }: Props) {
             <div className="mb-2">
                 <span className="text-sm font-medium">{t("idpType")}</span>
             </div>
-            <StrategySelect
-                value={value}
-                options={options}
-                onChange={onTypeChange}
-            />
+            <div className="overflow-y-auto h-82">
+                <StrategySelect
+                    value={value}
+                    options={options}
+                    onChange={onTypeChange}
+                />
+            </div>
         </div>
     );
 }

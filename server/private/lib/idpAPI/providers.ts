@@ -18,13 +18,15 @@ import {
 import { AzureDirectorySyncProvider } from "./azure";
 import { GoogleDirectorySyncProvider } from "./google";
 import { OktaDirectorySyncProvider } from "./okta";
+import { JumpcloudDirectorySyncProvider } from "./jumpcloud";
 import type { IDPAPIProvider, IDPAPIProviderIdp } from "./types";
 
 /** The provider class of each variant in `API_INTEGRATION_VARIANTS`. */
 export const idpAPIProviderClasses = {
     azure: AzureDirectorySyncProvider,
     google: GoogleDirectorySyncProvider,
-    okta: OktaDirectorySyncProvider
+    okta: OktaDirectorySyncProvider,
+    jumpcloud: JumpcloudDirectorySyncProvider
 } satisfies Record<
     APIIntegrationVariant,
     new (idp: IDPAPIProviderIdp) => IDPAPIProvider
