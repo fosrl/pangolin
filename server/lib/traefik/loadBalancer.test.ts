@@ -88,7 +88,7 @@ test("builds load balancer servers and strategy", () => {
 
 test("leaves out offline-site and unhealthy targets", () => {
     const online = makeTarget("192.0.2.1", "local");
-    const offline = makeTarget("192.0.2.2", "local");
+    const offline = makeTarget("192.0.2.2", "wireguard");
     offline.site.online = false;
     const unhealthy = makeTarget("192.0.2.3", "local");
     unhealthy.health = "unhealthy";
@@ -119,5 +119,23 @@ test("leaves out offline-site and unhealthy targets", () => {
         buildHttpLoadBalancerServers([unhealthy, offline]),
         [],
         "An unhealthy target on an online site should not let offline targets back in"
+    );
+});
+
+test("keeps local site targets when their online flag is stale", () => {
+    // Local sites run on the Pangolin host and are not connection-tracked,
+    // so `online` is not maintained for them.
+    const local = makeTarget("192.0.2.1", "local");
+    local.site.online = false;
+
+    assert.deepEqual(
+        buildHttpLoadBalancerServers([local]),
+        [{ url: "http://192.0.2.1:8080" }],
+        "HTTP list should keep a local site target"
+    );
+    assert.deepEqual(
+        buildTcpUdpLoadBalancerServers([local]),
+        [{ address: "192.0.2.1:8080" }],
+        "TCP/UDP list should keep a local site target"
     );
 });
