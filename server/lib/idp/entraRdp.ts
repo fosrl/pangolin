@@ -106,7 +106,7 @@ export type EntraDevice = {
 
 /**
  * Lists the Windows devices in Entra ID that the signed-in user owns or is
- * the registered user of, which are the devices the user joined or registered.
+ * the registered user of and that are joined or hybrid joined to Entra ID.
  */
 export async function listOwnedEntraDevices(
     graphAccessToken: string
@@ -142,6 +142,11 @@ export async function listOwnedEntraDevices(
         ) {
             continue;
         }
+        // Entra sign-in over RDP needs a joined or hybrid joined host, so
+        // devices that are only registered (Workplace) are left out.
+        if (entry.trustType === "Workplace") {
+            continue;
+        }
         devices.set(entry.deviceId, {
             deviceId: entry.deviceId,
             name: entry.displayName
@@ -149,7 +154,7 @@ export async function listOwnedEntraDevices(
     }
 
     // trustType is AzureAd (joined), ServerAd (hybrid joined) or Workplace
-    // (registered); it is logged only, the list does not filter on it.
+    // (registered).
     logger.debug("Entra user device join types", {
         devices: entries.map((entry) => ({
             trustType: entry.trustType,

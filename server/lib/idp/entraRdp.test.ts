@@ -1,6 +1,10 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { isValidEntraDeviceName, rdpEntraScope } from "./entraRdp";
+import {
+    isValidEntraDeviceName,
+    listOwnedEntraDevices,
+    rdpEntraScope
+} from "./entraRdp";
 
 const AUDIENCE = "ms-device-service://termsrv.wvd.microsoft.com";
 
@@ -36,4 +40,30 @@ test("anything that is not a computer name is rejected", () => {
     ]) {
         assert.equal(isValidEntraDeviceName(name), false, name);
     }
+});
+
+test("the device list keeps joined Windows devices and drops registered ones", async (t) => {
+    const device = (name: string, trustType: string, os = "Windows") => ({
+        "@odata.type": "#microsoft.graph.device",
+        deviceId: name,
+        displayName: name,
+        operatingSystem: os,
+        accountEnabled: true,
+        trustType
+    });
+    t.mock.method(globalThis, "fetch", async () =>
+        Response.json({
+            value: [
+                device("joined", "AzureAd"),
+                device("hybrid", "ServerAd"),
+                device("registered", "Workplace"),
+                device("phone", "Workplace", "iOS")
+            ]
+        })
+    );
+
+    assert.deepEqual(
+        (await listOwnedEntraDevices("token")).map((d) => d.name),
+        ["hybrid", "joined"]
+    );
 });
