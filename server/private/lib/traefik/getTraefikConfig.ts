@@ -63,7 +63,8 @@ import {
     buildLoadBalancingStrategy,
     buildStickySessionCookie,
     buildStickySessionIp,
-    buildTcpUdpLoadBalancerServers
+    buildTcpUdpLoadBalancerServers,
+    isSiteReachable
 } from "@server/lib/traefik/loadBalancer";
 import { applyPathRewriteMiddleware } from "@server/lib/traefik/middleware";
 import {
@@ -844,7 +845,7 @@ export async function getTraefikConfig(
             const availableServers = targets.filter((target) => {
                 if (!target.enabled) return false;
 
-                if (!target.site.online) return false;
+                if (!isSiteReachable(target.site)) return false;
 
                 if (target.health === "unhealthy") return false;
 

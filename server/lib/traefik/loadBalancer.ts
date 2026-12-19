@@ -2,6 +2,15 @@ import { formatEndpoint } from "@server/lib/ip";
 import { TargetWithSite } from "./types";
 
 /**
+ * Whether Traefik can route to a target's site. Local sites are served from
+ * the same host as Pangolin itself and their `online` flag is not maintained
+ * (the dashboard does not show one for them), so they always count as online.
+ */
+export function isSiteReachable(site: TargetWithSite["site"]) {
+    return site.type === "local" || site.online;
+}
+
+/**
  * Build the loadBalancer.servers list for an HTTP-mode resource. Targets that
  * are disabled, unhealthy or on an offline site are left out, so a resource
  * with no online site gets an empty list and Traefik answers 503.
@@ -17,7 +26,7 @@ export function buildHttpLoadBalancerServers(targets: TargetWithSite[]) {
                 return false;
             }
 
-            if (!target.site.online) {
+            if (!isSiteReachable(target.site)) {
                 return false;
             }
 
@@ -99,7 +108,7 @@ export function buildTcpUdpLoadBalancerServers(targets: TargetWithSite[]) {
                 return false;
             }
 
-            if (!target.site.online) {
+            if (!isSiteReachable(target.site)) {
                 return false;
             }
 
