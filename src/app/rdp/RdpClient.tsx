@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import * as z from "zod";
@@ -166,8 +166,6 @@ const computeDesktopTarget = (mode: RdpDisplayMode): DesktopTarget => {
     return { width, height, scaleFactor };
 };
 
-// Entra device names are NetBIOS-style computer names without a suffix.
-const ENTRA_DEVICE_NAME_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]{0,62}$/;
 // "start" offers the sign-in methods, "device" asks which Entra device the
 // host is, "password" takes Windows credentials.
 type LoginView = "start" | "password" | "device";
