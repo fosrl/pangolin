@@ -18,6 +18,7 @@ import { BlueprintMtls, Config, ResourcePolicyData } from "./types";
 import logger from "@server/logger";
 import { getUniqueResourcePolicyName } from "@server/db/names";
 import { hashPassword } from "@server/auth/password";
+import { authSecretChanged } from "./authSecret";
 import { idpExistsForOrg } from "@server/lib/idp/idpExistsForOrg";
 import {
     isValidCIDR,
@@ -151,35 +152,73 @@ export async function updateResourcePolicies(
             resourcePolicyId = existingPolicy.resourcePolicyId;
 
             // Sync password
-            await trx
-                .delete(resourcePolicyPassword)
+            const [existingPassword] = await trx
+                .select()
+                .from(resourcePolicyPassword)
                 .where(
                     eq(
                         resourcePolicyPassword.resourcePolicyId,
                         resourcePolicyId
                     )
-                );
-            if (policyData.password) {
-                const passwordHash = await hashPassword(policyData.password);
-                await trx.insert(resourcePolicyPassword).values({
-                    resourcePolicyId,
-                    passwordHash
-                });
+                )
+                .limit(1);
+            if (
+                await authSecretChanged(
+                    policyData.password,
+                    existingPassword?.passwordHash
+                )
+            ) {
+                await trx
+                    .delete(resourcePolicyPassword)
+                    .where(
+                        eq(
+                            resourcePolicyPassword.resourcePolicyId,
+                            resourcePolicyId
+                        )
+                    );
+                if (policyData.password) {
+                    const passwordHash = await hashPassword(
+                        policyData.password
+                    );
+                    await trx.insert(resourcePolicyPassword).values({
+                        resourcePolicyId,
+                        passwordHash
+                    });
+                }
             }
 
             // Sync pincode
-            await trx
-                .delete(resourcePolicyPincode)
+            const [existingPincode] = await trx
+                .select()
+                .from(resourcePolicyPincode)
                 .where(
                     eq(resourcePolicyPincode.resourcePolicyId, resourcePolicyId)
-                );
-            if (policyData.pincode) {
-                const pincodeHash = await hashPassword(policyData.pincode);
-                await trx.insert(resourcePolicyPincode).values({
-                    resourcePolicyId,
-                    pincodeHash,
-                    digitLength: 6
-                });
+                )
+                .limit(1);
+            if (
+                await authSecretChanged(
+                    policyData.pincode ? String(policyData.pincode) : undefined,
+                    existingPincode?.pincodeHash
+                )
+            ) {
+                await trx
+                    .delete(resourcePolicyPincode)
+                    .where(
+                        eq(
+                            resourcePolicyPincode.resourcePolicyId,
+                            resourcePolicyId
+                        )
+                    );
+                if (policyData.pincode) {
+                    const pincodeHash = await hashPassword(
+                        policyData.pincode
+                    );
+                    await trx.insert(resourcePolicyPincode).values({
+                        resourcePolicyId,
+                        pincodeHash,
+                        digitLength: 6
+                    });
+                }
             }
 
             // Sync header auth (hash before delete so delete+insert stay adjacent)
