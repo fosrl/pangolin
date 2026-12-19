@@ -1,5 +1,15 @@
-import type { RdpEntraMessage } from "@app/components/RdpEntraCallback";
-import { RDP_ENTRA_MESSAGE_TYPE } from "@app/components/RdpEntraCallback";
+/** Message posted to the page that opened the sign-in popup. */
+export type RdpEntraMessage = {
+    type: "pangolin-rdp-entra";
+    deviceName?: string;
+    accessToken?: string;
+    nonce?: string;
+    devices?: { deviceId: string; name: string }[];
+    error?: string;
+};
+
+export const RDP_ENTRA_MESSAGE_TYPE: RdpEntraMessage["type"] =
+    "pangolin-rdp-entra";
 
 // How long to wait for the Microsoft sign-in popup to report back.
 const ENTRA_SIGN_IN_TIMEOUT_MS = 5 * 60 * 1000;

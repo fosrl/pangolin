@@ -1,58 +1,82 @@
-import { formatAxiosError, priv } from "@app/lib/api";
-import RdpEntraCallback from "@app/components/RdpEntraCallback";
-import { GenerateRdpEntraUrlResponse } from "@server/routers/idp";
+"use client";
+
+import { Alert, AlertDescription } from "@app/components/ui/alert";
+import { useEnvContext } from "@app/hooks/useEnvContext";
+import { createApiClient, formatAxiosError } from "@app/lib/api";
+import {
+    RDP_ENTRA_MESSAGE_TYPE,
+    type RdpEntraMessage
+} from "@app/lib/rdpEntraPopup";
+import type { GenerateOidcUrlResponse } from "@server/routers/idp";
 import { AxiosResponse } from "axios";
-import { redirect } from "next/navigation";
-import type { Metadata } from "next";
-
-export const metadata: Metadata = {
-    title: "Microsoft Entra ID sign-in"
-};
-
-export const dynamic = "force-dynamic";
+import { AlertCircle, Loader2 } from "lucide-react";
+import { useParams, useSearchParams } from "next/navigation";
+import { useEffect, useRef, useState } from "react";
 
 /**
- * Opened in a popup by the browser RDP client. Builds the Entra authorization
- * URL for the requested host and sends the popup there; Entra then returns to
- * the sibling callback page.
+ * Opened in a popup by the browser RDP client. Starts the Entra sign-in from
+ * the dashboard's origin, so the OIDC state cookie is set where the callback
+ * page reads it.
  */
-export default async function Page(props: {
-    params: Promise<{ idpId: string }>;
-    searchParams: Promise<{
-        purpose?: string;
-        deviceName?: string;
-        reqCnf?: string;
-        origin?: string;
-    }>;
-}) {
-    const params = await props.params;
-    const searchParams = await props.searchParams;
+export default function RdpEntraStartPage() {
+    const { idpId } = useParams<{ idpId: string }>();
+    const searchParams = useSearchParams();
+    const { env } = useEnvContext();
+    const api = createApiClient({ env });
 
-    const origin = searchParams.origin ?? null;
-    let redirectUrl: string | null = null;
-    let error: string | null = null;
+    const [error, setError] = useState<string | null>(null);
+    const started = useRef(false);
 
-    try {
-        const res = await priv.post<AxiosResponse<GenerateRdpEntraUrlResponse>>(
-            `/idp/${params.idpId}/rdp-entra/generate-url`,
-            searchParams.purpose === "devices"
-                ? { purpose: "devices", origin: origin ?? "" }
-                : {
-                      purpose: "token",
-                      deviceName: searchParams.deviceName ?? "",
-                      reqCnf: searchParams.reqCnf ?? "",
-                      origin: origin ?? ""
-                  }
-        );
-        redirectUrl = res.data.data.redirectUrl;
-    } catch (e) {
-        error = formatAxiosError(e);
-    }
+    useEffect(() => {
+        if (started.current) return;
+        started.current = true;
 
-    // redirect() works by throwing, so it must stay outside the try block.
-    if (redirectUrl) {
-        redirect(redirectUrl);
-    }
+        const origin = searchParams.get("origin") ?? "";
+        const orgId = searchParams.get("orgId");
 
-    return <RdpEntraCallback origin={origin} error={error} result={null} />;
+        api.post<AxiosResponse<GenerateOidcUrlResponse>>(
+            `/auth/idp/${idpId}/oidc/generate-url`,
+            {
+                redirectUrl: "/",
+                rdp:
+                    searchParams.get("purpose") === "devices"
+                        ? { purpose: "devices", origin }
+                        : {
+                              purpose: "token",
+                              deviceName: searchParams.get("deviceName") ?? "",
+                              reqCnf: searchParams.get("reqCnf") ?? "",
+                              origin
+                          }
+            },
+            { params: orgId ? { orgId } : undefined }
+        )
+            .then((res) => {
+                window.location.href = res.data.data.redirectUrl;
+            })
+            .catch((e) => {
+                const message: RdpEntraMessage = {
+                    type: RDP_ENTRA_MESSAGE_TYPE,
+                    error: formatAxiosError(e)
+                };
+                setError(message.error!);
+                if (origin) {
+                    (window.opener as Window | null)?.postMessage(
+                        message,
+                        origin
+                    );
+                }
+            });
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, []);
+
+    return error ? (
+        <Alert variant="destructive">
+            <AlertCircle className="h-5 w-5" />
+            <AlertDescription>{error}</AlertDescription>
+        </Alert>
+    ) : (
+        <div className="flex justify-center">
+            <Loader2 className="h-5 w-5 animate-spin" />
+        </div>
+    );
 }

@@ -292,7 +292,10 @@ function RdpEntraForm({
             const result = await runRdpEntraPopup({
                 dashboardUrl: env.app.dashboardUrl,
                 idpId: String(entraIdps?.[0]?.idpId ?? ""),
-                params: async () => ({ purpose: "devices" }),
+                params: async () => ({
+                    purpose: "devices",
+                    orgId: resource.orgId
+                }),
                 messages: {
                     noIdp: t("rdpEntraNoIdp"),
                     popupBlocked: t("rdpEntraPopupBlocked"),

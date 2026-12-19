@@ -26,6 +26,15 @@ import config from "@server/lib/config";
 import { decrypt } from "@server/lib/crypto";
 import { generateOidcRedirectUrl } from "@server/lib/idp/generateRedirectUrl";
 import { exchangeAuthorizationCodeGuarded } from "@server/lib/idp/tokenRequest";
+import {
+    type EntraDevice,
+    entraAccessToken,
+    EntraTokenError,
+    fetchEntraNonce,
+    listOwnedEntraDevices,
+    rdpEntraRequestSchema,
+    rdpEntraScope
+} from "@server/lib/idp/entraRdp";
 import { build } from "@server/build";
 import {
     evaluateAutoProvisioning,
@@ -88,6 +97,14 @@ const querySchema = z.object({
 
 export type ValidateOidcUrlCallbackResponse = {
     redirectUrl: string;
+    /** Browser RDP sign-in: handed to the page at `origin` that opened the popup. */
+    rdp?: {
+        origin: string;
+        accessToken?: string;
+        nonce?: string;
+        deviceName?: string;
+        devices?: EntraDevice[];
+    };
 };
 
 export async function validateOidcCallback(
@@ -192,7 +209,9 @@ export async function validateOidcCallback(
                 state: z.string(),
                 codeVerifier: z.string(),
                 // a test login from a test link: nothing is changed
-                test: z.object({ linkId: z.string() }).optional()
+                test: z.object({ linkId: z.string() }).optional(),
+                // a browser RDP sign-in: nobody is logged in to Pangolin
+                rdp: rdpEntraRequestSchema.optional()
             })
             .safeParse(statePayload);
 
@@ -210,7 +229,8 @@ export async function validateOidcCallback(
             codeVerifier,
             state,
             redirectUrl: postAuthRedirectUrl,
-            test
+            test,
+            rdp
         } = stateObj.data;
 
         if (state !== expectedState) {
@@ -243,21 +263,26 @@ export async function validateOidcCallback(
             state
         });
 
+        const tokenUrl = ensureTrailingSlash(
+            existingIdp.idpOidcConfig.tokenUrl
+        );
         let tokens: arctic.OAuth2Tokens;
         try {
-            const tokenUrl = ensureTrailingSlash(
-                existingIdp.idpOidcConfig.tokenUrl
-            );
-            // on SaaS the token URL is tenant input, see tokenRequest
+            // on SaaS the token URL is tenant input, see tokenRequest.
+            // arctic cannot send the RDP token's scope and req_cnf.
             tokens =
-                build === "saas"
+                build === "saas" || rdp
                     ? await exchangeAuthorizationCodeGuarded({
                           tokenUrl,
                           clientId: decryptedClientId,
                           clientSecret: decryptedClientSecret,
                           redirectUri: redirectUrl,
                           code,
-                          codeVerifier
+                          codeVerifier,
+                          ...(rdp?.purpose === "token" && {
+                              scope: rdpEntraScope(rdp.deviceName),
+                              reqCnf: rdp.reqCnf
+                          })
                       })
                     : await client.validateAuthorizationCode(
                           tokenUrl,
@@ -321,6 +346,49 @@ export async function validateOidcCallback(
             }
 
             throw err;
+        }
+
+        // the RDP token response has no ID token
+        if (rdp) {
+            try {
+                return response<ValidateOidcUrlCallbackResponse>(res, {
+                    data: {
+                        redirectUrl: postAuthRedirectUrl,
+                        rdp:
+                            rdp.purpose === "token"
+                                ? {
+                                      origin: rdp.origin,
+                                      accessToken: entraAccessToken(
+                                          tokens,
+                                          true
+                                      ),
+                                      nonce: await fetchEntraNonce(tokenUrl),
+                                      deviceName: rdp.deviceName
+                                  }
+                                : {
+                                      origin: rdp.origin,
+                                      // the Graph token stays on the server
+                                      devices: await listOwnedEntraDevices(
+                                          entraAccessToken(tokens, false)
+                                      )
+                                  }
+                    },
+                    success: true,
+                    error: false,
+                    message: "Entra RDP sign-in completed",
+                    status: HttpCode.OK
+                });
+            } catch (err) {
+                if (err instanceof EntraTokenError) {
+                    logger.warn("Entra RDP sign-in failed", {
+                        message: err.message
+                    });
+                    return next(
+                        createHttpError(HttpCode.BAD_GATEWAY, err.message)
+                    );
+                }
+                throw err;
+            }
         }
 
         const idToken = tokens.idToken();

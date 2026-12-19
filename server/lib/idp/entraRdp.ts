@@ -1,5 +1,7 @@
-import config from "@server/lib/config";
 import logger from "@server/logger";
+import type * as arctic from "arctic";
+import { z } from "zod";
+import { postToTokenEndpoint } from "./tokenRequest";
 
 /**
  * Helpers for Microsoft Entra ID sign-in to RDP hosts (RDS AAD Auth).
@@ -12,14 +14,6 @@ import logger from "@server/logger";
  * `req_cnf` parameter that binds the token to the key.
  */
 
-const ENTRA_AUTHORITY_SUFFIXES = [
-    "login.microsoftonline.com",
-    "login.microsoftonline.us",
-    "login.microsoftonline.de",
-    "login.partner.microsoftonline.cn",
-    "login.windows.net"
-];
-
 const RDP_TOKEN_AUDIENCE = "ms-device-service://termsrv.wvd.microsoft.com";
 
 /** Entra device names are NetBIOS-style computer names. */
@@ -28,17 +22,6 @@ const DEVICE_NAME_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]{0,62}$/;
 /** Entra device IDs are GUIDs; a computer name is too short to be one. */
 const DEVICE_ID_PATTERN =
     /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-
-export function isEntraAuthority(authUrl: string): boolean {
-    try {
-        const { hostname } = new URL(authUrl);
-        return ENTRA_AUTHORITY_SUFFIXES.some(
-            (suffix) => hostname === suffix || hostname.endsWith(`.${suffix}`)
-        );
-    } catch {
-        return false;
-    }
-}
 
 export function isValidEntraDeviceName(name: string): boolean {
     return DEVICE_NAME_PATTERN.test(name);
@@ -56,67 +39,44 @@ export function rdpEntraScope(device: string): string {
     return `${RDP_TOKEN_AUDIENCE}/${form}/${device}/user_impersonation`;
 }
 
-export function rdpEntraRedirectUrl(idpId: number): string {
-    const baseUrl = config.getRawConfig().app.dashboard_url!;
-    return new URL(`/auth/idp/${idpId}/rdp/callback`, baseUrl).toString();
-}
+/**
+ * What an RDP sign-in asks of the OIDC flow: a token for one host, bound to
+ * the browser's proof-of-possession key (`reqCnf` is the base64url
+ * `{"kid": <RFC 7638 thumbprint>}` of that key), or the user's device list.
+ * `origin` is the page that receives the result.
+ */
+export const rdpEntraRequestSchema = z.discriminatedUnion("purpose", [
+    z.strictObject({
+        purpose: z.literal("token"),
+        deviceName: z.string().min(1).max(63),
+        reqCnf: z.string().min(1).max(512),
+        origin: z.url()
+    }),
+    z.strictObject({
+        purpose: z.literal("devices"),
+        origin: z.url()
+    })
+]);
 
-export type RdpEntraTokens = {
-    accessToken: string;
-    expiresIn: number | null;
-};
+export type RdpEntraRequest = z.infer<typeof rdpEntraRequestSchema>;
 
-export class EntraTokenError extends Error {
-    constructor(
-        message: string,
-        public readonly code?: string
-    ) {
-        super(message);
-        this.name = "EntraTokenError";
-    }
-}
+export class EntraTokenError extends Error {}
 
 /**
- * Exchanges the authorization code for a proof-of-possession access token.
- *
- * `reqCnf` is the base64url `{"kid": <RFC 7638 thumbprint>}` of the browser's
- * key; Entra echoes it as the `cnf` claim of the token.
- *
- * The request follows MS-RDPBCGR 4.11.4: it carries `req_cnf` and no
- * `token_type`, and it is made as a public client, without the client secret,
- * like the Microsoft Remote Desktop clients. The RDP redirect URI is therefore
- * registered under the "Mobile and desktop applications" platform of the app
- * registration.
+ * The access token of an Entra token response. For RDP (MS-RDPBCGR 4.11.4)
+ * it must be bound to the key named by `req_cnf`.
  */
-export async function exchangeRdpEntraCode(params: {
-    tokenUrl: string;
-    clientId: string;
-    redirectUri: string;
-    code: string;
-    codeVerifier: string;
-    scope: string;
-    reqCnf: string;
-}): Promise<RdpEntraTokens> {
-    const body = new URLSearchParams({
-        client_id: params.clientId,
-        grant_type: "authorization_code",
-        code: params.code,
-        redirect_uri: params.redirectUri,
-        code_verifier: params.codeVerifier,
-        scope: params.scope,
-        req_cnf: params.reqCnf
-    });
+export function entraAccessToken(
+    tokens: arctic.OAuth2Tokens,
+    proofOfPossession: boolean
+): string {
+    const data = tokens.data as Record<string, unknown>;
 
-    const json = await postForm(params.tokenUrl, body);
-
-    if (typeof json.access_token !== "string") {
-        throw new EntraTokenError(
-            "Entra ID did not return an access token",
-            typeof json.error === "string" ? json.error : undefined
-        );
+    if (typeof data.access_token !== "string") {
+        throw new EntraTokenError("Entra ID did not return an access token");
     }
 
-    if (json.token_type !== "pop") {
+    if (proofOfPossession && data.token_type !== "pop") {
         // Without the binding the RDP host rejects the assertion, so fail here
         // with a message that points at the tenant configuration.
         throw new EntraTokenError(
@@ -124,10 +84,7 @@ export async function exchangeRdpEntraCode(params: {
         );
     }
 
-    return {
-        accessToken: json.access_token,
-        expiresIn: typeof json.expires_in === "number" ? json.expires_in : null
-    };
+    return data.access_token;
 }
 
 export const ENTRA_DEVICE_LIST_SCOPE = "https://graph.microsoft.com/User.Read";
@@ -146,35 +103,6 @@ export type EntraDevice = {
     deviceId: string;
     name: string;
 };
-
-export async function exchangeEntraGraphCode(params: {
-    tokenUrl: string;
-    clientId: string;
-    redirectUri: string;
-    code: string;
-    codeVerifier: string;
-}): Promise<string> {
-    const json = await postForm(
-        params.tokenUrl,
-        new URLSearchParams({
-            client_id: params.clientId,
-            grant_type: "authorization_code",
-            code: params.code,
-            redirect_uri: params.redirectUri,
-            code_verifier: params.codeVerifier,
-            scope: ENTRA_DEVICE_LIST_SCOPE
-        })
-    );
-
-    if (typeof json.access_token !== "string") {
-        throw new EntraTokenError(
-            "Entra ID did not return an access token",
-            typeof json.error === "string" ? json.error : undefined
-        );
-    }
-
-    return json.access_token;
-}
 
 /**
  * Lists the Windows devices in Entra ID that the signed-in user owns or is
@@ -277,32 +205,16 @@ async function fetchGraphDevices(
 
 /** Fresh Entra nonce that the RDP assertion must carry (grant_type=srv_challenge). */
 export async function fetchEntraNonce(tokenUrl: string): Promise<string> {
-    const json = await postForm(
-        tokenUrl,
-        new URLSearchParams({ grant_type: "srv_challenge" })
-    );
-
-    if (typeof json.Nonce !== "string") {
-        throw new EntraTokenError("Entra ID did not return a nonce");
-    }
-
-    return json.Nonce;
-}
-
-async function postForm(
-    url: string,
-    body: URLSearchParams
-): Promise<Record<string, unknown>> {
     let response: Response;
     try {
-        response = await fetch(url, {
-            method: "POST",
-            headers: {
+        response = await postToTokenEndpoint(
+            tokenUrl,
+            {
                 "Content-Type": "application/x-www-form-urlencoded",
                 Accept: "application/json"
             },
-            body
-        });
+            new URLSearchParams({ grant_type: "srv_challenge" })
+        );
     } catch (error) {
         throw new EntraTokenError(
             `Unable to reach Entra ID: ${error instanceof Error ? error.message : String(error)}`
@@ -324,10 +236,13 @@ async function postForm(
                 ? json.error_description
                 : `HTTP ${response.status}`;
         throw new EntraTokenError(
-            `Entra ID rejected the request: ${description}`,
-            typeof json.error === "string" ? json.error : undefined
+            `Entra ID rejected the request: ${description}`
         );
     }
 
-    return json;
+    if (typeof json.Nonce !== "string") {
+        throw new EntraTokenError("Entra ID did not return a nonce");
+    }
+
+    return json.Nonce;
 }

@@ -3,6 +3,7 @@ import { decrypt } from "@server/lib/crypto";
 import logger from "@server/logger";
 import * as arctic from "arctic";
 import jsonwebtoken from "jsonwebtoken";
+import type { RdpEntraRequest } from "./entraRdp";
 import type { IdpWithOidcConfig } from "./evaluateIdpLogin";
 
 /** Cookie holding the signed OIDC state, read back by the callback page. */
@@ -24,6 +25,8 @@ export function buildOidcAuthorizationUrl({
     redirectUrl,
     postAuthRedirectUrl,
     test,
+    rdp,
+    scopes: scopesOverride,
     prompt
 }: {
     existingIdp: IdpWithOidcConfig;
@@ -32,6 +35,10 @@ export function buildOidcAuthorizationUrl({
     /** Where the user goes after the callback. */
     postAuthRedirectUrl: string;
     test?: OidcTestState;
+    /** Browser RDP sign-in: the callback returns a token or the device list. */
+    rdp?: RdpEntraRequest;
+    /** Requested instead of the IdP's configured scopes. */
+    scopes?: string[];
     prompt?: string;
 }): { url: URL; stateJwt: string } {
     const { idp, idpOidcConfig } = existingIdp;
@@ -65,7 +72,7 @@ export function buildOidcAuthorizationUrl({
         state,
         arctic.CodeChallengeMethod.S256,
         codeVerifier,
-        scopes
+        scopesOverride ?? scopes
     );
 
     // Google issues refresh tokens via access_type=offline; prompt=consent
@@ -85,10 +92,11 @@ export function buildOidcAuthorizationUrl({
             redirectUrl: postAuthRedirectUrl, // TODO: validate that this is safe
             state,
             codeVerifier,
-            ...(test ? { test } : {})
+            ...(test ? { test } : {}),
+            ...(rdp ? { rdp } : {})
         },
         key,
-        test ? { expiresIn: OIDC_STATE_TTL_MS / 1000 } : undefined
+        test || rdp ? { expiresIn: OIDC_STATE_TTL_MS / 1000 } : undefined
     );
 
     return { url, stateJwt };
