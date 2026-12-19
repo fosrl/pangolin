@@ -1,6 +1,7 @@
 import { isLicensedOrSubscribed } from "#dynamic/lib/isLicencedOrSubscribed";
 import { createCertificate } from "@server/routers/certificates/createCertificate";
 import { hashPassword } from "@server/auth/password";
+import { authSecretChanged } from "./authSecret";
 import { generateId } from "@server/auth/sessions/app";
 import { build } from "@server/build";
 import {
@@ -514,41 +515,75 @@ export async function updatePublicResources(
                         .returning();
 
                     // Update OLD resource-level auth tables
-                    await trx
-                        .delete(resourcePassword)
+                    const [existingPassword] = await trx
+                        .select()
+                        .from(resourcePassword)
                         .where(
                             eq(
                                 resourcePassword.resourceId,
                                 existingResource.resourceId
                             )
-                        );
-                    if (resourceData.auth?.password) {
-                        const passwordHash = await hashPassword(
-                            resourceData.auth.password
-                        );
-                        await trx.insert(resourcePassword).values({
-                            resourceId: existingResource.resourceId,
-                            passwordHash
-                        });
+                        )
+                        .limit(1);
+                    if (
+                        await authSecretChanged(
+                            resourceData.auth?.password,
+                            existingPassword?.passwordHash
+                        )
+                    ) {
+                        await trx
+                            .delete(resourcePassword)
+                            .where(
+                                eq(
+                                    resourcePassword.resourceId,
+                                    existingResource.resourceId
+                                )
+                            );
+                        if (resourceData.auth?.password) {
+                            const passwordHash = await hashPassword(
+                                resourceData.auth.password
+                            );
+                            await trx.insert(resourcePassword).values({
+                                resourceId: existingResource.resourceId,
+                                passwordHash
+                            });
+                        }
                     }
 
-                    await trx
-                        .delete(resourcePincode)
+                    const [existingPincode] = await trx
+                        .select()
+                        .from(resourcePincode)
                         .where(
                             eq(
                                 resourcePincode.resourceId,
                                 existingResource.resourceId
                             )
-                        );
-                    if (resourceData.auth?.pincode) {
-                        const pincodeHash = await hashPassword(
-                            resourceData.auth.pincode.toString()
-                        );
-                        await trx.insert(resourcePincode).values({
-                            resourceId: existingResource.resourceId,
-                            pincodeHash,
-                            digitLength: 6
-                        });
+                        )
+                        .limit(1);
+                    if (
+                        await authSecretChanged(
+                            resourceData.auth?.pincode?.toString(),
+                            existingPincode?.pincodeHash
+                        )
+                    ) {
+                        await trx
+                            .delete(resourcePincode)
+                            .where(
+                                eq(
+                                    resourcePincode.resourceId,
+                                    existingResource.resourceId
+                                )
+                            );
+                        if (resourceData.auth?.pincode) {
+                            const pincodeHash = await hashPassword(
+                                resourceData.auth.pincode.toString()
+                            );
+                            await trx.insert(resourcePincode).values({
+                                resourceId: existingResource.resourceId,
+                                pincodeHash,
+                                digitLength: 6
+                            });
+                        }
                     }
 
                     await trx
@@ -1964,30 +1999,56 @@ async function syncInlinePolicyAuth(
     }
 
     // Password
-    await trx
-        .delete(resourcePolicyPassword)
-        .where(eq(resourcePolicyPassword.resourcePolicyId, policyId));
-    if (resourceData.auth?.password) {
-        const passwordHash = await hashPassword(resourceData.auth.password);
-        await trx.insert(resourcePolicyPassword).values({
-            resourcePolicyId: policyId,
-            passwordHash
-        });
+    const [existingPassword] = await trx
+        .select()
+        .from(resourcePolicyPassword)
+        .where(eq(resourcePolicyPassword.resourcePolicyId, policyId))
+        .limit(1);
+    if (
+        await authSecretChanged(
+            resourceData.auth?.password,
+            existingPassword?.passwordHash
+        )
+    ) {
+        await trx
+            .delete(resourcePolicyPassword)
+            .where(eq(resourcePolicyPassword.resourcePolicyId, policyId));
+        if (resourceData.auth?.password) {
+            const passwordHash = await hashPassword(
+                resourceData.auth.password
+            );
+            await trx.insert(resourcePolicyPassword).values({
+                resourcePolicyId: policyId,
+                passwordHash
+            });
+        }
     }
 
     // Pincode
-    await trx
-        .delete(resourcePolicyPincode)
-        .where(eq(resourcePolicyPincode.resourcePolicyId, policyId));
-    if (resourceData.auth?.pincode) {
-        const pincodeHash = await hashPassword(
-            resourceData.auth.pincode.toString()
-        );
-        await trx.insert(resourcePolicyPincode).values({
-            resourcePolicyId: policyId,
-            pincodeHash,
-            digitLength: 6
-        });
+    const [existingPincode] = await trx
+        .select()
+        .from(resourcePolicyPincode)
+        .where(eq(resourcePolicyPincode.resourcePolicyId, policyId))
+        .limit(1);
+    if (
+        await authSecretChanged(
+            resourceData.auth?.pincode?.toString(),
+            existingPincode?.pincodeHash
+        )
+    ) {
+        await trx
+            .delete(resourcePolicyPincode)
+            .where(eq(resourcePolicyPincode.resourcePolicyId, policyId));
+        if (resourceData.auth?.pincode) {
+            const pincodeHash = await hashPassword(
+                resourceData.auth.pincode.toString()
+            );
+            await trx.insert(resourcePolicyPincode).values({
+                resourcePolicyId: policyId,
+                pincodeHash,
+                digitLength: 6
+            });
+        }
     }
 
     // Header auth
