@@ -6,6 +6,7 @@ import z from "zod";
 import logger from "@server/logger";
 import semver from "semver";
 import { createHash } from "crypto";
+import ipaddr from "ipaddr.js";
 import { getValidCertificatesForDomains } from "@server/lib/certificates";
 import { lockManager } from "#dynamic/lib/lock";
 
@@ -294,14 +295,33 @@ export function findNextAvailableCidr(
 }
 
 /**
+ * Rewrites an IPv4-mapped IPv6 address (::ffff:a.b.c.d) to its IPv4 form.
+ * A dual-stack socket or a proxy in front of it reports an IPv4 peer this
+ * way, and it is the same address for matching purposes.
+ */
+function toIpv4IfMapped(ip: string): string {
+    if (!ipaddr.isValid(ip)) {
+        return ip;
+    }
+    const addr = ipaddr.parse(ip);
+    if (addr.kind() === "ipv6" && (addr as ipaddr.IPv6).isIPv4MappedAddress()) {
+        return (addr as ipaddr.IPv6).toIPv4Address().toString();
+    }
+    return ip;
+}
+
+/**
  * Checks if a given IP address is within a CIDR range
  * @param ip IP address to check
  * @param cidr CIDR range to check against
  * @returns boolean indicating if IP is within the CIDR range
  */
 export function isIpInCidr(ip: string, cidr: string): boolean {
-    const ipVersion = detectIpVersion(ip);
     const cidrVersion = detectIpVersion(cidr.split("/")[0]);
+    // Only collapse a mapped address when the range is IPv4; an IPv6 range
+    // may legitimately be the mapped block itself.
+    const comparableIp = cidrVersion === 4 ? toIpv4IfMapped(ip) : ip;
+    const ipVersion = detectIpVersion(comparableIp);
 
     // If IP versions don't match, the IP cannot be in the CIDR range
     if (ipVersion !== cidrVersion) {
@@ -309,7 +329,7 @@ export function isIpInCidr(ip: string, cidr: string): boolean {
         return false;
     }
 
-    const ipBigInt = ipToBigInt(ip);
+    const ipBigInt = ipToBigInt(comparableIp);
     const range = cidrToRange(cidr);
     return ipBigInt >= range.start && ipBigInt <= range.end;
 }
