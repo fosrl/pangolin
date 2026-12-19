@@ -351,27 +351,31 @@ export async function validateOidcCallback(
         // the RDP token response has no ID token
         if (rdp) {
             try {
+                const rdpResult =
+                    rdp.purpose === "token"
+                        ? {
+                              origin: rdp.origin,
+                              accessToken: entraAccessToken(tokens, true),
+                              nonce: await fetchEntraNonce(tokenUrl),
+                              deviceName: rdp.deviceName
+                          }
+                        : {
+                              origin: rdp.origin,
+                              // the Graph token stays on the server
+                              devices: await listOwnedEntraDevices(
+                                  entraAccessToken(tokens, false)
+                              )
+                          };
+                logger.info("Entra RDP token exchange succeeded", {
+                    idpId: existingIdp.idp.idpId,
+                    purpose: rdp.purpose,
+                    tokenType: tokens.tokenType(),
+                    origin: rdp.origin
+                });
                 return response<ValidateOidcUrlCallbackResponse>(res, {
                     data: {
                         redirectUrl: postAuthRedirectUrl,
-                        rdp:
-                            rdp.purpose === "token"
-                                ? {
-                                      origin: rdp.origin,
-                                      accessToken: entraAccessToken(
-                                          tokens,
-                                          true
-                                      ),
-                                      nonce: await fetchEntraNonce(tokenUrl),
-                                      deviceName: rdp.deviceName
-                                  }
-                                : {
-                                      origin: rdp.origin,
-                                      // the Graph token stays on the server
-                                      devices: await listOwnedEntraDevices(
-                                          entraAccessToken(tokens, false)
-                                      )
-                                  }
+                        rdp: rdpResult
                     },
                     success: true,
                     error: false,
