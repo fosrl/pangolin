@@ -29,6 +29,7 @@ import { LimitId } from "../billing";
 import { usageService } from "../billing/usageService";
 import { syncInferenceAiConfig } from "./aiProviders";
 import { syncAiBudgets } from "./aiBudgets";
+import { resolvePrivateResourceScheme } from "./privateResourceScheme";
 
 async function resolveCidrAlias(
     resourceNiceId: string,
@@ -241,6 +242,12 @@ export async function updatePrivateResources(
                     : resourceData.ssl
                 : resourceData.ssl;
 
+        const resourceScheme = resolvePrivateResourceScheme(
+            resourceData.mode,
+            resourceData.scheme,
+            existingResource?.scheme
+        );
+
         if (existingResource) {
             let domainInfo:
                 { subdomain: string | null; domainId: string } | undefined;
@@ -305,7 +312,7 @@ export async function updatePrivateResources(
                     name: resourceData.name || resourceNiceId,
                     mode: resourceData.mode,
                     ssl: resourceSsl,
-                    scheme: resourceData.scheme,
+                    scheme: resourceScheme,
                     destination: effectiveDestination,
                     destinationPort: resourceData["destination-port"],
                     enabled: resourceEnabled,
@@ -649,7 +656,7 @@ export async function updatePrivateResources(
                     name: resourceData.name || resourceNiceId,
                     mode: resourceData.mode,
                     ssl: resourceSsl,
-                    scheme: resourceData.scheme,
+                    scheme: resourceScheme,
                     destination: effectiveDestination,
                     destinationPort: resourceData["destination-port"],
                     enabled: resourceEnabled,
