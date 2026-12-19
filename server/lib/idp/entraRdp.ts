@@ -148,6 +148,18 @@ export async function listOwnedEntraDevices(
         });
     }
 
+    // trustType is AzureAd (joined), ServerAd (hybrid joined) or Workplace
+    // (registered); it is logged only, the list does not filter on it.
+    logger.debug("Entra user device join types", {
+        devices: entries.map((entry) => ({
+            trustType: entry.trustType,
+            operatingSystem: entry.operatingSystem,
+            accountEnabled: entry.accountEnabled,
+            usable:
+                typeof entry.deviceId === "string" &&
+                devices.has(entry.deviceId)
+        }))
+    });
     logger.info("Entra user devices listed", {
         returned: entries.length,
         unreadable,
