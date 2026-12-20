@@ -2021,6 +2021,13 @@ authenticated.get(
 );
 
 authenticated.get(
+    "/user/:userId/ai-budgets",
+    verifyApiKeyUserAccess,
+    verifyApiKeyHasAction(ActionsEnum.listAiBudgets),
+    aiBudget.listAiBudgetsForUser
+);
+
+authenticated.get(
     "/virtual-api-key/:virtualApiKeyId/ai-budgets",
     verifyApiKeyVirtualApiKeyAccess,
     verifyApiKeyHasAction(ActionsEnum.listAiBudgets),

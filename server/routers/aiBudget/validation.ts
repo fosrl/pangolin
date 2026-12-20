@@ -20,6 +20,7 @@ export function refineBudgetScopeFields(
         resourceId?: number | null;
         siteResourceId?: number | null;
         roleId?: number | null;
+        userId?: string | null;
         virtualApiKeyId?: string | null;
     },
     ctx: z.RefinementCtx
@@ -30,6 +31,7 @@ export function refineBudgetScopeFields(
         data.resourceId,
         data.siteResourceId,
         data.roleId,
+        data.userId,
         data.virtualApiKeyId
     ];
 
@@ -41,7 +43,7 @@ export function refineBudgetScopeFields(
         ctx.addIssue({
             code: "custom",
             message:
-                "Only one of providerId, modelId, resourceId, siteResourceId, roleId, or virtualApiKeyId may be set on a budget",
+                "Only one of providerId, modelId, resourceId, siteResourceId, roleId, userId, or virtualApiKeyId may be set on a budget",
             path: ["providerId"]
         });
     }
