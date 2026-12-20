@@ -1,6 +1,7 @@
 import { Request, Response, NextFunction } from "express";
 import { z } from "zod";
 import { db } from "@server/db";
+import { runInTransaction } from "@server/lib/runInTransaction";
 import { apiKeyOrg, apiKeys } from "@server/db";
 import { and, eq } from "drizzle-orm";
 import response from "@server/lib/response";
@@ -63,7 +64,7 @@ export async function deleteOrgApiKey(
             );
         }
 
-        await db.transaction(async (trx) => {
+        await runInTransaction(async (trx) => {
             await trx
                 .delete(apiKeyOrg)
                 .where(
@@ -73,7 +74,7 @@ export async function deleteOrgApiKey(
                     )
                 );
 
-            const apiKeyOrgs = await db
+            const apiKeyOrgs = await trx
                 .select()
                 .from(apiKeyOrg)
                 .where(eq(apiKeyOrg.apiKeyId, apiKeyId));

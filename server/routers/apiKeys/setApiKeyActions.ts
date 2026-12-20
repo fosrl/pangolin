@@ -1,6 +1,7 @@
 import { Request, Response, NextFunction } from "express";
 import { z } from "zod";
 import { db } from "@server/db";
+import { runInTransaction } from "@server/lib/runInTransaction";
 import { actions, apiKeyActions, roleActions, userActions } from "@server/db";
 import response from "@server/lib/response";
 import HttpCode from "@server/types/HttpCode";
@@ -139,7 +140,7 @@ export async function setApiKeyActions(
 
         let notPossessed: string[] = [];
 
-        await db.transaction(async (trx) => {
+        await runInTransaction(async (trx) => {
             const existingActions = await trx
                 .select()
                 .from(apiKeyActions)

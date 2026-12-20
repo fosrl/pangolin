@@ -1,6 +1,7 @@
 import { Request, Response, NextFunction } from "express";
 import { z } from "zod";
 import { db } from "@server/db";
+import { runInTransaction } from "@server/lib/runInTransaction";
 import { apiKeyOrg, orgs } from "@server/db";
 import response from "@server/lib/response";
 import HttpCode from "@server/types/HttpCode";
@@ -64,7 +65,7 @@ export async function setApiKeyOrgs(
             );
         }
 
-        await db.transaction(async (trx) => {
+        await runInTransaction(async (trx) => {
             const existingOrgs = await trx
                 .select({ orgId: apiKeyOrg.orgId })
                 .from(apiKeyOrg)
@@ -98,13 +99,15 @@ export async function setApiKeyOrgs(
                 await trx.insert(apiKeyOrg).values(insertValues);
             }
 
-            return response(res, {
-                data: {},
-                success: true,
-                error: false,
-                message: "API key orgs updated successfully",
-                status: HttpCode.OK
-            });
+            return;
+        });
+
+        return response(res, {
+            data: {},
+            success: true,
+            error: false,
+            message: "API key orgs updated successfully",
+            status: HttpCode.OK
         });
     } catch (error) {
         logger.error(error);

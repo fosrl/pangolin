@@ -1,5 +1,6 @@
 import { NextFunction, Request, Response } from "express";
 import { db } from "@server/db";
+import { runInTransaction } from "@server/lib/runInTransaction";
 import HttpCode from "@server/types/HttpCode";
 import { z } from "zod";
 import { apiKeyOrg, apiKeys, orgs } from "@server/db";
@@ -52,7 +53,7 @@ export async function createRootApiKey(
     const lastChars = apiKey.slice(-4);
     const createdAt = moment().toISOString();
 
-    await db.transaction(async (trx) => {
+    await runInTransaction(async (trx) => {
         await trx.insert(apiKeys).values({
             apiKeyId,
             name,
