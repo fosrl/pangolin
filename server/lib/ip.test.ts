@@ -70,3 +70,27 @@ test("findNextAvailableCidr", () => {
         assert.equal(result, null, "Large block size request test failed");
     }
 });
+
+test("findNextAvailableCidr skips a range nested inside a larger one", () => {
+    const parent = "10.0.0.0/16";
+    const child = "10.0.1.0/24";
+    assert.equal(
+        findNextAvailableCidr([parent, child], 24, "10.0.0.0/8"),
+        "10.1.0.0/24"
+    );
+    assert.equal(
+        findNextAvailableCidr([child, parent], 24, "10.0.0.0/8"),
+        "10.1.0.0/24"
+    );
+});
+
+test("findNextAvailableCidr does not depend on the order of ranges that share a start", () => {
+    assert.equal(
+        findNextAvailableCidr(["10.0.0.0/16", "10.0.0.0/24"], 24, "10.0.0.0/8"),
+        "10.1.0.0/24"
+    );
+    assert.equal(
+        findNextAvailableCidr(["10.0.0.0/24", "10.0.0.0/16"], 24, "10.0.0.0/8"),
+        "10.1.0.0/24"
+    );
+});
