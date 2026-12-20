@@ -1,6 +1,7 @@
 import { Request, Response, NextFunction } from "express";
 import { z } from "zod";
 import { db } from "@server/db";
+import { runInTransaction } from "@server/lib/runInTransaction";
 import { userResources, userPolicies, resources } from "@server/db";
 import response from "@server/lib/response";
 import HttpCode from "@server/types/HttpCode";
@@ -106,7 +107,7 @@ export async function setResourceUsers(
             resource.resourcePolicyId === null &&
             resource.defaultResourcePolicyId !== null;
 
-        await db.transaction(async (trx) => {
+        await runInTransaction(async (trx) => {
             if (isInlinePolicy) {
                 const policyId = resource.defaultResourcePolicyId!;
                 await trx
@@ -136,13 +137,15 @@ export async function setResourceUsers(
                 );
             }
 
-            return response(res, {
-                data: {},
-                success: true,
-                error: false,
-                message: "Users set for resource successfully",
-                status: HttpCode.CREATED
-            });
+            return;
+        });
+
+        return response(res, {
+            data: {},
+            success: true,
+            error: false,
+            message: "Users set for resource successfully",
+            status: HttpCode.CREATED
         });
     } catch (error) {
         logger.error(error);

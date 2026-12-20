@@ -1,6 +1,7 @@
 import { Request, Response, NextFunction } from "express";
 import { z } from "zod";
 import { db } from "@server/db";
+import { runInTransaction } from "@server/lib/runInTransaction";
 import {
     resources,
     resourceWhitelist,
@@ -152,7 +153,7 @@ export async function setResourceWhitelist(
                 .from(resourcePolicyWhiteList)
                 .where(eq(resourcePolicyWhiteList.resourcePolicyId, policyId));
 
-            await db.transaction(async (trx) => {
+            await runInTransaction(async (trx) => {
                 const existingEmails = existingPolicyWhitelist.map(
                     (w) => w.email
                 );
@@ -185,13 +186,15 @@ export async function setResourceWhitelist(
                         );
                 }
 
-                return response(res, {
-                    data: {},
-                    success: true,
-                    error: false,
-                    message: "Whitelist set for resource successfully",
-                    status: HttpCode.CREATED
-                });
+                return;
+            });
+
+            return response(res, {
+                data: {},
+                success: true,
+                error: false,
+                message: "Whitelist set for resource successfully",
+                status: HttpCode.CREATED
             });
         } else {
             if (!resource.emailWhitelistEnabled) {
@@ -208,7 +211,7 @@ export async function setResourceWhitelist(
                 .from(resourceWhitelist)
                 .where(eq(resourceWhitelist.resourceId, resourceId));
 
-            await db.transaction(async (trx) => {
+            await runInTransaction(async (trx) => {
                 // diff the emails
                 const existingEmails = whitelist.map((w) => w.email);
 
@@ -237,13 +240,15 @@ export async function setResourceWhitelist(
                         );
                 }
 
-                return response(res, {
-                    data: {},
-                    success: true,
-                    error: false,
-                    message: "Whitelist set for resource successfully",
-                    status: HttpCode.CREATED
-                });
+                return;
+            });
+
+            return response(res, {
+                data: {},
+                success: true,
+                error: false,
+                message: "Whitelist set for resource successfully",
+                status: HttpCode.CREATED
             });
         }
     } catch (error) {
