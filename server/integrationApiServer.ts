@@ -14,14 +14,11 @@ import { invalidateVerifySessionCacheOnWrite } from "@server/middlewares/invalid
 import { logIncomingMiddleware } from "./middlewares/logIncoming";
 import helmet from "helmet";
 import swaggerUi from "swagger-ui-express";
-import { OpenApiGeneratorV3 } from "@asteasolutions/zod-to-openapi";
-import { registry, openApiTags } from "./openApi";
+import { getOpenApiDocument } from "./lib/openapi/document";
 import fs from "fs";
 import path from "path";
 import { APP_PATH } from "./lib/consts";
 import * as yaml from "js-yaml";
-import { z } from "zod";
-import { stripIntegerBounds } from "./lib/openapi/stripIntegerBounds";
 
 const dev = process.env.ENVIRONMENT !== "prod";
 const externalPort = config.getRawConfig().server.integration_port;
@@ -88,113 +85,7 @@ export function createIntegrationApiServer() {
 }
 
 function getOpenApiDocumentation() {
-    const bearerAuth = registry.registerComponent(
-        "securitySchemes",
-        "Bearer Auth",
-        {
-            type: "http",
-            scheme: "bearer"
-        }
-    );
-
-    registry.registerPath({
-        method: "get",
-        path: "/",
-        description: "Health check",
-        tags: [],
-        request: {},
-        responses: {}
-    });
-
-    registry.registerPath({
-        method: "get",
-        path: "/openapi.json",
-        description: "Get OpenAPI specification as JSON",
-        tags: [],
-        request: {},
-        responses: {
-            "200": {
-                description: "OpenAPI specification as JSON",
-                content: {
-                    "application/json": {
-                        schema: {
-                            type: "object"
-                        }
-                    }
-                }
-            }
-        }
-    });
-
-    registry.registerPath({
-        method: "get",
-        path: "/openapi.yaml",
-        description: "Get OpenAPI specification as YAML",
-        tags: [],
-        request: {},
-        responses: {
-            "200": {
-                description: "OpenAPI specification as YAML",
-                content: {
-                    "application/yaml": {
-                        schema: {
-                            type: "string"
-                        }
-                    }
-                }
-            }
-        }
-    });
-
-    for (const def of registry.definitions) {
-        if (def.type === "route") {
-            def.route.security = [
-                {
-                    [bearerAuth.name]: []
-                }
-            ];
-
-            // Ensure every route has a generic JSON response schema so Swagger UI can render responses
-            const existingResponses = def.route.responses;
-            const hasExistingResponses =
-                existingResponses && Object.keys(existingResponses).length > 0;
-
-            if (!hasExistingResponses) {
-                def.route.responses = {
-                    "200": {
-                        description: "Successful response",
-                        content: {
-                            "application/json": {
-                                schema: z.object({
-                                    data: z
-                                        .record(z.string(), z.any())
-                                        .nullable(),
-                                    success: z.boolean(),
-                                    error: z.boolean(),
-                                    message: z.string(),
-                                    status: z.number()
-                                })
-                            }
-                        }
-                    }
-                };
-            }
-        }
-    }
-
-    const generator = new OpenApiGeneratorV3(registry.definitions);
-
-    const generated = stripIntegerBounds(
-        generator.generateDocument({
-            openapi: "3.0.0",
-            info: {
-                version: "v1",
-                title: "Pangolin Integration API"
-            },
-            servers: [{ url: "/v1" }],
-            tags: openApiTags
-        })
-    );
+    const generated = getOpenApiDocument();
 
     if (!process.env.DISABLE_GEN_OPENAPI) {
         // convert to yaml and save to file

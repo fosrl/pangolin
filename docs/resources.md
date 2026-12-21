@@ -77,7 +77,7 @@ can do.
    `server/lib/traefik/` (public) or the Newt/Olm message builders in
    `server/routers/newt/` and `server/routers/olm/` (private).
 
-## Integration API aliases
+## Integration and dashboard API aliases
 
 Integration API resource routes always register the legacy path **and** the new
 alias in one array:
@@ -110,7 +110,14 @@ with `OpenAPITags.PublicResource` (or `PrivateResource`). See
 `server/routers/resource/createResource.ts` and
 `server/routers/siteResource/createSiteResource.ts`.
 
-The dashboard routes in `server/routers/external.ts` don't need the alias.
+The dashboard API routes (`server/routers/external.ts`,
+`server/private/routers/external.ts`) register the same aliases, and update
+routes take the same methods as the integration API (resource policy updates
+take both `PUT` and `POST`). The dashboard API serves its own OpenAPI document
+at `/api/v1/openapi.json`, built from the same registry and limited to the
+operations its routers serve (`server/lib/openapi/externalDocument.ts`); the
+CLI's `pangolin api` reads it. A documented path the dashboard API doesn't
+register is left out of that document.
 
 ## Related code
 

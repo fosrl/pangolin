@@ -29,6 +29,7 @@ import { stripDuplicateSesions } from "./middlewares/stripDuplicateSessions";
 import { corsWithLoginPageSupport } from "@server/lib/corsWithLoginPage";
 import { hybridRouter } from "#dynamic/routers/hybrid";
 import { billingWebhookHandler } from "#dynamic/routers/billing/webhooks";
+import { externalOpenApiRouter } from "@server/routers/externalOpenApi";
 
 const dev = config.isDev;
 const externalPort = config.getRawConfig().server.external_port;
@@ -124,6 +125,7 @@ export function createApiServer() {
     // API routes
     // Drops the verifySession cache of the org a successful write changed
     apiServer.use(prefix, invalidateVerifySessionCacheOnWrite);
+    apiServer.use(prefix, externalOpenApiRouter);
     apiServer.use(prefix, unauthenticated);
     apiServer.use(prefix, authenticated);
 

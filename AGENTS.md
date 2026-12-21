@@ -31,7 +31,7 @@ to the detailed docs so you don't have to search for where things live.
 
 ### Resources and blueprints
 - When you change `createResource` / `updateResource` or `createSiteResource` / `updateSiteResource` (new field, renamed field, new mode), also update the **blueprint** schema and apply/export logic so the same thing can be done from a blueprint. See the checklist in `docs/resources.md`.
-- Every resource route on the **integration API** (`server/routers/integration.ts`, `server/private/routers/integration.ts`) needs a `public-resource` alias next to the legacy `resource` path. Site resource routes need a `private-resource` alias next to `site-resource`. Register both paths in OpenAPI.
+- Every resource route on the **integration API** (`server/routers/integration.ts`, `server/private/routers/integration.ts`) and the **dashboard API** (`server/routers/external.ts`, `server/private/routers/external.ts`) needs a `public-resource` alias next to the legacy `resource` path. Site resource routes need a `private-resource` alias next to `site-resource`. Register both paths in OpenAPI. The dashboard API's OpenAPI document (`/api/v1/openapi.json`, used by `pangolin api` in the CLI) only lists paths its routers serve, so a route missing there is missing from the docs too.
 
 ### Database
 - The app runs on **SQLite or Postgres**. Every table change goes in **both** `server/db/pg/schema/*.ts` and `server/db/sqlite/schema/*.ts`, and the two must match.

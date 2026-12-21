@@ -689,7 +689,10 @@ authenticated.get(
 );
 
 authenticated.delete(
-    "/resource-policy/:resourcePolicyId",
+    [
+        "/resource-policy/:resourcePolicyId",
+        "/public-resource-policy/:resourcePolicyId"
+    ],
     verifyResourcePolicyAccess,
     verifyValidLicense,
     verifyValidSubscription(tierMatrix.resourcePolicies),
@@ -700,7 +703,7 @@ authenticated.delete(
 );
 
 authenticated.get(
-    "/org/:orgId/resource-policies",
+    ["/org/:orgId/resource-policies", "/org/:orgId/public-resource-policies"],
     verifyValidLicense,
     verifyValidSubscription(tierMatrix.resourcePolicies),
     verifyOrgAccess,
@@ -711,7 +714,7 @@ authenticated.get(
 );
 
 authenticated.post(
-    "/org/:orgId/resource-policy",
+    ["/org/:orgId/resource-policy", "/org/:orgId/public-resource-policy"],
     verifyValidLicense,
     verifyValidSubscription(tierMatrix.resourcePolicies),
     verifyOrgAccess,

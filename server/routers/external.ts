@@ -377,7 +377,7 @@ authenticated.get(
 
 // Site Resource endpoints
 authenticated.put(
-    "/org/:orgId/site-resource",
+    ["/org/:orgId/site-resource", "/org/:orgId/private-resource"],
     verifyOrgAccess,
     verifyLimits,
     verifyUserHasAction(ActionsEnum.createSiteResource),
@@ -386,7 +386,10 @@ authenticated.put(
 );
 
 authenticated.get(
-    "/org/:orgId/site/:siteId/resources",
+    [
+        "/org/:orgId/site/:siteId/resources",
+        "/org/:orgId/site/:siteId/private-resources"
+    ],
     verifyOrgAccess,
     verifySiteAccess,
     verifyUserHasAction(ActionsEnum.listSiteResources),
@@ -394,7 +397,7 @@ authenticated.get(
 );
 
 authenticated.get(
-    "/org/:orgId/site-resources",
+    ["/org/:orgId/site-resources", "/org/:orgId/private-resources"],
     verifyOrgAccess,
     verifyUserHasAction(ActionsEnum.listSiteResources),
     siteResource.listAllSiteResourcesByOrg
@@ -409,7 +412,7 @@ authenticated.get(
 );
 
 authenticated.get(
-    "/site-resource/:siteResourceId",
+    ["/site-resource/:siteResourceId", "/private-resource/:siteResourceId"],
     verifySiteResourceAccess,
     verifyUserHasAction(ActionsEnum.getSiteResource),
     siteResource.getSiteResource
@@ -423,7 +426,7 @@ authenticated.get(
 );
 
 authenticated.post(
-    "/site-resource/:siteResourceId",
+    ["/site-resource/:siteResourceId", "/private-resource/:siteResourceId"],
     verifySiteResourceAccess,
     verifyLimits,
     verifyUserHasAction(ActionsEnum.updateSiteResource),
@@ -432,7 +435,7 @@ authenticated.post(
 );
 
 authenticated.delete(
-    "/site-resource/:siteResourceId",
+    ["/site-resource/:siteResourceId", "/private-resource/:siteResourceId"],
     verifySiteResourceAccess,
     verifyUserHasAction(ActionsEnum.deleteSiteResource),
     logActionAudit(ActionsEnum.deleteSiteResource),
@@ -440,42 +443,60 @@ authenticated.delete(
 );
 
 authenticated.get(
-    "/site-resource/:siteResourceId/roles",
+    [
+        "/site-resource/:siteResourceId/roles",
+        "/private-resource/:siteResourceId/roles"
+    ],
     verifySiteResourceAccess,
     verifyUserHasAction(ActionsEnum.listResourceRoles),
     siteResource.listSiteResourceRoles
 );
 
 authenticated.get(
-    "/site-resource/:siteResourceId/users",
+    [
+        "/site-resource/:siteResourceId/users",
+        "/private-resource/:siteResourceId/users"
+    ],
     verifySiteResourceAccess,
     verifyUserHasAction(ActionsEnum.listResourceUsers),
     siteResource.listSiteResourceUsers
 );
 
 authenticated.get(
-    "/site-resource/:siteResourceId/clients",
+    [
+        "/site-resource/:siteResourceId/clients",
+        "/private-resource/:siteResourceId/clients"
+    ],
     verifySiteResourceAccess,
     verifyUserHasAction(ActionsEnum.listResourceUsers),
     siteResource.listSiteResourceClients
 );
 
 authenticated.get(
-    "/site-resource/:siteResourceId/ai-models",
+    [
+        "/site-resource/:siteResourceId/ai-models",
+        "/private-resource/:siteResourceId/ai-models"
+    ],
     verifySiteResourceAccess,
     verifyUserHasAction(ActionsEnum.listResourceAiModels),
     siteResource.listSiteResourceAiModels
 );
 
 authenticated.get(
-    "/site-resource/:siteResourceId/ai-providers",
+    [
+        "/site-resource/:siteResourceId/ai-providers",
+        "/private-resource/:siteResourceId/ai-providers"
+    ],
     verifySiteResourceAccess,
     verifyUserHasAction(ActionsEnum.listResourceAiModels),
     siteResource.listSiteResourceAiProviders
 );
 
 authenticated.post(
-    "/site-resource/:siteResourceId/roles",
+    [
+        "/site-resource/:siteResourceId/roles",
+        "/private-resource/:siteResourceId/roles"
+    ],
     verifySiteResourceAccess,
     verifyRoleAccess,
     verifyLimits,
@@ -485,7 +506,10 @@ authenticated.post(
 );
 
 authenticated.post(
-    "/site-resource/:siteResourceId/ai-models",
+    [
+        "/site-resource/:siteResourceId/ai-models",
+        "/private-resource/:siteResourceId/ai-models"
+    ],
     verifySiteResourceAccess,
     verifyUserHasAction(ActionsEnum.setResourceAiModels),
     logActionAudit(ActionsEnum.setResourceAiModels),
@@ -493,7 +517,10 @@ authenticated.post(
 );
 
 authenticated.post(
-    "/site-resource/:siteResourceId/ai-models/add",
+    [
+        "/site-resource/:siteResourceId/ai-models/add",
+        "/private-resource/:siteResourceId/ai-models/add"
+    ],
     verifySiteResourceAccess,
     verifyUserHasAction(ActionsEnum.setResourceAiModels),
     logActionAudit(ActionsEnum.setResourceAiModels),
@@ -501,7 +528,10 @@ authenticated.post(
 );
 
 authenticated.post(
-    "/site-resource/:siteResourceId/ai-models/remove",
+    [
+        "/site-resource/:siteResourceId/ai-models/remove",
+        "/private-resource/:siteResourceId/ai-models/remove"
+    ],
     verifySiteResourceAccess,
     verifyUserHasAction(ActionsEnum.setResourceAiModels),
     logActionAudit(ActionsEnum.setResourceAiModels),
@@ -509,7 +539,10 @@ authenticated.post(
 );
 
 authenticated.post(
-    "/site-resource/:siteResourceId/ai-providers",
+    [
+        "/site-resource/:siteResourceId/ai-providers",
+        "/private-resource/:siteResourceId/ai-providers"
+    ],
     verifySiteResourceAccess,
     verifyUserHasAction(ActionsEnum.setResourceAiModels),
     logActionAudit(ActionsEnum.setResourceAiModels),
@@ -517,7 +550,10 @@ authenticated.post(
 );
 
 authenticated.post(
-    "/site-resource/:siteResourceId/ai-providers/add",
+    [
+        "/site-resource/:siteResourceId/ai-providers/add",
+        "/private-resource/:siteResourceId/ai-providers/add"
+    ],
     verifySiteResourceAccess,
     verifyUserHasAction(ActionsEnum.setResourceAiModels),
     logActionAudit(ActionsEnum.setResourceAiModels),
@@ -525,7 +561,10 @@ authenticated.post(
 );
 
 authenticated.post(
-    "/site-resource/:siteResourceId/ai-providers/remove",
+    [
+        "/site-resource/:siteResourceId/ai-providers/remove",
+        "/private-resource/:siteResourceId/ai-providers/remove"
+    ],
     verifySiteResourceAccess,
     verifyUserHasAction(ActionsEnum.setResourceAiModels),
     logActionAudit(ActionsEnum.setResourceAiModels),
@@ -533,7 +572,10 @@ authenticated.post(
 );
 
 authenticated.post(
-    "/site-resource/:siteResourceId/users",
+    [
+        "/site-resource/:siteResourceId/users",
+        "/private-resource/:siteResourceId/users"
+    ],
     verifySiteResourceAccess,
     verifySetResourceUsers,
     verifyLimits,
@@ -543,7 +585,10 @@ authenticated.post(
 );
 
 authenticated.post(
-    "/site-resource/:siteResourceId/clients",
+    [
+        "/site-resource/:siteResourceId/clients",
+        "/private-resource/:siteResourceId/clients"
+    ],
     verifySiteResourceAccess,
     verifySetResourceClients,
     verifyLimits,
@@ -553,7 +598,10 @@ authenticated.post(
 );
 
 authenticated.post(
-    "/site-resource/:siteResourceId/clients/add",
+    [
+        "/site-resource/:siteResourceId/clients/add",
+        "/private-resource/:siteResourceId/clients/add"
+    ],
     verifySiteResourceAccess,
     verifySetResourceClients,
     verifyLimits,
@@ -563,7 +611,10 @@ authenticated.post(
 );
 
 authenticated.post(
-    "/site-resource/:siteResourceId/clients/remove",
+    [
+        "/site-resource/:siteResourceId/clients/remove",
+        "/private-resource/:siteResourceId/clients/remove"
+    ],
     verifySiteResourceAccess,
     verifySetResourceClients,
     verifyLimits,
@@ -573,7 +624,7 @@ authenticated.post(
 );
 
 authenticated.put(
-    "/org/:orgId/resource",
+    ["/org/:orgId/resource", "/org/:orgId/public-resource"],
     verifyOrgAccess,
     verifyLimits,
     verifyUserHasAction(ActionsEnum.createResource),
@@ -582,7 +633,7 @@ authenticated.put(
 );
 
 authenticated.get(
-    "/site/:siteId/resources",
+    ["/site/:siteId/resources", "/site/:siteId/public-resources"],
     verifyUserHasAction(ActionsEnum.listResources),
     resource.listResources
 );
@@ -602,14 +653,14 @@ authenticated.get(
 );
 
 authenticated.get(
-    "/org/:orgId/resources",
+    ["/org/:orgId/resources", "/org/:orgId/public-resources"],
     verifyOrgAccess,
     verifyUserHasAction(ActionsEnum.listResources),
     resource.listResources
 );
 
 authenticated.get(
-    "/org/:orgId/resource-names",
+    ["/org/:orgId/resource-names", "/org/:orgId/public-resource-names"],
     verifyOrgAccess,
     verifyUserHasAction(ActionsEnum.listResources),
     resource.listAllResourceNames
@@ -783,35 +834,41 @@ authenticated.post(
 unauthenticated.post("/invite/accept", user.acceptInvite); // this is supposed to be unauthenticated
 
 authenticated.get(
-    "/resource/:resourceId/roles",
+    ["/resource/:resourceId/roles", "/public-resource/:resourceId/roles"],
     verifyResourceAccess,
     verifyUserHasAction(ActionsEnum.listResourceRoles),
     resource.listResourceRoles
 );
 
 authenticated.get(
-    "/resource/:resourceId/users",
+    ["/resource/:resourceId/users", "/public-resource/:resourceId/users"],
     verifyResourceAccess,
     verifyUserHasAction(ActionsEnum.listResourceUsers),
     resource.listResourceUsers
 );
 
 authenticated.get(
-    "/resource/:resourceId/ai-models",
+    [
+        "/resource/:resourceId/ai-models",
+        "/public-resource/:resourceId/ai-models"
+    ],
     verifyResourceAccess,
     verifyUserHasAction(ActionsEnum.listResourceAiModels),
     resource.listResourceAiModels
 );
 
 authenticated.get(
-    "/resource/:resourceId/ai-providers",
+    [
+        "/resource/:resourceId/ai-providers",
+        "/public-resource/:resourceId/ai-providers"
+    ],
     verifyResourceAccess,
     verifyUserHasAction(ActionsEnum.listResourceAiModels),
     resource.listResourceAiProviders
 );
 
 authenticated.get(
-    "/resource/:resourceId",
+    ["/resource/:resourceId", "/public-resource/:resourceId"],
     verifyResourceAccess,
     verifyUserHasAction(ActionsEnum.getResource),
     resource.getResource
@@ -832,7 +889,7 @@ authenticated.get(
 );
 
 authenticated.post(
-    "/resource/:resourceId",
+    ["/resource/:resourceId", "/public-resource/:resourceId"],
     verifyResourceAccess,
     verifyLimits,
     verifyUserHasAction(ActionsEnum.updateResource),
@@ -840,7 +897,7 @@ authenticated.post(
     resource.updateResource
 );
 authenticated.delete(
-    "/resource/:resourceId",
+    ["/resource/:resourceId", "/public-resource/:resourceId"],
     verifyResourceAccess,
     verifyUserHasAction(ActionsEnum.deleteResource),
     logActionAudit(ActionsEnum.deleteResource),
@@ -848,7 +905,7 @@ authenticated.delete(
 );
 
 authenticated.put(
-    "/resource/:resourceId/target",
+    ["/resource/:resourceId/target", "/public-resource/:resourceId/target"],
     verifyResourceAccess,
     verifySiteAccess,
     verifyLimits,
@@ -857,14 +914,14 @@ authenticated.put(
     target.createTarget
 );
 authenticated.get(
-    "/resource/:resourceId/targets",
+    ["/resource/:resourceId/targets", "/public-resource/:resourceId/targets"],
     verifyResourceAccess,
     verifyUserHasAction(ActionsEnum.listTargets),
     target.listTargets
 );
 
 authenticated.put(
-    "/resource/:resourceId/rule",
+    ["/resource/:resourceId/rule", "/public-resource/:resourceId/rule"],
     verifyResourceAccess,
     verifyLimits,
     verifyUserHasAction(ActionsEnum.createResourceRule),
@@ -872,13 +929,16 @@ authenticated.put(
     resource.createResourceRule
 );
 authenticated.get(
-    "/resource/:resourceId/rules",
+    ["/resource/:resourceId/rules", "/public-resource/:resourceId/rules"],
     verifyResourceAccess,
     verifyUserHasAction(ActionsEnum.listResourceRules),
     resource.listResourceRules
 );
 authenticated.post(
-    "/resource/:resourceId/rule/:ruleId",
+    [
+        "/resource/:resourceId/rule/:ruleId",
+        "/public-resource/:resourceId/rule/:ruleId"
+    ],
     verifyResourceAccess,
     verifyLimits,
     verifyUserHasAction(ActionsEnum.updateResourceRule),
@@ -886,7 +946,10 @@ authenticated.post(
     resource.updateResourceRule
 );
 authenticated.delete(
-    "/resource/:resourceId/rule/:ruleId",
+    [
+        "/resource/:resourceId/rule/:ruleId",
+        "/public-resource/:resourceId/rule/:ruleId"
+    ],
     verifyResourceAccess,
     verifyUserHasAction(ActionsEnum.deleteResourceRule),
     logActionAudit(ActionsEnum.deleteResourceRule),
@@ -1033,21 +1096,37 @@ authenticated.get(
 );
 
 authenticated.get(
-    "/resource/:resourceId/policies",
+    ["/resource/:resourceId/policies", "/public-resource/:resourceId/policies"],
     verifyResourceAccess,
     verifyUserHasAction(ActionsEnum.getResourcePolicy),
     resource.getResourcePolicies
 );
 
 authenticated.get(
-    "/resource-policy/:resourcePolicyId",
+    [
+        "/resource-policy/:resourcePolicyId",
+        "/public-resource-policy/:resourcePolicyId"
+    ],
     verifyResourcePolicyAccess,
     verifyUserHasAction(ActionsEnum.getResourcePolicy),
     policy.getResourcePolicy
 );
 
 authenticated.put(
-    "/resource-policy/:resourcePolicyId",
+    [
+        "/resource-policy/:resourcePolicyId",
+        "/public-resource-policy/:resourcePolicyId"
+    ],
+    verifyResourcePolicyAccess,
+    verifyUserHasAction(ActionsEnum.updateResourcePolicy),
+    policy.updateResourcePolicy
+);
+
+authenticated.post(
+    [
+        "/resource-policy/:resourcePolicyId",
+        "/public-resource-policy/:resourcePolicyId"
+    ],
     verifyResourcePolicyAccess,
     verifyUserHasAction(ActionsEnum.updateResourcePolicy),
     policy.updateResourcePolicy
@@ -1084,7 +1163,7 @@ authenticated.post(
 );
 
 authenticated.post(
-    "/resource/:resourceId/roles",
+    ["/resource/:resourceId/roles", "/public-resource/:resourceId/roles"],
     verifyResourceAccess,
     verifyRoleAccess,
     verifyLimits,
@@ -1094,7 +1173,7 @@ authenticated.post(
 );
 
 authenticated.post(
-    "/resource/:resourceId/users",
+    ["/resource/:resourceId/users", "/public-resource/:resourceId/users"],
     verifyResourceAccess,
     verifySetResourceUsers,
     verifyLimits,
@@ -1104,7 +1183,10 @@ authenticated.post(
 );
 
 authenticated.post(
-    "/resource/:resourceId/ai-models",
+    [
+        "/resource/:resourceId/ai-models",
+        "/public-resource/:resourceId/ai-models"
+    ],
     verifyResourceAccess,
     verifyUserHasAction(ActionsEnum.setResourceAiModels),
     logActionAudit(ActionsEnum.setResourceAiModels),
@@ -1112,7 +1194,10 @@ authenticated.post(
 );
 
 authenticated.post(
-    "/resource/:resourceId/ai-models/add",
+    [
+        "/resource/:resourceId/ai-models/add",
+        "/public-resource/:resourceId/ai-models/add"
+    ],
     verifyResourceAccess,
     verifyUserHasAction(ActionsEnum.setResourceAiModels),
     logActionAudit(ActionsEnum.setResourceAiModels),
@@ -1120,7 +1205,10 @@ authenticated.post(
 );
 
 authenticated.post(
-    "/resource/:resourceId/ai-models/remove",
+    [
+        "/resource/:resourceId/ai-models/remove",
+        "/public-resource/:resourceId/ai-models/remove"
+    ],
     verifyResourceAccess,
     verifyUserHasAction(ActionsEnum.setResourceAiModels),
     logActionAudit(ActionsEnum.setResourceAiModels),
@@ -1128,7 +1216,10 @@ authenticated.post(
 );
 
 authenticated.post(
-    "/resource/:resourceId/ai-providers",
+    [
+        "/resource/:resourceId/ai-providers",
+        "/public-resource/:resourceId/ai-providers"
+    ],
     verifyResourceAccess,
     verifyUserHasAction(ActionsEnum.setResourceAiModels),
     logActionAudit(ActionsEnum.setResourceAiModels),
@@ -1136,7 +1227,10 @@ authenticated.post(
 );
 
 authenticated.post(
-    "/resource/:resourceId/ai-providers/add",
+    [
+        "/resource/:resourceId/ai-providers/add",
+        "/public-resource/:resourceId/ai-providers/add"
+    ],
     verifyResourceAccess,
     verifyUserHasAction(ActionsEnum.setResourceAiModels),
     logActionAudit(ActionsEnum.setResourceAiModels),
@@ -1144,7 +1238,10 @@ authenticated.post(
 );
 
 authenticated.post(
-    "/resource/:resourceId/ai-providers/remove",
+    [
+        "/resource/:resourceId/ai-providers/remove",
+        "/public-resource/:resourceId/ai-providers/remove"
+    ],
     verifyResourceAccess,
     verifyUserHasAction(ActionsEnum.setResourceAiModels),
     logActionAudit(ActionsEnum.setResourceAiModels),
@@ -1152,7 +1249,21 @@ authenticated.post(
 );
 
 authenticated.put(
-    "/resource-policy/:resourcePolicyId/access-control",
+    [
+        "/resource-policy/:resourcePolicyId/access-control",
+        "/public-resource-policy/:resourcePolicyId/access-control"
+    ],
+    verifyResourcePolicyAccess,
+    verifyUserHasAction(ActionsEnum.setResourcePolicyUsers),
+    logActionAudit(ActionsEnum.setResourcePolicyUsers),
+    policy.setResourcePolicyAccessControl
+);
+
+authenticated.post(
+    [
+        "/resource-policy/:resourcePolicyId/access-control",
+        "/public-resource-policy/:resourcePolicyId/access-control"
+    ],
     verifyResourcePolicyAccess,
     verifyUserHasAction(ActionsEnum.setResourcePolicyUsers),
     logActionAudit(ActionsEnum.setResourcePolicyUsers),
@@ -1160,7 +1271,22 @@ authenticated.put(
 );
 
 authenticated.put(
-    "/resource-policy/:resourcePolicyId/password",
+    [
+        "/resource-policy/:resourcePolicyId/password",
+        "/public-resource-policy/:resourcePolicyId/password"
+    ],
+    verifyResourcePolicyAccess,
+    verifyLimits,
+    verifyUserHasAction(ActionsEnum.setResourcePolicyPassword),
+    logActionAudit(ActionsEnum.setResourcePolicyPassword),
+    policy.setResourcePolicyPassword
+);
+
+authenticated.post(
+    [
+        "/resource-policy/:resourcePolicyId/password",
+        "/public-resource-policy/:resourcePolicyId/password"
+    ],
     verifyResourcePolicyAccess,
     verifyLimits,
     verifyUserHasAction(ActionsEnum.setResourcePolicyPassword),
@@ -1169,7 +1295,22 @@ authenticated.put(
 );
 
 authenticated.put(
-    "/resource-policy/:resourcePolicyId/pincode",
+    [
+        "/resource-policy/:resourcePolicyId/pincode",
+        "/public-resource-policy/:resourcePolicyId/pincode"
+    ],
+    verifyResourcePolicyAccess,
+    verifyLimits,
+    verifyUserHasAction(ActionsEnum.setResourcePolicyPincode),
+    logActionAudit(ActionsEnum.setResourcePolicyPincode),
+    policy.setResourcePolicyPincode
+);
+
+authenticated.post(
+    [
+        "/resource-policy/:resourcePolicyId/pincode",
+        "/public-resource-policy/:resourcePolicyId/pincode"
+    ],
     verifyResourcePolicyAccess,
     verifyLimits,
     verifyUserHasAction(ActionsEnum.setResourcePolicyPincode),
@@ -1178,7 +1319,22 @@ authenticated.put(
 );
 
 authenticated.put(
-    "/resource-policy/:resourcePolicyId/header-auth",
+    [
+        "/resource-policy/:resourcePolicyId/header-auth",
+        "/public-resource-policy/:resourcePolicyId/header-auth"
+    ],
+    verifyResourcePolicyAccess,
+    verifyLimits,
+    verifyUserHasAction(ActionsEnum.setResourcePolicyHeaderAuth),
+    logActionAudit(ActionsEnum.setResourcePolicyHeaderAuth),
+    policy.setResourcePolicyHeaderAuth
+);
+
+authenticated.post(
+    [
+        "/resource-policy/:resourcePolicyId/header-auth",
+        "/public-resource-policy/:resourcePolicyId/header-auth"
+    ],
     verifyResourcePolicyAccess,
     verifyLimits,
     verifyUserHasAction(ActionsEnum.setResourcePolicyHeaderAuth),
@@ -1187,7 +1343,22 @@ authenticated.put(
 );
 
 authenticated.put(
-    "/resource-policy/:resourcePolicyId/whitelist",
+    [
+        "/resource-policy/:resourcePolicyId/whitelist",
+        "/public-resource-policy/:resourcePolicyId/whitelist"
+    ],
+    verifyResourcePolicyAccess,
+    verifyLimits,
+    verifyUserHasAction(ActionsEnum.setResourcePolicyWhitelist),
+    logActionAudit(ActionsEnum.setResourcePolicyWhitelist),
+    policy.setResourcePolicyWhitelist
+);
+
+authenticated.post(
+    [
+        "/resource-policy/:resourcePolicyId/whitelist",
+        "/public-resource-policy/:resourcePolicyId/whitelist"
+    ],
     verifyResourcePolicyAccess,
     verifyLimits,
     verifyUserHasAction(ActionsEnum.setResourcePolicyWhitelist),
@@ -1196,7 +1367,22 @@ authenticated.put(
 );
 
 authenticated.put(
-    "/resource-policy/:resourcePolicyId/rules",
+    [
+        "/resource-policy/:resourcePolicyId/rules",
+        "/public-resource-policy/:resourcePolicyId/rules"
+    ],
+    verifyResourcePolicyAccess,
+    verifyLimits,
+    verifyUserHasAction(ActionsEnum.setResourcePolicyRules),
+    logActionAudit(ActionsEnum.setResourcePolicyRules),
+    policy.setResourcePolicyRules
+);
+
+authenticated.post(
+    [
+        "/resource-policy/:resourcePolicyId/rules",
+        "/public-resource-policy/:resourcePolicyId/rules"
+    ],
     verifyResourcePolicyAccess,
     verifyLimits,
     verifyUserHasAction(ActionsEnum.setResourcePolicyRules),
@@ -1205,7 +1391,10 @@ authenticated.put(
 );
 
 authenticated.put(
-    "/resource-policy/:resourcePolicyId/mtls/certificate",
+    [
+        "/resource-policy/:resourcePolicyId/mtls/certificate",
+        "/public-resource-policy/:resourcePolicyId/mtls/certificate"
+    ],
     verifyResourcePolicyAccess,
     verifyLimits,
     verifyUserHasAction(ActionsEnum.updateResourcePolicy),
@@ -1213,13 +1402,19 @@ authenticated.put(
     policy.createResourcePolicyMtlsCertificate
 );
 authenticated.get(
-    "/resource-policy/:resourcePolicyId/mtls/certificates",
+    [
+        "/resource-policy/:resourcePolicyId/mtls/certificates",
+        "/public-resource-policy/:resourcePolicyId/mtls/certificates"
+    ],
     verifyResourcePolicyAccess,
     verifyUserHasAction(ActionsEnum.getResourcePolicy),
     policy.listResourcePolicyMtlsCertificates
 );
 authenticated.delete(
-    "/resource-policy/:resourcePolicyId/mtls/certificate/:mtlsCertificateId",
+    [
+        "/resource-policy/:resourcePolicyId/mtls/certificate/:mtlsCertificateId",
+        "/public-resource-policy/:resourcePolicyId/mtls/certificate/:mtlsCertificateId"
+    ],
     verifyResourcePolicyAccess,
     verifyUserHasAction(ActionsEnum.updateResourcePolicy),
     logActionAudit(ActionsEnum.updateResourcePolicy),
@@ -1227,7 +1422,7 @@ authenticated.delete(
 );
 
 authenticated.post(
-    `/resource/:resourceId/password`,
+    ["/resource/:resourceId/password", "/public-resource/:resourceId/password"],
     verifyResourceAccess,
     verifyLimits,
     verifyUserHasAction(ActionsEnum.setResourcePassword),
@@ -1236,7 +1431,7 @@ authenticated.post(
 );
 
 authenticated.post(
-    `/resource/:resourceId/pincode`,
+    ["/resource/:resourceId/pincode", "/public-resource/:resourceId/pincode"],
     verifyResourceAccess,
     verifyLimits,
     verifyUserHasAction(ActionsEnum.setResourcePincode),
@@ -1245,7 +1440,10 @@ authenticated.post(
 );
 
 authenticated.post(
-    `/resource/:resourceId/header-auth`,
+    [
+        "/resource/:resourceId/header-auth",
+        "/public-resource/:resourceId/header-auth"
+    ],
     verifyResourceAccess,
     verifyLimits,
     verifyUserHasAction(ActionsEnum.setResourceHeaderAuth),
@@ -1254,7 +1452,10 @@ authenticated.post(
 );
 
 authenticated.post(
-    `/resource/:resourceId/whitelist`,
+    [
+        "/resource/:resourceId/whitelist",
+        "/public-resource/:resourceId/whitelist"
+    ],
     verifyResourceAccess,
     verifyLimits,
     verifyUserHasAction(ActionsEnum.setResourceWhitelist),
@@ -1263,14 +1464,20 @@ authenticated.post(
 );
 
 authenticated.get(
-    `/resource/:resourceId/whitelist`,
+    [
+        "/resource/:resourceId/whitelist",
+        "/public-resource/:resourceId/whitelist"
+    ],
     verifyResourceAccess,
     verifyUserHasAction(ActionsEnum.getResourceWhitelist),
     resource.getResourceWhitelist
 );
 
 authenticated.post(
-    `/resource/:resourceId/access-token`,
+    [
+        "/resource/:resourceId/access-token",
+        "/public-resource/:resourceId/access-token"
+    ],
     verifyResourceAccess,
     verifyLimits,
     verifyUserHasAction(ActionsEnum.generateAccessToken),
@@ -1294,7 +1501,10 @@ authenticated.get(
 );
 
 authenticated.get(
-    `/resource/:resourceId/access-tokens`,
+    [
+        "/resource/:resourceId/access-tokens",
+        "/public-resource/:resourceId/access-tokens"
+    ],
     verifyResourceAccess,
     verifyUserHasAction(ActionsEnum.listAccessTokens),
     accessToken.listAccessTokens
@@ -2090,14 +2300,20 @@ authenticated.get(
 );
 
 authenticated.get(
-    "/resource/:resourceId/ai-budgets",
+    [
+        "/resource/:resourceId/ai-budgets",
+        "/public-resource/:resourceId/ai-budgets"
+    ],
     verifyResourceAccess,
     verifyUserHasAction(ActionsEnum.listAiBudgets),
     aiBudget.listAiBudgetsForResource
 );
 
 authenticated.get(
-    "/site-resource/:siteResourceId/ai-budgets",
+    [
+        "/site-resource/:siteResourceId/ai-budgets",
+        "/private-resource/:siteResourceId/ai-budgets"
+    ],
     verifySiteResourceAccess,
     verifyUserHasAction(ActionsEnum.listAiBudgets),
     aiBudget.listAiBudgetsForSiteResource
@@ -2230,7 +2446,10 @@ authenticated.put(
 );
 
 authenticated.put(
-    "/resource/:resourceId/mtls/certificate",
+    [
+        "/resource/:resourceId/mtls/certificate",
+        "/public-resource/:resourceId/mtls/certificate"
+    ],
     verifyResourceAccess,
     verifyLimits,
     verifyUserHasAction(ActionsEnum.createResourceMtlsCertificate),
@@ -2238,13 +2457,19 @@ authenticated.put(
     resource.createResourceMtlsCertificate
 );
 authenticated.get(
-    "/resource/:resourceId/mtls/certificates",
+    [
+        "/resource/:resourceId/mtls/certificates",
+        "/public-resource/:resourceId/mtls/certificates"
+    ],
     verifyResourceAccess,
     verifyUserHasAction(ActionsEnum.listResourceMtlsCertificates),
     resource.listResourceMtlsCertificates
 );
 authenticated.delete(
-    "/resource/:resourceId/mtls/certificate/:mtlsCertificateId",
+    [
+        "/resource/:resourceId/mtls/certificate/:mtlsCertificateId",
+        "/public-resource/:resourceId/mtls/certificate/:mtlsCertificateId"
+    ],
     verifyResourceAccess,
     verifyUserHasAction(ActionsEnum.deleteResourceMtlsCertificate),
     logActionAudit(ActionsEnum.deleteResourceMtlsCertificate),
