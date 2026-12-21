@@ -1,5 +1,6 @@
 "use client";
 
+import { ColumnMultiFilterButton } from "@app/components/ColumnMultiFilterButton";
 import { Badge } from "@app/components/ui/badge";
 import { Button } from "@app/components/ui/button";
 import {
@@ -14,7 +15,7 @@ import { ArrowRight, ArrowUpDown } from "lucide-react";
 import { useTranslations } from "next-intl";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useTransition } from "react";
+import { useMemo, useState, useTransition } from "react";
 
 type AiGovernanceTableProps = {
     orgId: string;
@@ -40,6 +41,42 @@ function scopeHref(orgId: string, row: AiGovernanceOverviewRow): string | null {
         case "org":
             return null;
     }
+}
+
+// Values for the column filters. A row matches a filter when it has any of the
+// selected values.
+type AppsFilter = "blocked" | "guarded" | "routed" | "approval" | "none";
+type BudgetsFilter = "usd" | "tokens" | "none";
+type GuardrailsFilter = "secrets" | "pii" | "regex" | "none";
+
+function appsValues(row: AiGovernanceOverviewRow): AppsFilter[] {
+    const apps = row.apps;
+    const values: AppsFilter[] = [];
+    if (apps?.blocked) values.push("blocked");
+    if (apps?.guarded) values.push("guarded");
+    if (apps?.routed) values.push("routed");
+    if (apps?.requireApproval) values.push("approval");
+    return values.length ? values : ["none"];
+}
+
+function budgetsValues(row: AiGovernanceOverviewRow): BudgetsFilter[] {
+    const values = new Set<BudgetsFilter>(
+        row.budgets.map((b) => (b.unit === "usd" ? "usd" : "tokens"))
+    );
+    return values.size ? [...values] : ["none"];
+}
+
+function guardrailsValues(row: AiGovernanceOverviewRow): GuardrailsFilter[] {
+    const g = row.guardrails;
+    const values: GuardrailsFilter[] = [];
+    if (g?.secretsEnabled) values.push("secrets");
+    if (g?.piiDetectorCount) values.push("pii");
+    if (g?.regexRuleCount) values.push("regex");
+    return values.length ? values : ["none"];
+}
+
+function matchesAny<T extends string>(values: T[], selected: string[]) {
+    return selected.length === 0 || values.some((v) => selected.includes(v));
 }
 
 export default function AiGovernanceTable({
@@ -73,6 +110,51 @@ export default function AiGovernanceTable({
     };
 
     const none = <span className="text-muted-foreground">-</span>;
+
+    const [search, setSearch] = useState("");
+    const [typeFilter, setTypeFilter] = useState<string[]>([]);
+    const [appsFilter, setAppsFilter] = useState<string[]>([]);
+    const [budgetsFilter, setBudgetsFilter] = useState<string[]>([]);
+    const [guardrailsFilter, setGuardrailsFilter] = useState<string[]>([]);
+
+    // Filtered here rather than by the table so the search also matches a
+    // model's provider: most models are listed by id, and "*" is not
+    // something anyone searches for.
+    const filteredRows = useMemo(() => {
+        const query = search.trim().toLowerCase();
+        return rows.filter((row) => {
+            if (query) {
+                const name =
+                    row.scopeType === "org"
+                        ? t("aiGovernanceScopeOrgName")
+                        : row.name;
+                const haystack = [name, row.providerName ?? ""]
+                    .join(" ")
+                    .toLowerCase();
+                if (!haystack.includes(query)) return false;
+            }
+            return (
+                matchesAny([row.scopeType], typeFilter) &&
+                matchesAny(appsValues(row), appsFilter) &&
+                matchesAny(budgetsValues(row), budgetsFilter) &&
+                matchesAny(guardrailsValues(row), guardrailsFilter)
+            );
+        });
+    }, [
+        rows,
+        search,
+        typeFilter,
+        appsFilter,
+        budgetsFilter,
+        guardrailsFilter,
+        t
+    ]);
+
+    const filterButtonProps = {
+        searchPlaceholder: t("searchPlaceholder"),
+        emptyMessage: t("emptySearchOptions"),
+        className: "p-3"
+    };
 
     const columns: ExtendedColumnDef<AiGovernanceOverviewRow>[] = [
         {
@@ -112,7 +194,20 @@ export default function AiGovernanceTable({
             id: "type",
             accessorFn: (r) => scopeLabels[r.scopeType],
             friendlyName: t("type"),
-            header: () => <span className="p-3">{t("type")}</span>,
+            header: () => (
+                <ColumnMultiFilterButton
+                    {...filterButtonProps}
+                    label={t("type")}
+                    options={(
+                        Object.keys(scopeLabels) as AiGovernanceScopeType[]
+                    ).map((type) => ({
+                        value: type,
+                        label: scopeLabels[type]
+                    }))}
+                    selectedValues={typeFilter}
+                    onSelectedValuesChange={setTypeFilter}
+                />
+            ),
             cell: ({ row }) => (
                 <Badge variant="secondary">
                     {scopeLabels[row.original.scopeType]}
@@ -123,7 +218,31 @@ export default function AiGovernanceTable({
             id: "apps",
             friendlyName: t("aiGovernanceColumnApps"),
             header: () => (
-                <span className="p-3">{t("aiGovernanceColumnApps")}</span>
+                <ColumnMultiFilterButton
+                    {...filterButtonProps}
+                    label={t("aiGovernanceColumnApps")}
+                    options={[
+                        {
+                            value: "blocked",
+                            label: t("aiGovernanceAppBlock")
+                        },
+                        {
+                            value: "guarded",
+                            label: t("aiGovernanceAppGuard")
+                        },
+                        {
+                            value: "routed",
+                            label: t("aiGovernanceAppGateway")
+                        },
+                        {
+                            value: "approval",
+                            label: t("aiGovernanceFilterApproval")
+                        },
+                        { value: "none", label: t("aiGovernanceFilterNone") }
+                    ]}
+                    selectedValues={appsFilter}
+                    onSelectedValuesChange={setAppsFilter}
+                />
             ),
             cell: ({ row }) => {
                 const apps = row.original.apps;
@@ -163,11 +282,32 @@ export default function AiGovernanceTable({
             id: "budgets",
             friendlyName: t("aiGovernanceColumnBudgets"),
             header: () => (
-                <span className="p-3">{t("aiGovernanceColumnBudgets")}</span>
+                <ColumnMultiFilterButton
+                    {...filterButtonProps}
+                    label={t("aiGovernanceColumnBudgets")}
+                    options={[
+                        { value: "usd", label: t("aiBudgetUnitUsd") },
+                        { value: "tokens", label: t("aiBudgetUnitTokens") },
+                        { value: "none", label: t("aiGovernanceFilterNone") }
+                    ]}
+                    selectedValues={budgetsFilter}
+                    onSelectedValuesChange={setBudgetsFilter}
+                />
             ),
             cell: ({ row }) => {
                 const budgets = row.original.budgets;
                 if (budgets.length === 0) return none;
+                // More than one budget would make the row tall; the scope's
+                // page lists them.
+                if (budgets.length > 1) {
+                    return (
+                        <span>
+                            {t("aiGovernanceBudgetCount", {
+                                count: budgets.length
+                            })}
+                        </span>
+                    );
+                }
                 return (
                     <div className="flex flex-col gap-0.5">
                         {budgets.map((b) => (
@@ -193,7 +333,20 @@ export default function AiGovernanceTable({
         {
             id: "guardrails",
             friendlyName: t("aiGuardrailsTitle"),
-            header: () => <span className="p-3">{t("aiGuardrailsTitle")}</span>,
+            header: () => (
+                <ColumnMultiFilterButton
+                    {...filterButtonProps}
+                    label={t("aiGuardrailsTitle")}
+                    options={[
+                        { value: "secrets", label: t("aiSecretsDetection") },
+                        { value: "pii", label: t("aiPiiDetection") },
+                        { value: "regex", label: t("aiRegexRules") },
+                        { value: "none", label: t("aiGovernanceFilterNone") }
+                    ]}
+                    selectedValues={guardrailsFilter}
+                    onSelectedValuesChange={setGuardrailsFilter}
+                />
+            ),
             cell: ({ row }) => {
                 const g = row.original.guardrails;
                 if (!g) return none;
@@ -245,11 +398,11 @@ export default function AiGovernanceTable({
     return (
         <DataTable
             columns={columns}
-            data={rows}
+            data={filteredRows}
             persistPageSize="ai-governance-table"
             title={t("aiGovernanceTableTitle")}
             searchPlaceholder={t("aiGovernanceSearch")}
-            searchColumn="name"
+            onSearch={setSearch}
             addButtonText={t("aiGovernanceAdd")}
             addActions={[
                 {

@@ -1,7 +1,4 @@
-import {
-    RoleAiApprovalSettings,
-    RoleApprovalSettings
-} from "@app/components/RoleSettingsTabs";
+import { RoleApprovalSettings } from "@app/components/RoleSettingsTabs";
 import { SettingsContainer } from "@app/components/Settings";
 import { internal } from "@app/lib/api";
 import { authCookieHeader } from "@app/lib/api/cookies";
@@ -30,9 +27,8 @@ export default async function Page(props: PageProps) {
 
     return (
         <SettingsContainer>
-            <RoleApprovalSettings />
-            <RoleAiApprovalSettings
-                initialRequireApproval={governance?.data.data.requireApproval}
+            <RoleApprovalSettings
+                initialRequireAiApproval={governance?.data.data.requireApproval}
             />
         </SettingsContainer>
     );

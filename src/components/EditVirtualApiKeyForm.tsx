@@ -1,5 +1,7 @@
 "use client";
 
+import LearnMoreLink from "@app/components/LearnMoreLink";
+import { AI_GOVERNANCE_DOCS } from "@app/lib/docsLinks";
 import { Button } from "@app/components/ui/button";
 import {
     Form,
@@ -622,7 +624,12 @@ export default function EditVirtualApiKeyForm({
                                             <SettingsSubsectionDescription>
                                                 {t(
                                                     "aiBudgetsHeadingDescription"
-                                                )}
+                                                )}{" "}
+                                                <LearnMoreLink
+                                                    href={
+                                                        AI_GOVERNANCE_DOCS.budgets
+                                                    }
+                                                />
                                             </SettingsSubsectionDescription>
                                         </SettingsSubsectionHeader>
                                         <BudgetRowsFields

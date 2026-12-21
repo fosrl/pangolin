@@ -4,8 +4,11 @@ import {
     AiGuardrailCredenza,
     type AiGuardrailValues
 } from "@app/components/AiGuardrailCredenza";
+import LearnMoreLink from "@app/components/LearnMoreLink";
 import { PaidFeaturesAlert } from "@app/components/PaidFeaturesAlert";
 import {
+    SettingsFormCell,
+    SettingsFormGrid,
     SettingsSection,
     SettingsSectionBody,
     SettingsSectionDescription,
@@ -33,6 +36,7 @@ import {
     type AiBudgetScope
 } from "@app/lib/aiBudgetScope";
 import { createApiClient, formatAxiosError } from "@app/lib/api";
+import { AI_GOVERNANCE_DOCS } from "@app/lib/docsLinks";
 import { aiGuardrailQueries } from "@app/lib/queries";
 import type { AiGuardrailView } from "@server/lib/aiGovernance/guardrails";
 import { tierMatrix } from "@server/lib/billing/tierMatrix";
@@ -315,7 +319,10 @@ export function AiGuardrailFields({
                     {t("aiSecretsDetection")}
                 </SettingsSubsectionTitle>
                 <SettingsSubsectionDescription>
-                    {t("aiSecretsDetectionSectionDescription")}
+                    {t("aiSecretsDetectionSectionDescription")}{" "}
+                    <LearnMoreLink
+                        href={`${AI_GOVERNANCE_DOCS.guardrails}#secrets-detection`}
+                    />
                 </SettingsSubsectionDescription>
             </SettingsSubsectionHeader>
             <ToggleCardRow
@@ -334,7 +341,10 @@ export function AiGuardrailFields({
                     {t("aiPiiDetection")}
                 </SettingsSubsectionTitle>
                 <SettingsSubsectionDescription>
-                    {t("aiPiiDetectionDescription")}
+                    {t("aiPiiDetectionDescription")}{" "}
+                    <LearnMoreLink
+                        href={`${AI_GOVERNANCE_DOCS.guardrails}#pii-detection`}
+                    />
                 </SettingsSubsectionDescription>
             </SettingsSubsectionHeader>
             <div className="flex flex-col gap-3">
@@ -366,7 +376,10 @@ export function AiGuardrailFields({
                     {t("aiRegexRules")}
                 </SettingsSubsectionTitle>
                 <SettingsSubsectionDescription>
-                    {t("aiRegexRulesCustomDescription")}
+                    {t("aiRegexRulesCustomDescription")}{" "}
+                    <LearnMoreLink
+                        href={`${AI_GOVERNANCE_DOCS.guardrails}#custom-regex`}
+                    />
                 </SettingsSubsectionDescription>
             </SettingsSubsectionHeader>
             {value.regexRules.length === 0 ? (
@@ -538,17 +551,21 @@ export function AiGuardrailsSection({
                     {t("aiGuardrailsTitle")}
                 </SettingsSectionTitle>
                 <SettingsSectionDescription>
-                    {description ?? t("aiGuardrailsDescription")}
+                    {description ?? t("aiGuardrailsDescription")}{" "}
+                    <LearnMoreLink href={AI_GOVERNANCE_DOCS.guardrails} />
                 </SettingsSectionDescription>
             </SettingsSectionHeader>
             <SettingsSectionBody>
-                <div className="max-w-2xl">
-                    <AiGuardrailFields
-                        value={values}
-                        onChange={setValues}
-                        disabled={query.isLoading}
-                    />
-                </div>
+                {/* The same cell as the budgets section, so they line up. */}
+                <SettingsFormGrid>
+                    <SettingsFormCell span="half">
+                        <AiGuardrailFields
+                            value={values}
+                            onChange={setValues}
+                            disabled={query.isLoading}
+                        />
+                    </SettingsFormCell>
+                </SettingsFormGrid>
             </SettingsSectionBody>
             <SettingsSectionFooter>
                 <Button

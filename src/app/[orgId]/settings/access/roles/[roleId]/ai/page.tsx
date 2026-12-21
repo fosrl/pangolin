@@ -21,9 +21,9 @@ type PageProps = {
     params: Promise<{ orgId: string; roleId: string }>;
 };
 
-// AI app governance (which apps the role blocks, guards or routes) and, where
-// enterprise features are on, the role's budget and guardrails. Guardrails
-// set here are what members' devices enforce on guarded and routed apps.
+// The role's budgets and guardrails, where enterprise features are on, then
+// its AI apps (which apps the role blocks, guards or routes). Guardrails set
+// here are what members' devices enforce on guarded and routed apps.
 export default async function Page(props: PageProps) {
     const { orgId, roleId } = await props.params;
     const enterprise = !pullEnv().flags.disableEnterpriseFeatures;
@@ -60,9 +60,11 @@ export default async function Page(props: PageProps) {
 
     return (
         <SettingsContainer>
-            <RoleAiGovernanceSettings initialValues={governance?.data.data} />
             {enterprise && (
                 <>
+                    <RoleAiBudgetSettings
+                        initialBudgets={budgets?.data.data.budgets}
+                    />
                     <AiGuardrailsSection
                         orgId={orgId}
                         scope={scope}
@@ -73,11 +75,9 @@ export default async function Page(props: PageProps) {
                                 : undefined
                         }
                     />
-                    <RoleAiBudgetSettings
-                        initialBudgets={budgets?.data.data.budgets}
-                    />
                 </>
             )}
+            <RoleAiGovernanceSettings initialValues={governance?.data.data} />
         </SettingsContainer>
     );
 }

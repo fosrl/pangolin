@@ -101,7 +101,9 @@ export function roleGeneralSchema(t: Translate) {
 }
 
 export const roleApprovalsSchema = z.object({
-    requireDeviceApproval: z.boolean().optional()
+    requireDeviceApproval: z.boolean().optional(),
+    // Saved on the role's AI governance, not the role.
+    requireAiApproval: z.boolean().optional()
 });
 
 const roleSshShape = {

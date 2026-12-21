@@ -254,14 +254,15 @@ export const AI_APP_CATALOG: readonly AiAppDefinition[] = [
         ]
     },
     {
+        // Formerly Cursor. The id stays "cursor" so saved lists keep it.
         id: "cursor",
-        name: "Cursor",
+        name: "Grok Build",
         category: "desktop",
         inspectPaths: [
             // Chat, agent and tab completion RPCs on api2.cursor.sh and friends.
             "^/(aiserver|agent)\\.v1\\.[a-z]+service/(stream|run)"
         ],
-        // Cursor's backend is only used by the editor.
+        // Grok Build's backend is only used by the editor.
         matchers: [{ hosts: ["cursor.sh", "*.cursor.sh"] }]
     },
 

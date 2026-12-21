@@ -127,7 +127,7 @@ describe("AI policy", () => {
         ]);
         assert.equal(app(apps, "claude-web")?.action, "block");
         assert.equal(app(apps, "claude-desktop")?.action, "allow");
-        // Cursor shares no host with claude-web, so it is left out.
+        // Grok Build (cursor) shares no host with claude-web, so it is left out.
         assert.equal(app(apps, "cursor"), undefined);
     });
 

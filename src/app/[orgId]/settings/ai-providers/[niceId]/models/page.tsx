@@ -15,7 +15,7 @@ import {
     SettingsSectionTitle
 } from "@app/components/Settings";
 import {
-    persistPendingModelBudgets,
+    persistPendingModelSettings,
     type AiProviderModelListItem,
     type ModelListType
 } from "@app/components/AiProviderModelListEditor";
@@ -29,6 +29,7 @@ import { aiProviderQueries } from "@app/lib/queries";
 import type { CreateOrEditAiModelResponse } from "@server/routers/aiProvider/types";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type { AxiosResponse } from "axios";
+import { useAiGuardrailAccess } from "@app/components/AiGuardrailsEditor";
 import { useTranslations } from "next-intl";
 import { useEffect, useMemo, useState } from "react";
 
@@ -59,6 +60,7 @@ export default function AiProviderModelsPage() {
     const api = createApiClient({ env });
     const queryClient = useQueryClient();
     const t = useTranslations();
+    const guardrailAccess = useAiGuardrailAccess();
     const [saveLoading, setSaveLoading] = useState(false);
     const [allowItems, setAllowItems] = useState<AiProviderModelListItem[]>([]);
     const [blockItems, setBlockItems] = useState<AiProviderModelListItem[]>([]);
@@ -215,11 +217,14 @@ export default function AiProviderModelsPage() {
                             ? { defaultMaxTokens: item.defaultMaxTokens }
                             : {})
                     });
-                    await persistPendingModelBudgets({
+                    await persistPendingModelSettings({
                         api,
                         orgId: provider.orgId,
                         modelId: res.data.data.model.modelId,
-                        pendingBudgets: item.pendingBudgets
+                        pendingBudgets: item.pendingBudgets,
+                        pendingGuardrail: item.pendingGuardrail,
+                        guardrailsAllowed: guardrailAccess.allowed,
+                        secretsAllowed: guardrailAccess.secretsAllowed
                     });
                 }),
                 ...toUpdate.map(

@@ -6,6 +6,7 @@ import {
     roleAiAppLists,
     roleAiGovernance,
     roles,
+    roleSiteResources,
     Transaction
 } from "@server/db";
 import response from "@server/lib/response";
@@ -59,7 +60,16 @@ const bodySchema = z.strictObject({
             description:
                 "AI app id to what the role does with it: block it, guard it on the device with the role's guardrails, or guard it and route its API requests through the AI gateway. Apps left out are not governed. Replaces the role's apps."
         }),
-    gatewaySiteResourceId: z.number().int().positive().nullable().optional()
+    gatewaySiteResourceId: z
+        .number()
+        .int()
+        .positive()
+        .nullable()
+        .optional()
+        .openapi({
+            description:
+                "The AI gateway private resource routed apps go through. The role must have access to it."
+        })
 });
 
 function badRequest(error: z.ZodError) {
@@ -125,6 +135,7 @@ async function getValues(roleId: number): Promise<RoleAiGovernanceValues> {
 /** Why these app states can't be saved, or null. */
 async function checkApps(
     orgId: string,
+    roleId: number,
     apps: Record<string, RoleAiAppState>,
     gatewaySiteResourceId: number | null
 ): Promise<string | null> {
@@ -146,10 +157,27 @@ async function checkApps(
     }
 
     const routed = regulated.some(([, s]) => s === "gateway");
-    return checkRegulateListSettings(orgId, {
+    const error = await checkRegulateListSettings(orgId, {
         routing: routed ? "gateway" : "device",
         gatewaySiteResourceId: routed ? gatewaySiteResourceId : null
     });
+    if (error || !routed || gatewaySiteResourceId == null) return error;
+
+    // Members reach the gateway through the role, so it needs access.
+    const [access] = await db
+        .select({ roleId: roleSiteResources.roleId })
+        .from(roleSiteResources)
+        .where(
+            and(
+                eq(roleSiteResources.roleId, roleId),
+                eq(roleSiteResources.siteResourceId, gatewaySiteResourceId)
+            )
+        )
+        .limit(1);
+    if (!access) {
+        return "The role must have access to the AI gateway resource";
+    }
+    return null;
 }
 
 const LIST_NAMES: Record<RoleAiAppState, string> = {
@@ -320,7 +348,12 @@ export async function updateRoleAiGovernance(
                 body.gatewaySiteResourceId !== undefined
                     ? body.gatewaySiteResourceId
                     : current.gatewaySiteResourceId;
-            const error = await checkApps(orgId, apps, gatewaySiteResourceId);
+            const error = await checkApps(
+                orgId,
+                roleId,
+                apps,
+                gatewaySiteResourceId
+            );
             if (error) {
                 return next(createHttpError(HttpCode.BAD_REQUEST, error));
             }

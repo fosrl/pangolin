@@ -833,6 +833,32 @@ export const orgQueries = {
             }
         }),
 
+    /** AI gateway (inference) private resources a role has access to. */
+    roleInferenceResources: ({
+        orgId,
+        roleId
+    }: {
+        orgId: string;
+        roleId: number;
+    }) =>
+        queryOptions({
+            queryKey: [
+                "ORG",
+                orgId,
+                "INFERENCE_SITE_RESOURCES",
+                { roleId }
+            ] as const,
+            queryFn: async ({ signal, meta }) => {
+                const res = await meta!.api.get<
+                    AxiosResponse<ListAllSiteResourcesByOrgResponse>
+                >(
+                    `/org/${orgId}/site-resources?mode=inference&roleId=${roleId}&pageSize=1000`,
+                    { signal }
+                );
+                return res.data.data.siteResources;
+            }
+        }),
+
     healthChecks: ({
         orgId,
         perPage = 10_000

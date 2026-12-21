@@ -1,13 +1,26 @@
 "use client";
 
 import { AiAppIcon } from "@app/components/AiAppIcon";
+import {
+    Credenza,
+    CredenzaBody,
+    CredenzaClose,
+    CredenzaContent,
+    CredenzaDescription,
+    CredenzaFooter,
+    CredenzaHeader,
+    CredenzaTitle
+} from "@app/components/Credenza";
 import { PaidFeaturesAlert } from "@app/components/PaidFeaturesAlert";
 import {
     SettingsSubsectionDescription,
     SettingsSubsectionHeader,
     SettingsSubsectionTitle
 } from "@app/components/Settings";
+import { StrategySelect } from "@app/components/StrategySelect";
 import { SwitchInput } from "@app/components/SwitchInput";
+import { Badge } from "@app/components/ui/badge";
+import { Button } from "@app/components/ui/button";
 import { Label } from "@app/components/ui/label";
 import {
     Select,
@@ -23,7 +36,9 @@ import {
     AI_APP_CATEGORIES,
     aiAppSupportsRegulation,
     aiAppSupportsUpstream,
-    type AiAppCategory
+    getAiApp,
+    type AiAppCategory,
+    type AiAppDefinition
 } from "@app/lib/aiAppCatalog";
 import { createApiClient } from "@app/lib/api";
 import { orgQueries } from "@app/lib/queries";
@@ -34,6 +49,7 @@ import type {
 } from "@server/routers/aiGovernance/types";
 import { useQuery } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
+import { useEffect, useState } from "react";
 
 export const defaultRoleAiGovernance: RoleAiGovernanceValues = {
     enabled: false,
@@ -70,8 +86,12 @@ export function roleAiGovernanceError(
 // "allow" stands in for an app the role doesn't govern.
 type AppChoice = RoleAiAppState | "allow";
 
+// Apps shown in each category before "View more".
+const COLLAPSED_APPS = 3;
+
 type RoleAiGovernanceFieldsProps = {
     orgId: string;
+    roleId: number;
     value: RoleAiGovernanceValues;
     onChange: (value: RoleAiGovernanceValues) => void;
     disabled?: boolean;
@@ -79,6 +99,7 @@ type RoleAiGovernanceFieldsProps = {
 
 export function RoleAiGovernanceFields({
     orgId,
+    roleId,
     value,
     onChange,
     disabled = false
@@ -90,14 +111,25 @@ export function RoleAiGovernanceFields({
     const regulateAllowed = isPaidUser(tierMatrix.aiGovernance);
     const showRegulate = !env.flags.disableEnterpriseFeatures;
 
+    // Members reach the gateway through this role, so only gateways the role
+    // has access to can be picked.
     const gatewaysQuery = useQuery({
-        ...orgQueries.inferenceResources({ orgId }),
+        ...orgQueries.roleInferenceResources({ orgId, roleId }),
         enabled: showRegulate
     });
     const gateways = gatewaysQuery.data ?? [];
 
+    const [editingAppId, setEditingAppId] = useState<string | null>(null);
+    const [expanded, setExpanded] = useState<Set<AiAppCategory>>(
+        () => new Set()
+    );
+
     const fieldsDisabled = disabled || !value.enabled;
     const routed = Object.values(value.apps).includes("gateway");
+
+    // Apps the role doesn't govern have no entry.
+    const choiceOf = (appId: string): AppChoice =>
+        (value.apps[appId] as RoleAiAppState | undefined) ?? "allow";
 
     function setApp(appId: string, choice: AppChoice) {
         const apps = { ...value.apps };
@@ -107,6 +139,15 @@ export function RoleAiGovernanceFields({
             apps[appId] = choice;
         }
         onChange({ ...value, apps });
+    }
+
+    function toggleExpanded(category: AiAppCategory) {
+        setExpanded((current) => {
+            const next = new Set(current);
+            if (next.has(category)) next.delete(category);
+            else next.add(category);
+            return next;
+        });
     }
 
     const choiceLabels: Record<AppChoice, string> = {
@@ -123,13 +164,7 @@ export function RoleAiGovernanceFields({
               ? t("aiAppCategoryAgent")
               : t("aiAppCategoryBrowser");
 
-    function choicesFor(appId: string): AppChoice[] {
-        const choices: AppChoice[] = ["allow", "block"];
-        if (!showRegulate || !aiAppSupportsRegulation(appId)) return choices;
-        choices.push("guard");
-        if (aiAppSupportsUpstream(appId)) choices.push("gateway");
-        return choices;
-    }
+    const editingApp = editingAppId ? getAiApp(editingAppId) : undefined;
 
     return (
         <div className="space-y-6">
@@ -158,78 +193,72 @@ export function RoleAiGovernanceFields({
                     </SettingsSubsectionDescription>
                 </SettingsSubsectionHeader>
                 <div className="grid gap-6 lg:grid-cols-3">
-                    {AI_APP_CATEGORIES.map((category) => (
-                        <div key={category} className="space-y-2">
-                            <p className="text-sm font-semibold">
-                                {categoryLabel(category)}
-                            </p>
-                            {AI_APP_CATALOG.filter(
-                                (app) => app.category === category
-                            ).map((app) => {
-                                const current: AppChoice =
-                                    value.apps[app.id] ?? "allow";
-                                return (
-                                    <div
-                                        key={app.id}
-                                        className="flex items-center justify-between gap-3"
-                                    >
-                                        <Label
-                                            htmlFor={`ai-app-${app.id}`}
-                                            className="flex min-w-0 items-center gap-2 font-normal"
-                                        >
-                                            <AiAppIcon
-                                                appId={app.id}
-                                                name={app.name}
-                                            />
-                                            <span className="truncate">
-                                                {app.name}
-                                            </span>
-                                        </Label>
-                                        <Select
-                                            value={current}
-                                            onValueChange={(choice) =>
-                                                setApp(
-                                                    app.id,
-                                                    choice as AppChoice
-                                                )
+                    {AI_APP_CATEGORIES.map((category) => {
+                        const apps = AI_APP_CATALOG.filter(
+                            (app) => app.category === category
+                        );
+                        const isExpanded = expanded.has(category);
+                        const shown = isExpanded
+                            ? apps
+                            : apps.slice(0, COLLAPSED_APPS);
+                        const hidden = apps.length - COLLAPSED_APPS;
+                        return (
+                            <div key={category} className="space-y-2">
+                                <p className="text-sm font-semibold">
+                                    {categoryLabel(category)}
+                                </p>
+                                {shown.map((app) => {
+                                    const current = choiceOf(app.id);
+                                    return (
+                                        <button
+                                            key={app.id}
+                                            type="button"
+                                            onClick={() =>
+                                                setEditingAppId(app.id)
                                             }
                                             disabled={fieldsDisabled}
+                                            className="flex w-full items-center justify-between gap-3 rounded-md border px-3 py-2 text-left text-sm transition-colors hover:bg-accent disabled:cursor-not-allowed disabled:opacity-60 disabled:hover:bg-transparent"
                                         >
-                                            <SelectTrigger
-                                                id={`ai-app-${app.id}`}
-                                                className="w-44 shrink-0"
+                                            <span className="flex min-w-0 items-center gap-2">
+                                                <AiAppIcon
+                                                    appId={app.id}
+                                                    name={app.name}
+                                                />
+                                                <span className="truncate">
+                                                    {app.name}
+                                                </span>
+                                            </span>
+                                            <Badge
+                                                variant={
+                                                    current === "allow"
+                                                        ? "outline"
+                                                        : "secondary"
+                                                }
+                                                className="shrink-0"
                                             >
-                                                <SelectValue />
-                                            </SelectTrigger>
-                                            <SelectContent>
-                                                {choicesFor(app.id).map(
-                                                    (choice) => (
-                                                        <SelectItem
-                                                            key={choice}
-                                                            value={choice}
-                                                            disabled={
-                                                                (choice ===
-                                                                    "guard" ||
-                                                                    choice ===
-                                                                        "gateway") &&
-                                                                !regulateAllowed
-                                                            }
-                                                        >
-                                                            {
-                                                                choiceLabels[
-                                                                    choice
-                                                                ]
-                                                            }
-                                                        </SelectItem>
-                                                    )
-                                                )}
-                                            </SelectContent>
-                                        </Select>
-                                    </div>
-                                );
-                            })}
-                        </div>
-                    ))}
+                                                {choiceLabels[current]}
+                                            </Badge>
+                                        </button>
+                                    );
+                                })}
+                                {hidden > 0 && (
+                                    <Button
+                                        type="button"
+                                        variant="text"
+                                        size="sm"
+                                        className="px-0 text-primary hover:underline"
+                                        onClick={() => toggleExpanded(category)}
+                                    >
+                                        {isExpanded
+                                            ? t("aiGovernanceAppsViewLess")
+                                            : t("aiGovernanceAppsViewMore", {
+                                                  count: hidden
+                                              })}
+                                    </Button>
+                                )}
+                            </div>
+                        );
+                    })}
                 </div>
             </div>
 
@@ -282,6 +311,124 @@ export function RoleAiGovernanceFields({
                     )}
                 </div>
             )}
+
+            <AiAppChoiceCredenza
+                app={editingApp}
+                current={editingApp ? choiceOf(editingApp.id) : "allow"}
+                showRegulate={showRegulate}
+                regulateAllowed={regulateAllowed}
+                onOpenChange={(open) => {
+                    if (!open) setEditingAppId(null);
+                }}
+                onApply={(choice) => {
+                    if (editingApp) setApp(editingApp.id, choice);
+                    setEditingAppId(null);
+                }}
+            />
         </div>
+    );
+}
+
+type AiAppChoiceCredenzaProps = {
+    /** The app being edited; the modal is closed when unset. */
+    app: AiAppDefinition | undefined;
+    current: AppChoice;
+    showRegulate: boolean;
+    regulateAllowed: boolean;
+    onOpenChange: (open: boolean) => void;
+    onApply: (choice: AppChoice) => void;
+};
+
+/** Picks what the role does with one app. Saved with the card. */
+function AiAppChoiceCredenza({
+    app,
+    current,
+    showRegulate,
+    regulateAllowed,
+    onOpenChange,
+    onApply
+}: AiAppChoiceCredenzaProps) {
+    const t = useTranslations();
+    const [choice, setChoice] = useState<AppChoice>(current);
+
+    useEffect(() => {
+        if (app) setChoice(current);
+    }, [app, current]);
+
+    const regulates = app ? aiAppSupportsRegulation(app.id) : false;
+    const upstream = app ? aiAppSupportsUpstream(app.id) : false;
+
+    const options = [
+        {
+            id: "allow" as const,
+            title: t("aiGovernanceAppAllow"),
+            description: t("aiGovernanceAppAllowDescription")
+        },
+        {
+            id: "block" as const,
+            title: t("aiGovernanceAppBlock"),
+            description: t("aiGovernanceAppBlockDescription")
+        },
+        ...(showRegulate && regulates
+            ? [
+                  {
+                      id: "guard" as const,
+                      title: t("aiGovernanceAppGuard"),
+                      description: t("aiGovernanceAppGuardDescription"),
+                      disabled: !regulateAllowed
+                  },
+                  ...(upstream
+                      ? [
+                            {
+                                id: "gateway" as const,
+                                title: t("aiGovernanceAppGateway"),
+                                description: t(
+                                    "aiGovernanceAppGatewayDescription"
+                                ),
+                                disabled: !regulateAllowed
+                            }
+                        ]
+                      : [])
+              ]
+            : [])
+    ];
+
+    return (
+        <Credenza open={app !== undefined} onOpenChange={onOpenChange}>
+            <CredenzaContent>
+                <CredenzaHeader>
+                    <CredenzaTitle className="flex items-center gap-2">
+                        {app && <AiAppIcon appId={app.id} name={app.name} />}
+                        {app?.name}
+                    </CredenzaTitle>
+                    <CredenzaDescription>
+                        {t("aiGovernanceAppEditDescription")}
+                    </CredenzaDescription>
+                </CredenzaHeader>
+                <CredenzaBody>
+                    <div className="space-y-4">
+                        <StrategySelect<AppChoice>
+                            idPrefix="ai-app-choice"
+                            options={options}
+                            value={choice}
+                            onChange={setChoice}
+                        />
+                        {showRegulate && !regulates && (
+                            <p className="text-sm text-muted-foreground">
+                                {t("aiGovernanceAppBlockOnlyNote")}
+                            </p>
+                        )}
+                    </div>
+                </CredenzaBody>
+                <CredenzaFooter>
+                    <CredenzaClose asChild>
+                        <Button variant="outline">{t("cancel")}</Button>
+                    </CredenzaClose>
+                    <Button type="button" onClick={() => onApply(choice)}>
+                        {t("done")}
+                    </Button>
+                </CredenzaFooter>
+            </CredenzaContent>
+        </Credenza>
     );
 }

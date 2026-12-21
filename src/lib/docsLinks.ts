@@ -44,3 +44,17 @@ export const AI_PROVIDER_SECTION_DOCS = {
     models: "/manage/ai/providers/model-routing",
     budget: "/manage/ai/budgets"
 } as const;
+
+/**
+ * Docs for AI governance: the overview page, and the budgets, guardrails and
+ * AI app sections wherever they show up. guardrails, apps and governance are
+ * planned pages in the docs repo (content/docs/manage/ai/) and are not
+ * written yet.
+ */
+export const AI_GOVERNANCE_DOCS = {
+    governance: "/manage/ai/governance",
+    budgets: "/manage/ai/budgets",
+    guardrails: "/manage/ai/guardrails",
+    apps: "/manage/ai/ai-apps",
+    approval: "/manage/ai/ai-apps#require-approval"
+} as const;

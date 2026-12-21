@@ -1,5 +1,7 @@
 "use client";
 
+import LearnMoreLink from "@app/components/LearnMoreLink";
+import { AI_GOVERNANCE_DOCS } from "@app/lib/docsLinks";
 import {
     Credenza,
     CredenzaBody,
@@ -56,7 +58,9 @@ import { createApiClient, formatAxiosError } from "@app/lib/api";
 import { aiBudgetQueries, aiGuardrailQueries } from "@app/lib/queries";
 import {
     AiGuardrailFields,
+    guardrailFormValues,
     saveAiGuardrail,
+    type AiGuardrailFormValues,
     useAiGuardrailAccess,
     useScopedAiGuardrail
 } from "@app/components/AiGuardrailsEditor";
@@ -91,29 +95,52 @@ export type AiProviderModelListItem = {
     listType: ModelListType;
     hasBudget?: boolean;
     pendingBudgets?: BudgetRow[];
+    // Guardrails set on a model before it was saved.
+    pendingGuardrail?: AiGuardrailFormValues;
 };
 
-export async function persistPendingModelBudgets({
+/**
+ * Saves the budgets and guardrails set on a model before it existed, once it
+ * has been created. guardrailsAllowed and secretsAllowed come from
+ * useAiGuardrailAccess.
+ */
+export async function persistPendingModelSettings({
     api,
     orgId,
     modelId,
-    pendingBudgets
+    pendingBudgets,
+    pendingGuardrail,
+    guardrailsAllowed,
+    secretsAllowed
 }: {
     api: AxiosInstance;
     orgId: string;
     modelId: number;
     pendingBudgets?: BudgetRow[];
+    pendingGuardrail?: AiGuardrailFormValues;
+    guardrailsAllowed: boolean;
+    secretsAllowed: boolean;
 }): Promise<void> {
-    if (!pendingBudgets || pendingBudgets.length === 0) {
-        return;
+    const scope = { type: "model" as const, id: modelId };
+    if (pendingBudgets && pendingBudgets.length > 0) {
+        await saveBudgetRows({
+            api,
+            orgId,
+            scope,
+            existingBudgets: [],
+            rows: pendingBudgets
+        });
     }
-    await saveBudgetRows({
-        api,
-        orgId,
-        scope: { type: "model", id: modelId },
-        existingBudgets: [],
-        rows: pendingBudgets
-    });
+    if (pendingGuardrail && guardrailsAllowed) {
+        await saveAiGuardrail({
+            api,
+            orgId,
+            scope,
+            existing: null,
+            values: pendingGuardrail,
+            secretsAllowed
+        });
+    }
 }
 
 export type AiProviderModelListEditorProps = {
@@ -851,7 +878,8 @@ function EditModelCredenza({
         enabled: open && budgetScope !== null
     });
 
-    // Guardrails need a saved model to belong to.
+    // A saved model's guardrail is loaded; an unsaved one keeps its values on
+    // the item until the model is created.
     const guardrail = useScopedAiGuardrail(
         open && guardrailAccess.show ? budgetScope : null
     );
@@ -866,6 +894,9 @@ function EditModelCredenza({
         setAttemptedBudgetsSave(false);
         if (item.modelId === undefined) {
             setPendingBudgetRows(item.pendingBudgets ?? []);
+            guardrail.setValues(
+                item.pendingGuardrail ?? guardrailFormValues(null)
+            );
         } else {
             setPendingBudgetRows([]);
         }
@@ -877,6 +908,7 @@ function EditModelCredenza({
         item.upstreamModelKey,
         item.defaultMaxTokens,
         item.pendingBudgets,
+        item.pendingGuardrail,
         open
     ]);
 
@@ -966,6 +998,10 @@ function EditModelCredenza({
                     ? Number(values.defaultMaxTokens.trim())
                     : null,
             pendingBudgets: pendingBudgetRows,
+            pendingGuardrail:
+                budgetScope === null && guardrailAccess.show
+                    ? guardrail.values
+                    : undefined,
             hasBudget: pendingBudgetRows.length > 0
         });
     }
@@ -1091,7 +1127,12 @@ function EditModelCredenza({
                                             {t("aiBudgetsHeading")}
                                         </SettingsSubsectionTitle>
                                         <SettingsSubsectionDescription>
-                                            {t("aiBudgetsHeadingDescription")}
+                                            {t("aiBudgetsHeadingDescription")}{" "}
+                                            <LearnMoreLink
+                                                href={
+                                                    AI_GOVERNANCE_DOCS.budgets
+                                                }
+                                            />
                                         </SettingsSubsectionDescription>
                                     </SettingsSubsectionHeader>
                                     <BudgetRowsFields
@@ -1105,25 +1146,14 @@ function EditModelCredenza({
                                     />
                                     {guardrailAccess.show && (
                                         <div className="space-y-4 pt-2">
-                                            {!budgetScope && (
-                                                <p className="text-sm text-muted-foreground">
-                                                    {t(
-                                                        "aiModelGuardrailsSaveFirst"
-                                                    )}
-                                                </p>
-                                            )}
-                                            {budgetScope && (
-                                                <AiGuardrailFields
-                                                    value={guardrail.values}
-                                                    onChange={
-                                                        guardrail.setValues
-                                                    }
-                                                    disabled={
-                                                        guardrail.query
-                                                            .isLoading
-                                                    }
-                                                />
-                                            )}
+                                            <AiGuardrailFields
+                                                value={guardrail.values}
+                                                onChange={guardrail.setValues}
+                                                disabled={
+                                                    budgetScope !== null &&
+                                                    guardrail.query.isLoading
+                                                }
+                                            />
                                         </div>
                                     )}
                                 </div>
