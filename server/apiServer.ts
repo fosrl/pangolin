@@ -29,6 +29,8 @@ import { stripDuplicateSesions } from "./middlewares/stripDuplicateSessions";
 import { corsWithLoginPageSupport } from "@server/lib/corsWithLoginPage";
 import { hybridRouter } from "#dynamic/routers/hybrid";
 import { billingWebhookHandler } from "#dynamic/routers/billing/webhooks";
+import { createIntegrationApiApp } from "./integrationApiServer";
+import { INTEGRATION_API_DASHBOARD_PATH } from "./lib/integrationApiPaths";
 
 const dev = config.isDev;
 const externalPort = config.getRawConfig().server.external_port;
@@ -41,6 +43,13 @@ export function createApiServer() {
     const trustProxy = config.getRawConfig().server.trust_proxy;
     if (trustProxy) {
         apiServer.set("trust proxy", trustProxy);
+    }
+
+    if (!config.getRawConfig().flags?.disable_integration_api_on_dashboard) {
+        apiServer.use(
+            INTEGRATION_API_DASHBOARD_PATH,
+            createIntegrationApiApp(INTEGRATION_API_DASHBOARD_PATH)
+        );
     }
 
     if (build == "saas") {

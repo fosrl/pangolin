@@ -40,7 +40,8 @@ server/
   index.ts                 Entry. Boots config, migrations, and all servers below
   apiServer.ts             External API (dashboard + user API). Routes: #dynamic/routers/external
   internalServer.ts        Internal API (Next server-side fetches, badger). Routes: #dynamic/routers/internal
-  integrationApiServer.ts  Integration API (API keys, OpenAPI docs). Routes: #dynamic/routers/integration
+  integrationApiServer.ts  Integration API (API keys, OpenAPI docs). Mounted on apiServer at /api/v1/integration,
+                           and on its own port at /v1 with flags.enable_integration_api. Routes: #dynamic/routers/integration
   aiGatewayServer.ts       AI gateway
   nextServer.ts            Serves the Next app
   openApi.ts               OpenAPITags enum + registry

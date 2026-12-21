@@ -464,6 +464,7 @@ export const configSchema = z
                 disable_user_create_org: z.boolean().optional(),
                 allow_raw_resources: z.boolean().optional(),
                 enable_integration_api: z.boolean().optional(),
+                disable_integration_api_on_dashboard: z.boolean().optional(),
                 disable_integration_api_docs: z.boolean().optional(),
                 enable_api_create_user_sessions: z
                     .boolean()
@@ -619,10 +620,6 @@ export const configSchema = z
                     .default(DEFAULT_OFFLINE_THRESHOLDS.remoteExitNodeMs)
             })
             .prefault({}),
-        // MCP server for AI agents, served by the integration API at /v1/mcp
-        // (so only when flags.enable_integration_api is on). Agents sign in
-        // with an integration API key; the key's orgs and actions limit what
-        // they can do.
         mcp: z
             .object({
                 enabled: z.boolean().optional().default(true),

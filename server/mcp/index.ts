@@ -3,6 +3,10 @@ import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/
 import { eq } from "drizzle-orm";
 import { apiKeyActions, apiKeyOrg, db } from "@server/db";
 import config from "@server/lib/config";
+import {
+    INTEGRATION_API_DASHBOARD_PATH,
+    INTEGRATION_API_STANDALONE_PATH
+} from "@server/lib/integrationApiPaths";
 import logger from "@server/logger";
 import { verifyApiKey } from "@server/middlewares";
 import { createLoopbackApiCaller, type ApiCaller } from "./apiCaller";
@@ -15,7 +19,9 @@ import type { McpKeyInfo } from "./tool";
 import { ALL_TOOLS } from "./tools";
 
 /**
- * The MCP server, served by the integration API at POST /v1/mcp. Agents
+ * The MCP server, served by the integration API at POST <api>/mcp (both
+ * /api/v1/integration/mcp on the dashboard domain and /v1/mcp on the separate
+ * integration API port). Agents
  * authenticate with an integration API key (`Authorization: Bearer <key>`),
  * so the key's organizations and actions decide what they can do. OAuth can
  * be added later in front of the same tools.
@@ -68,9 +74,7 @@ export function createMcpRouter(options: {
             ? createDocsTools(mcpConfig.docs_mcp_url)
             : undefined;
 
-    const apiBaseUrl =
-        options.apiBaseUrl ??
-        `http://127.0.0.1:${config.getRawConfig().server.integration_port}/v1`;
+    const apiBaseUrl = options.apiBaseUrl ?? loopbackApiBaseUrl();
 
     router.post("/mcp", verifyApiKey, async (req: Request, res: Response) => {
         try {
@@ -181,4 +185,17 @@ async function loadKeyInfo(req: Request): Promise<McpKeyInfo> {
         orgIds: orgs.map((o) => o.orgId),
         actions: actions.map((a) => a.actionId).sort()
     };
+}
+
+/**
+ * Where MCP tools send their API calls: the integration API on the dashboard
+ * API server, or on its own port when it isn't served from the dashboard
+ * domain (flags.disable_integration_api_on_dashboard).
+ */
+function loopbackApiBaseUrl(): string {
+    const { server, flags } = config.getRawConfig();
+    if (flags?.disable_integration_api_on_dashboard) {
+        return `http://127.0.0.1:${server.integration_port}${INTEGRATION_API_STANDALONE_PATH}`;
+    }
+    return `http://127.0.0.1:${server.external_port}${INTEGRATION_API_DASHBOARD_PATH}`;
 }

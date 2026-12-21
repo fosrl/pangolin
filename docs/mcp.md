@@ -3,7 +3,9 @@
 Pangolin serves an [MCP](https://modelcontextprotocol.io) server so AI agents
 (Claude Code, Claude Desktop, Cursor...) can read and change a Pangolin
 instance. It lives in `server/mcp/` and is served by the integration API at
-`POST /v1/mcp` (Streamable HTTP, stateless).
+`POST /api/v1/integration/mcp` on the dashboard domain (Streamable HTTP,
+stateless), and at `POST /v1/mcp` on a separate integration API domain for
+installs that set one up (`flags.enable_integration_api`).
 
 ## Connecting
 
@@ -12,7 +14,7 @@ key's organizations and actions limit what the agent can do. There is no OAuth
 yet.
 
 ```sh
-claude mcp add --transport http pangolin https://<integration-api-host>/v1/mcp \
+claude mcp add --transport http pangolin https://<dashboard-host>/api/v1/integration/mcp \
   --header "Authorization: Bearer <apiKeyId>.<secret>"
 ```
 
@@ -27,7 +29,7 @@ Server config (`config.yml`, all optional):
 
 ```yaml
 mcp:
-  enabled: true              # serve /v1/mcp (needs flags.enable_integration_api)
+  enabled: true              # serve <integration API>/mcp
   generic_api_tools: true    # offer search/describe/call_api_operation
   docs_tools: true           # pass search_docs / read_docs_page through from the docs MCP server
   docs_mcp_url: https://docs.pangolin.net/mcp
@@ -36,7 +38,7 @@ mcp:
 ## How it works
 
 ```
-agent --MCP--> /v1/mcp --(tool)--> ApiCaller --HTTP loopback--> /v1/<route> (integration API)
+agent --MCP--> /api/v1/integration/mcp --(tool)--> ApiCaller --HTTP loopback--> /api/v1/integration/<route>
 ```
 
 - **Tools never touch the database or call route handlers directly.** Each
