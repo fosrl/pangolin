@@ -275,11 +275,11 @@ export default function AiGovernanceLogsPage() {
                 )
         },
         {
-            accessorKey: "userEmail",
+            accessorKey: "userDisplayName",
             header: () => <span className="px-2">{t("dnsLogsUser")}</span>,
             cell: ({ row }) => {
-                const { userEmail, userId } = row.original;
-                if (!userEmail && !userId) {
+                const { userDisplayName, userId } = row.original;
+                if (!userDisplayName && !userId) {
                     return (
                         <span className="text-xs text-muted-foreground">-</span>
                     );
@@ -287,7 +287,7 @@ export default function AiGovernanceLogsPage() {
                 return (
                     <span className="flex items-center gap-1 whitespace-nowrap">
                         <User className="h-4 w-4" />
-                        {userEmail ?? userId}
+                        {userDisplayName ?? userId}
                     </span>
                 );
             }

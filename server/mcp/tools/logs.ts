@@ -135,7 +135,7 @@ export const logTools: AnyTool[] = [
     logTool({
         name: "query_request_logs",
         title: "Query HTTP request logs",
-        description: `Search the HTTP request logs of public resources: each request with its time, resource, host, path, method, user, IP, country, whether it was allowed or blocked and why (reason). Filter by resource, user (actor), IP, country (location), host, path, method or action (true = allowed, false = denied). ${TIME_NOTE} For totals and trends, use get_request_analytics. Docs: ${DOCS.request}`,
+        description: `Search the HTTP request logs of public resources: each request with its time, resource, host, path, method, user, IP, country, whether it was allowed or blocked and why (reason). Filter by resource, user (actorId or actor), IP, country (location), host, path, method or action (true = allowed, false = denied). Rows carry the current actorDisplayName next to actor (the username or API key name saved at the time); to filter by person, prefer actorId, with IDs from filterAttributes.actorOptions. ${TIME_NOTE} For totals and trends, use get_request_analytics. Docs: ${DOCS.request}`,
         op: "GET /org/{orgId}/logs/request",
         defaultLimit: 100
     }),
@@ -148,14 +148,14 @@ export const logTools: AnyTool[] = [
     logTool({
         name: "query_access_logs",
         title: "Query authentication logs",
-        description: `Search authentication attempts on resources: who tried to get in, how (SSO, password, PIN, email code, share link...), from where, and whether it succeeded. Good for "who accessed X" and failed-login investigations. ${TIME_NOTE} Enterprise/Cloud. Docs: ${DOCS.access}`,
+        description: `Search authentication attempts on resources: who tried to get in, how (SSO, password, PIN, email code, share link...), from where, and whether it succeeded. Good for "who accessed X" and failed-login investigations. Rows carry the current actorDisplayName next to actor (the username or API key name saved at the time); to filter by person, prefer actorId, with IDs from filterAttributes.actorOptions. ${TIME_NOTE} Enterprise/Cloud. Docs: ${DOCS.access}`,
         op: "GET /org/{orgId}/logs/access",
         defaultLimit: 100
     }),
     logTool({
         name: "query_action_logs",
         title: "Query admin action logs",
-        description: `Search the admin audit trail: every change made in the organization (create/update/delete of sites, resources, users, roles...) with who made it (user or API key) and when. Filter by action name or actor. ${TIME_NOTE} Enterprise/Cloud. Docs: ${DOCS.action}`,
+        description: `Search the admin audit trail: every change made in the organization (create/update/delete of sites, resources, users, roles...) with who made it (user or API key) and when. Filter by action name, actorId or actor. Rows carry the current actorDisplayName next to actor (the username or API key name saved at the time); to filter by person, prefer actorId, with IDs from filterAttributes.actorOptions. ${TIME_NOTE} Enterprise/Cloud. Docs: ${DOCS.action}`,
         op: "GET /org/{orgId}/logs/action",
         defaultLimit: 100
     }),

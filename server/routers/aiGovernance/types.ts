@@ -78,6 +78,7 @@ export type AiGovernanceLogRow = {
     userId: string | null;
     userEmail: string | null;
     userName: string | null;
+    userDisplayName: string | null;
 };
 
 export type QueryAiGovernanceLogsResponse = {

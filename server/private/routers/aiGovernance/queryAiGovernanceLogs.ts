@@ -13,7 +13,7 @@
 
 import { Request, Response, NextFunction } from "express";
 import { z } from "zod";
-import { aiGovernanceLog, clients, logsDb, primaryDb, users } from "@server/db";
+import { aiGovernanceLog, clients, logsDb, primaryDb } from "@server/db";
 import response from "@server/lib/response";
 import HttpCode from "@server/types/HttpCode";
 import createHttpError from "http-errors";
@@ -23,6 +23,7 @@ import { OpenAPITags, registry } from "@server/openApi";
 import { createCsvResponses } from "@server/lib/openapi/createApiResponseSchema";
 import { and, count, desc, eq, gte, inArray, lte, type SQL } from "drizzle-orm";
 import { getSevenDaysAgo } from "@app/lib/getSevenDaysAgo";
+import { getUserNames } from "@server/lib/userDisplayNames";
 import { generateCSV } from "@server/routers/auditLogs/generateCSV";
 import { MAX_EXPORT_LIMIT } from "@server/routers/auditLogs";
 import { getAiApp } from "@app/lib/aiAppCatalog";
@@ -140,31 +141,18 @@ function parseRules(value: string | null): string[] {
 async function enrich(
     rows: Awaited<ReturnType<typeof selectRows>>
 ): Promise<AiGovernanceLogRow[]> {
-    const userIds = [
-        ...new Set(rows.map((r) => r.userId).filter((v): v is string => !!v))
-    ];
     const clientIds = [
         ...new Set(
             rows.map((r) => r.clientId).filter((v): v is number => v != null)
         )
     ];
-    const userRows = userIds.length
-        ? await primaryDb
-              .select({
-                  userId: users.userId,
-                  email: users.email,
-                  name: users.name
-              })
-              .from(users)
-              .where(inArray(users.userId, userIds))
-        : [];
+    const userMap = await getUserNames(rows.map((r) => r.userId));
     const clientRows = clientIds.length
         ? await primaryDb
               .select({ clientId: clients.clientId, name: clients.name })
               .from(clients)
               .where(inArray(clients.clientId, clientIds))
         : [];
-    const userMap = new Map(userRows.map((u) => [u.userId, u]));
     const clientMap = new Map(clientRows.map((c) => [c.clientId, c.name]));
 
     return rows.map((r) => {
@@ -182,7 +170,8 @@ async function enrich(
                 r.clientId != null ? (clientMap.get(r.clientId) ?? null) : null,
             userId: r.userId,
             userEmail: user?.email ?? null,
-            userName: user?.name ?? null
+            userName: user?.name ?? null,
+            userDisplayName: user?.displayName ?? null
         };
     });
 }
@@ -274,7 +263,8 @@ export async function exportAiGovernanceLogs(
                 userId: r.userId,
                 userEmail: r.userEmail,
                 clientId: r.clientId,
-                clientName: r.clientName
+                clientName: r.clientName,
+                userDisplayName: r.userDisplayName
             }))
         );
 
