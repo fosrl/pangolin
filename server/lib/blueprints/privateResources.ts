@@ -29,6 +29,7 @@ import { LimitId } from "../billing";
 import { usageService } from "../billing/usageService";
 import { syncInferenceAiConfig } from "./aiProviders";
 import { syncAiBudgets } from "./aiBudgets";
+import { findConflictingSiteResourceDomain } from "../siteResourceDomainConflict";
 
 async function resolveCidrAlias(
     resourceNiceId: string,
@@ -62,24 +63,13 @@ async function getDomainForSiteResource(
     isInference: boolean,
     trx: Transaction
 ): Promise<{ subdomain: string | null; domainId: string }> {
-    const [fullDomainExists] = await trx
-        .select({ siteResourceId: siteResources.siteResourceId })
-        .from(siteResources)
-        .where(
-            and(
-                eq(siteResources.fullDomain, fullDomain),
-                eq(siteResources.orgId, orgId),
-                // exclude looking at the ones on exit nodes if this is an inference resource,
-                // and vice versa, so inference and non-inference resources can share a full-domain
-                isInference
-                    ? ne(siteResources.mode, "inference")
-                    : eq(siteResources.mode, "inference"),
-                siteResourceId
-                    ? ne(siteResources.siteResourceId, siteResourceId)
-                    : isNotNull(siteResources.siteResourceId)
-            )
-        )
-        .limit(1);
+    const fullDomainExists = await findConflictingSiteResourceDomain({
+        executor: trx,
+        fullDomain,
+        isInference,
+        orgId,
+        excludeSiteResourceId: siteResourceId
+    });
 
     if (fullDomainExists) {
         throw new Error(
