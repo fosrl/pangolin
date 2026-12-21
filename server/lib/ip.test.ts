@@ -94,3 +94,24 @@ test("findNextAvailableCidr does not depend on the order of ranges that share a 
         "10.1.0.0/24"
     );
 });
+
+test("findNextAvailableCidr handles nested and shared-start IPv6 ranges", () => {
+    const parent = "fd00::/48";
+    const nested = "fd00:0:0:1::/64";
+    assert.equal(
+        findNextAvailableCidr([parent, nested], 64, "fd00::/40"),
+        "fd00:0:1::/64"
+    );
+    assert.equal(
+        findNextAvailableCidr([nested, parent], 64, "fd00::/40"),
+        "fd00:0:1::/64"
+    );
+    assert.equal(
+        findNextAvailableCidr(["fd00::/48", "fd00::/64"], 64, "fd00::/40"),
+        "fd00:0:1::/64"
+    );
+    assert.equal(
+        findNextAvailableCidr(["fd00::/64", "fd00::/48"], 64, "fd00::/40"),
+        "fd00:0:1::/64"
+    );
+});
