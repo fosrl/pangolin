@@ -35,6 +35,7 @@ import { dataTableFilterPopoverContentClassName } from "@app/lib/dataTableFilter
 import { formatSiteResourceDestinationDisplay } from "@app/lib/formatSiteResourceAccess";
 import { getPrivateResourceSettingsHref } from "@app/lib/launcherResourceAdminHref";
 import { getNextSortOrder, getSortDirection } from "@app/lib/sortColumn";
+import { RESOURCE_TABLE_IDS } from "@app/lib/tablePageSize";
 import { build } from "@server/build";
 import { tierMatrix } from "@server/lib/billing/tierMatrix";
 import type { GetBatchedCertificateResponse } from "@server/routers/certificates/types";
@@ -646,7 +647,8 @@ export default function PrivateResourcesTable({
             <ControlledDataTable
                 columns={internalColumns}
                 rows={internalResources}
-                tableId="internal-resources"
+                tableId={RESOURCE_TABLE_IDS.PRIVATE}
+                persistPageSize
                 searchPlaceholder={t("resourcesSearch")}
                 searchQuery={searchParams.get("query")?.toString()}
                 onAdd={() =>
