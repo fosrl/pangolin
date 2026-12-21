@@ -492,18 +492,20 @@ export async function buildPublicResourceBlueprintConfig(
         resourceConfig.labels = labelRows.map((l) => l.name);
     }
 
-    // Auth / rules / shared policy
-    const { policy, auth, rules, notes } = await buildPublicAuthAndRules(
-        resource
-    );
-    if (policy) {
-        resourceConfig.policy = policy;
-    }
-    if (auth) {
-        resourceConfig.auth = auth;
-    }
-    if (rules.length > 0) {
-        resourceConfig.rules = rules;
+    // Auth / rules / shared policy (not supported on raw tcp/udp resources)
+    const notes: string[] = [];
+    if (isHttpLike) {
+        const authResult = await buildPublicAuthAndRules(resource);
+        notes.push(...authResult.notes);
+        if (authResult.policy) {
+            resourceConfig.policy = authResult.policy;
+        }
+        if (authResult.auth) {
+            resourceConfig.auth = authResult.auth;
+        }
+        if (authResult.rules.length > 0) {
+            resourceConfig.rules = authResult.rules;
+        }
     }
 
     // Targets (all modes except inference use targets)
