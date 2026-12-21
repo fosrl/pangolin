@@ -445,7 +445,8 @@ export async function updateTarget(
             if (site.type == "wireguard") {
                 await addPeer(site.exitNodeId!, {
                     publicKey: site.pubKey,
-                    allowedIps: targetIps.flat()
+                    allowedIps: targetIps.flat(),
+                    bandwidthLimit: site.bandwidthLimit
                 });
             } else if (site.type == "newt") {
                 // get the newt on the site by querying the newt table for siteId

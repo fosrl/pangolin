@@ -171,6 +171,9 @@ export const sites = sqliteTable(
         })
             .notNull()
             .default(false),
+        // Per-site traffic shaping rate on the exit node as a tc rate (e.g.
+        // "10mbit"). Null uses gerbil's --bandwidth-limit default.
+        bandwidthLimit: text("bandwidthLimit"),
         status: text("status")
             .$type<"pending" | "approved">()
             .default("approved")

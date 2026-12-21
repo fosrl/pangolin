@@ -160,6 +160,9 @@ export const sites = pgTable(
         requireFixedExitNode: boolean("requireFixedExitNode")
             .notNull()
             .default(false),
+        // Per-site traffic shaping rate on the exit node as a tc rate (e.g.
+        // "10mbit"). Null uses gerbil's --bandwidth-limit default.
+        bandwidthLimit: varchar("bandwidthLimit"),
         status: varchar("status")
             .$type<"pending" | "approved">()
             .default("approved")
