@@ -5,17 +5,31 @@
 import { z } from "zod";
 import {
     AI_GUARDRAIL_ACTIONS,
+    AI_PII_DEFINITIONS,
     AI_PII_TYPES,
     AI_REDACTION_STRATEGIES,
     AI_REGEX_FLAGS,
     aiRegexPatternError,
     type AiGuardrailAction,
     type AiPiiDetector,
+    type AiRegexFlags,
     type AiRegexRule
 } from "@app/lib/aiAppCatalog";
 import type { AiGuardrail } from "@server/db";
+import { compileGuardrailRegex } from "./guardrailRegex";
 
 export const MAX_AI_REGEX_RULES = 100;
+
+/** Why a pattern can't run in olm or the AI gateway, or null. */
+function guardrailPatternError(
+    pattern: string,
+    flags: AiRegexFlags
+): string | null {
+    const error = aiRegexPatternError(pattern);
+    if (error) return error;
+    const compiled = compileGuardrailRegex(pattern, flags);
+    return "error" in compiled ? compiled.error : null;
+}
 
 export const aiRegexRuleSchema = z
     .strictObject({
@@ -33,7 +47,7 @@ export const aiRegexRuleSchema = z
         allowedValues: z.array(z.string().max(1000)).max(500).default([])
     })
     .superRefine((rule, ctx) => {
-        const error = aiRegexPatternError(rule.pattern);
+        const error = guardrailPatternError(rule.pattern, rule.flags);
         if (error) {
             ctx.addIssue({ code: "custom", path: ["pattern"], message: error });
         }
@@ -49,7 +63,10 @@ const aiPiiDetectorSchema = z
     .superRefine((detector, ctx) => {
         const error =
             detector.pattern !== undefined &&
-            aiRegexPatternError(detector.pattern);
+            guardrailPatternError(
+                detector.pattern,
+                AI_PII_DEFINITIONS[detector.type].flags
+            );
         if (error) {
             ctx.addIssue({ code: "custom", path: ["pattern"], message: error });
         }

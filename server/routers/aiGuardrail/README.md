@@ -28,15 +28,53 @@ With none set it's org-wide. Setting more than one is rejected (`400`,
 
 ## Where guardrails apply
 
-Only the role scope is enforced today. `resolveRegulatedApps` loads the
+**On devices**, only the role scope. `resolveRegulatedApps` loads the
 enabled guardrails of every role a device's user has, merges them
 (`mergeGuardrails` in `server/private/lib/aiGovernance/regulate.ts`: strictest
 secrets action, PII and regex rules combined) and applies the result to every
 app those roles guard or route through the gateway. Creating, updating or
 deleting a role guardrail pushes the policy to that role's devices.
 
-The other scopes are stored and editable so the in-server AI gateway can use
-them; the gateway doesn't read them yet.
+**In the AI gateway**, every scope, org-wide included. See below.
+
+## In the AI gateway
+
+`handleAiGatewayProxy` calls `applyGatewayGuardrails`
+(`#dynamic/lib/aiGovernance/gatewayGuardrails`, a no-op in OSS) once the
+request is authorized, has a provider and is within budget. The code is in
+`server/private/lib/aiGovernance/`:
+
+- `applicableGuardrails.ts` finds the rows that apply: org-wide, provider,
+  every model whose key matches, resource or site resource, virtual API key,
+  and the roles of the user or machine client.
+- `gatewayGuardrails.ts` checks the license, merges the rows with
+  `mergeGuardrails` and caches the result for 8 seconds, so that's how long an
+  edit can take to apply. If the lookup fails, the request fails.
+- `inspectRequest.ts` walks the parsed body and redacts it in place, before
+  translation, so the provider and the session log only get the redacted text.
+- `inspect.ts` runs the rules on a string and `secrets.ts` the gitleaks rules.
+  Both are ports of `olm/aigov`. Change them together, so a guardrail does the
+  same thing on a device and in the gateway.
+
+A match with the block action returns `400` in the client's own error format
+(type `guardrail_intervention`) naming the rules, and nothing is sent. Matches
+are written to the AI governance log under the app id `ai-gateway`, with rule
+names only. Requests with no match aren't logged there.
+
+Not checked: the top-level system prompt and tool definitions (`system`,
+`instructions`, `systemInstruction`, `tools`, ...) and `<system-reminder>`
+blocks, because coding agents put session context there; protocol ids; base64
+file data; signed reasoning blocks; and the model's responses. System messages
+inside `messages` or `input` are checked.
+
+Patterns run on RE2 (`re2js`), and saving one RE2 can't compile is refused.
+Scanning costs about 40 ms per MB and rule. It gives up the event loop every
+10 ms between rules and strings, and long strings with no match are remembered
+so that resent conversation history isn't scanned again.
+
+The secret rules are generated. To update them, run
+`scripts/generate-secret-rules.py` here and `aigov/gen_secret_rules.py` in olm
+with the same gitleaks version.
 
 ## Uniqueness
 

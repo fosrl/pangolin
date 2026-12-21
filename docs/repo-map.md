@@ -75,6 +75,7 @@ server/
     aiProviderCloudAuth.ts AWS SigV4 + Google service-account auth for AI providers
     aiGovernance/          AI app governance on devices: lists.ts, roleApps.ts (role app states <-> lists),
                            guardrails.ts (guardrail schemas), resolve.ts + policy.ts (olm policy push)
+                           gatewayGuardrails.ts (guardrails in the AI gateway; the code is in private/lib/aiGovernance/)
   db/
     index.ts               GENERATED: re-exports ./pg or ./sqlite + `driver`
     pg/schema/{schema,privateSchema}.ts       Postgres tables

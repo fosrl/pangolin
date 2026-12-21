@@ -373,6 +373,12 @@ export function aiAppSupportsUpstream(id: string): boolean {
 // Guardrails
 // ---------------------------------------------------------------------------
 
+/**
+ * The app id the AI governance log uses for requests the AI gateway's own
+ * guardrails acted on. Not an app in the catalog, so devices can't report it.
+ */
+export const AI_GATEWAY_LOG_APP_ID = "ai-gateway";
+
 export const AI_GUARDRAIL_ACTIONS = ["block", "redact", "detect"] as const;
 export type AiGuardrailAction = (typeof AI_GUARDRAIL_ACTIONS)[number];
 

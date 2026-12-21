@@ -13,7 +13,11 @@ import { useOrgContext } from "@app/hooks/useOrgContext";
 import { usePaidStatus } from "@app/hooks/usePaidStatus";
 import { useStoredPageSize } from "@app/hooks/useStoredPageSize";
 import { toast } from "@app/hooks/useToast";
-import { AI_APP_CATALOG, getAiApp } from "@app/lib/aiAppCatalog";
+import {
+    AI_APP_CATALOG,
+    AI_GATEWAY_LOG_APP_ID,
+    getAiApp
+} from "@app/lib/aiAppCatalog";
 import { createApiClient } from "@app/lib/api";
 import { getSevenDaysAgo } from "@app/lib/getSevenDaysAgo";
 import { logQueries } from "@app/lib/queries";
@@ -191,10 +195,16 @@ export default function AiGovernanceLogsPage() {
             header: () => (
                 <div className="flex items-center gap-2 px-2">
                     <ColumnFilterButton
-                        options={AI_APP_CATALOG.map((app) => ({
-                            value: app.id,
-                            label: app.name
-                        }))}
+                        options={[
+                            {
+                                value: AI_GATEWAY_LOG_APP_ID,
+                                label: t("aiGovernanceLogGateway")
+                            },
+                            ...AI_APP_CATALOG.map((app) => ({
+                                value: app.id,
+                                label: app.name
+                            }))
+                        ]}
                         label={t("aiGovernanceLogApp")}
                         selectedValue={filters.appId}
                         onValueChange={(value) =>
@@ -207,7 +217,10 @@ export default function AiGovernanceLogsPage() {
             ),
             cell: ({ row }) => (
                 <span className="whitespace-nowrap">
-                    {getAiApp(row.original.appId)?.name ?? row.original.appId}
+                    {row.original.appId === AI_GATEWAY_LOG_APP_ID
+                        ? t("aiGovernanceLogGateway")
+                        : (getAiApp(row.original.appId)?.name ??
+                          row.original.appId)}
                 </span>
             )
         },
