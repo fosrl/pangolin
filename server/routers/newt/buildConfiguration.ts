@@ -24,6 +24,7 @@ import {
     batchFetchCertsForSiteResources,
     formatEndpoint,
     generateSubnetProxyTargetV2,
+    getClientPeerAllowedIps,
     SubnetProxyTargetV2
 } from "@server/lib/ip";
 import { resolveRelayPort } from "@server/lib/relayPort";
@@ -169,7 +170,7 @@ export async function buildClientConfigurationForNewtClient(
 
             peers.push({
                 publicKey: client.clients.pubKey,
-                allowedIps: [`${client.clients.subnet.split("/")[0]}/32`], // we want to only allow from that client
+                allowedIps: getClientPeerAllowedIps(client.clients.subnet), // we want to only allow from that client
                 endpoint: client.clientSitesAssociationsCache.isRelayed
                     ? ""
                     : client.clientSitesAssociationsCache.endpoint! // if its relayed it should be localhost
