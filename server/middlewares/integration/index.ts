@@ -19,6 +19,7 @@ export * from "./verifyApiKeyDomainAccess";
 export * from "./verifyApiKeyAiProviderAccess";
 export * from "./verifyApiKeyAiModelAccess";
 export * from "./verifyApiKeyAiBudgetAccess";
+export * from "./verifyApiKeyAiGuardrailAccess";
 export * from "./verifyApiKeyResourcePolicyAccess";
 export * from "./verifyApiKeySiteProvisioningKeyAccess";
 export * from "./verifyVirtualApiKeyAccess";

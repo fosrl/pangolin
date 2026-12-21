@@ -12,10 +12,6 @@ function list(
         aiAppListId,
         mode,
         apps: JSON.stringify(apps),
-        secretsEnabled: false,
-        secretsAction: "block",
-        piiDetectors: "[]",
-        regexRules: "[]",
         routing: "device",
         gatewaySiteResourceId: null
     };

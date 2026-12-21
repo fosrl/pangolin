@@ -1,7 +1,9 @@
 import { stringify as stringifyYaml } from "yaml";
 import { and, asc, eq, isNull, not, or } from "drizzle-orm";
+import { toBlueprintAiGuardrails } from "./aiGuardrails";
 import {
     aiBudgets,
+    aiGuardrails,
     aiModels,
     clients,
     clientSiteResources,
@@ -397,7 +399,20 @@ async function buildAiProvidersAndBudget(
         enabled: b.enabled
     }));
 
-    return { aiProvidersConfig, aiBudgetConfig };
+    const [guardrailRow] = await db
+        .select()
+        .from(aiGuardrails)
+        .where(
+            input.scope === "public"
+                ? eq(aiGuardrails.resourceId, input.resourceId)
+                : eq(aiGuardrails.siteResourceId, input.siteResourceId)
+        )
+        .limit(1);
+    const aiGuardrailsConfig = guardrailRow
+        ? toBlueprintAiGuardrails(guardrailRow)
+        : undefined;
+
+    return { aiProvidersConfig, aiBudgetConfig, aiGuardrailsConfig };
 }
 
 export async function buildPublicResourceBlueprintConfig(
@@ -581,7 +596,7 @@ export async function buildPublicResourceBlueprintConfig(
             })
         );
     } else {
-        const { aiProvidersConfig, aiBudgetConfig } =
+        const { aiProvidersConfig, aiBudgetConfig, aiGuardrailsConfig } =
             await buildAiProvidersAndBudget({ scope: "public", resourceId });
         resourceConfig["ai-providers"] = aiProvidersConfig;
         if (resource.allowAiTranslation) {
@@ -589,6 +604,9 @@ export async function buildPublicResourceBlueprintConfig(
         }
         if (aiBudgetConfig.length > 0) {
             resourceConfig["ai-budget"] = aiBudgetConfig;
+        }
+        if (aiGuardrailsConfig) {
+            resourceConfig["ai-guardrails"] = aiGuardrailsConfig;
         }
     }
 
@@ -738,7 +756,7 @@ export async function buildPrivateResourceBlueprintConfig(
     }
 
     if (isInference) {
-        const { aiProvidersConfig, aiBudgetConfig } =
+        const { aiProvidersConfig, aiBudgetConfig, aiGuardrailsConfig } =
             await buildAiProvidersAndBudget({ scope: "site", siteResourceId });
         resourceConfig["ai-providers"] = aiProvidersConfig;
         if (siteResource.allowAiTranslation) {
@@ -746,6 +764,9 @@ export async function buildPrivateResourceBlueprintConfig(
         }
         if (aiBudgetConfig.length > 0) {
             resourceConfig["ai-budget"] = aiBudgetConfig;
+        }
+        if (aiGuardrailsConfig) {
+            resourceConfig["ai-guardrails"] = aiGuardrailsConfig;
         }
     }
 

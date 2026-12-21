@@ -52,13 +52,25 @@ import type { CreatedVirtualApiKey } from "@app/components/CreateVirtualApiKeyFo
 import type { GetVirtualApiKeyResponse } from "@server/routers/virtualApiKey/types";
 import { HorizontalTabs } from "@app/components/HorizontalTabs";
 import {
+    SettingsSubsectionDescription,
+    SettingsSubsectionHeader,
+    SettingsSubsectionTitle
+} from "@app/components/Settings";
+import {
+    AiGuardrailFields,
+    saveAiGuardrail,
+    useAiGuardrailAccess,
+    useScopedAiGuardrail
+} from "@app/components/AiGuardrailsEditor";
+
+import {
     BudgetRowsFields,
     getBudgetRowsErrors,
     rowsFromBudgets,
     saveBudgetRows,
     type BudgetRow
 } from "@app/components/BudgetsEditor";
-import { aiBudgetQueries } from "@app/lib/queries";
+import { aiBudgetQueries, aiGuardrailQueries } from "@app/lib/queries";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import VirtualApiKeyEmailSection from "@app/components/VirtualApiKeyEmailSection";
 import type { Tag } from "@app/components/tags/tag-input";
@@ -68,6 +80,8 @@ type FormProps = {
     setOpen: (open: boolean) => void;
     virtualApiKey: CreatedVirtualApiKey | null;
     onUpdated?: (result: CreatedVirtualApiKey) => void;
+    /** Tab shown when the modal opens: 0 general, 1 budgets and guardrails. */
+    initialTab?: number;
 };
 
 function resourcesFromRow(key: CreatedVirtualApiKey): SelectedResource[] {
@@ -99,7 +113,8 @@ export default function EditVirtualApiKeyForm({
     open,
     setOpen,
     virtualApiKey,
-    onUpdated
+    onUpdated,
+    initialTab = 0
 }: FormProps) {
     const { org } = useOrgContext();
     const { env } = useEnvContext();
@@ -128,6 +143,10 @@ export default function EditVirtualApiKeyForm({
         ...aiBudgetQueries.scoped({ scope: budgetScope }),
         enabled: open && !!virtualApiKey
     });
+    const guardrailAccess = useAiGuardrailAccess();
+    const guardrail = useScopedAiGuardrail(
+        open && virtualApiKey && guardrailAccess.show ? budgetScope : null
+    );
 
     const formSchema = z
         .object({
@@ -322,6 +341,31 @@ export default function EditVirtualApiKeyForm({
                 });
             }
 
+            if (guardrailAccess.show && guardrailAccess.allowed) {
+                try {
+                    await saveAiGuardrail({
+                        api,
+                        orgId: virtualApiKey.orgId,
+                        scope: budgetScope,
+                        existing: guardrail.query.data,
+                        values: guardrail.values,
+                        secretsAllowed: guardrailAccess.secretsAllowed
+                    });
+                    await queryClient.invalidateQueries(
+                        aiGuardrailQueries.scoped({ scope: budgetScope })
+                    );
+                } catch (e) {
+                    toast({
+                        variant: "destructive",
+                        title: t("aiGuardrailsErrorSave"),
+                        description: formatAxiosError(
+                            e,
+                            t("aiGuardrailsErrorSave")
+                        )
+                    });
+                }
+            }
+
             const resourceLookup = new Map(
                 selectedResources.map((r) => [
                     r.resourceId,
@@ -368,7 +412,7 @@ export default function EditVirtualApiKeyForm({
                 setOpen(val);
             }}
         >
-            <CredenzaContent>
+            <CredenzaContent className="sm:max-w-3xl">
                 <CredenzaHeader>
                     <CredenzaTitle>{t("virtualApiKeysEdit")}</CredenzaTitle>
                     <CredenzaDescription>
@@ -385,13 +429,11 @@ export default function EditVirtualApiKeyForm({
                             >
                                 <HorizontalTabs
                                     clientSide={true}
-                                    defaultTab={0}
+                                    defaultTab={initialTab}
                                     items={[
                                         { title: t("general"), href: "#" },
                                         {
-                                            title: t(
-                                                "virtualApiKeysInferenceBudget"
-                                            ),
+                                            title: t("aiGuardrailsTab"),
                                             href: "#"
                                         }
                                     ]}
@@ -573,12 +615,36 @@ export default function EditVirtualApiKeyForm({
                                     </div>
 
                                     <div className="space-y-4 mt-4">
+                                        <SettingsSubsectionHeader className="pt-0">
+                                            <SettingsSubsectionTitle>
+                                                {t("aiBudgetsHeading")}
+                                            </SettingsSubsectionTitle>
+                                            <SettingsSubsectionDescription>
+                                                {t(
+                                                    "aiBudgetsHeadingDescription"
+                                                )}
+                                            </SettingsSubsectionDescription>
+                                        </SettingsSubsectionHeader>
                                         <BudgetRowsFields
                                             rows={pendingBudgetRows}
                                             onChange={setPendingBudgetRows}
                                             disabled={budgetsQuery.isLoading}
                                             attemptedSave={attemptedBudgetsSave}
                                         />
+                                        {guardrailAccess.show && (
+                                            <div className="space-y-4 pt-2">
+                                                <AiGuardrailFields
+                                                    value={guardrail.values}
+                                                    onChange={
+                                                        guardrail.setValues
+                                                    }
+                                                    disabled={
+                                                        guardrail.query
+                                                            .isLoading
+                                                    }
+                                                />
+                                            </div>
+                                        )}
                                     </div>
                                 </HorizontalTabs>
                             </form>

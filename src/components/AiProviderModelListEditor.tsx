@@ -39,6 +39,11 @@ import { cn } from "@app/lib/cn";
 import { isModelKeyPattern } from "@server/lib/aiModelKeyMatch";
 import { HorizontalTabs } from "@app/components/HorizontalTabs";
 import {
+    SettingsSubsectionDescription,
+    SettingsSubsectionHeader,
+    SettingsSubsectionTitle
+} from "@app/components/Settings";
+import {
     BudgetRowsFields,
     getBudgetRowsErrors,
     rowsFromBudgets,
@@ -48,12 +53,19 @@ import {
 import { useEnvContext } from "@app/hooks/useEnvContext";
 import { toast } from "@app/hooks/useToast";
 import { createApiClient, formatAxiosError } from "@app/lib/api";
-import { aiBudgetQueries } from "@app/lib/queries";
+import { aiBudgetQueries, aiGuardrailQueries } from "@app/lib/queries";
+import {
+    AiGuardrailFields,
+    saveAiGuardrail,
+    useAiGuardrailAccess,
+    useScopedAiGuardrail
+} from "@app/components/AiGuardrailsEditor";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { zodResolver } from "@hookform/resolvers/zod";
 import type { AxiosInstance } from "axios";
 import { Globe, Plus, XIcon } from "lucide-react";
 import { useTranslations } from "next-intl";
+import { usePathname, useSearchParams } from "next/navigation";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useForm, useWatch } from "react-hook-form";
 import { z } from "zod";
@@ -168,6 +180,7 @@ export function AiProviderModelListEditor({
 }: AiProviderModelListEditorProps) {
     const t = useTranslations();
     const [editingClientId, setEditingClientId] = useState<string | null>(null);
+    const [editInitialTab, setEditInitialTab] = useState(0);
     const [addOpen, setAddOpen] = useState(false);
     const [addQuery, setAddQuery] = useState("");
     const [selectedKeys, setSelectedKeys] = useState<Set<string>>(new Set());
@@ -221,6 +234,27 @@ export function AiProviderModelListEditor({
             allModelsLabel.toLowerCase().includes(trimmedQuery.toLowerCase()));
 
     const editing = items.find((item) => item.clientId === editingClientId);
+
+    function openEditor(clientId: string) {
+        setEditInitialTab(0);
+        setEditingClientId(clientId);
+    }
+
+    // ?model=<modelId> opens that model's edit modal (the AI governance page
+    // links here). Only the list holding the model opens it.
+    const searchParams = useSearchParams();
+    const pathname = usePathname();
+    const modelParam = searchParams.get("model");
+    useEffect(() => {
+        if (!modelParam) return;
+        const item = items.find(
+            (i) => i.modelId !== undefined && String(i.modelId) === modelParam
+        );
+        if (!item) return;
+        setEditInitialTab(searchParams.get("tab") === "guardrails" ? 1 : 0);
+        setEditingClientId(item.clientId);
+        window.history.replaceState(null, "", pathname);
+    }, [modelParam, items, pathname, searchParams]);
 
     function appendModels(modelKeys: string[]) {
         if (disabled) return;
@@ -371,9 +405,7 @@ export function AiProviderModelListEditor({
                                         catalogSet
                                     )}
                                     disabled={disabled}
-                                    onEdit={() =>
-                                        setEditingClientId(item.clientId)
-                                    }
+                                    onEdit={() => openEditor(item.clientId)}
                                     onRemove={() => removeModel(item.clientId)}
                                 />
                             ))}
@@ -640,6 +672,7 @@ export function AiProviderModelListEditor({
                 <EditModelCredenza
                     orgId={orgId}
                     item={editing}
+                    initialTab={editInitialTab}
                     open={editingClientId !== null}
                     onOpenChange={(open) => {
                         if (!open) setEditingClientId(null);
@@ -738,7 +771,8 @@ function EditModelCredenza({
     open,
     onOpenChange,
     existingKeys,
-    onSave
+    onSave,
+    initialTab = 0
 }: {
     orgId: string;
     item: AiProviderModelListItem;
@@ -746,6 +780,8 @@ function EditModelCredenza({
     onOpenChange: (open: boolean) => void;
     existingKeys: ReadonlySet<string>;
     onSave: (item: AiProviderModelListItem) => void;
+    /** Tab shown when the modal opens: 0 general, 1 budgets and guardrails. */
+    initialTab?: number;
 }) {
     const t = useTranslations();
     const { env } = useEnvContext();
@@ -799,6 +835,7 @@ function EditModelCredenza({
         !isModelKeyPattern((watchedModelKey ?? "").trim());
 
     const [pendingBudgetRows, setPendingBudgetRows] = useState<BudgetRow[]>([]);
+    const guardrailAccess = useAiGuardrailAccess();
     const [attemptedBudgetsSave, setAttemptedBudgetsSave] = useState(false);
     const [savingBudgets, setSavingBudgets] = useState(false);
 
@@ -813,6 +850,11 @@ function EditModelCredenza({
         }),
         enabled: open && budgetScope !== null
     });
+
+    // Guardrails need a saved model to belong to.
+    const guardrail = useScopedAiGuardrail(
+        open && guardrailAccess.show ? budgetScope : null
+    );
 
     useEffect(() => {
         if (!open) return;
@@ -883,6 +925,32 @@ function EditModelCredenza({
                 setSavingBudgets(false);
                 return;
             }
+            if (guardrailAccess.show && guardrailAccess.allowed) {
+                try {
+                    await saveAiGuardrail({
+                        api,
+                        orgId,
+                        scope: budgetScope,
+                        existing: guardrail.query.data,
+                        values: guardrail.values,
+                        secretsAllowed: guardrailAccess.secretsAllowed
+                    });
+                    await queryClient.invalidateQueries(
+                        aiGuardrailQueries.scoped({ scope: budgetScope })
+                    );
+                } catch (e) {
+                    toast({
+                        variant: "destructive",
+                        title: t("aiGuardrailsErrorSave"),
+                        description: formatAxiosError(
+                            e,
+                            t("aiGuardrailsErrorSave")
+                        )
+                    });
+                    setSavingBudgets(false);
+                    return;
+                }
+            }
             setSavingBudgets(false);
         }
 
@@ -904,7 +972,7 @@ function EditModelCredenza({
 
     return (
         <Credenza open={open} onOpenChange={onOpenChange}>
-            <CredenzaContent>
+            <CredenzaContent className="sm:max-w-3xl">
                 <CredenzaHeader>
                     <CredenzaTitle>
                         {t("aiProviderModelsEditTitle")}
@@ -913,19 +981,19 @@ function EditModelCredenza({
                         {t("aiProviderModelsEditDescription")}
                     </CredenzaDescription>
                 </CredenzaHeader>
-                <Form {...form}>
-                    <form
-                        id="ai-provider-model-edit-form"
-                        onSubmit={form.handleSubmit(handleSubmit)}
-                    >
-                        <CredenzaBody>
+                <CredenzaBody>
+                    <Form {...form}>
+                        <form
+                            id="ai-provider-model-edit-form"
+                            onSubmit={form.handleSubmit(handleSubmit)}
+                        >
                             <HorizontalTabs
                                 clientSide={true}
-                                defaultTab={0}
+                                defaultTab={initialTab}
                                 items={[
                                     { title: t("general"), href: "#" },
                                     {
-                                        title: t("aiProviderModelsBudgetTab"),
+                                        title: t("aiGuardrailsTab"),
                                         href: "#"
                                     }
                                 ]}
@@ -1018,6 +1086,14 @@ function EditModelCredenza({
                                     )}
                                 </div>
                                 <div className="space-y-4 mt-4">
+                                    <SettingsSubsectionHeader className="pt-0">
+                                        <SettingsSubsectionTitle>
+                                            {t("aiBudgetsHeading")}
+                                        </SettingsSubsectionTitle>
+                                        <SettingsSubsectionDescription>
+                                            {t("aiBudgetsHeadingDescription")}
+                                        </SettingsSubsectionDescription>
+                                    </SettingsSubsectionHeader>
                                     <BudgetRowsFields
                                         rows={pendingBudgetRows}
                                         onChange={setPendingBudgetRows}
@@ -1027,11 +1103,34 @@ function EditModelCredenza({
                                         }
                                         attemptedSave={attemptedBudgetsSave}
                                     />
+                                    {guardrailAccess.show && (
+                                        <div className="space-y-4 pt-2">
+                                            {!budgetScope && (
+                                                <p className="text-sm text-muted-foreground">
+                                                    {t(
+                                                        "aiModelGuardrailsSaveFirst"
+                                                    )}
+                                                </p>
+                                            )}
+                                            {budgetScope && (
+                                                <AiGuardrailFields
+                                                    value={guardrail.values}
+                                                    onChange={
+                                                        guardrail.setValues
+                                                    }
+                                                    disabled={
+                                                        guardrail.query
+                                                            .isLoading
+                                                    }
+                                                />
+                                            )}
+                                        </div>
+                                    )}
                                 </div>
                             </HorizontalTabs>
-                        </CredenzaBody>
-                    </form>
-                </Form>
+                        </form>
+                    </Form>
+                </CredenzaBody>
                 <CredenzaFooter>
                     <CredenzaClose asChild>
                         <Button type="button" variant="outline">

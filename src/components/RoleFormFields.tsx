@@ -178,6 +178,7 @@ export function RoleFormSection({
     description,
     footer,
     action,
+    fullWidth = false,
     children
 }: {
     title: string;
@@ -185,6 +186,8 @@ export function RoleFormSection({
     footer?: React.ReactNode;
     /** Rendered at the top right of the section header. */
     action?: React.ReactNode;
+    /** Use the section's whole width, for wide content like the AI app grid. */
+    fullWidth?: boolean;
     children: React.ReactNode;
 }) {
     const heading = (
@@ -208,7 +211,10 @@ export function RoleFormSection({
                 )}
             </SettingsSectionHeader>
             <SettingsSectionBody>
-                <SettingsSectionForm variant="half">
+                <SettingsSectionForm
+                    variant="half"
+                    className={fullWidth ? "max-w-none" : undefined}
+                >
                     <SettingsFormGrid>{children}</SettingsFormGrid>
                 </SettingsSectionForm>
             </SettingsSectionBody>

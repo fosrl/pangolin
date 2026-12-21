@@ -45,10 +45,6 @@ export default async function migration() {
                     'description' text,
                     'mode' text NOT NULL,
                     'apps' text DEFAULT '[]' NOT NULL,
-                    'secretsEnabled' integer DEFAULT false NOT NULL,
-                    'secretsAction' text DEFAULT 'block' NOT NULL,
-                    'piiDetectors' text DEFAULT '[]' NOT NULL,
-                    'regexRules' text DEFAULT '[]' NOT NULL,
                     'routing' text DEFAULT 'device' NOT NULL,
                     'gatewaySiteResourceId' integer,
                     'updatedAt' integer NOT NULL,
@@ -62,6 +58,56 @@ export default async function migration() {
             ).run();
             db.prepare(
                 `CREATE INDEX 'idx_aiAppLists_gateway' ON 'aiAppLists' ('gatewaySiteResourceId');`
+            ).run();
+
+            db.prepare(
+                `
+                CREATE TABLE 'aiGuardrails' (
+                    'guardrailId' integer PRIMARY KEY AUTOINCREMENT NOT NULL,
+                    'orgId' text NOT NULL,
+                    'providerId' integer,
+                    'modelId' integer,
+                    'resourceId' integer,
+                    'siteResourceId' integer,
+                    'roleId' integer,
+                    'virtualApiKeyId' text,
+                    'secretsEnabled' integer DEFAULT false NOT NULL,
+                    'secretsAction' text DEFAULT 'block' NOT NULL,
+                    'piiDetectors' text DEFAULT '[]' NOT NULL,
+                    'regexRules' text DEFAULT '[]' NOT NULL,
+                    'enabled' integer DEFAULT true NOT NULL,
+                    'createdAt' integer NOT NULL,
+                    'updatedAt' integer NOT NULL,
+                    FOREIGN KEY ('orgId') REFERENCES 'orgs'('orgId') ON UPDATE no action ON DELETE cascade,
+                    FOREIGN KEY ('providerId') REFERENCES 'aiProviders'('providerId') ON UPDATE no action ON DELETE cascade,
+                    FOREIGN KEY ('modelId') REFERENCES 'aiModels'('modelId') ON UPDATE no action ON DELETE cascade,
+                    FOREIGN KEY ('resourceId') REFERENCES 'resources'('resourceId') ON UPDATE no action ON DELETE cascade,
+                    FOREIGN KEY ('siteResourceId') REFERENCES 'siteResources'('siteResourceId') ON UPDATE no action ON DELETE cascade,
+                    FOREIGN KEY ('roleId') REFERENCES 'roles'('roleId') ON UPDATE no action ON DELETE cascade,
+                    FOREIGN KEY ('virtualApiKeyId') REFERENCES 'virtualApiKeys'('virtualApiKeyId') ON UPDATE no action ON DELETE cascade
+                );
+                `
+            ).run();
+            db.prepare(
+                `CREATE INDEX 'idx_aiGuardrails_orgId' ON 'aiGuardrails' ('orgId');`
+            ).run();
+            db.prepare(
+                `CREATE UNIQUE INDEX 'ai_guardrail_provider_uniq' ON 'aiGuardrails' ('providerId');`
+            ).run();
+            db.prepare(
+                `CREATE UNIQUE INDEX 'ai_guardrail_model_uniq' ON 'aiGuardrails' ('modelId');`
+            ).run();
+            db.prepare(
+                `CREATE UNIQUE INDEX 'ai_guardrail_resource_uniq' ON 'aiGuardrails' ('resourceId');`
+            ).run();
+            db.prepare(
+                `CREATE UNIQUE INDEX 'ai_guardrail_site_resource_uniq' ON 'aiGuardrails' ('siteResourceId');`
+            ).run();
+            db.prepare(
+                `CREATE UNIQUE INDEX 'ai_guardrail_role_uniq' ON 'aiGuardrails' ('roleId');`
+            ).run();
+            db.prepare(
+                `CREATE UNIQUE INDEX 'ai_guardrail_virtual_api_key_uniq' ON 'aiGuardrails' ('virtualApiKeyId');`
             ).run();
 
             db.prepare(

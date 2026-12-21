@@ -13,6 +13,7 @@ the API and blueprints, so learn the mapping:
 | Access join tables | `roleResources`, `userResources`, `resourceWhitelist`, policies | `roleSiteResources`, `userSiteResources`, `clientSiteResources` |
 | Labels | `resourceLabels` | `siteResourceLabels` |
 | AI | `resourceAiProviders`, `resourceAiModels` | `siteResourceAiProviders`, `siteResourceAiModels` |
+| AI budgets and guardrails | `aiBudgets.resourceId`, `aiGuardrails.resourceId` (blueprint `ai-budget`, `ai-guardrails`) | `aiBudgets.siteResourceId`, `aiGuardrails.siteResourceId` (same blueprint keys) |
 | Server router | `server/routers/resource/` (+ `server/private/routers/resource/`) | `server/routers/siteResource/` |
 | Access middleware | `verifyResourceAccess` / `verifyApiKeyResourceAccess` | `verifySiteResourceAccess` / `verifyApiKeySiteResourceAccess` |
 | Delete helper | `server/lib/deleteResource.ts` | `server/lib/deleteSiteResource.ts` |

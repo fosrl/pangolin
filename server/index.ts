@@ -11,6 +11,7 @@ import {
     ApiKey,
     ApiKeyOrg,
     AiBudget,
+    AiGuardrail,
     AiModel,
     AiProvider,
     RemoteExitNode,
@@ -96,6 +97,7 @@ declare global {
             aiProvider?: AiProvider;
             aiModel?: AiModel;
             aiBudget?: AiBudget;
+            aiGuardrail?: AiGuardrail;
             virtualApiKey?: VirtualApiKey;
             redirect?: Redirect;
             orgPolicyAllowed?: boolean;

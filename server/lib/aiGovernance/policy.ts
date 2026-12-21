@@ -55,17 +55,24 @@ export type AiPolicyApp = {
 /** What the regulation side decided for a regulated app. */
 export type RegulatedApp = Omit<AiPolicyApp, "id" | "name" | "matchers">;
 
-/** The fields of an AI Governance the policy depends on. */
+/** The fields of an AI app list the policy depends on. */
 export type PolicyList = {
     aiAppListId: number;
     mode: string;
     apps: string;
+    routing: string;
+    gatewaySiteResourceId: number | null;
+};
+
+/**
+ * The fields of an aiGuardrails row the policy depends on. A device gets the
+ * merged guardrails of its user's roles on every app those roles regulate.
+ */
+export type PolicyGuardrail = {
     secretsEnabled: boolean;
     secretsAction: AiGuardrailAction;
     piiDetectors: string;
     regexRules: string;
-    routing: string;
-    gatewaySiteResourceId: number | null;
 };
 
 /** One list selected by one role with AI governance enabled. */

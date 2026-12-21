@@ -22,10 +22,12 @@ import {
 } from "@app/components/RoleDnsBlockingFields";
 import {
     defaultRoleAiGovernance,
-    RoleAiGovernanceDescription,
     RoleAiGovernanceFields,
+    roleAiGovernanceError,
     saveRoleAiGovernance
 } from "@app/components/RoleAiGovernanceFields";
+import { SwitchInput } from "@app/components/SwitchInput";
+import { PaidFeaturesAlert } from "@app/components/PaidFeaturesAlert";
 import {
     RoleApprovalFields,
     roleApprovalsSchema,
@@ -220,6 +222,68 @@ export function RoleApprovalSettings() {
                 </RoleFormSection>
             </form>
         </Form>
+    );
+}
+
+/** Approval for AI apps, saved on the role's AI governance. */
+export function RoleAiApprovalSettings({
+    initialRequireApproval
+}: {
+    initialRequireApproval?: boolean;
+}) {
+    const t = useTranslations();
+    const api = useRoleApi();
+    const queryClient = useQueryClient();
+    const { role } = useRoleContext();
+    const { isPaidUser } = usePaidStatus();
+    const [loading, startTransition] = useTransition();
+    const [requireApproval, setRequireApproval] = useState(
+        initialRequireApproval ?? false
+    );
+    const allowed = isPaidUser(tierMatrix.aiGovernance);
+
+    function onSave() {
+        startTransition(async () => {
+            try {
+                await api.post(`/role/${role.roleId}/ai-governance`, {
+                    requireApproval
+                });
+                await queryClient.invalidateQueries({
+                    queryKey: ["ROLE", role.roleId, "AI_GOVERNANCE"]
+                });
+                toastUpdated(t);
+            } catch (e) {
+                toastUpdateError(t, e);
+            }
+        });
+    }
+
+    return (
+        <RoleFormSection
+            title={t("accessRoleAiApprovals")}
+            description={t("accessRoleAiApprovalsDescription")}
+            footer={
+                <SaveButton
+                    loading={loading}
+                    disabled={!allowed}
+                    onClick={onSave}
+                />
+            }
+        >
+            <SettingsFormCell span="full">
+                <PaidFeaturesAlert tiers={tierMatrix.aiGovernance} />
+            </SettingsFormCell>
+            <SettingsFormCell span="full">
+                <SwitchInput
+                    id="ai-governance-require-approval"
+                    label={t("aiGovernanceRequireApproval")}
+                    description={t("aiGovernanceRequireApprovalDescription")}
+                    checked={requireApproval}
+                    disabled={!allowed}
+                    onCheckedChange={setRequireApproval}
+                />
+            </SettingsFormCell>
+        </RoleFormSection>
     );
 }
 
@@ -539,6 +603,15 @@ export function RoleAiGovernanceSettings({
     }, [aiQuery.data]);
 
     function onSave() {
+        const error = roleAiGovernanceError(values);
+        if (error) {
+            toast({
+                variant: "destructive",
+                title: t("accessRoleErrorUpdate"),
+                description: t(error)
+            });
+            return;
+        }
         startTransition(async () => {
             try {
                 await saveRoleAiGovernance(api, role.roleId, values);
@@ -553,7 +626,8 @@ export function RoleAiGovernanceSettings({
     return (
         <RoleFormSection
             title={t("accessRoleAi")}
-            description={<RoleAiGovernanceDescription orgId={role.orgId} />}
+            description={t("accessRoleAiDescription")}
+            fullWidth
             footer={
                 <SaveButton
                     loading={loading}

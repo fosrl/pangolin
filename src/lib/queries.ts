@@ -1,8 +1,13 @@
 import type { QueryAiGovernanceLogsResponse } from "@server/routers/aiGovernance/types";
 import {
     getAiBudgetScopeListPath,
+    getAiGuardrailScopeListPath,
     type AiBudgetScope
 } from "@app/lib/aiBudgetScope";
+import type {
+    AiGuardrailView,
+    ListAiGuardrailsByScopeResponse
+} from "@server/routers/aiGuardrail/types";
 import type { AiProviderType } from "@app/lib/aiProviderDefaults";
 import type { LauncherQueryFilters } from "@app/lib/launcherSearchParams";
 import { buildLauncherSearchParams } from "@app/lib/launcherSearchParams";
@@ -810,6 +815,20 @@ export const orgQueries = {
                     signal
                 });
 
+                return res.data.data.siteResources;
+            }
+        }),
+
+    // AI gateways: inference private resources.
+    inferenceResources: ({ orgId }: { orgId: string }) =>
+        queryOptions({
+            queryKey: ["ORG", orgId, "INFERENCE_SITE_RESOURCES"] as const,
+            queryFn: async ({ signal, meta }) => {
+                const res = await meta!.api.get<
+                    AxiosResponse<ListAllSiteResourcesByOrgResponse>
+                >(`/org/${orgId}/site-resources?mode=inference&pageSize=1000`, {
+                    signal
+                });
                 return res.data.data.siteResources;
             }
         }),
@@ -2041,6 +2060,23 @@ export const aiBudgetQueries = {
                     AxiosResponse<ListAiBudgetsByScopeResponse>
                 >(getAiBudgetScopeListPath(scope), { signal });
                 return res.data.data.budgets;
+            }
+        })
+};
+
+export const aiGuardrailQueries = {
+    scoped: ({ scope }: { scope: AiBudgetScope }) =>
+        queryOptions({
+            queryKey: ["AI_GUARDRAILS", scope.type, scope.id] as const,
+            queryFn: async ({
+                signal,
+                meta
+            }): Promise<AiGuardrailView | null> => {
+                const res = await meta!.api.get<
+                    AxiosResponse<ListAiGuardrailsByScopeResponse>
+                >(getAiGuardrailScopeListPath(scope), { signal });
+                // There is at most one guardrail per scope.
+                return res.data.data.guardrails[0] ?? null;
             }
         })
 };

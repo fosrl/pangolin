@@ -69,6 +69,7 @@ import { LimitId } from "../billing";
 import { usageService } from "../billing/usageService";
 import { syncInferenceAiConfig } from "./aiProviders";
 import { syncAiBudgets } from "./aiBudgets";
+import { syncAiGuardrails } from "./aiGuardrails";
 import { clearMtls, syncMtlsCertificates } from "../mtls";
 import { checkReservedHost } from "@server/lib/reservedHosts";
 import { localSiteTargetError } from "@server/lib/localSiteTargets";
@@ -820,6 +821,14 @@ export async function updatePublicResources(
                     resourceId: existingResource.resourceId,
                     budgets: resourceData["ai-budget"] || []
                 });
+
+                await syncAiGuardrails({
+                    orgId,
+                    trx,
+                    scope: "public",
+                    resourceId: existingResource.resourceId,
+                    guardrails: resourceData["ai-guardrails"]
+                });
             }
 
             const existingResourceTargets = await trx
@@ -1489,6 +1498,14 @@ export async function updatePublicResources(
                 scope: "public",
                 resourceId: newResource.resourceId,
                 budgets: resourceData["ai-budget"] || []
+            });
+
+            await syncAiGuardrails({
+                orgId,
+                trx,
+                scope: "public",
+                resourceId: newResource.resourceId,
+                guardrails: resourceData["ai-guardrails"]
             });
 
             await trx.insert(roleResources).values({

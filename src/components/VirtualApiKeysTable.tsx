@@ -23,7 +23,7 @@ import {
     MoreHorizontal
 } from "lucide-react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 import ConfirmDeleteDialog from "@app/components/ConfirmDeleteDialog";
 import { formatAxiosError, createApiClient } from "@app/lib/api";
@@ -70,6 +70,7 @@ export default function VirtualApiKeysTable({
     const [isDeleteModalOpen, setIsDeleteModalOpen] = useState(false);
     const [isViewSecretOpen, setIsViewSecretOpen] = useState(false);
     const [isEditModalOpen, setIsEditModalOpen] = useState(false);
+    const [editInitialTab, setEditInitialTab] = useState(0);
     const [selectedKey, setSelectedKey] = useState<VirtualApiKeyRow | null>(
         null
     );
@@ -86,6 +87,21 @@ export default function VirtualApiKeysTable({
     useEffect(() => {
         setRows(virtualApiKeys);
     }, [virtualApiKeys]);
+
+    // ?edit=<virtualApiKeyId> opens that key's edit modal (the AI governance
+    // page links here). Drop the param once it's open so closing sticks.
+    const searchParams = useSearchParams();
+    const pathname = usePathname();
+    const editParam = searchParams.get("edit");
+    useEffect(() => {
+        if (!editParam) return;
+        const row = rows.find((r) => r.virtualApiKeyId === editParam);
+        if (!row) return;
+        setSelectedKey(row);
+        setEditInitialTab(searchParams.get("tab") === "guardrails" ? 1 : 0);
+        setIsEditModalOpen(true);
+        window.history.replaceState(null, "", pathname);
+    }, [editParam, rows, pathname, searchParams]);
 
     const filteredRows = useMemo(() => {
         return rows.filter((row) => {
@@ -417,6 +433,7 @@ export default function VirtualApiKeysTable({
                             variant="outline"
                             onClick={() => {
                                 setSelectedKey(keyRow);
+                                setEditInitialTab(0);
                                 setIsEditModalOpen(true);
                             }}
                         >
@@ -477,6 +494,7 @@ export default function VirtualApiKeysTable({
                     if (!val) setSelectedKey(null);
                 }}
                 virtualApiKey={selectedKey}
+                initialTab={editInitialTab}
                 onUpdated={(val) => {
                     setRows((prev) =>
                         prev.map((row) =>
