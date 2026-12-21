@@ -77,7 +77,9 @@ to the detailed docs so you don't have to search for where things live.
 - **Keep the MCP tools in step with the product.** When a feature adds an option, a type or a mode, update the tools and their hand-written text in the same change: tool descriptions, field `.describe()` text, enums and lists typed in `defineTool` inputs, docs links (`DOCS`), and `server/mcp/instructions.ts`. Field schemas taken from routes update themselves; anything written by hand doesn't. Examples:
   - A new identity provider type: add a tool or extend the IdP tools in `server/mcp/tools/identityProviders.ts`, list it in their descriptions, and add its docs link.
   - A new resource mode, site type, log type or setting: mention it wherever a tool description lists the existing ones.
+  - A new main dashboard section (a top-level settings page): add it to `DASHBOARD_PAGES` in `src/lib/aiAssistantNavigation.ts` so the AI assistant can open it.
   - A renamed or removed option: remove it from every description that names it, so agents aren't sent after something that's gone.
+- Name MCP tools `<verb>_<thing>`. Read tools use a read verb (`get`, `list`, `query`, `search`, `describe`, `export`, `lookup`, `test`), and tools that change things never do: the dashboard assistant relies on it, and `server/mcp/tools.test.ts` checks it.
 - Before you finish, search `server/mcp/` for the names of the feature's siblings (e.g. `azure`, `okta` for a new IdP) to find every list that should now include it.
 
 ### Paid features

@@ -4,6 +4,10 @@ import { configFilePath1, configFilePath2 } from "./consts";
 import { z } from "zod";
 import stoi from "./stoi";
 import { getEnvOrYaml, readEnvOrFile } from "./getEnvOrYaml";
+import {
+    aiAssistantConfigSchema,
+    refineAiAssistantConfig
+} from "./aiAssistant/configSchema";
 import { getRunMode } from "./runMode";
 // type-only: offlineThresholds imports config, which imports this file
 import type { OfflineThresholds } from "@server/lib/offlineThresholds";
@@ -633,7 +637,14 @@ export const configSchema = z
                     .optional()
                     .default("https://docs.pangolin.net/mcp")
             })
-            .prefault({})
+            .prefault({}),
+        // "Ask Pangolin AI" chat panel in the dashboard sidebar, for org
+        // admins: answers from the docs and makes changes through the MCP
+        // tools. Off unless this section is set. (Pangolin Cloud sets it in
+        // the private config instead.)
+        ai_assistant: refineAiAssistantConfig(
+            aiAssistantConfigSchema
+        ).optional()
     })
     .refine(
         (data) => {

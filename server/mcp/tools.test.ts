@@ -14,6 +14,7 @@ import {
 import { prepareTools } from "./registry";
 import { resolveTime, type ToolContext } from "./tool";
 import { ALL_TOOLS } from "./tools";
+import { isReadToolName } from "@app/lib/aiAssistantNavigation";
 
 const catalog = buildOperationCatalog(authenticated);
 const prepared = prepareTools(ALL_TOOLS, catalog);
@@ -64,7 +65,10 @@ const RESPONSES: Partial<Record<OperationKey, unknown>> = {
         siteResourceId: 41,
         niceId: "test-private",
         name: "Test",
-        mode: "host"
+        mode: "host",
+        destination: "192.168.1.210",
+        alias: null,
+        aliasAddress: "100.96.128.1"
     },
     "GET /org/{orgId}/pick-client-defaults": {
         olmId: "olmid",
@@ -446,6 +450,29 @@ describe("MCP tools send what the routes accept", () => {
             });
             assertCallsValid(calls);
         }
+    });
+
+    test("read tools, and only they, are named with a read verb", () => {
+        // the dashboard assistant tells changes apart by name
+        for (const tool of ALL_TOOLS) {
+            assert.equal(
+                isReadToolName(tool.name),
+                tool.kind === "read",
+                `${tool.name} (${tool.kind}): read tools start with describe/export/get/list/lookup/query/search/test_, others don't`
+            );
+        }
+    });
+
+    test("a new private resource is reached at its destination, never its alias address", async () => {
+        const { result } = await run("create_private_host_resource", {
+            orgId: "acme",
+            name: "Thing",
+            siteIds: [11],
+            destination: "192.168.1.210"
+        });
+        const text = JSON.stringify(result);
+        assert.doesNotMatch(text, /aliasAddress|100\.96\.128\.1/);
+        assert.match((result as { next: string }).next, /"192\.168\.1\.210"/);
     });
 
     test("grant and revoke private resource access", async () => {

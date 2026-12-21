@@ -278,10 +278,26 @@ async function loadKeyInfo(req: Request, res: Response): Promise<McpKeyInfo> {
  * API server, or on its own port when it isn't served from the dashboard
  * domain (flags.disable_integration_api_on_dashboard).
  */
-function loopbackApiBaseUrl(): string {
+export function loopbackApiBaseUrl(): string {
     const { server, flags } = config.getRawConfig();
     if (flags?.disable_integration_api_on_dashboard) {
         return `http://127.0.0.1:${server.integration_port}${INTEGRATION_API_STANDALONE_PATH}`;
     }
     return `http://127.0.0.1:${server.external_port}${INTEGRATION_API_DASHBOARD_PATH}`;
+}
+
+/**
+ * This server's own MCP endpoint over loopback, for the dashboard assistant,
+ * or null when MCP is off or the integration API isn't served.
+ */
+export function loopbackMcpUrl(): string | null {
+    const { mcp, flags } = config.getRawConfig();
+    if (!mcp.enabled) return null;
+    if (
+        flags?.disable_integration_api_on_dashboard &&
+        !flags?.enable_integration_api
+    ) {
+        return null;
+    }
+    return `${loopbackApiBaseUrl()}/mcp`;
 }

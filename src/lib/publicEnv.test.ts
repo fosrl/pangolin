@@ -48,7 +48,9 @@ function fullEnv(): Env {
             disableVirtualApiKeysUi: false,
             enableApiCreateUserSessions: false,
             disableLoginOrgNames: false,
-            aiAssistantEnabled: false
+            aiAssistantEnabled: false,
+            aiAssistantApprovals: "always",
+            aiAssistantSuggestions: true
         },
         branding: {
             appName: "Pangolin",

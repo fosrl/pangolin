@@ -68,6 +68,14 @@ export class Config {
         process.env.SESSION_COOKIE_NAME =
             parsedConfig.server.session_cookie_name;
         process.env.EMAIL_ENABLED = parsedConfig.email ? "true" : "false";
+        // the "Ask Pangolin AI" panel, on every build
+        process.env.AI_ASSISTANT_ENABLED = parsedConfig.ai_assistant?.enabled
+            ? "true"
+            : "false";
+        process.env.AI_ASSISTANT_APPROVALS =
+            parsedConfig.ai_assistant?.approvals ?? "always";
+        process.env.AI_ASSISTANT_SUGGESTIONS =
+            parsedConfig.ai_assistant?.suggestions === false ? "false" : "true";
         process.env.DISABLE_SIGNUP_WITHOUT_INVITE = parsedConfig.flags
             ?.disable_signup_without_invite
             ? "true"

@@ -40,6 +40,10 @@ export type Env = {
         enableApiCreateUserSessions: boolean;
         disableLoginOrgNames: boolean;
         aiAssistantEnabled: boolean;
+        /** ai_assistant.approvals: who decides whether changes need approval */
+        aiAssistantApprovals: "always" | "user_choice" | "never";
+        /** ai_assistant.suggestions: suggested questions in an empty chat */
+        aiAssistantSuggestions: boolean;
     };
     branding: {
         appName?: string;

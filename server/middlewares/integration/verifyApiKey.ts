@@ -7,6 +7,7 @@ import { Request, Response, NextFunction } from "express";
 import createHttpError from "http-errors";
 import { users } from "@server/db";
 import { verifyMcpAccessToken } from "@server/mcp/oauth/provider";
+import { isAssistantToken } from "@server/mcp/oauth/assistantTokens";
 import {
     isMcpAccessToken,
     isMcpLoopbackRequest
@@ -16,6 +17,8 @@ export async function authenticateMcpAccessToken(
     req: Request,
     token: string
 ): Promise<boolean> {
+    // the dashboard assistant's tokens only ever come over loopback
+    if (isAssistantToken(token) && !isMcpLoopbackRequest(req)) return false;
     const principal = await verifyMcpAccessToken(token);
     if (!principal) return false;
     const [user] = await db

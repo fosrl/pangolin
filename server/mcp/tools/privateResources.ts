@@ -115,6 +115,10 @@ function createPrivateResourceTool(opts: {
                 params: { orgId },
                 body
             });
+            // aliasAddress is left out on purpose: it's the internal address
+            // an alias resolves to inside the tunnel, never something users
+            // connect to
+            const reachAt = created.alias ?? created.destination;
             return {
                 privateResource: compact({
                     siteResourceId: created.siteResourceId,
@@ -122,10 +126,19 @@ function createPrivateResourceTool(opts: {
                     name: created.name,
                     mode: created.mode,
                     destination: created.destination,
-                    alias: created.alias,
-                    aliasAddress: created.aliasAddress
+                    alias: created.alias
                 }),
-                next: "Users reach it from the Pangolin client apps once their device is connected and they have access (roles, users or machine clients).",
+                next: `Users with access reach it at ${
+                    reachAt ? `"${reachAt}"` : "its destination"
+                } from a connected Pangolin client${
+                    created.alias && created.destination
+                        ? ` (or at its destination "${created.destination}")`
+                        : ""
+                }. ${
+                    created.alias
+                        ? ""
+                        : "It has no alias; that's fine for an IP destination."
+                }`.trim(),
                 dashboard: privateResourceLink(ctx, orgId, created.niceId)
             };
         }

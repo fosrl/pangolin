@@ -187,7 +187,92 @@ already marked "Paid feature" in the tool. Don't add the note in a tool's
 description; mark the route's field instead. A `defineTool` field you type
 yourself instead of taking from `catalog.field()` loses the mark.
 
+## Dashboard assistant
+
+"Ask Pangolin AI" in the dashboard sidebar uses these same tools. On every
+edition, it's for org admins only, the same rule as MCP OAuth. It's off
+unless the `ai_assistant` section is set in `config.yml`, on every edition
+and on Pangolin Cloud.
+
+```yaml
+ai_assistant:
+    provider: anthropic # anthropic | openai | google | openai-compatible
+    model: claude-sonnet-5-5
+    api_key: ... # or AI_ASSISTANT_API_KEY
+    base_url: https://gateway.example.com/v1 # optional for any provider; required for openai-compatible
+    approvals: user_choice # always | user_choice (default) | never
+    suggestions: true # false hides the suggested questions in an empty chat
+    # website_mcp_url: https://pangolin.net/mcp # Pangolin Cloud only
+    docs_tools: true # search docs.pangolin.net
+    max_steps: 20
+    rate_limit_per_minute: 10
+    # enabled: false turns it off while keeping the section
+```
+
+How a chat request works (`server/routers/aiAssistant/chat.ts`):
+
+1. The route checks that the user is admin of some org, then issues a token
+   for them that lasts the request (`oauth/assistantTokens.ts`, in memory
+   only).
+2. It connects to this server's own MCP endpoint over loopback with that
+   token and the loopback header (`lib/aiAssistant/pangolinTools.ts`). The
+   endpoint treats it like an OAuth grant with full access: the user, in the
+   orgs they administer. The token is refused without the loopback header, so
+   it can't be used from outside, and it's revoked when the request ends.
+3. The model gets the Pangolin tools, the docs tools and, on Cloud, the
+   website tools (`#dynamic/lib/aiAssistant/extras`). It also gets this
+   server's MCP instructions. Every call goes through the integration API
+   like any MCP client's, and audit logs show the user.
+4. Tools that change something (`kind` other than `read`) can stop for an
+   Approve/Deny card in the panel, depending on `approvals`:
+   - `always`: every change waits for approval.
+   - `user_choice` (default): the same, but the card has an "Always allow
+     changes" checkbox. The choice is kept per user in the browser
+     (localStorage), sent as `autoApprove` with each request, and shown as a
+     chip by the chat input that turns it off. The server ignores
+     `autoApprove` in the other modes (`lib/aiAssistant/approvals.ts`).
+   - `never`: changes run without asking.
+
+   Approval requests are HMAC-signed with a key derived from the server
+   secret, so the browser can't approve a call the model didn't make. When
+   approvals are on, the prompt makes the card the only confirmation (no
+   "are you sure?" in the chat first); when they're off, it confirms
+   destructive changes in the chat.
+
+The assistant can also open dashboard pages with `open_dashboard_page`. That
+tool has no server side: the panel runs it in the browser, only for pages of
+orgs the user administers (and `/admin` for server admins). The path is
+checked after resolving `..` and encoded dots, and it must stay on this
+dashboard. The panel then reports back what it opened, and its activity line
+offers "Go back". The prompt allows navigation only when the user asks. It never
+navigates on its own after a change: instead, each change in the chat has an
+"Open" button for the page its result links to (`dashboardPathOf`). The panel
+tells changes from reads by the tool name's verb; `tools.test.ts` checks that
+read tools, and only they, start with a read verb (`isReadToolName`). Paths and the main page list are in
+`src/lib/aiAssistantNavigation.ts`; a test checks every listed page exists in
+`src/app`, so add new main sections there.
+
+The browser keeps each user's chats in localStorage
+(`src/lib/aiAssistantHistory.ts`: up to 30, oldest dropped first, and older
+ones make room when storage is full); the history button in the panel lists
+them to reopen or delete, and "New chat" starts another. Nothing about past
+chats is stored on the server. For the open chat it sends the whole
+conversation, tool calls and approvals included. After an answer that changed
+something, it refreshes the dashboard's data. If MCP is off
+(`mcp.enabled: false`), the assistant still answers from the docs but can't
+see or change anything.
+
+Cloud-only parts stay in `server/private/lib/aiAssistant/`: the website MCP,
+the email support pointer, analytics and votes. Analytics records only the
+names of dashboard tools, not their inputs.
+
 ## Tests
+
+- `server/lib/aiAssistant/assistant.test.ts`: the assistant's token through
+  the MCP endpoint (acts as the admin; refused without the loopback header,
+  after revoking, and for non-admins), which tools need approval, the prompt.
+- `src/lib/aiAssistantNavigation.test.ts`: the page list matches `src/app`;
+  only dashboard paths of the user's admin orgs can be opened.
 
 - `server/mcp/tools.test.ts`: every tool's input builds, and the requests the
   product tools send pass the routes' validation. On enterprise and SaaS builds

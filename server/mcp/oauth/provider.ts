@@ -1,3 +1,8 @@
+import {
+    isAssistantToken,
+    sweepAssistantTokens,
+    verifyAssistantToken
+} from "./assistantTokens";
 import { randomBytes } from "crypto";
 import type { Response } from "express";
 import { and, eq, isNull, lt, notExists, sql } from "drizzle-orm";
@@ -144,6 +149,7 @@ export async function verifyMcpAccessToken(
     token: string
 ): Promise<McpOAuthPrincipal | undefined> {
     if (!isMcpAccessToken(token)) return undefined;
+    if (isAssistantToken(token)) return verifyAssistantToken(token);
     const [row] = await db
         .select({
             expiresAt: mcpOAuthTokens.expiresAt,
@@ -419,6 +425,7 @@ const CLEANUP_INTERVAL_MS = 60 * 60 * 1000;
 export function initMcpOAuthCleanupInterval() {
     const run = async () => {
         try {
+            sweepAssistantTokens();
             await cleanUpExpiredMcpOAuth();
         } catch (e) {
             logger.error("Failed to clean up expired MCP OAuth data", {

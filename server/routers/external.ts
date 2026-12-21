@@ -9,6 +9,8 @@ import * as target from "./target";
 import * as user from "./user";
 import * as auth from "./auth";
 import * as mcpOAuth from "./mcpOAuth";
+import * as aiAssistant from "./aiAssistant";
+import { getAiAssistantConfig } from "@server/lib/aiAssistant/settings";
 import * as role from "./role";
 import * as dnsBlocking from "./dnsBlocking";
 import * as aiGovernance from "./aiGovernance";
@@ -85,6 +87,26 @@ unauthenticated.get("/", (_, res) => {
 // Authenticated Root routes
 export const authenticated = Router();
 authenticated.use(verifySessionUserMiddleware);
+
+authenticated.post(
+    "/ai-assistant/chat",
+    rateLimit({
+        windowMs: 60 * 1000,
+        max: () => getAiAssistantConfig()?.rate_limit_per_minute ?? 10,
+        keyGenerator: (req) =>
+            `aiAssistantChat:${req.user?.userId || ipKeyGenerator(req.ip || "")}`,
+        handler: (req, res, next) => {
+            return next(
+                createHttpError(
+                    HttpCode.TOO_MANY_REQUESTS,
+                    "Too many messages. Please wait a minute and try again."
+                )
+            );
+        },
+        store: createStore()
+    }),
+    aiAssistant.aiAssistantChat
+);
 
 authenticated.get("/pick-org-defaults", org.pickOrgDefaults);
 authenticated.get("/org/checkId", org.checkId);
