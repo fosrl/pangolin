@@ -83,7 +83,7 @@ import {
 import { AxiosResponse } from "axios";
 import { ChevronsUpDown } from "lucide-react";
 import { useTranslations } from "next-intl";
-import { useParams, useRouter } from "next/navigation";
+import { useParams, useRouter, useSearchParams } from "next/navigation";
 import { toASCII } from "punycode";
 import {
     useMemo,
@@ -242,7 +242,11 @@ export default function Page() {
     const [niceId, setNiceId] = useState<string>("");
 
     // Resource type state
-    const [resourceType, setResourceType] = useState<NewResourceType>("http");
+    // ?type=inference starts on the AI gateway type (AI governance add menu).
+    const searchParams = useSearchParams();
+    const [resourceType, setResourceType] = useState<NewResourceType>(() =>
+        searchParams.get("type") === "inference" ? "inference" : "http"
+    );
 
     // Target management state (managed by ProxyResourceTargetsForm; mirrored here for onSubmit)
     const [targets, setTargets] = useState<LocalTarget[]>([]);

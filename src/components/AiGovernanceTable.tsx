@@ -250,6 +250,40 @@ export default function AiGovernanceTable({
             title={t("aiGovernanceTableTitle")}
             searchPlaceholder={t("aiGovernanceSearch")}
             searchColumn="name"
+            addButtonText={t("aiGovernanceAdd")}
+            addActions={[
+                {
+                    label: t("aiGovernanceScopeRole"),
+                    onSelect: () =>
+                        router.push(`/${orgId}/settings/access/roles?create=1`)
+                },
+                {
+                    label: t("aiGovernanceScopeProvider"),
+                    onSelect: () =>
+                        router.push(`/${orgId}/settings/ai-providers/create`)
+                },
+                {
+                    label: t("aiGovernanceAddPublicGateway"),
+                    onSelect: () =>
+                        router.push(
+                            `/${orgId}/settings/resources/public/create?type=inference`
+                        )
+                },
+                {
+                    label: t("aiGovernanceAddPrivateGateway"),
+                    onSelect: () =>
+                        router.push(
+                            `/${orgId}/settings/resources/private/create?mode=inference`
+                        )
+                },
+                {
+                    label: t("aiGovernanceScopeVirtualApiKey"),
+                    onSelect: () =>
+                        router.push(
+                            `/${orgId}/settings/virtual-api-keys/keys?create=1`
+                        )
+                }
+            ]}
             onRefresh={() => startRefresh(() => router.refresh())}
             isRefreshing={isRefreshing}
             enableColumnVisibility={true}

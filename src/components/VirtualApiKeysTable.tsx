@@ -103,6 +103,14 @@ export default function VirtualApiKeysTable({
         window.history.replaceState(null, "", pathname);
     }, [editParam, rows, pathname, searchParams]);
 
+    // ?create=1 opens the create modal, for the AI governance add menu.
+    const createParam = searchParams.get("create");
+    useEffect(() => {
+        if (createParam !== "1") return;
+        setIsCreateModalOpen(true);
+        window.history.replaceState(null, "", pathname);
+    }, [createParam, pathname]);
+
     const filteredRows = useMemo(() => {
         return rows.filter((row) => {
             if (unassignedOnly && row.userId) {
