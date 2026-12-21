@@ -256,10 +256,11 @@ const getPrivateResource = defineTool({
     name: "get_private_resource",
     title: "Get private resource",
     description:
-        "Get a private resource with who can reach it: its settings plus the roles, users and machine clients with access.",
+        "Get a private resource with who can reach it: its settings plus the roles, users and machine clients with access. Pass siteResourceId, or orgId and the niceId from a dashboard URL.",
     kind: "read",
     operations: [
         "GET /private-resource/{resourceId}",
+        "GET /org/{orgId}/private-resource/{niceId}",
         "GET /private-resource/{resourceId}/roles",
         "GET /private-resource/{resourceId}/users",
         "GET /private-resource/{resourceId}/clients"
@@ -270,10 +271,28 @@ const getPrivateResource = defineTool({
                 .number()
                 .int()
                 .positive()
-                .describe("The private resource's ID (siteResourceId).")
+                .optional()
+                .describe("The private resource's ID (siteResourceId)."),
+            orgId: orgIdInput.optional(),
+            niceId: z
+                .string()
+                .optional()
+                .describe("Readable resource ID; needs orgId too.")
         }),
-    run: async ({ siteResourceId }, ctx) => {
-        const params = { resourceId: siteResourceId };
+    run: async (input, ctx) => {
+        let siteResourceId = input.siteResourceId;
+        if (!siteResourceId) {
+            if (!input.orgId || !input.niceId) {
+                throw new Error("Pass siteResourceId, or orgId and niceId");
+            }
+            const found: any = await ctx.api.call(
+                "GET /org/{orgId}/private-resource/{niceId}",
+                { params: { orgId: input.orgId, niceId: input.niceId } }
+            );
+            siteResourceId = found.siteResourceId;
+        }
+        const id: number = siteResourceId!;
+        const params = { resourceId: id };
         const [resource, roles, users, clients] = await Promise.all([
             ctx.api.call("GET /private-resource/{resourceId}", { params }),
             ctx.api.call("GET /private-resource/{resourceId}/roles", {

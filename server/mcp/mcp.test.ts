@@ -15,6 +15,7 @@ import {
     db,
     sites
 } from "@server/db";
+import { build } from "@server/build";
 import { hashPassword } from "@server/auth/password";
 import { errorHandlerMiddleware } from "@server/middlewares";
 import { createTestOrg, deleteTestOrg, testId } from "@test/db";
@@ -290,6 +291,41 @@ describe("MCP endpoint", { timeout: 60_000 }, () => {
         });
         assert.equal(other.isError, true);
         assert.match(text(other), /403/);
+        await client.close();
+    });
+
+    test("paid tools on the Community Edition say they need an upgrade", async (t) => {
+        if (build !== "oss") return t.skip("Community Edition only");
+        const client = await connect();
+        const { tools } = await client.listTools();
+        const names = tools.map((tool) => tool.name);
+        assert.equal(names.includes("set_login_page_branding"), false);
+
+        const ctx = JSON.parse(
+            text(await client.callTool({ name: "get_context", arguments: {} }))
+        );
+        assert.ok(
+            ctx.unavailableOnThisEdition.tools.includes(
+                "set_login_page_branding"
+            )
+        );
+        for (const name of ctx.unavailableOnThisEdition.tools) {
+            assert.equal(names.includes(name), false, name);
+        }
+
+        // a client with a stale tool list still gets a clear answer
+        const result = await client.callTool({
+            name: "set_login_page_branding",
+            arguments: { orgId, resourceTitle: "Hi" }
+        });
+        assert.equal(result.isError, true);
+        assert.match(text(result), /paid feature.*Community Edition/);
+
+        const unknown = await client.callTool({
+            name: "no_such_tool",
+            arguments: {}
+        });
+        assert.match(text(unknown), /Unknown tool/);
         await client.close();
     });
 

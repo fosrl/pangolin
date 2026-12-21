@@ -1,8 +1,28 @@
 import { z } from "zod";
 import { build } from "@server/build";
 import { APP_VERSION } from "@server/lib/consts";
-import { defineTool, dashboardLink, orgIdInput, type AnyTool } from "../tool";
+import {
+    defineTool,
+    dashboardLink,
+    orgIdInput,
+    type AnyTool,
+    type ToolContext
+} from "../tool";
+import { ApiError } from "../apiCaller";
 import { operationTool } from "./factory";
+
+/** whether the Enterprise Edition has an active license, and which tier */
+async function enterpriseLicense(ctx: ToolContext) {
+    if (!ctx.catalog.has("GET /server-info")) return undefined;
+    const info: any = await ctx.api
+        .call("GET /server-info", {})
+        .catch(() => undefined);
+    if (!info) return undefined;
+    return {
+        licenseActive: info.enterpriseLicenseValid,
+        licenseTier: info.enterpriseLicenseType ?? undefined
+    };
+}
 
 const getContext = defineTool({
     name: "get_context",
@@ -11,6 +31,7 @@ const getContext = defineTool({
         "Start here. Returns what this connection can do: the Pangolin edition and version, whether the API key is a root (server-wide) key or scoped to organizations, the organizations it can reach, the actions it is allowed, whether the connection is read-only, and the dashboard URL. Call it before anything else in a session, and again when a call fails with a permission error.",
     kind: "read",
     operations: [],
+    optionalOperations: ["GET /server-info"],
     input: () => z.object({}),
     run: async (_input, ctx) => ({
         pangolin: {
@@ -21,7 +42,10 @@ const getContext = defineTool({
                     : build === "enterprise"
                       ? "Enterprise Edition"
                       : "Pangolin Cloud",
-            build
+            build,
+            ...(build === "enterprise"
+                ? await enterpriseLicense(ctx)
+                : undefined)
         },
         dashboardUrl: ctx.dashboardUrl,
         apiKey: {
@@ -34,11 +58,22 @@ const getContext = defineTool({
             allowedActions: ctx.key.actions
         },
         readOnly: ctx.readOnly,
+        ...(ctx.unavailableTools?.length
+            ? {
+                  unavailableOnThisEdition: {
+                      tools: ctx.unavailableTools,
+                      why:
+                          build === "oss"
+                              ? "Paid features: they need Pangolin Enterprise Edition or Pangolin Cloud. This server runs the Community Edition."
+                              : "This server's edition doesn't serve these features."
+                  }
+              }
+            : {}),
         notes: [
             ctx.readOnly
                 ? "This connection is read-only: only tools that read are offered."
                 : "Tools marked destructive delete or replace data; confirm with the user first.",
-            "Some features need the Enterprise Edition or a paid Cloud plan; the API returns 403 when they are missing."
+            "Some features need the Enterprise Edition (with an active license) or a paid Cloud plan; the API returns 403 when they are missing."
         ]
     })
 });
@@ -226,10 +261,86 @@ const updateOrgSettings = operationTool({
     op: "POST /org/{orgId}"
 });
 
+const BRANDING = "https://docs.pangolin.net/manage/branding";
+
+const getLoginBranding = operationTool({
+    name: "get_login_page_branding",
+    title: "Get login page branding",
+    description: `Get how the organization's sign-in and resource authentication pages look: logo, colors, titles and custom CSS. Docs: ${BRANDING}`,
+    kind: "read",
+    op: "GET /org/{orgId}/login-page-branding"
+});
+
+const BRANDING_GET = "GET /org/{orgId}/login-page-branding" as const;
+const BRANDING_PUT = "PUT /org/{orgId}/login-page-branding" as const;
+const BRANDING_FIELDS = [
+    "logoUrl",
+    "logoWidth",
+    "logoHeight",
+    "primaryColor",
+    "resourceTitle",
+    "resourceSubtitle",
+    "orgTitle",
+    "orgSubtitle",
+    "customCss",
+    "enabled"
+] as const;
+
+const setLoginBranding = defineTool({
+    name: "set_login_page_branding",
+    title: "Set login page branding",
+    description: `Brand the pages users sign in on: logo URL and size in pixels, primary color (hex), titles and subtitles for resource pages and the organization sign-in page, custom CSS (Enterprise), and enabled (false turns branding off without deleting it). Only the fields you pass change. The first time, resourceTitle is required. Organization titles apply only with organization identity providers or on Cloud. Docs: ${BRANDING}`,
+    kind: "write",
+    idempotent: true,
+    operations: [BRANDING_GET, BRANDING_PUT],
+    input: (c) => {
+        const shape: Record<string, z.ZodType> = { orgId: orgIdInput };
+        for (const name of BRANDING_FIELDS) {
+            shape[name] = c.field(BRANDING_PUT, name).optional();
+        }
+        return z.object(shape);
+    },
+    run: async (input, ctx, raw) => {
+        const orgId = input.orgId as string;
+        const current: any = await ctx.api
+            .call(BRANDING_GET, { params: { orgId } })
+            .catch((e) => {
+                if (e instanceof ApiError && e.status === 404) return null;
+                throw e;
+            });
+        const body: Record<string, unknown> = {
+            logoWidth: 100,
+            logoHeight: 100
+        };
+        for (const name of BRANDING_FIELDS) {
+            const value = raw[name] !== undefined ? raw[name] : current?.[name];
+            if (value !== undefined && value !== null) body[name] = value;
+        }
+        if (body.resourceTitle === undefined) {
+            throw new Error(
+                "Pass resourceTitle: the organization has no branding yet"
+            );
+        }
+        return ctx.api.call(BRANDING_PUT, { params: { orgId }, body });
+    }
+});
+
+const deleteLoginBranding = operationTool({
+    name: "delete_login_page_branding",
+    title: "Delete login page branding",
+    description:
+        "Delete the organization's login page branding; its sign-in pages go back to the default look.",
+    kind: "destructive",
+    op: "DELETE /org/{orgId}/login-page-branding"
+});
+
 export const orgTools: AnyTool[] = [
     getContext,
     listOrgs,
     getOrg,
     getOrgOverview,
-    updateOrgSettings
+    updateOrgSettings,
+    getLoginBranding,
+    setLoginBranding,
+    deleteLoginBranding
 ];

@@ -22,7 +22,8 @@ const paramsSchema = z.strictObject({
 registry.registerPath({
     method: "delete",
     path: "/idp/{idpId}/org/{orgId}",
-    description: "Create an OIDC IdP for an organization.",
+    description:
+        "Remove a global IdP's policy for an organization: its users can no longer sign in to that organization through it.",
     tags: [OpenAPITags.GlobalIdp],
     request: {
         params: paramsSchema

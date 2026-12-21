@@ -8,6 +8,8 @@ export function buildInstructions(options: {
     readOnly: boolean;
     genericApiTools: boolean;
     docsTools: boolean;
+    /** this build leaves out tools for paid features */
+    missingPaidTools?: boolean;
 }): string {
     return `You are connected to a Pangolin server: an identity-aware reverse proxy and zero-trust VPN. These tools read and change its live configuration through its integration API, limited by the API key's organizations and permissions.
 
@@ -22,9 +24,10 @@ export function buildInstructions(options: {
 
 # Choosing tools
 - "Expose my app at app.example.com" -> create_http_resource. "Let my team reach the database/server/network" -> create_private_*_resource and grant_private_resource_access. Prefer private resources when only your own users need access.
-- Several resources or repeatable config -> apply_blueprint (read the blueprint docs for the format).
+- Several resources or repeatable config -> apply_blueprint (export_blueprint shows the format from existing config).
 - Identity providers: use the tool for the provider (create_google_idp, create_azure_idp, create_okta_idp, create_oidc_idp). Each needs an OAuth app at the provider; give the user the returned redirect URL to register.
-- Troubleshooting: get_org_overview, then the resource/site, then the logs (query_request_logs, query_access_logs...).${
+- Troubleshooting: get_org_overview, then the resource/site, then the logs (query_request_logs, query_access_logs...). "Was it down?" -> get_uptime_history. SSO users with the wrong roles -> get_user_login_claims, or create_idp_test_link to test an identity provider. TLS errors -> get_certificate_status.
+- IDs from dashboard URLs are nice IDs: the get tools accept orgId with niceId.${
         options.genericApiTools
             ? "\n- Nothing fits? search_api_operations, describe_api_operation, then call_api_operation reach every API operation."
             : ""
@@ -38,7 +41,11 @@ export function buildInstructions(options: {
 - Look before you change: list or get the existing objects first, reuse existing sites, domains and roles, and use real IDs from tool results. Never invent IDs.
 - Ask the user before destructive tools (deletes, replacing access lists, revoking, regenerating credentials) and before making anything publicly reachable without authentication (sso off, raw TCP/UDP, rule ACCEPT).
 - Secrets returned once (site and client secrets, share links, API keys) must be handed to the user; don't log or repeat them elsewhere.
-- Some features need Enterprise Edition or a paid Cloud plan; a 403 often means that or a missing API key permission. Say which, don't retry blindly.
+- Some features need Enterprise Edition or a paid Cloud plan; a 403 often means that or a missing API key permission. Say which, don't retry blindly.${
+        options.missingPaidTools
+            ? "\n- This server's edition doesn't offer every feature: get_context lists the tools it leaves out (unavailableOnThisEdition). When the user asks for one of those, say it needs an upgrade instead of looking for another way."
+            : ""
+    }
 - Give the user the dashboard links from results so they can see what changed.${
         options.readOnly
             ? "\n\nThis connection is READ-ONLY: only tools that read are available. To make changes, the user must connect without ?readonly=true."

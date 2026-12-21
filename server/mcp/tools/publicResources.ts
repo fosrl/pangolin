@@ -183,18 +183,39 @@ const getPublicResource = defineTool({
     name: "get_public_resource",
     title: "Get public resource",
     description:
-        "Get a public resource with everything needed to understand it: its settings, targets (where traffic goes), who may access it (roles, users) and its policies. Pass the numeric resourceId (from list_public_resources).",
+        "Get a public resource with everything needed to understand it: its settings, targets (where traffic goes), who may access it (roles, users) and its policies. Pass the numeric resourceId (from list_public_resources), or orgId and the niceId from a dashboard URL.",
     kind: "read",
     operations: [
         "GET /public-resource/{resourceId}",
+        "GET /org/{orgId}/public-resource/{niceId}",
         "GET /public-resource/{resourceId}/targets",
         "GET /public-resource/{resourceId}/roles",
         "GET /public-resource/{resourceId}/users"
     ],
     optionalOperations: ["GET /public-resource/{resourceId}/policies"],
-    input: () => z.object({ resourceId: z.number().int().positive() }),
-    run: async ({ resourceId }, ctx) => {
-        const params = { resourceId };
+    input: () =>
+        z.object({
+            resourceId: z.number().int().positive().optional(),
+            orgId: orgIdInput.optional(),
+            niceId: z
+                .string()
+                .optional()
+                .describe("Readable resource ID; needs orgId too.")
+        }),
+    run: async (input, ctx) => {
+        let resourceId: number | undefined = input.resourceId;
+        if (!resourceId) {
+            if (!input.orgId || !input.niceId) {
+                throw new Error("Pass resourceId, or orgId and niceId");
+            }
+            const found: any = await ctx.api.call(
+                "GET /org/{orgId}/public-resource/{niceId}",
+                { params: { orgId: input.orgId, niceId: input.niceId } }
+            );
+            resourceId = found.resourceId as number;
+        }
+        const id: number = resourceId!;
+        const params = { resourceId: id };
         const [resource, targets, roles, users] = await Promise.all([
             ctx.api.call("GET /public-resource/{resourceId}", { params }),
             ctx.api.call("GET /public-resource/{resourceId}/targets", {
@@ -751,6 +772,182 @@ const deletePolicy = operationTool({
     op: "DELETE /resource-policy/{resourcePolicyId}"
 });
 
+const POLICY = "GET /resource-policy/{resourcePolicyId}" as const;
+const POLICY_BY_NICE = "GET /org/{orgId}/resource-policy/{niceId}" as const;
+const POLICY_UPDATE = "POST /resource-policy/{resourcePolicyId}" as const;
+const POLICY_ACCESS =
+    "POST /resource-policy/{resourcePolicyId}/access-control" as const;
+const POLICY_PASSWORD =
+    "POST /resource-policy/{resourcePolicyId}/password" as const;
+const POLICY_PINCODE =
+    "POST /resource-policy/{resourcePolicyId}/pincode" as const;
+const POLICY_WHITELIST =
+    "POST /resource-policy/{resourcePolicyId}/whitelist" as const;
+const POLICY_HEADER_AUTH =
+    "POST /resource-policy/{resourcePolicyId}/header-auth" as const;
+const POLICY_RULES = "POST /resource-policy/{resourcePolicyId}/rules" as const;
+
+const getPolicy = defineTool({
+    name: "get_resource_policy",
+    title: "Get resource policy",
+    description: `Get a shared resource policy with everything in it: SSO, allowed roles and users, the identity provider users skip to, whether a password, PIN or header auth is set, the email whitelist, rules and mTLS. Pass resourcePolicyId, or orgId and the niceId from a dashboard URL. Docs: ${DOCS.policies}`,
+    kind: "read",
+    operations: [POLICY, POLICY_BY_NICE],
+    input: () =>
+        z.object({
+            resourcePolicyId: z.number().int().positive().optional(),
+            orgId: orgIdInput.optional(),
+            niceId: z
+                .string()
+                .optional()
+                .describe("Readable policy ID; needs orgId too.")
+        }),
+    run: async ({ resourcePolicyId, orgId, niceId }, ctx) => {
+        if (resourcePolicyId) {
+            return ctx.api.call(POLICY, { params: { resourcePolicyId } });
+        }
+        if (orgId && niceId) {
+            return ctx.api.call(POLICY_BY_NICE, { params: { orgId, niceId } });
+        }
+        throw new Error("Pass resourcePolicyId, or orgId and niceId");
+    }
+});
+
+const updatePolicy = defineTool({
+    name: "update_resource_policy",
+    title: "Update resource policy",
+    description: `Change a shared resource policy. Every resource using it changes too. Every field is optional and only what you pass changes; lists replace the current ones. name / niceId / mtlsEnabled: the policy itself. sso, roleIds, userIds, skipToIdpId: who may sign in, and the identity provider to send them straight to. password / pincode: a shared password or 6-digit PIN (null removes). emails: one-time-code access for these emails or *@domain patterns ([] turns it off). headerAuth: a static basic-auth header for scripts (null removes). applyRules / rules: the rule list (replaces all rules). Docs: ${DOCS.policies}`,
+    kind: "destructive",
+    idempotent: true,
+    operations: [
+        POLICY,
+        POLICY_UPDATE,
+        POLICY_ACCESS,
+        POLICY_PASSWORD,
+        POLICY_PINCODE,
+        POLICY_WHITELIST,
+        POLICY_HEADER_AUTH,
+        POLICY_RULES
+    ],
+    input: (c) =>
+        z.object({
+            resourcePolicyId: z.number().int().positive(),
+            name: c.field(POLICY_UPDATE, "name").optional(),
+            niceId: c.field(POLICY_UPDATE, "niceId").optional(),
+            mtlsEnabled: c.field(POLICY_UPDATE, "mtlsEnabled").optional(),
+            sso: c.field(POLICY_ACCESS, "sso").optional(),
+            roleIds: c.field(POLICY_ACCESS, "roleIds").optional(),
+            userIds: c.field(POLICY_ACCESS, "userIds").optional(),
+            skipToIdpId: c.field(POLICY_ACCESS, "skipToIdpId").optional(),
+            password: c.field(POLICY_PASSWORD, "password").optional(),
+            pincode: c.field(POLICY_PINCODE, "pincode").optional(),
+            emails: c.field(POLICY_WHITELIST, "emails").optional(),
+            headerAuth: c.field(POLICY_HEADER_AUTH, "headerAuth").optional(),
+            applyRules: c.field(POLICY_RULES, "applyRules").optional(),
+            rules: c.field(POLICY_RULES, "rules").optional()
+        }),
+    run: async (input, ctx, raw) => {
+        const params = { resourcePolicyId: input.resourcePolicyId };
+        const done: string[] = [];
+
+        const settings = compact({
+            name: input.name,
+            niceId: input.niceId,
+            mtlsEnabled: input.mtlsEnabled
+        });
+        if (Object.keys(settings).length) {
+            await ctx.api.call(POLICY_UPDATE, { params, body: settings });
+            done.push(`updated ${Object.keys(settings).join(", ")}`);
+        }
+
+        const accessFields = ["sso", "roleIds", "userIds", "skipToIdpId"];
+        const needsCurrent =
+            accessFields.some((f) => raw[f] !== undefined) ||
+            (raw.rules === undefined) !== (raw.applyRules === undefined);
+        const current: any = needsCurrent
+            ? await ctx.api.call(POLICY, { params })
+            : undefined;
+
+        if (accessFields.some((f) => raw[f] !== undefined)) {
+            // the route sets all of these at once: keep what wasn't passed
+            await ctx.api.call(POLICY_ACCESS, {
+                params,
+                body: {
+                    sso: raw.sso ?? current.sso,
+                    roleIds:
+                        raw.roleIds ??
+                        (current.roles ?? []).map((r: any) => r.roleId),
+                    userIds:
+                        raw.userIds ??
+                        (current.users ?? []).map((u: any) => u.userId),
+                    skipToIdpId:
+                        raw.skipToIdpId !== undefined
+                            ? raw.skipToIdpId
+                            : (current.idpId ?? null)
+                }
+            });
+            done.push("set access control");
+        }
+        if (raw.password !== undefined) {
+            await ctx.api.call(POLICY_PASSWORD, {
+                params,
+                body: { password: raw.password }
+            });
+            done.push(
+                raw.password === null ? "removed password" : "set password"
+            );
+        }
+        if (raw.pincode !== undefined) {
+            await ctx.api.call(POLICY_PINCODE, {
+                params,
+                body: { pincode: raw.pincode }
+            });
+            done.push(raw.pincode === null ? "removed PIN" : "set PIN");
+        }
+        if (raw.emails !== undefined) {
+            const emails = raw.emails as unknown[];
+            await ctx.api.call(POLICY_WHITELIST, {
+                params,
+                body: { emailWhitelistEnabled: emails.length > 0, emails }
+            });
+            done.push("set email whitelist");
+        }
+        if (raw.headerAuth !== undefined) {
+            await ctx.api.call(POLICY_HEADER_AUTH, {
+                params,
+                body: { headerAuth: raw.headerAuth }
+            });
+            done.push(
+                raw.headerAuth === null
+                    ? "removed header auth"
+                    : "set header auth"
+            );
+        }
+        if (raw.rules !== undefined || raw.applyRules !== undefined) {
+            await ctx.api.call(POLICY_RULES, {
+                params,
+                body: {
+                    applyRules: raw.applyRules ?? current.applyRules,
+                    rules:
+                        raw.rules ??
+                        (current.rules ?? []).map((r: any) =>
+                            compact({
+                                ruleId: r.ruleId,
+                                action: r.action,
+                                match: r.match,
+                                value: r.value,
+                                priority: r.priority,
+                                enabled: r.enabled
+                            })
+                        )
+                }
+            });
+            done.push("set rules");
+        }
+        return { done };
+    }
+});
+
 // --- share links and sessions ---------------------------------------------------
 
 const createShareLink = operationTool({
@@ -814,7 +1011,9 @@ export const publicResourceTools: AnyTool[] = [
     updateRule,
     deleteRule,
     listPolicies,
+    getPolicy,
     createPolicy,
+    updatePolicy,
     deletePolicy,
     createShareLink,
     listShareLinks,

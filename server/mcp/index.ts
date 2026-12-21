@@ -39,12 +39,23 @@ export function createMcpRouter(options: {
 
     // built on the first request, once every router module has registered
     // its routes and OpenAPI paths
-    let prepared: { catalog: OperationCatalog; tools: PreparedTool[] } | null =
-        null;
+    let prepared: {
+        catalog: OperationCatalog;
+        tools: PreparedTool[];
+        unavailable: string[];
+    } | null = null;
     const prepare = () => {
         if (!prepared) {
             const catalog = buildOperationCatalog(options.integrationRouter);
-            prepared = { catalog, tools: prepareTools(ALL_TOOLS, catalog) };
+            const tools = prepareTools(ALL_TOOLS, catalog);
+            const offered = new Set(tools.map((t) => t.tool.name));
+            prepared = {
+                catalog,
+                tools,
+                unavailable: ALL_TOOLS.map((t) => t.name).filter(
+                    (n) => !offered.has(n)
+                )
+            };
             logger.debug(
                 `MCP: ${prepared.tools.length} tools over ${catalog.all().length} API operations`
             );
@@ -63,7 +74,7 @@ export function createMcpRouter(options: {
 
     router.post("/mcp", verifyApiKey, async (req: Request, res: Response) => {
         try {
-            const { catalog, tools } = prepare();
+            const { catalog, tools, unavailable } = prepare();
             const key = await loadKeyInfo(req);
             const readOnly = flag(req, "readonly", false);
             const genericApiTools =
@@ -85,12 +96,14 @@ export function createMcpRouter(options: {
                     key,
                     readOnly,
                     catalog,
-                    dashboardUrl: dashboardUrl()
+                    dashboardUrl: dashboardUrl(),
+                    unavailableTools: unavailable
                 },
                 instructions: buildInstructions({
                     readOnly,
                     genericApiTools,
-                    docsTools: !!docs
+                    docsTools: !!docs,
+                    missingPaidTools: unavailable.length > 0
                 }),
                 docs
             });

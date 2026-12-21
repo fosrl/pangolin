@@ -10,9 +10,25 @@ import {
     statusHistoryQuerySchema,
     StatusHistoryResponse
 } from "@server/lib/statusHistory";
+import { OpenAPITags, registry } from "@server/openApi";
 
 const siteParamsSchema = z.object({
     siteId: z.string().transform((v) => parseInt(v, 10))
+});
+
+registry.registerPath({
+    method: "get",
+    path: "/site/{siteId}/status-history",
+    description:
+        "Get a site's online/offline history. Each day has its uptime percentage and downtime windows. `days` defaults to 90 (max 365); `tzOffsetMinutes` shifts day boundaries to the caller's time zone.",
+    tags: [OpenAPITags.Site],
+    request: {
+        params: z.object({ siteId: z.string() }),
+        query: statusHistoryQuerySchema
+    },
+    responses: {
+        200: { description: "Successful response" }
+    }
 });
 
 export async function getSiteStatusHistory(

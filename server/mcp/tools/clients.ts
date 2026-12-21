@@ -30,12 +30,35 @@ const listUserDevices = operationTool({
     op: "GET /org/{orgId}/user-devices"
 });
 
-const getClient = operationTool({
+const getClient = defineTool({
     name: "get_client",
     title: "Get client",
-    description: "Get one client (machine client or user device) by clientId.",
+    description:
+        "Get one client (machine client or user device) by clientId, or by orgId and the niceId from a dashboard URL.",
     kind: "read",
-    op: "GET /client/{clientId}"
+    operations: ["GET /client/{clientId}", "GET /org/{orgId}/client/{niceId}"],
+    input: () =>
+        z.object({
+            clientId: z.number().int().positive().optional(),
+            orgId: orgIdInput.optional(),
+            niceId: z
+                .string()
+                .optional()
+                .describe("Readable client ID; needs orgId too.")
+        }),
+    run: async ({ clientId, orgId, niceId }, ctx) => {
+        if (clientId) {
+            return ctx.api.call("GET /client/{clientId}", {
+                params: { clientId }
+            });
+        }
+        if (orgId && niceId) {
+            return ctx.api.call("GET /org/{orgId}/client/{niceId}", {
+                params: { orgId, niceId }
+            });
+        }
+        throw new Error("Pass clientId, or orgId and niceId");
+    }
 });
 
 const createMachineClient = defineTool({

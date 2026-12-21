@@ -27,13 +27,38 @@ const listProviders = operationTool({
     op: "GET /org/{orgId}/ai-providers"
 });
 
-const getProvider = operationTool({
+const getProvider = defineTool({
     name: "get_ai_provider",
     title: "Get AI provider",
     description:
-        "Get an AI provider's settings: type, upstream URL, auth, API formats (capabilities) and routing (keys are not returned).",
+        "Get an AI provider's settings: type, upstream URL, auth, API formats (capabilities) and routing (keys are not returned). Pass providerId, or orgId and the niceId from a dashboard URL.",
     kind: "read",
-    op: "GET /ai-provider/{providerId}"
+    operations: [
+        "GET /ai-provider/{providerId}",
+        "GET /org/{orgId}/ai-provider/{niceId}"
+    ],
+    input: () =>
+        z.object({
+            providerId: z.number().int().positive().optional(),
+            orgId: orgIdInput.optional(),
+            niceId: z
+                .string()
+                .optional()
+                .describe("Readable provider ID; needs orgId too.")
+        }),
+    run: async ({ providerId, orgId, niceId }, ctx) => {
+        if (providerId) {
+            return ctx.api.call("GET /ai-provider/{providerId}", {
+                params: { providerId }
+            });
+        }
+        if (orgId && niceId) {
+            return ctx.api.call("GET /org/{orgId}/ai-provider/{niceId}", {
+                params: { orgId, niceId }
+            });
+        }
+        throw new Error("Pass providerId, or orgId and niceId");
+    }
 });
 
 const createProvider = operationTool({
@@ -77,6 +102,39 @@ const listCatalogModels = operationTool({
     description: `List the models Pangolin knows for a provider type, with pricing used for budgets. Use it to find exact model keys. Docs: ${DOCS.catalog}`,
     kind: "read",
     op: "GET /org/{orgId}/ai-catalog-models"
+});
+
+const listProviderCatalogModels = operationTool({
+    name: "list_ai_provider_catalog_models",
+    title: "List known models for a provider",
+    description: `List the models Pangolin knows for an existing provider's type, to find exact model keys before create_ai_model. Filter with query. Docs: ${DOCS.catalog}`,
+    kind: "read",
+    op: "GET /ai-provider/{providerId}/catalog-models"
+});
+
+const getModel = operationTool({
+    name: "get_ai_model",
+    title: "Get model",
+    description:
+        "Get one provider model: its key, upstream key, allow/block list and enabled state.",
+    kind: "read",
+    op: "GET /ai-model/{modelId}"
+});
+
+const listProviderTargets = operationTool({
+    name: "list_ai_provider_targets",
+    title: "List AI provider targets",
+    description: `List the targets of an AI provider with routingMode "target": the host and port on a site that its traffic goes through (a self-hosted model server, or a fixed egress IP). Docs: ${DOCS.routing}`,
+    kind: "read",
+    op: "GET /ai-provider/{providerId}/targets"
+});
+
+const createProviderTarget = operationTool({
+    name: "create_ai_provider_target",
+    title: "Add AI provider target",
+    description: `Send an AI provider's traffic through a site: siteId (from list_sites), the host (ip) and port the model server listens on there, and optional health check settings (hc*). The provider needs routingMode "target". Docs: ${DOCS.routing}`,
+    kind: "write",
+    op: "PUT /ai-provider/{providerId}/target"
 });
 
 const createModel = operationTool({
@@ -206,6 +264,171 @@ const deleteVirtualKey = operationTool({
     op: "DELETE /virtual-api-key/{virtualApiKeyId}"
 });
 
+// --- which providers and models a resource offers ---------------------------------------
+
+const resourceKind = z
+    .enum(["public", "private"])
+    .describe(
+        "public: an AI gateway public resource (resourceId); private: a private AI gateway resource (siteResourceId)."
+    );
+
+const RESOURCE_AI = {
+    public: {
+        providers: "GET /public-resource/{resourceId}/ai-providers",
+        models: "GET /public-resource/{resourceId}/ai-models",
+        setProviders: "POST /public-resource/{resourceId}/ai-providers",
+        addProvider: "POST /public-resource/{resourceId}/ai-providers/add",
+        removeProvider:
+            "POST /public-resource/{resourceId}/ai-providers/remove",
+        setModels: "POST /public-resource/{resourceId}/ai-models",
+        addModel: "POST /public-resource/{resourceId}/ai-models/add",
+        removeModel: "POST /public-resource/{resourceId}/ai-models/remove",
+        param: "resourceId"
+    },
+    private: {
+        providers: "GET /private-resource/{siteResourceId}/ai-providers",
+        models: "GET /private-resource/{siteResourceId}/ai-models",
+        setProviders: "POST /private-resource/{siteResourceId}/ai-providers",
+        addProvider: "POST /private-resource/{siteResourceId}/ai-providers/add",
+        removeProvider:
+            "POST /private-resource/{siteResourceId}/ai-providers/remove",
+        setModels: "POST /private-resource/{siteResourceId}/ai-models",
+        addModel: "POST /private-resource/{siteResourceId}/ai-models/add",
+        removeModel: "POST /private-resource/{siteResourceId}/ai-models/remove",
+        param: "siteResourceId"
+    }
+} as const satisfies Record<string, Record<string, string> & { param: string }>;
+
+type ResourceAiOp = Exclude<keyof (typeof RESOURCE_AI)["public"], "param">;
+
+const resourceAiOps = (...names: ResourceAiOp[]) =>
+    names.flatMap((n) => [RESOURCE_AI.public[n], RESOURCE_AI.private[n]]);
+
+const resourceAiParams = (of: "public" | "private", id: number) => ({
+    [RESOURCE_AI[of].param]: id
+});
+
+const getResourceAiAccess = defineTool({
+    name: "get_resource_ai_access",
+    title: "Get an AI gateway resource's providers and models",
+    description: `Show which AI providers an AI gateway resource offers and which models: each attached provider with its accessMode (inherit: the provider's own allow/block list; select: the resource picks models), and the models the resource selected. Docs: ${DOCS.routing}`,
+    kind: "read",
+    operations: resourceAiOps("providers", "models"),
+    input: () =>
+        z.object({
+            of: resourceKind,
+            id: z.number().int().positive()
+        }),
+    run: async ({ of, id }, ctx) => {
+        const params = resourceAiParams(of, id);
+        const [providers, models] = await Promise.all([
+            ctx.api.call(RESOURCE_AI[of].providers, { params }),
+            ctx.api.call(RESOURCE_AI[of].models, { params })
+        ]);
+        return {
+            providers: (providers as any)?.providers ?? providers,
+            models: (models as any)?.models ?? models
+        };
+    }
+});
+
+const setResourceAiProviders = defineTool({
+    name: "set_resource_ai_providers",
+    title: "Set an AI gateway resource's providers",
+    description: `Change which AI providers an AI gateway resource offers. Pass providers to replace the whole list (each with accessMode inherit or select), or add / remove to attach or detach single providers (attached in inherit mode). At least one provider must stay attached. Docs: ${DOCS.routing}`,
+    kind: "destructive",
+    idempotent: true,
+    operations: resourceAiOps(
+        "setProviders",
+        "addProvider",
+        "removeProvider",
+        "providers"
+    ),
+    input: (c) =>
+        z.object({
+            of: resourceKind,
+            id: z.number().int().positive(),
+            providers: c
+                .field(RESOURCE_AI.public.setProviders, "providers")
+                .optional(),
+            add: z
+                .array(z.number().int().positive())
+                .optional()
+                .describe("providerIds to attach."),
+            remove: z
+                .array(z.number().int().positive())
+                .optional()
+                .describe("providerIds to detach.")
+        }),
+    run: async ({ of, id, providers, add, remove }, ctx) => {
+        const params = resourceAiParams(of, id);
+        const ops = RESOURCE_AI[of];
+        if (providers !== undefined) {
+            await ctx.api.call(ops.setProviders, {
+                params,
+                body: { providers }
+            });
+        }
+        for (const providerId of add ?? []) {
+            await ctx.api.call(ops.addProvider, {
+                params,
+                body: { providerId }
+            });
+        }
+        for (const providerId of remove ?? []) {
+            await ctx.api.call(ops.removeProvider, {
+                params,
+                body: { providerId }
+            });
+        }
+        return ctx.api.call(ops.providers, { params });
+    }
+});
+
+const setResourceAiModels = defineTool({
+    name: "set_resource_ai_models",
+    title: "Set an AI gateway resource's models",
+    description: `Choose the models an AI gateway resource offers from its providers in select mode. Pass models to replace the whole selection ([] denies every model of select-mode providers), or add / remove for single models. modelIds come from list_ai_models; listType must match the model's list on its provider. Docs: ${DOCS.routing}`,
+    kind: "destructive",
+    idempotent: true,
+    operations: resourceAiOps("setModels", "addModel", "removeModel", "models"),
+    input: (c) =>
+        z.object({
+            of: resourceKind,
+            id: z.number().int().positive(),
+            models: c.field(RESOURCE_AI.public.setModels, "models").optional(),
+            add: z
+                .array(
+                    z.object({
+                        modelId: z.number().int().positive(),
+                        listType: z.enum(["allow", "block"]).optional()
+                    })
+                )
+                .optional(),
+            remove: z
+                .array(z.number().int().positive())
+                .optional()
+                .describe("modelIds to take out of the selection.")
+        }),
+    run: async ({ of, id, models, add, remove }, ctx) => {
+        const params = resourceAiParams(of, id);
+        const ops = RESOURCE_AI[of];
+        if (models !== undefined) {
+            await ctx.api.call(ops.setModels, { params, body: { models } });
+        }
+        for (const model of add ?? []) {
+            await ctx.api.call(ops.addModel, { params, body: compact(model) });
+        }
+        for (const modelId of remove ?? []) {
+            await ctx.api.call(ops.removeModel, {
+                params,
+                body: { modelId }
+            });
+        }
+        return ctx.api.call(ops.models, { params });
+    }
+});
+
 export const aiGatewayTools: AnyTool[] = [
     listProviders,
     getProvider,
@@ -214,6 +437,13 @@ export const aiGatewayTools: AnyTool[] = [
     deleteProvider,
     listModels,
     listCatalogModels,
+    listProviderCatalogModels,
+    getModel,
+    listProviderTargets,
+    createProviderTarget,
+    getResourceAiAccess,
+    setResourceAiProviders,
+    setResourceAiModels,
     createModel,
     updateModel,
     deleteModel,

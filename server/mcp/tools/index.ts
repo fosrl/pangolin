@@ -1,6 +1,7 @@
 import type { AnyTool } from "../tool";
 import { accessTools } from "./access";
 import { aiGatewayTools } from "./aiGateway";
+import { approvalTools } from "./approvals";
 import { clientTools } from "./clients";
 import { blueprintTools, domainTools } from "./domainsAndBlueprints";
 import { genericTools } from "./generic";
@@ -11,6 +12,7 @@ import { orgTools } from "./orgs";
 import { privateResourceTools } from "./privateResources";
 import { publicResourceTools } from "./publicResources";
 import { siteTools } from "./sites";
+import { uptimeTools } from "./uptime";
 
 /** every MCP tool; each is offered only when this build serves its operations */
 export const ALL_TOOLS: AnyTool[] = [
@@ -19,6 +21,7 @@ export const ALL_TOOLS: AnyTool[] = [
     ...publicResourceTools,
     ...privateResourceTools,
     ...clientTools,
+    ...approvalTools,
     ...accessTools,
     ...identityProviderTools,
     ...domainTools,
@@ -26,5 +29,6 @@ export const ALL_TOOLS: AnyTool[] = [
     ...logTools,
     ...aiGatewayTools,
     ...monitoringTools,
+    ...uptimeTools,
     ...genericTools
 ];

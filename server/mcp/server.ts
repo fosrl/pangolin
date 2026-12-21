@@ -8,6 +8,7 @@ import {
     type Tool
 } from "@modelcontextprotocol/sdk/types.js";
 import { fromError } from "zod-validation-error";
+import { build } from "@server/build";
 import { APP_VERSION } from "@server/lib/consts";
 import logger from "@server/logger";
 import { ApiError, restrictApiCaller } from "./apiCaller";
@@ -76,6 +77,9 @@ export function createMcpServer(options: McpServerOptions): Server {
                         : `${name} is turned off on this server.`
                 );
             }
+            if (options.ctx.unavailableTools?.includes(name)) {
+                return errorResult(notOnThisEdition(name));
+            }
             return errorResult(`Unknown tool: ${name}`);
         }
 
@@ -135,6 +139,13 @@ function okResult(result: unknown): CallToolResult {
             ? result
             : JSON.stringify(result ?? { ok: true }, null, 2);
     return { content: [{ type: "text", text }] };
+}
+
+/** for a tool whose routes this build doesn't serve (a paid feature) */
+export function notOnThisEdition(name: string): string {
+    return build === "oss"
+        ? `${name} is a paid feature: it needs Pangolin Enterprise Edition or Pangolin Cloud, and this server runs the Community Edition. Nothing was changed. Tell the user; they can do it after upgrading (https://pangolin.net/pricing).`
+        : `${name} isn't available on this server's edition (${build}). Nothing was changed.`;
 }
 
 function errorResult(message: string): CallToolResult {

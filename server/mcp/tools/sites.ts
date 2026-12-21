@@ -303,7 +303,37 @@ const deleteProvisioningKey = operationTool({
     op: "DELETE /org/{orgId}/site-provisioning-key/{siteProvisioningKeyId}"
 });
 
+const restartSite = operationTool({
+    name: "restart_site",
+    title: "Restart site connector",
+    description:
+        "Tell a site's connector to restart its tunnel. Try this when a site shows offline or its resources stop responding though the machine is up. The site must be online to receive the command; check get_site afterwards.",
+    kind: "write",
+    op: "POST /site/{siteId}/restart"
+});
+
+const approveSite = operationTool({
+    name: "approve_site",
+    title: "Approve pending site",
+    description:
+        "Approve a site that is waiting for approval (sites created with a provisioning key that requires it). Until approved, the site can't connect. Find them with list_sites and the approval status filter.",
+    kind: "write",
+    op: "POST /site/{siteId}/approve"
+});
+
+const rejectSite = operationTool({
+    name: "reject_site",
+    title: "Reject pending site",
+    description:
+        "Reject a site that is waiting for approval, so it can't connect. Confirm with the user first.",
+    kind: "destructive",
+    op: "POST /site/{siteId}/reject"
+});
+
 export const siteTools: AnyTool[] = [
+    restartSite,
+    approveSite,
+    rejectSite,
     listSites,
     getSite,
     createSite,

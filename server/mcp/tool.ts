@@ -27,6 +27,8 @@ export type ToolContext = {
     catalog: OperationCatalog;
     /** without a trailing slash */
     dashboardUrl: string;
+    /** tools this build leaves out because it doesn't serve their routes */
+    unavailableTools?: readonly string[];
 };
 
 export type ToolDefinition<S extends z.ZodObject> = {

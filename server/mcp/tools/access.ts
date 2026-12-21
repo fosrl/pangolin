@@ -30,6 +30,15 @@ const getUser = operationTool({
     op: "GET /org/{orgId}/user/{userId}"
 });
 
+const getUserLoginClaims = operationTool({
+    name: "get_user_login_claims",
+    title: "Get a user's sign-in claims",
+    description:
+        "Get the claims from a user's last sign-in through an identity provider, with what the organization's current role and org mappings make of them. Use it to work out why a user got the wrong roles or no access after signing in with SSO. Empty when the IdP doesn't keep login claims.",
+    kind: "read",
+    op: "GET /org/{orgId}/user/{userId}/login-claims"
+});
+
 const inviteUser = operationTool({
     name: "invite_user",
     title: "Invite user",
@@ -183,6 +192,7 @@ const listApiKeys = operationTool({
 export const accessTools: AnyTool[] = [
     listUsers,
     getUser,
+    getUserLoginClaims,
     inviteUser,
     createIdpUser,
     removeUser,

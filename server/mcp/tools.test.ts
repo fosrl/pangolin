@@ -77,6 +77,59 @@ const RESPONSES: Partial<Record<OperationKey, unknown>> = {
     "PUT /org/{orgId}/idp/oidc": {
         idpId: 61,
         redirectUrl: "https://p.example.com/cb"
+    },
+    "GET /org/{orgId}/public-resource/{niceId}": { resourceId: 21 },
+    "GET /org/{orgId}/private-resource/{niceId}": { siteResourceId: 41 },
+    "GET /resource-policy/{resourcePolicyId}": {
+        resourcePolicyId: 71,
+        sso: true,
+        idpId: 61,
+        applyRules: false,
+        roles: [{ roleId: 2, name: "Member" }],
+        users: [{ userId: "u1" }],
+        rules: [
+            {
+                ruleId: 1,
+                action: "ACCEPT",
+                match: "CIDR",
+                value: "10.0.0.0/8",
+                priority: 1,
+                enabled: true
+            }
+        ]
+    },
+    "GET /idp/{idpId}/org": { policies: [{ orgId: "acme" }] },
+    "GET /org/{orgId}/pick-remote-exit-node-defaults": {
+        remoteExitNodeId: "r".repeat(15),
+        secret: "s".repeat(48)
+    },
+    "GET /org/{orgId}/site-status-histories": {
+        "11": {
+            days: [
+                {
+                    date: "2026-12-01",
+                    uptimePercent: 90,
+                    totalDowntimeSeconds: 8640,
+                    downtimeWindows: [
+                        {
+                            start: 1764547200,
+                            end: 1764555840,
+                            status: "offline"
+                        }
+                    ],
+                    status: "degraded"
+                },
+                {
+                    date: "2026-12-02",
+                    uptimePercent: 100,
+                    totalDowntimeSeconds: 0,
+                    downtimeWindows: [],
+                    status: "good"
+                }
+            ],
+            overallUptimePercent: 95,
+            totalDowntimeSeconds: 8640
+        }
     }
 };
 
@@ -211,8 +264,12 @@ describe("MCP tool catalog", () => {
         // the YAML blueprint body is registered for the dashboard API only
         assert.ok(catalog.has("PUT /org/{orgId}/blueprint"));
         assert.ok(catalog.has("GET /org/{orgId}/sites"));
-        // registered in OpenAPI but only served on the dashboard API
-        assert.equal(catalog.has("POST /site/{siteId}/restart"), false);
+        // registered in OpenAPI but only served on the dashboard API (it
+        // checks the signed-in user's own session)
+        assert.equal(
+            catalog.has("GET /org/{orgId}/user/{userId}/check"),
+            false
+        );
     });
 
     test("object shapes look through intersections and unions", () => {
@@ -557,5 +614,299 @@ describe("resolveTime", () => {
         );
         assert.equal(resolveTime(undefined, now), undefined);
         assert.throws(() => resolveTime("yesterday-ish", now), /Invalid time/);
+    });
+});
+
+describe("MCP tools for operations added with the coverage review", () => {
+    test("single-route tools send valid requests", async () => {
+        const cases: [string, Record<string, unknown>][] = [
+            ["restart_site", { siteId: 11 }],
+            ["approve_site", { siteId: 11 }],
+            ["reject_site", { siteId: 11 }],
+            [
+                "add_domain",
+                { orgId: "acme", type: "wildcard", baseDomain: "example.com" }
+            ],
+            ["restart_domain_verification", { orgId: "acme", domainId: "d" }],
+            [
+                "share_domain_with_org",
+                { orgId: "acme", domainId: "d", sourceOrgId: "other" }
+            ],
+            ["remove_domain_from_org", { orgId: "acme", domainId: "d" }],
+            ["restart_certificate", { orgId: "acme", certId: 5 }],
+            ["get_user_login_claims", { orgId: "acme", userId: "u1" }],
+            [
+                "set_dns_block_page",
+                { orgId: "acme", title: "Blocked", message: null }
+            ],
+            [
+                "test_event_streaming_destination",
+                { orgId: "acme", type: "http", config: "{}" }
+            ],
+            [
+                "update_event_streaming_destination",
+                { orgId: "acme", destinationId: 3, enabled: false }
+            ],
+            [
+                "create_ai_provider_target",
+                {
+                    providerId: 1,
+                    siteId: 11,
+                    ip: "10.0.0.9",
+                    port: 11434,
+                    mode: "http"
+                }
+            ],
+            ["remove_idp_org_policy", { idpId: 61, orgId: "acme" }],
+            [
+                "link_idp_to_org",
+                { orgId: "acme", idpId: 61, sourceOrgId: "other" }
+            ]
+        ];
+        for (const [name, args] of cases) {
+            if (!byName.has(name) && build === "oss") continue;
+            const { calls } = await run(name, args);
+            assertCallsValid(calls);
+            assert.equal(calls.length, 1, name);
+        }
+    });
+
+    test("get tools look up nice IDs", async () => {
+        const pub = await run("get_public_resource", {
+            orgId: "acme",
+            niceId: "test-resource"
+        });
+        assertCallsValid(pub.calls);
+        assert.equal(
+            pub.calls[0].op,
+            "GET /org/{orgId}/public-resource/{niceId}"
+        );
+        assert.equal(pub.calls[1].request.params?.resourceId, 21);
+
+        const priv = await run("get_private_resource", {
+            orgId: "acme",
+            niceId: "test-private"
+        });
+        assertCallsValid(priv.calls);
+        assert.equal(priv.calls[1].request.params?.resourceId, 41);
+
+        const client = await run("get_client", { orgId: "acme", niceId: "c" });
+        assertCallsValid(client.calls);
+        assert.equal(client.calls[0].op, "GET /org/{orgId}/client/{niceId}");
+
+        await assert.rejects(
+            run("get_client", {}),
+            /clientId, or orgId and niceId/
+        );
+    });
+
+    test("get_uptime_history sums up the days with downtime", async () => {
+        const { calls, result } = await run("get_uptime_history", {
+            orgId: "acme",
+            of: "sites",
+            ids: [11],
+            days: 7
+        });
+        assertCallsValid(calls);
+        assert.deepEqual(calls[0].request.query, {
+            siteIds: [11],
+            days: 7,
+            tzOffsetMinutes: 0
+        });
+        const item = (result as any).items[11];
+        assert.equal(item.overallUptimePercent, 95);
+        assert.equal(item.firstDayWithData, "2026-12-01");
+        assert.equal(item.daysWithDowntime.length, 1);
+        assert.equal(item.daysWithDowntime[0].windows[0].status, "offline");
+    });
+
+    test("get_uptime_history reports no data instead of 100%", async () => {
+        const p = byName.get("get_uptime_history")!;
+        const args = { orgId: "acme", of: "sites", ids: [11, 12] };
+        // the API says 100% for an item with nothing recorded
+        const api: ApiCaller = {
+            async call() {
+                return {
+                    "11": {
+                        days: [
+                            {
+                                date: "2026-12-01",
+                                uptimePercent: 100,
+                                totalDowntimeSeconds: 0,
+                                downtimeWindows: [],
+                                status: "no_data"
+                            }
+                        ],
+                        overallUptimePercent: 100,
+                        totalDowntimeSeconds: 0
+                    }
+                } as any;
+            }
+        };
+        const result: any = await p.tool.run(
+            p.schema.parse(args),
+            ctxFor(api),
+            args
+        );
+        assert.equal(result.items[11].noData, true);
+        assert.equal(result.items[11].overallUptimePercent, undefined);
+        assert.equal(result.items[12].noData, true);
+    });
+
+    test("export_blueprint and get_certificate_status", async () => {
+        for (const of of ["site", "public_resource", "private_resource"]) {
+            const { calls } = await run("export_blueprint", { of, id: 11 });
+            assertCallsValid(calls);
+        }
+        const certs = await run("get_certificate_status", {
+            orgId: "acme",
+            domains: ["app.example.com", "b.example.com"]
+        });
+        assertCallsValid(certs.calls);
+    });
+
+    test("update_resource_policy keeps the access settings it wasn't given", async () => {
+        const { calls, result } = await run("update_resource_policy", {
+            resourcePolicyId: 71,
+            name: "Staff",
+            roleIds: [3],
+            pincode: "123456",
+            emails: [],
+            headerAuth: null,
+            applyRules: true
+        });
+        assertCallsValid(calls);
+        const access = calls.find((c) => c.op.endsWith("/access-control"))!;
+        assert.deepEqual(access.request.body, {
+            sso: true,
+            roleIds: [3],
+            userIds: ["u1"],
+            skipToIdpId: 61
+        });
+        const rules = calls.find((c) => c.op.endsWith("/rules"))!;
+        assert.equal((rules.request.body as any).rules.length, 1);
+        const whitelist = calls.find((c) => c.op.endsWith("/whitelist"))!;
+        assert.deepEqual(whitelist.request.body, {
+            emailWhitelistEnabled: false,
+            emails: []
+        });
+        assert.equal((result as any).done.length, 6);
+
+        const policy = await run("get_resource_policy", {
+            orgId: "acme",
+            niceId: "staff"
+        });
+        assertCallsValid(policy.calls);
+    });
+
+    test("IdP tools pick the org or global routes", async () => {
+        const link = await run("create_idp_test_link", {
+            idpId: 61,
+            label: "alice"
+        });
+        assertCallsValid(link.calls);
+        assert.equal(link.calls[0].op, "PUT /idp/{idpId}/oidc/test-links");
+
+        const latest = await run("get_idp_test_result", { idpId: 61 });
+        assertCallsValid(latest.calls);
+        const one = await run("get_idp_test_result", {
+            idpId: 61,
+            linkId: "abc"
+        });
+        assertCallsValid(one.calls);
+
+        // the org already has a policy, so it is updated
+        const update = await run("set_idp_org_policy", {
+            idpId: 61,
+            orgId: "acme",
+            roleMapping: "'Member'"
+        });
+        assertCallsValid(update.calls);
+        assert.equal(update.calls[1].op, "POST /idp/{idpId}/org/{orgId}");
+        const create = await run("set_idp_org_policy", {
+            idpId: 61,
+            orgId: "other",
+            roleMapping: "'Member'"
+        });
+        assert.equal(create.calls[1].op, "PUT /idp/{idpId}/org/{orgId}");
+
+        if (build !== "oss") {
+            const lookup = await run("lookup_idp_directory_user", {
+                orgId: "acme",
+                idpId: 61,
+                email: "a@example.com"
+            });
+            assertCallsValid(lookup.calls);
+        }
+    });
+
+    test("enterprise tools send valid requests", async (t) => {
+        if (build === "oss") return t.skip("enterprise only");
+
+        const approvals = await run("list_device_approvals", {
+            orgId: "acme",
+            approvalState: "pending"
+        });
+        assertCallsValid(approvals.calls);
+        const decide = await run("decide_device_approval", {
+            orgId: "acme",
+            approvalId: 4,
+            decision: "approved"
+        });
+        assertCallsValid(decide.calls);
+
+        // branding merges onto what is there; the route needs every field
+        const branding = await run("set_login_page_branding", {
+            orgId: "acme",
+            primaryColor: "#112233",
+            resourceTitle: "Sign in"
+        });
+        assertCallsValid(branding.calls);
+        assert.deepEqual(branding.calls[1].request.body, {
+            logoWidth: 100,
+            logoHeight: 100,
+            primaryColor: "#112233",
+            resourceTitle: "Sign in"
+        });
+
+        const node = await run("create_remote_exit_node", { orgId: "acme" });
+        assertCallsValid(node.calls);
+        assert.match((node.result as any).configYaml, /id: "r{15}"/);
+
+        const rekey = await run("regenerate_remote_exit_node_secret", {
+            orgId: "acme",
+            remoteExitNodeId: "r".repeat(15)
+        });
+        assertCallsValid(rekey.calls);
+        assert.equal((rekey.calls[1].request.body as any).disconnect, true);
+
+        for (const of of ["public", "private"]) {
+            const providers = await run("set_resource_ai_providers", {
+                of,
+                id: 21,
+                providers: [{ providerId: 1 }],
+                add: [2],
+                remove: [3]
+            });
+            assertCallsValid(providers.calls);
+            assert.equal(providers.calls.length, 4);
+            const models = await run("set_resource_ai_models", {
+                of,
+                id: 21,
+                add: [{ modelId: 5, listType: "allow" }],
+                remove: [6]
+            });
+            assertCallsValid(models.calls);
+            const access = await run("get_resource_ai_access", { of, id: 21 });
+            assertCallsValid(access.calls);
+        }
+
+        const uptime = await run("get_uptime_history", {
+            orgId: "acme",
+            of: "health_checks",
+            ids: [1, 2]
+        });
+        assertCallsValid(uptime.calls);
+        assert.equal((uptime.result as any).items[1].noData, true);
     });
 });

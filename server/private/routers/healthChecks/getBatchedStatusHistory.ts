@@ -22,6 +22,7 @@ import { NextFunction, Request, Response } from "express";
 import createHttpError from "http-errors";
 import { z } from "zod";
 import { fromError } from "zod-validation-error";
+import { OpenAPITags, registry } from "@server/openApi";
 
 const orgParamsSchema = z.object({
     orgId: z.string().nonempty()
@@ -56,6 +57,21 @@ const healthCheckIdParamsSchema = z.object({
         .openapi({
             description: "Filter by healthCheckIds (repeat query param)"
         })
+});
+
+registry.registerPath({
+    method: "get",
+    path: "/org/{orgId}/health-check-status-histories",
+    description:
+        "Get the history of several health checks of an organization at once, keyed by health check ID. Repeat `healthCheckIds` for each one. Each day has its uptime percentage and downtime windows. `days` defaults to 90 (max 365); `tzOffsetMinutes` shifts day boundaries to the caller's time zone.",
+    tags: [OpenAPITags.HealthCheck],
+    request: {
+        params: orgParamsSchema,
+        query: healthCheckIdParamsSchema
+    },
+    responses: {
+        200: { description: "Successful response" }
+    }
 });
 
 export async function getBatchedHealthCheckStatusHistory(

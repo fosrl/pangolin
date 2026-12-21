@@ -10,6 +10,7 @@ import {
     type AnyTool,
     type ToolContext
 } from "../tool";
+import { operationTool } from "./factory";
 
 const DOCS = {
     overview: "https://docs.pangolin.net/manage/identity-providers/add-an-idp",
@@ -42,6 +43,24 @@ const GLOBAL_DELETE: OperationKey = "DELETE /idp/{idpId}";
 const GLOBAL_SYNC: OperationKey = "POST /idp/{idpId}/sync";
 const GLOBAL_TEST_API: OperationKey = "POST /idp/{idpId}/api-integration/test";
 const GLOBAL_POLICY: OperationKey = "PUT /idp/{idpId}/org/{orgId}";
+const GLOBAL_POLICY_UPDATE: OperationKey = "POST /idp/{idpId}/org/{orgId}";
+const GLOBAL_POLICY_LIST: OperationKey = "GET /idp/{idpId}/org";
+const GLOBAL_POLICY_DELETE: OperationKey = "DELETE /idp/{idpId}/org/{orgId}";
+const GLOBAL_TEST_LINK: OperationKey = "PUT /idp/{idpId}/oidc/test-links";
+const GLOBAL_TEST_LINK_GET: OperationKey =
+    "GET /idp/{idpId}/oidc/test-links/{linkId}";
+const GLOBAL_TEST_LATEST: OperationKey =
+    "GET /idp/{idpId}/oidc/test-results/latest";
+const ORG_TEST_LINK: OperationKey =
+    "PUT /org/{orgId}/idp/{idpId}/oidc/test-links";
+const ORG_TEST_LINK_GET: OperationKey =
+    "GET /org/{orgId}/idp/{idpId}/oidc/test-links/{linkId}";
+const ORG_TEST_LATEST: OperationKey =
+    "GET /org/{orgId}/idp/{idpId}/oidc/test-results/latest";
+const ORG_DIRECTORY_USER: OperationKey =
+    "GET /org/{orgId}/idp/{idpId}/directory-user";
+const ORG_IMPORT: OperationKey = "POST /org/{orgId}/idp/{idpId}/import";
+const ORG_UNLINK: OperationKey = "DELETE /org/{orgId}/idp/{idpId}/association";
 
 const SCOPE_TEXT =
     "On Pangolin Cloud and on Enterprise servers in org IdP mode, the IdP belongs to the organization (orgId). Otherwise (always on Community Edition) IdPs are global, managed with a root API key, and the organization's mappings are set as a policy on it.";
@@ -413,7 +432,7 @@ const getIdp = defineTool({
 const updateIdp = defineTool({
     name: "update_identity_provider",
     title: "Update identity provider",
-    description: `Change an identity provider: OAuth client ID/secret and endpoints, claim paths, scopes, provisioning (autoProvision, allowManualProvisioning), mappings (roleMapping, orgMapping, and sync* for directory sync), API integration (apiConfig) and directory sync. Only the fields in "changes" are updated; omitted secrets are kept. For global IdPs, an organization's mappings live on its policy (POST /idp/{idpId}/org/{orgId}). Docs: ${DOCS.autoProvisioning}`,
+    description: `Change an identity provider: OAuth client ID/secret and endpoints, claim paths, scopes, provisioning (autoProvision, allowManualProvisioning), mappings (roleMapping, orgMapping, and sync* for directory sync), API integration (apiConfig) and directory sync. Only the fields in "changes" are updated; omitted secrets are kept. For global IdPs, an organization's mappings live on its policy: use set_idp_org_policy. Docs: ${DOCS.autoProvisioning}`,
     kind: "write",
     idempotent: true,
     operations: [GLOBAL_UPDATE],
@@ -518,7 +537,179 @@ const testIdpApi = defineTool({
         )
 });
 
+const createTestLink = defineTool({
+    name: "create_idp_test_link",
+    title: "Create IdP test sign-in link",
+    description: `Create a one-time link to test an OIDC identity provider with a real account. Send the URL to the person; when they sign in through it, Pangolin records the claims it received and the organization and roles that person would get, without signing them in or changing anything. Read the outcome with get_idp_test_result. Use it after creating an IdP or changing its mappings. Docs: ${DOCS.testing}`,
+    kind: "write",
+    operations: [GLOBAL_TEST_LINK],
+    optionalOperations: [ORG_TEST_LINK],
+    input: () =>
+        z.object({
+            ...idpRef,
+            label: z
+                .string()
+                .max(100)
+                .optional()
+                .describe("Who the link is for, e.g. their email.")
+        }),
+    run: ({ idpId, orgId, label }, ctx) =>
+        orgOrGlobal(
+            ctx,
+            orgId,
+            () =>
+                ctx.api.call(ORG_TEST_LINK, {
+                    params: { orgId: orgId!, idpId },
+                    body: compact({ label })
+                }),
+            () =>
+                ctx.api.call(GLOBAL_TEST_LINK, {
+                    params: { idpId },
+                    body: compact({ label })
+                })
+        )
+});
+
+const getTestResult = defineTool({
+    name: "get_idp_test_result",
+    title: "Get IdP test sign-in result",
+    description:
+        "Get the result of a test sign-in: the claims the identity provider sent, the identifier, email and name read from them, and the organization and roles the mappings gave. Pass linkId for one link (status pending until it's used), or leave it out for the latest completed test.",
+    kind: "read",
+    operations: [GLOBAL_TEST_LINK_GET, GLOBAL_TEST_LATEST],
+    optionalOperations: [ORG_TEST_LINK_GET, ORG_TEST_LATEST],
+    input: () =>
+        z.object({
+            ...idpRef,
+            linkId: z.string().optional().describe("From create_idp_test_link.")
+        }),
+    run: ({ idpId, orgId, linkId }, ctx) =>
+        orgOrGlobal(
+            ctx,
+            orgId,
+            () =>
+                linkId
+                    ? ctx.api.call(ORG_TEST_LINK_GET, {
+                          params: { orgId: orgId!, idpId, linkId }
+                      })
+                    : ctx.api.call(ORG_TEST_LATEST, {
+                          params: { orgId: orgId!, idpId }
+                      }),
+            () =>
+                linkId
+                    ? ctx.api.call(GLOBAL_TEST_LINK_GET, {
+                          params: { idpId, linkId }
+                      })
+                    : ctx.api.call(GLOBAL_TEST_LATEST, { params: { idpId } })
+        )
+});
+
+const lookupDirectoryUser = defineTool({
+    name: "lookup_idp_directory_user",
+    title: "Look up user in IdP directory",
+    description:
+        "Find a person in an organization identity provider's directory by email, through its API integration (Google, Entra ID, Okta). Returns their permanent user ID, which create_idp_user needs to add them before their first sign-in. Reads only.",
+    kind: "read",
+    operations: [ORG_DIRECTORY_USER],
+    input: () =>
+        z.object({
+            orgId: z.string(),
+            idpId: z.number().int().positive(),
+            email: z.email()
+        }),
+    run: ({ orgId, idpId, email }, ctx) =>
+        ctx.api.call(ORG_DIRECTORY_USER, {
+            params: { orgId, idpId },
+            query: { email }
+        })
+});
+
+const POLICY_FIELDS = {
+    roleMapping:
+        "JMESPath expression run on the sign-in claims that returns the role name(s) in this organization, e.g. \"contains(groups, 'admins') && 'Admin' || 'Member'\".",
+    orgMapping:
+        "JMESPath expression that decides whether the user belongs to this organization (true/false or the orgId).",
+    createMissingRoles:
+        "Create roles the mapping returns that don't exist yet.",
+    syncRoleMapping:
+        "Role mapping used by directory sync (null: same as roleMapping).",
+    syncOrgMapping:
+        "Org mapping used by directory sync (null: same as orgMapping).",
+    syncCreateMissingRoles: "Directory sync: create missing roles.",
+    mappingsLinked: "Directory sync uses the sign-in mappings."
+};
+
+const setIdpOrgPolicy = defineTool({
+    name: "set_idp_org_policy",
+    title: "Set global IdP mappings for an org",
+    description: `For a global identity provider (self-hosted, root API key): set how its users map into one organization: which organization they join and which roles they get. Creates the policy if the organization has none, otherwise updates the given fields. Test the result with create_idp_test_link. Docs: ${DOCS.jmespath}`,
+    kind: "write",
+    idempotent: true,
+    operations: [GLOBAL_POLICY_LIST, GLOBAL_POLICY, GLOBAL_POLICY_UPDATE],
+    input: (c) => {
+        const shape: Record<string, z.ZodType> = {
+            idpId: z.number().int().positive(),
+            orgId: z.string()
+        };
+        for (const [name, text] of Object.entries(POLICY_FIELDS)) {
+            shape[name] = c
+                .field(GLOBAL_POLICY_UPDATE, name)
+                .optional()
+                .describe(text);
+        }
+        return z.object(shape);
+    },
+    run: async (input, ctx) => {
+        const { idpId, orgId, ...fields } = input as Record<string, any>;
+        const params = { idpId, orgId };
+        const existing: any = await ctx.api.call(GLOBAL_POLICY_LIST, {
+            params: { idpId },
+            query: { limit: 1000 }
+        });
+        const policies: any[] = existing?.policies ?? existing ?? [];
+        const has = policies.some((p) => p.orgId === orgId);
+        return ctx.api.call(has ? GLOBAL_POLICY_UPDATE : GLOBAL_POLICY, {
+            params,
+            body: compact(fields)
+        });
+    }
+});
+
+const removeIdpOrgPolicy = operationTool({
+    name: "remove_idp_org_policy",
+    title: "Remove global IdP from an org",
+    description:
+        "Remove a global identity provider's policy for an organization (self-hosted, root API key): its users no longer get into that organization through it. Confirm with the user first.",
+    kind: "destructive",
+    op: GLOBAL_POLICY_DELETE
+});
+
+const linkIdpToOrg = operationTool({
+    name: "link_idp_to_org",
+    title: "Share org IdP with another org",
+    description:
+        "Let another organization use an identity provider one organization already set up (Cloud and Enterprise org IdPs, root API key): pass the target orgId, the idpId and the sourceOrgId that has it. Its users can then sign in to both. Set the new organization's mappings afterwards.",
+    kind: "write",
+    op: ORG_IMPORT
+});
+
+const unlinkIdpFromOrg = operationTool({
+    name: "unlink_idp_from_org",
+    title: "Unlink shared IdP from an org",
+    description:
+        "Stop an organization using an identity provider shared with it, keeping it in the other organizations (root API key). Removes the organization's users who sign in with it. Confirm with the user first.",
+    kind: "destructive",
+    op: ORG_UNLINK
+});
+
 export const identityProviderTools: AnyTool[] = [
+    createTestLink,
+    getTestResult,
+    lookupDirectoryUser,
+    setIdpOrgPolicy,
+    removeIdpOrgPolicy,
+    linkIdpToOrg,
+    unlinkIdpFromOrg,
     listIdps,
     getIdp,
     createGoogleIdp,
