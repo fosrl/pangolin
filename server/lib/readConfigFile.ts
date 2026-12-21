@@ -220,6 +220,16 @@ export const configSchema = z
                             .positive()
                             .optional()
                             .default(5000),
+                        // Fail a query that gets no reply for this long and
+                        // close its connection. Unset: no timeout.
+                        query_timeout_ms: z.number().positive().optional(),
+                        // SET statement_timeout and jit on each new primary
+                        // connection. Turn off when the primary is behind RDS
+                        // Proxy, where a SET pins the session to one database
+                        // connection; set them server side instead (proxy
+                        // InitQuery, parameter group). Replica pools always
+                        // run them.
+                        primary_session_settings: z.boolean().default(true),
                         jit_mode: z.boolean().default(false)
                     })
                     .prefault({})
@@ -259,7 +269,10 @@ export const configSchema = z
                             .number()
                             .positive()
                             .optional()
-                            .default(5000)
+                            .default(5000),
+                        // Fail a query that gets no reply for this long and
+                        // close its connection. Unset: no timeout.
+                        query_timeout_ms: z.number().positive().optional()
                     })
                     .prefault({})
             })
@@ -272,7 +285,7 @@ export const configSchema = z
                 cert_resolver: z.string().optional().default("letsencrypt"),
                 prefer_wildcard_cert: z.boolean().optional().default(false),
                 certificates_path: z.string().default("/var/certificates"),
-                monitor_interval: z.number().default(5000),
+                monitor_interval: z.number().default(10000),
                 dynamic_cert_config_path: z
                     .string()
                     .optional()
@@ -281,6 +294,17 @@ export const configSchema = z
                     .string()
                     .optional()
                     .default("/var/dynamic/router_config.yml"),
+                // Split the router config written in file_mode into this many
+                // files next to dynamic_router_config_path
+                // (router_config_000.yml, ...). Traefik must load the whole
+                // directory (providers.file.directory). 0 writes one file.
+                dynamic_router_config_chunks: z
+                    .number()
+                    .int()
+                    .min(0)
+                    .max(999)
+                    .optional()
+                    .default(0),
                 static_domains: z.array(z.string()).optional().default([]),
                 site_types: z
                     .array(z.string())
@@ -332,9 +356,12 @@ export const configSchema = z
                 base_endpoint: z
                     .string()
                     .optional()
-                    // The standalone DNS server never creates exit nodes
+                    // The standalone DNS server and log streamer never
+                    // create exit nodes
                     .transform((url) =>
-                        url === undefined && getRunMode() === "dns" ? "" : url
+                        url === undefined && getRunMode() !== "server"
+                            ? ""
+                            : url
                     )
                     .pipe(z.string())
                     .transform((url) => url.toLowerCase()),
@@ -345,7 +372,21 @@ export const configSchema = z
                     .positive()
                     .gt(0)
                     .optional()
-                    .default(30)
+                    .default(30),
+                // How the AI gateway reaches a gerbil's /router/* proxy:
+                // - never: at its http reachableAt only (private network);
+                //   gerbils with "redis://<name>" are skipped.
+                // - redis: http reachableAt where there is one, otherwise
+                //   over TLS on the gerbil's public endpoint (port 443). For
+                //   pops on the private network.
+                // - always: every gerbil on its public endpoint. For pops
+                //   with no private network to the others.
+                // The endpoint path needs a gerbil with "router over the SNI
+                // port" on every node it is used for.
+                ai_router_via_endpoint: z
+                    .enum(["never", "redis", "always"])
+                    .optional()
+                    .default("never")
             })
             .prefault({}),
         orgs: z
@@ -423,13 +464,15 @@ export const configSchema = z
                 disable_user_create_org: z.boolean().optional(),
                 allow_raw_resources: z.boolean().optional(),
                 enable_integration_api: z.boolean().optional(),
+                disable_integration_api_docs: z.boolean().optional(),
                 enable_api_create_user_sessions: z
                     .boolean()
                     .optional()
                     .default(false),
                 disable_local_sites: z.boolean().optional(),
                 // Let local site targets point at Pangolin's own services,
-                // loopback and link-local addresses. Off by default.
+                // loopback and link-local addresses. Defaults to off for SaaS
+                // and on for self-hosted.
                 allow_local_site_internal_targets: z.boolean().optional(),
                 // Refuse private/internal addresses for tenant-supplied outbound
                 // URLs (AI providers, webhooks, log streaming). Defaults to on
@@ -444,6 +487,7 @@ export const configSchema = z
                 // org names/IDs from the unauthenticated user lookup API
                 disable_login_org_names: z.boolean().optional(),
                 enable_acme_cert_sync: z.boolean().optional().default(true),
+                disable_error_pages: z.boolean().optional().default(false),
                 disable_private_http_placeholder: z
                     .boolean()
                     .optional()
@@ -457,6 +501,11 @@ export const configSchema = z
                     .optional()
                     .default("config/letsencrypt/acme.json"),
                 acme_http_endpoint: z.string().optional(),
+                // Directory of externally issued PEM certificates (BYOC, or a
+                // Traefik file provider with no ACME resolver). Scanned
+                // recursively. Each certificate is paired with the private key
+                // in its directory, and the hostnames come from the certificate.
+                pem_cert_dir: z.string().optional(),
                 sync_interval_ms: z.number().optional().default(5000)
             })
             .optional(),
@@ -488,6 +537,28 @@ export const configSchema = z
                             .gt(0)
                             .optional()
                             .default(12)
+                    })
+                    .prefault({}),
+                gateway: z
+                    .object({
+                        default_max_tokens: z
+                            .number()
+                            .int()
+                            .positive()
+                            .optional()
+                            .default(4096),
+                        non_streaming_max_tokens_cap: z
+                            .number()
+                            .int()
+                            .positive()
+                            .optional()
+                            .default(32000),
+                        anthropic_betas: z
+                            .object({
+                                bedrock: z.array(z.string()).optional(),
+                                vertex: z.array(z.string()).optional()
+                            })
+                            .optional()
                     })
                     .prefault({})
             })
@@ -551,22 +622,6 @@ export const configSchema = z
     })
     .refine(
         (data) => {
-            const keys = Object.keys(data.domains || {});
-            if (data.flags?.disable_config_managed_domains) {
-                return true;
-            }
-
-            if (keys.length === 0) {
-                return false;
-            }
-            return true;
-        },
-        {
-            error: "At least one domain must be defined"
-        }
-    )
-    .refine(
-        (data) => {
             // The standalone DNS server never uses the secret
             if (getRunMode() === "dns") {
                 return true;
@@ -583,6 +638,10 @@ export const configSchema = z
     )
     .refine(
         (data) => {
+            // The standalone log streamer never builds dashboard links
+            if (getRunMode() === "logStreamer") {
+                return true;
+            }
             // If hybrid is not defined, dashboard_url must be defined
             return (
                 data.app.dashboard_url !== undefined &&

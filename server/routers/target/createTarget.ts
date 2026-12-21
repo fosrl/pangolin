@@ -43,6 +43,12 @@ import {
     isLocalSiteServedByPangolin,
     localSiteTargetOptions
 } from "@server/lib/localSiteTargetPolicy";
+import {
+    getExitNodeScopeForResources,
+    getExitNodeScopeForSites,
+    mergeExitNodeScopes,
+    notifyTraefikConfigChanged
+} from "@server/lib/traefik/configUpdates";
 
 const resourceTargetParamsSchema = z.strictObject({
     resourceId: z.coerce.number().int().positive()
@@ -494,7 +500,8 @@ export async function createTarget(
             if (site.type == "wireguard") {
                 await addPeer(site.exitNodeId!, {
                     publicKey: site.pubKey,
-                    allowedIps: targetIps.flat()
+                    allowedIps: targetIps.flat(),
+                    bandwidthLimit: site.bandwidthLimit
                 });
             } else if (site.type == "newt") {
                 // get the newt on the site by querying the newt table for siteId
@@ -527,6 +534,19 @@ export async function createTarget(
                     );
                 }
             }
+        }
+
+        // AI provider targets aren't part of the traefik config. If the
+        // site isn't on an exit node yet the resource stays unrouted, and
+        // its certificate stays on every node.
+        if (resource) {
+            notifyTraefikConfigChanged(
+                Promise.all([
+                    getExitNodeScopeForSites([site.siteId]),
+                    getExitNodeScopeForResources([resource.resourceId])
+                ]).then((scopes) => mergeExitNodeScopes(...scopes)),
+                `target ${newTarget[0].targetId} created`
+            );
         }
 
         return response<CreateTargetResponse>(res, {

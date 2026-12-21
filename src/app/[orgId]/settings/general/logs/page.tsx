@@ -45,6 +45,7 @@ import { PaidFeaturesAlert } from "@app/components/PaidFeaturesAlert";
 import { usePaidStatus } from "@app/hooks/usePaidStatus";
 import type { OrgContextType } from "@app/contexts/orgContext";
 import { tierMatrix } from "@server/lib/billing/tierMatrix";
+import { LOG_RATE_LIMITS } from "@server/lib/billing/logRateLimits";
 
 const LogRetentionFormSchema = z.object({
     settingsLogRetentionDaysRequest: z.number(),
@@ -53,7 +54,8 @@ const LogRetentionFormSchema = z.object({
     settingsLogRetentionDaysConnection: z.number(),
     settingsLogRetentionDaysAISessions: z.number(),
     settingsLogRetentionDaysSsh: z.number(),
-    settingsLogRetentionDaysDns: z.number()
+    settingsLogRetentionDaysDns: z.number(),
+    settingsLogRetentionDaysAiGovernance: z.number()
 });
 
 const LOG_RETENTION_OPTIONS = [
@@ -95,7 +97,8 @@ function LogRetentionSectionForm({ org }: SectionFormProps) {
                 settingsLogRetentionDaysConnection: true,
                 settingsLogRetentionDaysAISessions: true,
                 settingsLogRetentionDaysSsh: true,
-                settingsLogRetentionDaysDns: true
+                settingsLogRetentionDaysDns: true,
+                settingsLogRetentionDaysAiGovernance: true
             })
         ),
         defaultValues: {
@@ -110,8 +113,9 @@ function LogRetentionSectionForm({ org }: SectionFormProps) {
             settingsLogRetentionDaysAISessions:
                 org.settingsLogRetentionDaysAISessions ?? 15,
             settingsLogRetentionDaysSsh: org.settingsLogRetentionDaysSsh ?? 15,
-            settingsLogRetentionDaysDns:
-                org.settingsLogRetentionDaysDns ?? 15
+            settingsLogRetentionDaysDns: org.settingsLogRetentionDaysDns ?? 15,
+            settingsLogRetentionDaysAiGovernance:
+                org.settingsLogRetentionDaysAiGovernance ?? 0
         },
         mode: "onChange"
     });
@@ -120,10 +124,14 @@ function LogRetentionSectionForm({ org }: SectionFormProps) {
     const t = useTranslations();
     const {
         isPaidUser,
+        isActive,
         subscriptionTier,
         hasSaasSubscription,
         hasEnterpriseLicense
     } = usePaidStatus();
+    // Free cloud orgs have a low log rate limit, shown under the retention
+    // setting. Paid orgs' limit is high enough not to mention.
+    const isFreeSaasOrg = build === "saas" && !(isActive && subscriptionTier);
     const showAccessLogsAlert =
         (build === "saas" && !hasSaasSubscription(tierMatrix.accessLogs)) ||
         ((build === "enterprise" || build === "oss") && !hasEnterpriseLicense);
@@ -151,8 +159,9 @@ function LogRetentionSectionForm({ org }: SectionFormProps) {
                 settingsLogRetentionDaysAISessions:
                     data.settingsLogRetentionDaysAISessions,
                 settingsLogRetentionDaysSsh: data.settingsLogRetentionDaysSsh,
-                settingsLogRetentionDaysDns:
-                    data.settingsLogRetentionDaysDns
+                settingsLogRetentionDaysDns: data.settingsLogRetentionDaysDns,
+                settingsLogRetentionDaysAiGovernance:
+                    data.settingsLogRetentionDaysAiGovernance
             } as any;
 
             // Update organization
@@ -310,6 +319,18 @@ function LogRetentionSectionForm({ org }: SectionFormProps) {
                                                         </SelectContent>
                                                     </Select>
                                                 </FormControl>
+                                                {isFreeSaasOrg && (
+                                                    <FormDescription>
+                                                        {t(
+                                                            "logRateLimitFreeDescription",
+                                                            {
+                                                                limit: LOG_RATE_LIMITS
+                                                                    .free
+                                                                    .request
+                                                            }
+                                                        )}
+                                                    </FormDescription>
+                                                )}
                                                 <FormMessage />
                                             </FormItem>
                                         )}
@@ -973,6 +994,134 @@ function LogRetentionSectionForm({ org }: SectionFormProps) {
                                                             <FormLabel>
                                                                 {t(
                                                                     "logRetentionDnsLabel"
+                                                                )}
+                                                            </FormLabel>
+                                                            <FormControl>
+                                                                <Select
+                                                                    value={field.value.toString()}
+                                                                    onValueChange={(
+                                                                        value
+                                                                    ) => {
+                                                                        if (
+                                                                            !isDisabled
+                                                                        ) {
+                                                                            field.onChange(
+                                                                                parseInt(
+                                                                                    value,
+                                                                                    10
+                                                                                )
+                                                                            );
+                                                                        }
+                                                                    }}
+                                                                    disabled={
+                                                                        isDisabled
+                                                                    }
+                                                                >
+                                                                    <SelectTrigger>
+                                                                        <SelectValue
+                                                                            placeholder={t(
+                                                                                "selectLogRetention"
+                                                                            )}
+                                                                        />
+                                                                    </SelectTrigger>
+                                                                    <SelectContent>
+                                                                        {LOG_RETENTION_OPTIONS.filter(
+                                                                            (
+                                                                                option
+                                                                            ) => {
+                                                                                if (
+                                                                                    build !=
+                                                                                    "saas"
+                                                                                ) {
+                                                                                    return true;
+                                                                                }
+
+                                                                                let maxDays: number;
+
+                                                                                if (
+                                                                                    !subscriptionTier
+                                                                                ) {
+                                                                                    // No tier
+                                                                                    maxDays = 3;
+                                                                                } else if (
+                                                                                    subscriptionTier ==
+                                                                                    "enterprise"
+                                                                                ) {
+                                                                                    // Enterprise - no limit
+                                                                                    return true;
+                                                                                } else if (
+                                                                                    subscriptionTier ==
+                                                                                    "tier3"
+                                                                                ) {
+                                                                                    maxDays = 90;
+                                                                                } else if (
+                                                                                    subscriptionTier ==
+                                                                                    "tier2"
+                                                                                ) {
+                                                                                    maxDays = 30;
+                                                                                } else if (
+                                                                                    subscriptionTier ==
+                                                                                    "tier1"
+                                                                                ) {
+                                                                                    maxDays = 7;
+                                                                                } else {
+                                                                                    // Default to most restrictive
+                                                                                    maxDays = 3;
+                                                                                }
+
+                                                                                // Filter out options that exceed the max
+                                                                                // Special values: -1 (forever) and 9001 (end of year) should be filtered
+                                                                                if (
+                                                                                    option.value <
+                                                                                        0 ||
+                                                                                    option.value >
+                                                                                        maxDays
+                                                                                ) {
+                                                                                    return false;
+                                                                                }
+
+                                                                                return true;
+                                                                            }
+                                                                        ).map(
+                                                                            (
+                                                                                option
+                                                                            ) => (
+                                                                                <SelectItem
+                                                                                    key={
+                                                                                        option.value
+                                                                                    }
+                                                                                    value={option.value.toString()}
+                                                                                >
+                                                                                    {t(
+                                                                                        option.label
+                                                                                    )}
+                                                                                </SelectItem>
+                                                                            )
+                                                                        )}
+                                                                    </SelectContent>
+                                                                </Select>
+                                                            </FormControl>
+                                                            <FormMessage />
+                                                        </FormItem>
+                                                    );
+                                                }}
+                                            />
+                                        </SettingsFormCell>
+                                        <SettingsFormCell span="half">
+                                            <FormField
+                                                control={form.control}
+                                                name="settingsLogRetentionDaysAiGovernance"
+                                                render={({ field }) => {
+                                                    const isDisabled =
+                                                        !isPaidUser(
+                                                            tierMatrix.aiGovernance
+                                                        );
+
+                                                    return (
+                                                        <FormItem>
+                                                            <FormLabel>
+                                                                {t(
+                                                                    "logRetentionAiGovernanceLabel"
                                                                 )}
                                                             </FormLabel>
                                                             <FormControl>

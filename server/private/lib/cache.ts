@@ -12,10 +12,13 @@
  */
 
 import logger from "@server/logger";
-import { createLocalCache } from "@server/lib/createLocalCache";
+import { assertClaimTtl, createLocalCache } from "@server/lib/createLocalCache";
 import { redisManager, regionalRedisManager } from "#private/lib/redis";
 
 export const localCache = createLocalCache();
+
+// Enough for the certificate info of every domain an exit node routes
+const LOCAL_COPIES_MAX_KEYS = 50000;
 
 // Log cache statistics periodically for monitoring
 // setInterval(() => {
@@ -30,6 +33,9 @@ export const localCache = createLocalCache();
  * otherwise falls back to local memory cache for single-node deployments.
  */
 class AdaptiveCache {
+    // Copies of Redis values kept by getLocalFirst
+    private readonly localCopies = createLocalCache(LOCAL_COPIES_MAX_KEYS);
+
     private useRedis(): boolean {
         return (
             redisManager.isRedisEnabled() &&
@@ -46,6 +52,7 @@ class AdaptiveCache {
      */
     async set(key: string, value: any, ttl?: number): Promise<boolean> {
         const effectiveTtl = ttl === 0 ? undefined : ttl;
+        this.localCopies.del(key);
         const redisTtl = ttl === 0 ? undefined : (ttl ?? 3600);
 
         if (this.useRedis()) {
@@ -78,6 +85,36 @@ class AdaptiveCache {
         //     logger.debug(`Set key in local cache: ${key}`);
         // }
         return success;
+    }
+
+    /**
+     * Set a key only if it does not exist yet: SET NX in Redis, so exactly one
+     * caller across every node succeeds. When Redis is in use but the command
+     * fails, nothing is claimed: claiming in this node's local cache could let
+     * another node claim the same key in Redis.
+     * @param key - Cache key
+     * @param value - Value to cache (will be JSON stringified for Redis)
+     * @param ttl - Time to live in seconds, above 0
+     * @returns true if this call created the key, false if it already existed
+     * or could not be claimed
+     */
+    async setIfAbsent(key: string, value: any, ttl: number): Promise<boolean> {
+        assertClaimTtl(ttl);
+
+        if (this.useRedis()) {
+            const created = await redisManager.setIfAbsent(
+                key,
+                JSON.stringify(value),
+                ttl
+            );
+            if (created === null) {
+                logger.warn(`Redis SET NX failed for key ${key}, not claimed`);
+                return false;
+            }
+            return created;
+        }
+
+        return localCache.setIfAbsent(key, value, ttl);
     }
 
     /**
@@ -114,12 +151,39 @@ class AdaptiveCache {
     }
 
     /**
+     * Like get, but a value read from Redis is also kept in this process for
+     * localTtlSeconds, so a key read on every request or config rebuild goes
+     * to Redis at most once in that time. Only for values that may be up to
+     * localTtlSeconds out of date: a set or del on another node is not seen
+     * here until the copy expires. Misses are not kept.
+     */
+    async getLocalFirst<T = any>(
+        key: string,
+        localTtlSeconds: number
+    ): Promise<T | undefined> {
+        if (!this.useRedis()) {
+            // Already in this process
+            return this.get<T>(key);
+        }
+        const copy = this.localCopies.get<T>(key);
+        if (copy !== undefined) {
+            return copy;
+        }
+        const value = await this.get<T>(key);
+        if (value !== undefined) {
+            this.localCopies.set(key, value, localTtlSeconds);
+        }
+        return value;
+    }
+
+    /**
      * Delete a value from the cache
      * @param key - Cache key or array of keys
      * @returns Number of deleted entries
      */
     async del(key: string | string[]): Promise<number> {
         const keys = Array.isArray(key) ? key : [key];
+        this.localCopies.del(keys);
         let deletedCount = 0;
 
         if (this.useRedis()) {
@@ -183,6 +247,29 @@ class AdaptiveCache {
     }
 
     /**
+     * Like mget, but read from the Redis primary in one MGET rather than from
+     * a replica, so it sees every write already made, such as chunks just
+     * written by handlers on other nodes. If Redis is in use but the read
+     * fails, every key comes back missing instead of being read from this
+     * node's local cache, which does not hold what other nodes wrote.
+     * @param keys - Array of cache keys
+     * @returns Array of values (undefined for missing keys)
+     */
+    async mgetFromPrimary<T = any>(keys: string[]): Promise<(T | undefined)[]> {
+        if (this.useRedis()) {
+            const values = await redisManager.mgetFromPrimary(keys);
+            if (values === null) {
+                return keys.map(() => undefined);
+            }
+            return values.map((value) =>
+                value === null ? undefined : (JSON.parse(value) as T)
+            );
+        }
+
+        return keys.map((key) => localCache.get<T>(key));
+    }
+
+    /**
      * Get multiple values from the cache
      * @param keys - Array of cache keys
      * @returns Array of values (undefined for missing keys)
@@ -223,6 +310,7 @@ class AdaptiveCache {
         }
 
         localCache.flushAll();
+        this.localCopies.flushAll();
         // logger.debug("Flushed local cache");
     }
 
@@ -240,6 +328,14 @@ class AdaptiveCache {
      */
     getCurrentBackend(): "redis" | "local" {
         return this.useRedis() ? "redis" : "local";
+    }
+
+    /**
+     * True when Redis is configured but unreachable. Values set now land in
+     * this node's memory only, so other nodes cannot see them.
+     */
+    isSharedBackendDown(): boolean {
+        return redisManager.getHealthStatus().isEnabled && !this.useRedis();
     }
 
     /**
@@ -302,6 +398,9 @@ export default cache;
 const regionalLocalCache = createLocalCache();
 
 class RegionalAdaptiveCache {
+    // Copies of Redis values kept by getLocalFirst
+    private readonly localCopies = createLocalCache(LOCAL_COPIES_MAX_KEYS);
+
     private useRedis(): boolean {
         return (
             regionalRedisManager.isRedisEnabled() &&
@@ -311,6 +410,7 @@ class RegionalAdaptiveCache {
 
     async set(key: string, value: any, ttl?: number): Promise<boolean> {
         const effectiveTtl = ttl === 0 ? undefined : ttl;
+        this.localCopies.del(key);
         const redisTtl = ttl === 0 ? undefined : (ttl ?? 3600);
 
         if (this.useRedis()) {
@@ -365,8 +465,35 @@ class RegionalAdaptiveCache {
         return value;
     }
 
+    /**
+     * Like get, but a value read from Redis is also kept in this process for
+     * localTtlSeconds, so a key read on every request or config rebuild goes
+     * to Redis at most once in that time. Only for values that may be up to
+     * localTtlSeconds out of date: a set or del on another node is not seen
+     * here until the copy expires. Misses are not kept.
+     */
+    async getLocalFirst<T = any>(
+        key: string,
+        localTtlSeconds: number
+    ): Promise<T | undefined> {
+        if (!this.useRedis()) {
+            // Already in this process
+            return this.get<T>(key);
+        }
+        const copy = this.localCopies.get<T>(key);
+        if (copy !== undefined) {
+            return copy;
+        }
+        const value = await this.get<T>(key);
+        if (value !== undefined) {
+            this.localCopies.set(key, value, localTtlSeconds);
+        }
+        return value;
+    }
+
     async del(key: string | string[]): Promise<number> {
         const keys = Array.isArray(key) ? key : [key];
+        this.localCopies.del(keys);
         let deletedCount = 0;
 
         if (this.useRedis()) {

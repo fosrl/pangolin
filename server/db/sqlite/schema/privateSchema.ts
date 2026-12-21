@@ -292,7 +292,8 @@ export const loginPageBranding = sqliteTable("loginPageBranding", {
     resourceSubtitle: text("resourceSubtitle"),
     orgTitle: text("orgTitle"),
     orgSubtitle: text("orgSubtitle"),
-    customCss: text("customCss")
+    customCss: text("customCss"),
+    enabled: integer("enabled", { mode: "boolean" }).notNull().default(true)
 });
 
 export const loginPageBrandingOrg = sqliteTable("loginPageBrandingOrg", {
@@ -429,8 +430,11 @@ export const approvals = sqliteTable("approvals", {
         .default("pending")
         .notNull(),
     type: text("type")
-        .$type<"user_device" /*| 'proxy' // for later */>()
-        .notNull()
+        .$type<"user_device" | "ai_app" /*| 'proxy' // for later */>()
+        .notNull(),
+    // Catalog id of the AI app (server/lib/aiApps/catalog.ts) for "ai_app"
+    // approvals, which are per user and app rather than per device.
+    aiAppId: text("aiAppId")
 });
 
 export const bannedEmails = sqliteTable("bannedEmails", {
@@ -559,6 +563,7 @@ export const alertRules = sqliteTable("alertRules", {
             | "resource_unhealthy"
             | "resource_degraded"
             | "resource_toggle"
+            | "ai_budget_exceeded"
         >()
         .notNull(),
     enabled: integer("enabled", { mode: "boolean" }).notNull().default(true),
@@ -795,6 +800,36 @@ export const dnsQueryLogLists = sqliteTable(
     ]
 );
 
+// AI app governance events reported by olm, aggregated per client, app,
+// action and reporting batch. Only rule names are stored, never matched text.
+// clientId and userId are not foreign keys because this table can live in a
+// separate logs database.
+export const aiGovernanceLog = sqliteTable(
+    "aiGovernanceLog",
+    {
+        id: integer("id").primaryKey({ autoIncrement: true }),
+        orgId: text("orgId")
+            .notNull()
+            .references(() => orgs.orgId, { onDelete: "cascade" }),
+        clientId: integer("clientId"),
+        userId: text("userId"),
+        appId: text("appId").notNull(),
+        // "allowed" | "blocked" | "redacted" | "detected" | "pending" | "upstream"
+        action: text("action").notNull(),
+        rules: text("rules"), // JSON array of rule names that matched
+        host: text("host"),
+        count: integer("count").notNull(),
+        timestamp: integer("timestamp").notNull() // epoch seconds, first seen in the batch
+    },
+    (table) => [
+        index("idx_aiGovernanceLog_timestamp").on(table.timestamp),
+        index("idx_aiGovernanceLog_org_timestamp").on(
+            table.orgId,
+            table.timestamp
+        )
+    ]
+);
+
 export const trialNotifications = sqliteTable("trialNotifications", {
     notificationId: integer("notificationId").primaryKey({
         autoIncrement: true
@@ -826,6 +861,7 @@ export const aiSessionLog = sqliteTable(
             { onDelete: "set null" }
         ),
         capability: text("capability").notNull(),
+        upstreamCapability: text("upstreamCapability"),
         resourceId: integer("resourceId").references(
             () => resources.resourceId,
             { onDelete: "set null" }
@@ -1062,3 +1098,4 @@ export type DnsBlockPageSettings = InferSelectModel<
 >;
 export type DnsQueryLog = InferSelectModel<typeof dnsQueryLog>;
 export type DnsQueryLogList = InferSelectModel<typeof dnsQueryLogLists>;
+export type AiGovernanceLog = InferSelectModel<typeof aiGovernanceLog>;

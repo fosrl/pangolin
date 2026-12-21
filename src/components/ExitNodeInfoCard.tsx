@@ -10,6 +10,8 @@ import {
 } from "@app/components/InfoSection";
 import { useTranslations } from "next-intl";
 import { useRemoteExitNodeContext } from "@app/hooks/useRemoteExitNodeContext";
+import { InfoCardActionsLayout } from "@app/components/EntityActions";
+import RemoteExitNodeActionButtons from "@app/components/RemoteExitNodeActionButtons";
 
 type ExitNodeInfoCardProps = {};
 
@@ -20,32 +22,38 @@ export default function ExitNodeInfoCard({}: ExitNodeInfoCardProps) {
     return (
         <Alert>
             <AlertDescription>
-                <InfoSections cols={2}>
-                    <>
+                <InfoCardActionsLayout
+                    actions={<RemoteExitNodeActionButtons />}
+                >
+                    <InfoSections cols={2}>
+                        <>
+                            <InfoSection>
+                                <InfoSectionTitle>
+                                    {t("status")}
+                                </InfoSectionTitle>
+                                <InfoSectionContent>
+                                    {remoteExitNode.online ? (
+                                        <div className="flex items-center space-x-2">
+                                            <div className="w-2 h-2 bg-green-500 rounded-full"></div>
+                                            <span>{t("online")}</span>
+                                        </div>
+                                    ) : (
+                                        <div className="flex items-center space-x-2">
+                                            <div className="w-2 h-2 bg-neutral-500 rounded-full"></div>
+                                            <span>{t("offline")}</span>
+                                        </div>
+                                    )}
+                                </InfoSectionContent>
+                            </InfoSection>
+                        </>
                         <InfoSection>
-                            <InfoSectionTitle>{t("status")}</InfoSectionTitle>
+                            <InfoSectionTitle>{t("address")}</InfoSectionTitle>
                             <InfoSectionContent>
-                                {remoteExitNode.online ? (
-                                    <div className="flex items-center space-x-2">
-                                        <div className="w-2 h-2 bg-green-500 rounded-full"></div>
-                                        <span>{t("online")}</span>
-                                    </div>
-                                ) : (
-                                    <div className="flex items-center space-x-2">
-                                        <div className="w-2 h-2 bg-neutral-500 rounded-full"></div>
-                                        <span>{t("offline")}</span>
-                                    </div>
-                                )}
+                                {remoteExitNode.address}
                             </InfoSectionContent>
                         </InfoSection>
-                    </>
-                    <InfoSection>
-                        <InfoSectionTitle>{t("address")}</InfoSectionTitle>
-                        <InfoSectionContent>
-                            {remoteExitNode.address}
-                        </InfoSectionContent>
-                    </InfoSection>
-                </InfoSections>
+                    </InfoSections>
+                </InfoCardActionsLayout>
             </AlertDescription>
         </Alert>
     );

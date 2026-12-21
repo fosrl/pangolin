@@ -22,6 +22,7 @@ import {
 import config from "@server/lib/config";
 import { readConfigFile as readPublicConfigFile } from "@server/lib/readConfigFile";
 import logger from "@server/logger";
+import { build } from "@server/build";
 
 export class PrivateConfig {
     private rawPrivateConfig!: z.infer<typeof privateConfigSchema>;
@@ -151,6 +152,11 @@ export class PrivateConfig {
             process.env.USE_PANGOLIN_DNS =
                 this.rawPrivateConfig.flags.use_pangolin_dns.toString();
         }
+
+        process.env.AI_ASSISTANT_ENABLED =
+            build === "saas" && this.rawPrivateConfig.ai_assistant?.enabled
+                ? "true"
+                : "false";
 
         if (this.rawPrivateConfig.acme?.cert_mode) {
             process.env.CERT_MODE = this.rawPrivateConfig.acme.cert_mode;

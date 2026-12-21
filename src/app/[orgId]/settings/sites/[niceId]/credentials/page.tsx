@@ -39,6 +39,7 @@ import { NewtSiteInstallCommands } from "@app/components/newt-install-commands";
 import type { AxiosResponse } from "axios";
 import { useQuery } from "@tanstack/react-query";
 import { productUpdatesQueries } from "@app/lib/queries";
+import { isCommandSafeId } from "@server/lib/validators";
 
 export default function CredentialsPage() {
     const { env } = useEnvContext();
@@ -202,7 +203,7 @@ export default function CredentialsPage() {
                             </SettingsSectionHeader>
 
                             <SettingsSectionBody>
-                                <InfoSections cols={3}>
+                                <InfoSections cols={3} size="sm">
                                     <InfoSection>
                                         <InfoSectionTitle>
                                             {t("newtEndpoint")}
@@ -285,7 +286,11 @@ export default function CredentialsPage() {
                         </SettingsSection>
 
                         <NewtSiteInstallCommands
-                            id={displayNewtId ?? "**********"}
+                            id={
+                                displayNewtId && isCommandSafeId(displayNewtId)
+                                    ? displayNewtId
+                                    : "**********"
+                            }
                             secret={displaySecret ?? "**************"}
                             endpoint={env.app.dashboardUrl}
                         />

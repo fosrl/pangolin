@@ -12,3 +12,5 @@
  */
 
 export * from "./sendSupportEmail";
+export * from "./askAiAssistant";
+export * from "./aiAssistantFeedback";

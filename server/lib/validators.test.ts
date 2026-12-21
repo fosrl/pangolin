@@ -1,5 +1,6 @@
 import {
     getResourceRuleValueValidationError,
+    isCommandSafeId,
     isValidDomain,
     isValidUrlGlobPattern,
     parseHttpMethodList
@@ -332,4 +333,27 @@ test("URL pattern validation", () => {
         ["GET", "POST"],
         "Method list should be normalized to uppercase without empty entries"
     );
+});
+
+test("isCommandSafeId", () => {
+    for (const ok of ["abc123", "a1b2c3d4e5f6g7h", "my-llm", "Site_1.prod"]) {
+        assert.equal(isCommandSafeId(ok), true, ok);
+    }
+    for (const bad of [
+        "",
+        "-rf",
+        ".hidden",
+        "a;id",
+        "a b",
+        "$(id)",
+        "`id`",
+        "a|b",
+        "a&b",
+        "a'b",
+        'a"b',
+        "a\nb",
+        "a/b"
+    ]) {
+        assert.equal(isCommandSafeId(bad), false, JSON.stringify(bad));
+    }
 });

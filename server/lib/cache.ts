@@ -35,6 +35,17 @@ class AdaptiveCache {
     }
 
     /**
+     * Set a key only if it does not exist yet, so exactly one caller succeeds.
+     * @param key - Cache key
+     * @param value - Value to cache
+     * @param ttl - Time to live in seconds, above 0
+     * @returns true if this call created the key, false if it already existed
+     */
+    async setIfAbsent(key: string, value: any, ttl: number): Promise<boolean> {
+        return localCache.setIfAbsent(key, value, ttl);
+    }
+
+    /**
      * Get a value from the cache
      * @param key - Cache key
      * @returns The cached value or undefined if not found
@@ -48,6 +59,17 @@ class AdaptiveCache {
         //     logger.debug(`Cache miss in local cache: ${key}`);
         // }
         return value;
+    }
+
+    /**
+     * Same as get here: the OSS cache is always in this process. The private
+     * build keeps a short-lived local copy of the Redis value.
+     */
+    async getLocalFirst<T = any>(
+        key: string,
+        localTtlSeconds: number
+    ): Promise<T | undefined> {
+        return this.get<T>(key);
     }
 
     /**
@@ -92,6 +114,15 @@ class AdaptiveCache {
     }
 
     /**
+     * Like mget, for reads that must see every write already made, such as
+     * checking whether a set of keys written by other handlers is complete.
+     * There is only one copy of the local cache, so this is plain mget.
+     */
+    async mgetFromPrimary<T = any>(keys: string[]): Promise<(T | undefined)[]> {
+        return this.mget<T>(keys);
+    }
+
+    /**
      * Flush all keys from the cache
      */
     async flushAll(): Promise<void> {
@@ -113,6 +144,15 @@ class AdaptiveCache {
      */
     getCurrentBackend(): "redis" | "local" {
         return "local";
+    }
+
+    /**
+     * True when Redis is configured but unreachable, so values set on this
+     * node are not visible to the other nodes. Never true here: the OSS build
+     * has no Redis and runs on one node.
+     */
+    isSharedBackendDown(): boolean {
+        return false;
     }
 
     /**

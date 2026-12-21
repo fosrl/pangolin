@@ -29,9 +29,10 @@ import {
     type UseFormReturn
 } from "react-hook-form";
 import { z } from "zod";
+import type { APIIntegrationVariant } from "@app/lib/idpApiConfig";
 
 /**
- * How a Google/Azure user is identified when added manually:
+ * How a IDP with API integration user is identified when added manually:
  * - `legacy`: the IdP still identifies users by email (pre-1.28).
  * - `id`: the permanent user ID must be entered.
  * - `lookup`: the ID, which can be filled in by looking the email up with the
@@ -58,7 +59,7 @@ type LookupState = {
 };
 
 /**
- * The user ID and email fields of a Google/Azure user added manually. In
+ * The user ID and email fields of a IDP with API integration user added manually. In
  * `lookup` mode, the email can be looked up in the directory: the match is
  * shown so the admin can check it's the right person, and its ID fills the
  * user ID field.
@@ -131,6 +132,13 @@ export default function IdpUserIdentityFields<
         }
     }
 
+    const idpDescription = {
+        azure: t("idpUserIdAzureDescription"),
+        google: t("idpUserIdGoogleDescription"),
+        okta: t("idpUserIdOktaDescription"),
+        jumpcloud: t("idpUserIdJumpcloudDescription")
+    } satisfies Record<APIIntegrationVariant, string>;
+
     const userIdField = mode !== "legacy" && (
         <FormField
             control={form.control}
@@ -142,9 +150,7 @@ export default function IdpUserIdentityFields<
                         <Input {...field} value={field.value ?? ""} />
                     </FormControl>
                     <p className="text-sm text-muted-foreground mt-1">
-                        {variant === "azure"
-                            ? t("idpUserIdAzureDescription")
-                            : t("idpUserIdGoogleDescription")}{" "}
+                        {idpDescription[variant as APIIntegrationVariant]}{" "}
                         {mode === "lookup"
                             ? t("idpUserIdLookupDescription")
                             : t("idpUserIdNoLookupDescription")}{" "}

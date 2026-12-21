@@ -12,6 +12,7 @@
  */
 
 import {
+    clients,
     db,
     idp,
     idpOidcConfig,
@@ -27,17 +28,28 @@ import { durationToMs } from "@app/lib/durationToMs";
 import { generateId } from "@server/auth/sessions/app";
 import { tierMatrix } from "@server/lib/billing/tierMatrix";
 import { calculateUserClientsForOrgs } from "@server/lib/calculateUserClientsForOrgs";
+import { pushClientIdentitiesForUser } from "@server/lib/clientIdentities";
+import { pushPoliciesForUser } from "@server/lib/dnsBlocklist";
+import { rebuildClientAssociationsFromClient } from "@server/lib/rebuildClientAssociations";
 import {
     createRoles,
     resolveOrgMembership
 } from "@server/lib/idp/resolveOrgMembership";
 import { isOrgIdentityProviderMode } from "@server/lib/idp/idpExistsForOrg";
 import { assignUserToOrg, removeUserFromOrg } from "@server/lib/userOrg";
+import { applyRoleRowChanges, changesRoles } from "@server/lib/userOrgRoles";
+import {
+    getRoleManagement,
+    planSyncedRoles,
+    type CurrentRoleRow
+} from "@server/lib/userOrgRoleSources";
+import { hasUserSeat } from "@server/lib/billing/userUsage";
 import logger from "@server/logger";
 import { UserType } from "@server/types/UserTypes";
 import { and, eq, inArray, sql, type InferInsertModel } from "drizzle-orm";
 import jmespath from "jmespath";
 import { getIDPAPIProvider } from "./providers";
+import { countSyncEntries } from "./syncSummary";
 import {
     API_INTEGRATION_VARIANTS,
     usesLegacyIdentifier
@@ -71,7 +83,13 @@ export type UserSyncEntry = {
         | { operation: "skip" };
 
     membership:
-        | { operation: "add" | "updateRoles"; roles: SyncedRole[] }
+        | { operation: "add"; roles: SyncedRole[] }
+        | {
+              operation: "updateRoles";
+              roles: SyncedRole[];
+              /** The member's role management allows manual roles: sync keeps them. */
+              keepManualRoles: boolean;
+          }
         /** Removed from the org, the user itself is not deleted. */
         | { operation: "remove" }
         | {
@@ -82,7 +100,13 @@ export type UserSyncEntry = {
                   | "owner"
                   | "noMatchingUserIdentifier"
                   /** `directorySyncDeletions` is off. */
-                  | "deletionsDisabled";
+                  | "deletionsDisabled"
+                  /**
+                   * Set when the sync is applied: adding the user would take
+                   * the billing domain over its user limit. Added by a later
+                   * sync once there's room.
+                   */
+                  | "userLimitReached";
           };
 };
 
@@ -92,6 +116,8 @@ export type IdpOrgSyncPlan = {
     idpId: number;
     orgId: string;
     entries: UserSyncEntry[];
+    /** Directory users the provider couldn't read (`IDPDirectoryFetchResult.failedUserCount`). */
+    failedUserCount: number;
 };
 
 let directorySyncInterval: NodeJS.Timeout | null = null;
@@ -205,6 +231,13 @@ export async function runIdpDirectorySync({
               );
 
     const results: IdpOrgSyncResult[] = [];
+    // stored right away, so the dashboard sees it even if a later org crashes the run
+    const addResult = async (result: IdpOrgSyncResult) => {
+        results.push(result);
+        if (!dryRun) {
+            await recordSyncResult(result);
+        }
+    };
     for (const data of idpsToSync) {
         const provider = getIDPAPIProvider(data);
         if (!provider) {
@@ -227,7 +260,7 @@ export async function runIdpDirectorySync({
         for (const target of await getSyncTargets(data, orgId, draft?.policy)) {
             const base = { idpId: data.idp.idpId, orgId: target.orgId };
             if (legacyIdentifier) {
-                results.push({
+                await addResult({
                     ...base,
                     status: "skipped",
                     reason: "legacyIdentifier"
@@ -236,7 +269,7 @@ export async function runIdpDirectorySync({
             }
             try {
                 if (!target.roleMapping) {
-                    results.push({
+                    await addResult({
                         ...base,
                         status: "skipped",
                         reason: "noRoleMapping"
@@ -253,7 +286,7 @@ export async function runIdpDirectorySync({
                     logger.debug(
                         `Directory sync: skipping IdP ${base.idpId}, org ${base.orgId} is not entitled to the IdP API integration`
                     );
-                    results.push({
+                    await addResult({
                         ...base,
                         status: "skipped",
                         reason: "notEntitled"
@@ -269,14 +302,14 @@ export async function runIdpDirectorySync({
                     target,
                     dryRun
                 );
-                results.push({ ...base, status: "synced", plan });
+                await addResult({ ...base, status: "synced", plan });
             } catch (error) {
                 logger.error(
                     `Directory sync: failed for IdP ${base.idpId}, org ${base.orgId}: ${
                         error instanceof Error ? error.message : String(error)
                     }`
                 );
-                results.push({
+                await addResult({
                     ...base,
                     status: "failed",
                     error:
@@ -287,6 +320,63 @@ export async function runIdpDirectorySync({
     }
 
     return results;
+}
+
+// long provider errors (e.g. a whole response body) are cut to this
+const MAX_SYNC_ERROR_LENGTH = 2000;
+
+function successOutcome(plan: IdpOrgSyncPlan) {
+    const counts = countSyncEntries(plan);
+    return {
+        lastSyncStatus: "success",
+        lastSyncError: null,
+        lastSyncUsersSkipped: counts.membershipsSkippedUserLimit,
+        lastSyncUsersUnreadable: counts.usersUnreadable,
+        lastSyncUsersUnidentified: counts.usersUnidentified
+    };
+}
+
+/**
+ * Stores the outcome of an applied sync on the org's `idpOrg` row, where the
+ * dashboard reads it. Orgs a global IdP syncs into without a policy row have
+ * nowhere to store it and are left out. Never throws: the sync already ran.
+ */
+async function recordSyncResult(result: IdpOrgSyncResult): Promise<void> {
+    const outcome =
+        result.status === "synced"
+            ? successOutcome(result.plan)
+            : result.status === "failed"
+              ? {
+                    lastSyncStatus: "failed",
+                    lastSyncError: result.error.slice(0, MAX_SYNC_ERROR_LENGTH),
+                    lastSyncUsersSkipped: null,
+                    lastSyncUsersUnreadable: null,
+                    lastSyncUsersUnidentified: null
+                }
+              : {
+                    lastSyncStatus: result.reason,
+                    lastSyncError: null,
+                    lastSyncUsersSkipped: null,
+                    lastSyncUsersUnreadable: null,
+                    lastSyncUsersUnidentified: null
+                };
+
+    try {
+        await db
+            .update(idpOrg)
+            .set({ lastSyncAttemptedAt: Date.now(), ...outcome })
+            .where(
+                and(
+                    eq(idpOrg.idpId, result.idpId),
+                    eq(idpOrg.orgId, result.orgId)
+                )
+            );
+    } catch (error) {
+        logger.error(
+            `Directory sync: could not store the result for IdP ${result.idpId}, org ${result.orgId}`,
+            { error }
+        );
+    }
 }
 
 /** While linked, sync uses the JIT mappings. */
@@ -496,13 +586,22 @@ async function syncIdpOrg(
     const syncPlan: IdpOrgSyncPlan = {
         idpId: idpId,
         orgId: orgId,
-        entries: []
+        entries: [],
+        failedUserCount: directory.failedUserCount
     };
 
     const supportsMultiRole = await isLicensedOrSubscribed(
         orgId,
         tierMatrix.fullRbac
     );
+
+    // every user failing is a bug in the provider mapping, not bad entries:
+    // fail loudly rather than report a successful sync of nobody
+    if (directory.users.length === 0 && directory.failedUserCount > 0) {
+        throw new Error(
+            `none of the ${directory.failedUserCount} directory user(s) could be read`
+        );
+    }
 
     for (const user of directory.users) {
         const claims = provider.toClaims(user);
@@ -596,7 +695,13 @@ async function syncIdpOrg(
                               reason: "deletionsDisabled"
                           };
                 } else {
-                    membershipOperation = { operation: "updateRoles", roles };
+                    membershipOperation = {
+                        operation: "updateRoles",
+                        roles,
+                        keepManualRoles:
+                            getRoleManagement(membership.userOrgs) ===
+                            "idpWithManual"
+                    };
                 }
             } else {
                 membershipOperation = {
@@ -635,11 +740,19 @@ async function syncIdpOrg(
             e.membership.operation === "unchanged" &&
             e.membership.reason === "noMatchingUserIdentifier"
     ).length;
+    // a user the provider couldn't read isn't in `directory.users` at all, same problem
+    const { failedUserCount } = directory;
     if (unidentifiedUserCount > 0) {
         logger.warn(
             `Directory sync: IdP ${idpId}, org ${orgId}: ${unidentifiedUserCount} directory user(s) have no identifier at \`${identifierPath}\`, members missing from the directory are not removed this run`
         );
-    } else {
+    }
+    if (failedUserCount > 0) {
+        logger.warn(
+            `Directory sync: IdP ${idpId}, org ${orgId}: ${failedUserCount} directory user(s) couldn't be read, members missing from the directory are not removed this run`
+        );
+    }
+    if (unidentifiedUserCount === 0 && failedUserCount === 0) {
         for (const { user, userOrgs: membership } of existingUserOrgs) {
             if (directoryUserIds.has(user.userId)) continue;
             if (membership.isOwner || !membership.autoManaged) continue;
@@ -668,6 +781,16 @@ async function syncIdpOrg(
     // different when creating the same user, but the `username` will be the same
     const userIdsByUsername = new Map<string, string>();
 
+    // Every existing user and member is planned as an update on every run.
+    // Only the ones whose profile or roles really change get written and
+    // refreshed, so a sync with no changes doesn't rebuild every device.
+    const existingUsersById = new Map(existingUsers.map((u) => [u.userId, u]));
+    const profileChangedUserIds = new Set<string>();
+    const roleChangedUserIds = new Set<string>();
+    // users this sync created (not an existing user matched by the upsert)
+    const createdUserIds = new Set<string>();
+    const skippedUsernames: string[] = [];
+
     await db.transaction(async (trx) => {
         // create new users
         // upsert so the same directory user synced into several orgs isn't created twice
@@ -690,15 +813,32 @@ async function syncIdpOrg(
                     username: users.username
                 });
 
+            const generatedUserIds = new Set(
+                usersToUpsert.map((u) => u.userId)
+            );
             for (const u of upsertedUsers) {
                 userIdsByUsername.set(u.username, u.userId);
+                if (generatedUserIds.has(u.userId)) {
+                    createdUserIds.add(u.userId);
+                }
             }
         }
 
-        // update existing users by userId
-        const usersToUpdate = syncPlan.entries.flatMap((e) =>
-            e.user.operation === "update" ? [e.user.data] : []
-        );
+        // update existing users by userId, only when their profile changed
+        const usersToUpdate = syncPlan.entries.flatMap((e) => {
+            if (e.user.operation !== "update") return [];
+            const u = e.user.data;
+            const current = existingUsersById.get(u.userId);
+            const changed =
+                !current ||
+                current.username !== u.username ||
+                (current.email ?? null) !== (u.email ?? null) ||
+                (current.name ?? null) !== (u.name ?? null);
+            return changed ? [u] : [];
+        });
+        for (const u of usersToUpdate) {
+            profileChangedUserIds.add(u.userId);
+        }
         await Promise.all(
             usersToUpdate.map((u) =>
                 trx
@@ -734,14 +874,62 @@ async function syncIdpOrg(
             )
         ];
 
-        // apply memberships sequentially, `assignUserToOrg` and `removeUserFromOrg`
-        // read the user's other orgs for billing
-        for (const entry of syncPlan.entries) {
+        // the members' current roles, so unchanged roles aren't rewritten
+        const currentRolesByUserId = new Map<string, CurrentRoleRow[]>();
+        for (const r of await trx
+            .select({
+                userId: userOrgRoles.userId,
+                roleId: userOrgRoles.roleId,
+                manuallyAssigned: userOrgRoles.manuallyAssigned
+            })
+            .from(userOrgRoles)
+            .where(eq(userOrgRoles.orgId, orgId))) {
+            let rows = currentRolesByUserId.get(r.userId);
+            if (!rows) {
+                rows = [];
+                currentRolesByUserId.set(r.userId, rows);
+            }
+            rows.push(r);
+        }
+
+        const operationOrder = {
+            remove: 0,
+            updateRoles: 1,
+            add: 2,
+            unchanged: 3
+        } as const;
+        const orderedEntries = [...syncPlan.entries].sort(
+            (a, b) =>
+                operationOrder[a.membership.operation] -
+                operationOrder[b.membership.operation]
+        );
+        for (const entry of orderedEntries) {
             const userId = getEntryUserId(entry, userIdsByUsername);
             if (!userId) continue;
 
             switch (entry.membership.operation) {
-                case "add":
+                case "add": {
+                    // no seat left: skip this user, apply the rest
+                    if (!(await hasUserSeat(orgId, userId, trx))) {
+                        skippedUsernames.push(
+                            entry.user.operation === "create" ||
+                                entry.user.operation === "update"
+                                ? (entry.user.data.username ?? userId)
+                                : userId
+                        );
+                        entry.membership = {
+                            operation: "unchanged",
+                            reason: "userLimitReached"
+                        };
+                        // don't leave a user this sync created without an org
+                        if (createdUserIds.has(userId)) {
+                            await trx
+                                .delete(users)
+                                .where(eq(users.userId, userId));
+                            entry.user = { operation: "skip" };
+                        }
+                        break;
+                    }
                     await assignUserToOrg(
                         org,
                         { userId, orgId: orgId, autoManaged: true },
@@ -749,25 +937,19 @@ async function syncIdpOrg(
                         trx
                     );
                     break;
-                case "updateRoles":
-                    // remove previous roles
-                    await trx
-                        .delete(userOrgRoles)
-                        .where(
-                            and(
-                                eq(userOrgRoles.userId, userId),
-                                eq(userOrgRoles.orgId, orgId)
-                            )
-                        );
-                    // add new roles
-                    await trx.insert(userOrgRoles).values(
-                        toRoleIds(entry.membership.roles).map((roleId) => ({
-                            userId,
-                            orgId: orgId,
-                            roleId
-                        }))
+                }
+                case "updateRoles": {
+                    const changes = planSyncedRoles(
+                        currentRolesByUserId.get(userId) ?? [],
+                        toRoleIds(entry.membership.roles),
+                        entry.membership.keepManualRoles
                     );
+                    if (changesRoles(changes)) {
+                        roleChangedUserIds.add(userId);
+                    }
+                    await applyRoleRowChanges(trx, userId, orgId, changes);
                     break;
+                }
                 case "remove":
                     await removeUserFromOrg(org, userId, trx);
                     break;
@@ -780,17 +962,62 @@ async function syncIdpOrg(
             .where(and(eq(idpOrg.idpId, idpId), eq(idpOrg.orgId, orgId)));
     });
 
+    if (skippedUsernames.length > 0) {
+        logger.warn(
+            `Directory sync: IdP ${idpId}, org ${orgId}: user limit reached, ${skippedUsernames.length} user(s) not added: ${skippedUsernames.join(", ")}`
+        );
+    }
+
+    // refresh the users' devices the same way the CRUD routes do
     for (const entry of syncPlan.entries) {
-        if (entry.membership.operation === "unchanged") continue;
         const userId = getEntryUserId(entry, userIdsByUsername);
         if (!userId) continue;
 
-        calculateUserClientsForOrgs(userId).catch((error) => {
-            logger.error(
-                "Error calculating user clients after directory sync",
-                { error }
-            );
-        });
+        // joined or left the org
+        if (
+            entry.membership.operation === "add" ||
+            entry.membership.operation === "remove"
+        ) {
+            calculateUserClientsForOrgs(userId).catch((error) => {
+                logger.error(
+                    "Error calculating user clients after directory sync",
+                    { error }
+                );
+            });
+        }
+
+        // roles changed
+        if (roleChangedUserIds.has(userId)) {
+            void pushPoliciesForUser(orgId, userId);
+        }
+
+        // name, email or username changed
+        if (profileChangedUserIds.has(userId)) {
+            pushClientIdentitiesForUser(userId).catch((error) => {
+                logger.error(
+                    "Error pushing client identities after directory sync",
+                    { error }
+                );
+            });
+        }
+    }
+
+    if (roleChangedUserIds.size > 0) {
+        const orgClients = await db
+            .select()
+            .from(clients)
+            .where(eq(clients.orgId, orgId));
+        for (const client of orgClients) {
+            if (!client.userId || !roleChangedUserIds.has(client.userId)) {
+                continue;
+            }
+            rebuildClientAssociationsFromClient(client).catch((error) => {
+                logger.error(
+                    `Error rebuilding client associations for client ${client.clientId} after directory sync`,
+                    { error }
+                );
+            });
+        }
     }
 
     return syncPlan;

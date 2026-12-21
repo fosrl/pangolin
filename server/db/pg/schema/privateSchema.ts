@@ -158,18 +158,22 @@ export const usage = pgTable("usage", {
     nextRolloverAt: bigint("nextRolloverAt", { mode: "number" })
 });
 
-export const limits = pgTable("limits", {
-    limitId: varchar("limitId", { length: 255 }).primaryKey(),
-    featureId: varchar("featureId", { length: 255 }).notNull(),
-    orgId: varchar("orgId")
-        .references(() => orgs.orgId, {
-            onDelete: "cascade"
-        })
-        .notNull(),
-    value: real("value"),
-    override: boolean("override").default(false),
-    description: text("description")
-});
+export const limits = pgTable(
+    "limits",
+    {
+        limitId: varchar("limitId", { length: 255 }).primaryKey(),
+        featureId: varchar("featureId", { length: 255 }).notNull(),
+        orgId: varchar("orgId")
+            .references(() => orgs.orgId, {
+                onDelete: "cascade"
+            })
+            .notNull(),
+        value: real("value"),
+        override: boolean("override").default(false),
+        description: text("description")
+    },
+    (t) => [index("idx_limits_orgid_featureid").on(t.orgId, t.featureId)]
+);
 
 export const usageNotifications = pgTable("usageNotifications", {
     notificationId: serial("notificationId").primaryKey(),
@@ -301,7 +305,8 @@ export const loginPageBranding = pgTable("loginPageBranding", {
     resourceSubtitle: text("resourceSubtitle"),
     orgTitle: text("orgTitle"),
     orgSubtitle: text("orgSubtitle"),
-    customCss: text("customCss")
+    customCss: text("customCss"),
+    enabled: boolean("enabled").notNull().default(true)
 });
 
 export const loginPageBrandingOrg = pgTable("loginPageBrandingOrg", {
@@ -440,8 +445,11 @@ export const approvals = pgTable("approvals", {
         .default("pending")
         .notNull(),
     type: varchar("type")
-        .$type<"user_device" /*| 'proxy' // for later */>()
-        .notNull()
+        .$type<"user_device" | "ai_app" /*| 'proxy' // for later */>()
+        .notNull(),
+    // Catalog id of the AI app (server/lib/aiApps/catalog.ts) for "ai_app"
+    // approvals, which are per user and app rather than per device.
+    aiAppId: varchar("aiAppId", { length: 64 })
 });
 
 export const bannedEmails = pgTable("bannedEmails", {
@@ -561,6 +569,7 @@ export const alertRules = pgTable("alertRules", {
             | "resource_unhealthy"
             | "resource_degraded"
             | "resource_toggle"
+            | "ai_budget_exceeded"
         >()
         .notNull(),
     // Nullable depending on eventType
@@ -788,6 +797,36 @@ export const dnsQueryLogLists = pgTable(
     ]
 );
 
+// AI app governance events reported by olm, aggregated per client, app,
+// action and reporting batch. Only rule names are stored, never matched text.
+// clientId and userId are not foreign keys because this table can live in a
+// separate logs database.
+export const aiGovernanceLog = pgTable(
+    "aiGovernanceLog",
+    {
+        id: serial("id").primaryKey(),
+        orgId: varchar("orgId", { length: 255 })
+            .notNull()
+            .references(() => orgs.orgId, { onDelete: "cascade" }),
+        clientId: integer("clientId"),
+        userId: varchar("userId", { length: 255 }),
+        appId: varchar("appId", { length: 64 }).notNull(),
+        // "allowed" | "blocked" | "redacted" | "detected" | "pending" | "upstream"
+        action: varchar("action", { length: 16 }).notNull(),
+        rules: text("rules"), // JSON array of rule names that matched
+        host: varchar("host", { length: 255 }),
+        count: integer("count").notNull(),
+        timestamp: bigint("timestamp", { mode: "number" }).notNull() // epoch seconds, first seen in the batch
+    },
+    (table) => [
+        index("idx_aiGovernanceLog_timestamp").on(table.timestamp),
+        index("idx_aiGovernanceLog_org_timestamp").on(
+            table.orgId,
+            table.timestamp
+        )
+    ]
+);
+
 export const trialNotifications = pgTable("trialNotifications", {
     notificationId: serial("notificationId").primaryKey(),
     subscriptionId: varchar("subscriptionId", { length: 255 })
@@ -817,6 +856,7 @@ export const aiSessionLog = pgTable(
             { onDelete: "set null" }
         ),
         capability: varchar("capability").notNull(),
+        upstreamCapability: varchar("upstreamCapability"),
         resourceId: integer("resourceId").references(
             () => resources.resourceId,
             { onDelete: "set null" }
@@ -1056,3 +1096,4 @@ export type DnsBlockPageSettings = InferSelectModel<
 >;
 export type DnsQueryLog = InferSelectModel<typeof dnsQueryLog>;
 export type DnsQueryLogList = InferSelectModel<typeof dnsQueryLogLists>;
+export type AiGovernanceLog = InferSelectModel<typeof aiGovernanceLog>;

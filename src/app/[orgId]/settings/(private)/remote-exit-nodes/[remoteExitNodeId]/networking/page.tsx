@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
+import LearnMoreLink from "@app/components/LearnMoreLink";
 import {
     SettingsContainer,
     SettingsFormCell,
@@ -32,7 +33,6 @@ import type { SetRemoteExitNodeResourcesResponse } from "@server/routers/remoteE
 import type { ListRemoteExitNodePreferenceLabelsResponse } from "@server/routers/remoteExitNode";
 import type { SetRemoteExitNodePreferenceLabelsResponse } from "@server/routers/remoteExitNode";
 import { useTranslations } from "next-intl";
-import { ExternalLink } from "lucide-react";
 
 const cidrRegex =
     /^(([0-9]|[1-9][0-9]|1[0-9]{2}|2[0-4][0-9]|25[0-5])\.){3}([0-9]|[1-9][0-9]|1[0-9]{2}|2[0-4][0-9]|25[0-5])(\/([0-9]|[1-2][0-9]|3[0-2]))$|^(([0-9a-fA-F]{1,4}:){7}[0-9a-fA-F]{1,4}|([0-9a-fA-F]{1,4}:){1,7}:|([0-9a-fA-F]{1,4}:){1,6}:[0-9a-fA-F]{1,4}|([0-9a-fA-F]{1,4}:){1,5}(:[0-9a-fA-F]{1,4}){1,2}|([0-9a-fA-F]{1,4}:){1,4}(:[0-9a-fA-F]{1,4}){1,3}|([0-9a-fA-F]{1,4}:){1,3}(:[0-9a-fA-F]{1,4}){1,4}|([0-9a-fA-F]{1,4}:){1,2}(:[0-9a-fA-F]{1,4}){1,5}|[0-9a-fA-F]{1,4}:((:[0-9a-fA-F]{1,4}){1,6})|:((:[0-9a-fA-F]{1,4}){1,7}|:)|fe80:(:[0-9a-fA-F]{0,4}){0,4}%[0-9a-zA-Z]+|::(ffff(:0{1,4})?:)?((25[0-5]|(2[0-4]|1?[0-9])?[0-9])\.){3}(25[0-5]|(2[0-4]|1?[0-9])?[0-9])|([0-9a-fA-F]{1,4}:){1,4}:((25[0-5]|(2[0-4]|1?[0-9])?[0-9])\.){3}(25[0-5]|(2[0-4]|1?[0-9])?[0-9]))(\/([0-9]|[1-9][0-9]|1[0-1][0-9]|12[0-8]))$/;
@@ -179,17 +179,8 @@ export default function NetworkingPage() {
                         {t("remoteExitNodeNetworkingTitle")}
                     </SettingsSectionTitle>
                     <SettingsSectionDescription>
-                        {t("remoteExitNodeNetworkingDescription")}
-                        <a
-                            href="https://docs.pangolin.net/manage/remote-node/backhaul"
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="text-primary hover:underline inline-flex items-center gap-1"
-                        >
-                            {" "}
-                            {t("learnMore")}
-                            <ExternalLink className="size-3.5 shrink-0" />
-                        </a>
+                        {t("remoteExitNodeNetworkingDescription")}{" "}
+                        <LearnMoreLink href="/manage/remote-node/backhaul" />
                     </SettingsSectionDescription>
                 </SettingsSectionHeader>
                 <SettingsSectionBody>

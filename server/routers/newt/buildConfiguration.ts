@@ -11,6 +11,7 @@ import {
     Site,
     siteNetworks,
     siteResources,
+    sites,
     targetHealthCheck,
     targets
 } from "@server/db";
@@ -25,6 +26,7 @@ import {
     generateSubnetProxyTargetV2,
     SubnetProxyTargetV2
 } from "@server/lib/ip";
+import { resolveRelayPort } from "@server/lib/relayPort";
 import {
     ClientIdentity,
     getClientIdentities
@@ -138,7 +140,7 @@ export async function buildClientConfigurationForNewtClient(
                         endpoint: site.endpoint!,
                         relayEndpoint: formatEndpoint(
                             exitNode!.endpoint,
-                            exitNode!.relayPort
+                            resolveRelayPort(exitNode!.relayPort)
                         ),
                         publicKey: site.publicKey!,
                         serverIP: site.address,
@@ -327,6 +329,13 @@ export async function buildTargetConfigurationForNewtClient(
             hcUnhealthyThreshold: targetHealthCheck.hcUnhealthyThreshold
         })
         .from(targetHealthCheck)
+        .innerJoin(
+            sites,
+            and(
+                eq(targetHealthCheck.siteId, sites.siteId),
+                eq(targetHealthCheck.orgId, sites.orgId)
+            )
+        )
         .where(eq(targetHealthCheck.siteId, siteId));
 
     // Get all enabled targets with their resource mode information

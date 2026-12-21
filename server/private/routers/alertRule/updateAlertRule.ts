@@ -38,6 +38,8 @@ import {
     HC_EVENT_TYPES,
     SITE_EVENT_TYPES,
     RESOURCE_EVENT_TYPES,
+    AI_BUDGET_EVENT_TYPES,
+    isAiBudgetEventType,
     findLabelIdsNotInOrg
 } from "./createAlertRule";
 
@@ -62,7 +64,8 @@ const bodySchema = z
             .enum([
                 ...HC_EVENT_TYPES,
                 ...SITE_EVENT_TYPES,
-                ...RESOURCE_EVENT_TYPES
+                ...RESOURCE_EVENT_TYPES,
+                ...AI_BUDGET_EVENT_TYPES
             ])
             .optional(),
         enabled: z.boolean().optional(),
@@ -290,13 +293,17 @@ export async function updateAlertRule(
         // Labels are irrelevant when the rule (after this update) matches
         // every source of its kind, so they are cleared in that case.
         const effectiveEventType = eventType ?? existing.eventType;
-        const effectiveMatchesAll = (
-            SITE_EVENT_TYPES as readonly string[]
-        ).includes(effectiveEventType)
-            ? (allSites ?? existing.allSites)
-            : (HC_EVENT_TYPES as readonly string[]).includes(effectiveEventType)
-              ? (allHealthChecks ?? existing.allHealthChecks)
-              : (allResources ?? existing.allResources);
+        const effectiveMatchesAll = isAiBudgetEventType(effectiveEventType)
+            ? true
+            : (SITE_EVENT_TYPES as readonly string[]).includes(
+                    effectiveEventType
+                )
+              ? (allSites ?? existing.allSites)
+              : (HC_EVENT_TYPES as readonly string[]).includes(
+                      effectiveEventType
+                  )
+                ? (allHealthChecks ?? existing.allHealthChecks)
+                : (allResources ?? existing.allResources);
 
         const uniqueLabelIds =
             labelIds === undefined || effectiveMatchesAll

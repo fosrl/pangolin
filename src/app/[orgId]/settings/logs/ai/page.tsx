@@ -7,7 +7,10 @@ import { AiSessionChatView } from "@app/components/AiSessionChatView";
 import { PaidFeaturesAlert } from "@app/components/PaidFeaturesAlert";
 import LogRetentionWarning from "@app/components/LogRetentionWarning";
 import SettingsSectionTitle from "@app/components/SettingsSectionTitle";
+import { Badge } from "@app/components/ui/badge";
 import { Button } from "@app/components/ui/button";
+import { capabilityLabelKey } from "@app/components/AiProviderCapabilitiesSelect";
+import { AI_CAPABILITIES, type AiCapability } from "@app/lib/aiCapabilities";
 import { useEnvContext } from "@app/hooks/useEnvContext";
 import { useOrgContext } from "@app/hooks/useOrgContext";
 import { usePaidStatus } from "@app/hooks/usePaidStatus";
@@ -15,6 +18,11 @@ import { toast } from "@app/hooks/useToast";
 import { createApiClient } from "@app/lib/api";
 import { useTranslations } from "next-intl";
 import { getSevenDaysAgo } from "@app/lib/getSevenDaysAgo";
+import {
+    getLogTimeRange,
+    logDateRangeFromUrlParams,
+    logDateRangeToUrlParams
+} from "@app/lib/logTimeRange";
 import { getPrivateResourceSettingsHref } from "@app/lib/launcherResourceAdminHref";
 import { logQueries } from "@app/lib/queries";
 import { formatVirtualApiKeyPreview } from "@app/lib/virtualApiKeyFormat";
@@ -29,18 +37,6 @@ import { useParams, useRouter, useSearchParams } from "next/navigation";
 import { useMemo, useState, useTransition } from "react";
 import { useStoredPageSize } from "@app/hooks/useStoredPageSize";
 
-const capabilityLabels: Record<string, string> = {
-    openai_chat: "OpenAI Chat Completions",
-    openai_responses: "OpenAI Responses",
-    anthropic_messages: "Anthropic Messages",
-    v1_models: "Models List",
-    gemini_generate_content: "Gemini",
-    google_generate_content: "Vertex AI (Generate Content)",
-    google_raw_predict: "Vertex AI (Raw Predict)",
-    bedrock_model_invoke: "Bedrock (Invoke Model)",
-    bedrock_converse: "Bedrock (Converse)"
-};
-
 export default function AiSessionLogsPage() {
     const router = useRouter();
     const api = createApiClient(useEnvContext());
@@ -52,6 +48,11 @@ export default function AiSessionLogsPage() {
     const { isPaidUser } = usePaidStatus();
 
     const [isExporting, startTransition] = useTransition();
+
+    const capabilityLabel = (capability: string) =>
+        (AI_CAPABILITIES as readonly string[]).includes(capability)
+            ? t(capabilityLabelKey(capability as AiCapability))
+            : capability;
 
     const [currentPage, setCurrentPage] = useState<number>(0);
     const [pageSize, setPageSize] = useStoredPageSize("ai-session-logs", 20);
@@ -75,13 +76,9 @@ export default function AiSessionLogsPage() {
     });
 
     const getDefaultDateRange = () => {
-        const startParam = searchParams.get("start");
-        const endParam = searchParams.get("end");
-        if (startParam && endParam) {
-            return {
-                startDate: { date: new Date(startParam) },
-                endDate: { date: new Date(endParam) }
-            };
+        const fromUrl = logDateRangeFromUrlParams(searchParams);
+        if (fromUrl) {
+            return fromUrl;
         }
         return {
             startDate: { date: getSevenDaysAgo() },
@@ -95,36 +92,7 @@ export default function AiSessionLogsPage() {
     }>(getDefaultDateRange());
 
     const queryFilters = useMemo(() => {
-        let timeStart: string | undefined;
-        let timeEnd: string | undefined;
-
-        if (dateRange.startDate?.date) {
-            const dt = new Date(dateRange.startDate.date);
-            if (dateRange.startDate.time) {
-                const [h, m, s] = dateRange.startDate.time
-                    .split(":")
-                    .map(Number);
-                dt.setHours(h, m, s || 0);
-            }
-            timeStart = dt.toISOString();
-        }
-
-        if (dateRange.endDate?.date) {
-            const dt = new Date(dateRange.endDate.date);
-            if (dateRange.endDate.time) {
-                const [h, m, s] = dateRange.endDate.time.split(":").map(Number);
-                dt.setHours(h, m, s || 0);
-            } else {
-                const now = new Date();
-                dt.setHours(
-                    now.getHours(),
-                    now.getMinutes(),
-                    now.getSeconds(),
-                    now.getMilliseconds()
-                );
-            }
-            timeEnd = dt.toISOString();
-        }
+        const { timeStart, timeEnd } = getLogTimeRange(dateRange);
 
         return {
             timeStart,
@@ -159,10 +127,9 @@ export default function AiSessionLogsPage() {
     ) => {
         setDateRange({ startDate, endDate });
         setCurrentPage(0);
-        updateUrlParamsForAllFilters({
-            start: startDate.date?.toISOString() || "",
-            end: endDate.date?.toISOString() || ""
-        });
+        updateUrlParamsForAllFilters(
+            logDateRangeToUrlParams(startDate, endDate)
+        );
     };
 
     const handlePageChange = (newPage: number) => {
@@ -207,6 +174,8 @@ export default function AiSessionLogsPage() {
             | {
                   start: string;
                   end: string;
+                  startTime: string;
+                  endTime: string;
               }
     ) => {
         const params = new URLSearchParams(searchParams);
@@ -223,12 +192,7 @@ export default function AiSessionLogsPage() {
     const exportData = async () => {
         try {
             const params: any = {
-                timeStart: dateRange.startDate?.date
-                    ? new Date(dateRange.startDate.date).toISOString()
-                    : undefined,
-                timeEnd: dateRange.endDate?.date
-                    ? new Date(dateRange.endDate.date).toISOString()
-                    : undefined,
+                ...getLogTimeRange(dateRange),
                 ...filters
             };
 
@@ -327,9 +291,10 @@ export default function AiSessionLogsPage() {
                 return (
                     <div className="flex items-center gap-2 px-2">
                         <ColumnFilterButton
-                            options={Object.entries(capabilityLabels).map(
-                                ([value, label]) => ({ value, label })
-                            )}
+                            options={AI_CAPABILITIES.map((value) => ({
+                                value,
+                                label: capabilityLabel(value)
+                            }))}
                             selectedValue={filters.capability}
                             onValueChange={(value) =>
                                 handleFilterChange("capability", value)
@@ -342,11 +307,27 @@ export default function AiSessionLogsPage() {
                 );
             },
             cell: ({ row }) => {
+                const upstream = row.original.upstreamCapability;
                 return (
-                    <span className="text-xs">
-                        {capabilityLabels[row.original.capability] ||
-                            row.original.capability}
-                    </span>
+                    <div className="flex flex-col items-start gap-1">
+                        <span className="text-xs">
+                            {capabilityLabel(row.original.capability)}
+                        </span>
+                        {upstream && (
+                            <Badge
+                                variant="secondary"
+                                className="text-[10px]"
+                                title={t("aiSessionTranslatedTo", {
+                                    client: capabilityLabel(
+                                        row.original.capability
+                                    ),
+                                    upstream: capabilityLabel(upstream)
+                                })}
+                            >
+                                {t("aiSessionTranslated")}
+                            </Badge>
+                        )}
+                    </div>
                 );
             }
         },
@@ -571,6 +552,19 @@ export default function AiSessionLogsPage() {
                             {row.sessionId}
                         </p>
                     </div>
+                    {row.upstreamCapability && (
+                        <div>
+                            <strong>{t("aiSessionTranslation")}</strong>
+                            <p className="text-muted-foreground mt-1">
+                                {t("aiSessionTranslatedTo", {
+                                    client: capabilityLabel(row.capability),
+                                    upstream: capabilityLabel(
+                                        row.upstreamCapability
+                                    )
+                                })}
+                            </p>
+                        </div>
+                    )}
                     <div>
                         <strong>{t("statusCode")}</strong>
                         <p className="text-muted-foreground mt-1">

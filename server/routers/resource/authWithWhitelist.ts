@@ -211,91 +211,58 @@ export async function authWithWhitelist(
         const isPolicyWhitelist = !!policyWhitelistEntry;
         const whitelistedEmail = policyWhitelistEntry ?? resourceWhitelistEntry;
 
-        if (!whitelistedEmail) {
-            if (config.getRawConfig().app.log_failed_attempts) {
-                logger.info(
-                    `Email is not whitelisted. Email: ${email}. IP: ${req.ip}.`
-                );
-            }
-
-            logAccessAudit({
-                orgId: org.orgId,
-                resourceId: resource.resourceId,
-                action: false,
-                type: "whitelistedEmail",
-                metadata: { email },
-                userAgent: req.headers["user-agent"],
-                requestIp: req.ip
-            });
-
-            return next(
-                createHttpError(
-                    HttpCode.UNAUTHORIZED,
-                    createHttpError(
-                        HttpCode.BAD_REQUEST,
-                        "Email is not whitelisted"
-                    )
-                )
-            );
-        }
-
-        if (otp && email) {
-            const isValidCode = await isValidOtp(
-                email,
-                resource.resourceId,
-                otp
-            );
-            if (!isValidCode) {
-                if (config.getRawConfig().app.log_failed_attempts) {
-                    logger.info(
-                        `Resource email otp incorrect. Resource ID: ${resource.resourceId}. Email: ${email}. IP: ${req.ip}.`
-                    );
-                }
-                return next(
-                    createHttpError(HttpCode.UNAUTHORIZED, "Incorrect OTP")
-                );
-            }
-
-            await db
-                .delete(resourceOtp)
-                .where(
-                    and(
-                        eq(resourceOtp.email, email),
-                        eq(resourceOtp.resourceId, resource.resourceId)
-                    )
-                );
-        } else if (email) {
-            try {
-                await sendResourceOtpEmail(
+        // Requesting a code: answer the same way whether or not the address
+        // is on the whitelist, so the response can't be used to find out
+        // which addresses are allowed. The code is generated and sent after
+        // the response so the timing doesn't give it away either.
+        if (!otp) {
+            if (whitelistedEmail) {
+                sendResourceOtpEmail(
                     email,
                     resource.resourceId,
                     resource.name,
                     org.name
-                );
-                return response<AuthWithWhitelistResponse>(res, {
-                    data: { otpSent: true },
-                    success: true,
-                    error: false,
-                    message: "Sent one-time otp to email address",
-                    status: HttpCode.ACCEPTED
+                ).catch((e) => {
+                    logger.error(
+                        `Failed to send resource OTP email. Resource ID: ${resource.resourceId}.`,
+                        e
+                    );
                 });
-            } catch (e) {
-                logger.error(e);
-                return next(
-                    createHttpError(
-                        HttpCode.INTERNAL_SERVER_ERROR,
-                        "Failed to send one-time otp. Make sure the email address is correct and try again."
-                    )
+            } else {
+                logNotWhitelisted(req, email, org.orgId, resource.resourceId);
+            }
+
+            return response<AuthWithWhitelistResponse>(res, {
+                data: { otpSent: true },
+                success: true,
+                error: false,
+                message: "Sent one-time otp to email address",
+                status: HttpCode.ACCEPTED
+            });
+        }
+
+        const isValidCode = await isValidOtp(email, resource.resourceId, otp);
+        if (!whitelistedEmail || !isValidCode) {
+            if (!whitelistedEmail) {
+                logNotWhitelisted(req, email, org.orgId, resource.resourceId);
+            } else if (config.getRawConfig().app.log_failed_attempts) {
+                logger.info(
+                    `Resource email otp incorrect. Resource ID: ${resource.resourceId}. Email: ${email}. IP: ${req.ip}.`
                 );
             }
-        } else {
             return next(
-                createHttpError(
-                    HttpCode.BAD_REQUEST,
-                    "Email is required for whitelist authentication"
-                )
+                createHttpError(HttpCode.UNAUTHORIZED, "Incorrect OTP")
             );
         }
+
+        await db
+            .delete(resourceOtp)
+            .where(
+                and(
+                    eq(resourceOtp.email, email),
+                    eq(resourceOtp.resourceId, resource.resourceId)
+                )
+            );
 
         const token = generateSessionToken();
         const requestSession = await createResourceSession({
@@ -342,4 +309,27 @@ export async function authWithWhitelist(
             )
         );
     }
+}
+
+function logNotWhitelisted(
+    req: Request,
+    email: string,
+    orgId: string,
+    resourceId: number
+) {
+    if (config.getRawConfig().app.log_failed_attempts) {
+        logger.info(
+            `Email is not whitelisted. Email: ${email}. IP: ${req.ip}.`
+        );
+    }
+
+    logAccessAudit({
+        orgId,
+        resourceId,
+        action: false,
+        type: "whitelistedEmail",
+        metadata: { email },
+        userAgent: req.headers["user-agent"],
+        requestIp: req.ip
+    });
 }

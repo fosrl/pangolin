@@ -3,7 +3,7 @@ import { Redirect, apiKeyOrg, db, redirects } from "@server/db";
 import { and, eq } from "drizzle-orm";
 import createHttpError from "http-errors";
 import HttpCode from "@server/types/HttpCode";
-import { getFirstString } from "@server/lib/requestParams";
+import { getFirstString, parseId } from "@server/lib/requestParams";
 import { ownApiKeyOrg } from "@server/lib/requestAuthState";
 
 export async function verifyApiKeyRedirectAccess(
@@ -44,7 +44,7 @@ export async function verifyApiKeyRedirectAccess(
                 .limit(1);
             redirect = redirectRes;
         } else {
-            const redirectId = Number.parseInt(redirectIdRaw ?? "", 10);
+            const redirectId = parseId(redirectIdRaw);
 
             if (Number.isNaN(redirectId)) {
                 return next(

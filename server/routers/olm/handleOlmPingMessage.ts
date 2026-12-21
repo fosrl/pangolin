@@ -1,4 +1,4 @@
-import { disconnectClient, getClientConfigVersion } from "#dynamic/routers/ws";
+import { getClientConfigVersion } from "#dynamic/routers/ws";
 import { db } from "@server/db";
 import { MessageHandler } from "@server/routers/ws";
 import { clients, Olm } from "@server/db";
@@ -11,29 +11,8 @@ import { encodeHexLowerCase } from "@oslojs/encoding";
 import { sha256 } from "@oslojs/crypto/sha2";
 import { sendOlmSyncMessage } from "./sync";
 import { handleFingerprintInsertion } from "./fingerprintingUtils";
-import { sendTerminateClient } from "../client/terminate";
+import { terminateOlm, type OlmErrorCode } from "../client/terminate";
 import { OlmErrorCodes } from "./error";
-
-type OlmErrorCode = (typeof OlmErrorCodes)[keyof typeof OlmErrorCodes];
-
-/**
- * Tells the olm why it is being kicked, then closes its websocket so it
- * does not linger connected until the offline checker notices.
- */
-async function terminateOlm(
-    clientId: number,
-    olmId: string,
-    error: OlmErrorCode
-) {
-    try {
-        await sendTerminateClient(clientId, error, olmId);
-        // wait a moment to ensure the message is sent
-        await new Promise((resolve) => setTimeout(resolve, 1000));
-        await disconnectClient(olmId);
-    } catch (err) {
-        logger.error(`Error terminating olm ${olmId}`, { error: err });
-    }
-}
 
 /**
  * Handles ping messages from clients and responds with pong

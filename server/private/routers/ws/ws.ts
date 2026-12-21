@@ -28,7 +28,7 @@ import {
     remoteExitNodes
 } from "@server/db";
 import { eq, inArray } from "drizzle-orm";
-import { db } from "@server/db";
+import { db, primaryDb } from "@server/db";
 import { recordSitePing } from "@server/routers/newt/pingAccumulator";
 import { validateNewtSession } from "@server/auth/sessions/newt";
 import { validateOlmSession } from "@server/auth/sessions/olm";
@@ -193,6 +193,8 @@ const wss: WebSocketServer = new WebSocketServer({ noServer: true });
 // Generate unique node ID for this instance
 const NODE_ID = uuidv4();
 const REDIS_CHANNEL = "websocket_messages";
+const WS_SERVER_DISABLED =
+    privateConfig.getRawPrivateConfig().flags.disable_ws_server;
 const REDIS_DIRECT_BATCH_SIZE = 250;
 const REDIS_DIRECT_FLUSH_INTERVAL_MS = 10;
 
@@ -356,6 +358,8 @@ const initializeRedisSubscription = async (): Promise<void> => {
                             redisMessage.options
                         );
                     }
+                } else if (redisMessage.type === "gateway-olm-connected") {
+                    await refreshGatewayOlm(redisMessage.olmId);
                 } else if (
                     redisMessage.type === "disconnect" &&
                     redisMessage.targetClientId
@@ -1071,6 +1075,34 @@ const hasActiveConnections = async (clientId: string): Promise<boolean> => {
     return activeNodes.length > 0;
 };
 
+// Check if a client has a connection besides the one that sent the message
+// being handled, e.g. a second newt pod during a rolling update. Only valid
+// while that sending connection is still open, which makes it local to this
+// node. Behind the gateways sockets aren't tracked here, so this answers
+// false and callers must not rely on it alone.
+const hasOtherActiveConnections = async (
+    clientId: string
+): Promise<boolean> => {
+    if (gatewayBridge) {
+        return false;
+    }
+
+    const mapKey = getClientMapKey(clientId);
+    const localClients = connectedClients.get(mapKey);
+    if (localClients && localClients.length > 1) {
+        return true;
+    }
+
+    if (!redisManager.isRedisEnabled()) {
+        return false;
+    }
+
+    const activeNodes = await redisManager.smembers(
+        getConnectionsKey(clientId)
+    );
+    return activeNodes.some((nodeId) => nodeId !== NODE_ID);
+};
+
 // Get all active nodes for a client
 const getActiveNodes = async (
     clientType: ClientType,
@@ -1112,7 +1144,10 @@ const verifySession = async (
         if (!session || !olm) {
             return null;
         }
-        const existingOlm = await db
+        // From the primary: get-token sets clientId (the org the olm is
+        // connecting to) just before the olm connects, and a replica may
+        // not have it yet.
+        const existingOlm = await primaryDb
             .select()
             .from(olms)
             .where(eq(olms.olmId, olm.olmId));
@@ -1304,6 +1339,12 @@ router.get("/ws", (req: Request, res: Response) => {
 
 // WebSocket upgrade handler
 const handleWSUpgrade = (server: HttpServer): void => {
+    if (WS_SERVER_DISABLED) {
+        // Without an upgrade listener Node closes the socket of any upgrade
+        // request.
+        logger.info("WebSocket server disabled (flags.disable_ws_server)");
+        return;
+    }
     server.on(
         "upgrade",
         async (request: WebSocketRequest, socket: Socket, head: Buffer) => {
@@ -1493,6 +1534,47 @@ const loadGatewayClients = async (
     }
 };
 
+// Each node caches gateway rows for up to a minute, and any node can take an
+// olm's frames. When an olm switches orgs, get-token changes its clientId and
+// it connects again; a node still holding the old row would answer its
+// register with the previous org's sites. So tell the other nodes about each
+// connect, and have any node holding the row read it again.
+const publishGatewayOlmConnected = async (olmId: string): Promise<void> => {
+    if (!redisManager.isRedisEnabled()) {
+        return;
+    }
+    const redisMessage: RedisMessage = {
+        type: "gateway-olm-connected",
+        olmId,
+        fromNodeId: NODE_ID
+    };
+    try {
+        await redisManager.publish(REDIS_CHANNEL, JSON.stringify(redisMessage));
+    } catch (error) {
+        logger.error(
+            `Failed to publish gateway connect for olm ${olmId}:`,
+            error
+        );
+    }
+};
+
+// Reads an olm's row again if this node has it cached. From the primary: the
+// connect that triggered this came right after get-token wrote the row.
+const refreshGatewayOlm = async (olmId: string): Promise<void> => {
+    const key = gatewayClientKey("olm", olmId);
+    if (!gatewayClients.has(key)) {
+        return;
+    }
+    gatewayClients.delete(key);
+    const [row] = await primaryDb
+        .select()
+        .from(olms)
+        .where(eq(olms.olmId, olmId));
+    if (row) {
+        gatewayClients.set(key, row);
+    }
+};
+
 const authenticateGatewayClient = async (
     request: AuthRequest
 ): Promise<AuthResult> => {
@@ -1505,6 +1587,9 @@ const authenticateGatewayClient = async (
 
     const clientId = getClientId(payload.client, clientType);
     gatewayClients.set(gatewayClientKey(clientType, clientId), payload.client);
+    if (clientType === "olm") {
+        await publishGatewayOlmConnected(clientId);
+    }
     await initClientConfigVersion(clientId);
 
     return {
@@ -1556,8 +1641,14 @@ const gatewayHandlers: BridgeHandlers = {
     }
 };
 
-// Initialize Redis subscription when the module is loaded
-if (redisManager.isRedisEnabled()) {
+// Initialize Redis subscription when the module is loaded. A node with the
+// WebSocket server disabled has no devices, so it skips the subscription and
+// the connection state it would otherwise keep in Redis.
+if (WS_SERVER_DISABLED) {
+    logger.info(
+        "WebSocket handler initialized without a server; messages for devices go through Redis"
+    );
+} else if (redisManager.isRedisEnabled()) {
     initializeRedisSubscription().catch((error) => {
         logger.error("Failed to initialize Redis subscription:", error);
     });
@@ -1579,7 +1670,14 @@ if (redisManager.isRedisEnabled()) {
     logger.debug("WebSocket handler initialized in local mode");
 }
 
-if (privateConfig.getRawPrivateConfig().flags.enable_ws_gateway) {
+if (
+    privateConfig.getRawPrivateConfig().flags.enable_ws_gateway &&
+    WS_SERVER_DISABLED
+) {
+    logger.warn(
+        "flags.enable_ws_gateway is ignored because flags.disable_ws_server is set"
+    );
+} else if (privateConfig.getRawPrivateConfig().flags.enable_ws_gateway) {
     const redis = regionalRedisManager.getClient();
     if (!redis) {
         throw new Error(
@@ -1715,6 +1813,7 @@ export {
     broadcastToAllExcept,
     connectedClients,
     hasActiveConnections,
+    hasOtherActiveConnections,
     getActiveNodes,
     disconnectClient,
     NODE_ID,

@@ -66,7 +66,12 @@ const querySchema = z.strictObject({
         .string()
         .optional()
         .transform((val) => (val ? Number(val) : undefined))
-        .pipe(z.number().int().positive().optional())
+        .pipe(z.number().int().positive().optional()),
+    type: z
+        .enum(["user_device", "ai_app", "all"])
+        .optional()
+        .default("all")
+        .catch("all")
 });
 
 async function queryApprovals({
@@ -75,7 +80,8 @@ async function queryApprovals({
     approvalState,
     cursorPending,
     cursorTimestamp,
-    clientId
+    clientId,
+    type
 }: {
     orgId: string;
     limit: number;
@@ -83,6 +89,7 @@ async function queryApprovals({
     cursorPending?: number;
     cursorTimestamp?: number;
     clientId?: number;
+    type: z.infer<typeof querySchema>["type"];
 }) {
     let state: Array<Approval["decision"]> = [];
     switch (approvalState) {
@@ -108,6 +115,10 @@ async function queryApprovals({
         conditions.push(eq(approvals.clientId, clientId));
     }
 
+    if (type !== "all") {
+        conditions.push(eq(approvals.type, type));
+    }
+
     const pendingSortKey = sql`CASE ${approvals.decision} WHEN 'pending' THEN 1 ELSE 0 END`;
 
     if (cursorPending != null && cursorTimestamp != null) {
@@ -126,6 +137,7 @@ async function queryApprovals({
             clientId: approvals.clientId,
             decision: approvals.decision,
             type: approvals.type,
+            aiAppId: approvals.aiAppId,
             user: {
                 name: users.name,
                 userId: users.userId,
@@ -266,7 +278,8 @@ export async function listApprovals(
             cursorPending,
             cursorTimestamp,
             approvalState,
-            clientId
+            clientId,
+            type
         } = parsedQuery.data;
 
         const { orgId } = parsedParams.data;
@@ -278,7 +291,8 @@ export async function listApprovals(
                 cursorPending,
                 cursorTimestamp,
                 approvalState,
-                clientId
+                clientId,
+                type
             });
 
         const [{ count }] = await db

@@ -129,7 +129,7 @@ async function encodeDomains(
  * The block page of an org, or "" when the server has no dashboard URL to
  * point browsers at. olm appends "?domain=<blocked domain>".
  */
-function getBlockPageUrl(orgId: string): string {
+export function getBlockPageUrl(orgId: string): string {
     const base = config.getRawConfig().app.dashboard_url;
     if (!base) return "";
     return `${base.replace(/\/+$/, "")}/blocked/${encodeURIComponent(orgId)}`;
@@ -152,7 +152,10 @@ export function parseCategories(value: string | null | undefined): string[] {
 
 // The roles a device gets its blocklist from: a user's roles in the org for a
 // user device, or the machine client's roles otherwise.
-async function getRoleIdsForOlm(olm: Olm, orgId: string): Promise<number[]> {
+export async function getRoleIdsForOlm(
+    olm: Olm,
+    orgId: string
+): Promise<number[]> {
     if (olm.userId) {
         const rows = await db
             .select({ roleId: userOrgRoles.roleId })

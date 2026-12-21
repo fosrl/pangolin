@@ -1,18 +1,23 @@
 import { db, newts, remoteExitNodes } from "@server/db";
 import { MessageHandler } from "@server/routers/ws";
 import { exitNodes, Newt, sites } from "@server/db";
-import { eq } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 import { addPeer, deletePeer } from "../gerbil/peers";
+import { getStalePeer } from "../gerbil/stalePeer";
 import logger from "@server/logger";
 import config from "@server/lib/config";
 import {
     ExitNodePingResult,
     selectBestExitNode,
+    siteRequiresFixedExitNode,
     verifyExitNodeOrgAccess
 } from "#dynamic/lib/exitNodes";
 import { getUniqueSubnetForExitNode } from "@server/lib/exitNodes";
 import { fetchContainers } from "./dockerSocket";
-import { buildTargetConfigurationForNewtClient } from "./buildConfiguration";
+import {
+    buildClientConfigurationForNewtClient,
+    buildTargetConfigurationForNewtClient
+} from "./buildConfiguration";
 import { canCompress } from "@server/lib/clientVersionChecks";
 import { getNewtVersionUpdate } from "@server/lib/agentVersions";
 import { NewtErrorCodes, sendNewtError } from "./error";
@@ -22,6 +27,10 @@ import {
     shouldWarnDuplicateNewt
 } from "./duplicateNewt";
 import { formatEndpoint } from "@server/lib/ip";
+import {
+    exitNodeScopeOf,
+    notifyTraefikConfigChanged
+} from "@server/lib/traefik/configUpdates";
 
 export const handleNewtRegisterMessage: MessageHandler = async (context) => {
     const { message, client, sendToClient } = context;
@@ -79,18 +88,6 @@ export const handleNewtRegisterMessage: MessageHandler = async (context) => {
         return;
     }
 
-    let exitNodeId: number | undefined;
-    if (pingResults) {
-        const bestPingResult = selectBestExitNode(
-            pingResults as ExitNodePingResult[]
-        );
-        if (!bestPingResult) {
-            logger.warn("No suitable exit node found based on ping results");
-            return;
-        }
-        exitNodeId = bestPingResult.exitNodeId;
-    }
-
     const [oldSite] = await db
         .select()
         .from(sites)
@@ -100,6 +97,65 @@ export const handleNewtRegisterMessage: MessageHandler = async (context) => {
     if (!oldSite) {
         logger.warn("Site not found");
         return;
+    }
+
+    // A site that requires a fixed exit node may only pick from those, and
+    // any other site only falls back to one when newt reached no other node.
+    // Newt pings what it was sent, which can predate either setting.
+    const requireFixedExitNode = await siteRequiresFixedExitNode(oldSite);
+    let candidatePingResults = pingResults as ExitNodePingResult[] | undefined;
+    if (candidatePingResults?.length) {
+        const fixedIds = new Set(
+            (
+                await db
+                    .select({ exitNodeId: exitNodes.exitNodeId })
+                    .from(exitNodes)
+                    .where(
+                        and(
+                            inArray(
+                                exitNodes.exitNodeId,
+                                candidatePingResults.map((r) => r.exitNodeId)
+                            ),
+                            eq(exitNodes.type, "gerbil"),
+                            eq(exitNodes.fixed, true)
+                        )
+                    )
+            ).map((r) => r.exitNodeId)
+        );
+        if (requireFixedExitNode) {
+            candidatePingResults = candidatePingResults.filter((r) =>
+                fixedIds.has(r.exitNodeId)
+            );
+        } else if (fixedIds.size > 0) {
+            const nonFixedPingResults = candidatePingResults.filter(
+                (r) => !fixedIds.has(r.exitNodeId)
+            );
+            // Same test selectBestExitNode uses for a usable node.
+            if (nonFixedPingResults.some((r) => !r.error && r.weight > 0)) {
+                candidatePingResults = nonFixedPingResults;
+            } else {
+                logger.warn(
+                    `Site ${siteId} reached no exit node without a fixed IP; falling back to fixed exit nodes`
+                );
+            }
+        }
+    }
+
+    let exitNodeId: number | undefined;
+    if (candidatePingResults) {
+        const bestPingResult = selectBestExitNode(candidatePingResults);
+        if (!bestPingResult) {
+            logger.warn(
+                requireFixedExitNode
+                    ? `No fixed exit node found in the ping results for site ${siteId}`
+                    : "No suitable exit node found based on ping results"
+            );
+            if (requireFixedExitNode) {
+                sendNewtError(NewtErrorCodes.NO_FIXED_EXIT_NODE, newt.newtId);
+            }
+            return;
+        }
+        exitNodeId = bestPingResult.exitNodeId;
     }
 
     logger.debug(`Docker socket enabled: ${oldSite.dockerSocketEnabled}`);
@@ -126,7 +182,7 @@ export const handleNewtRegisterMessage: MessageHandler = async (context) => {
                 ? pickPinnedExitNode(
                       oldSite.exitNodeId,
                       exitNodeId,
-                      pingResults as ExitNodePingResult[] | undefined
+                      candidatePingResults
                   )
                 : undefined;
             if (pinnedExitNodeId) {
@@ -196,6 +252,14 @@ export const handleNewtRegisterMessage: MessageHandler = async (context) => {
             // only release once the subnet is persisted so no other node can pick it
             await releaseSubnetLock();
         }
+
+        // The site's resources are now routed by the new exit node instead
+        // of the old one. If it had none, they were unrouted and every node
+        // already holds their certificates.
+        notifyTraefikConfigChanged(
+            exitNodeScopeOf(oldSite.exitNodeId, exitNodeId),
+            `site ${siteId} moved to exit node ${exitNodeId}`
+        );
     } else {
         await db
             .update(sites)
@@ -217,9 +281,37 @@ export const handleNewtRegisterMessage: MessageHandler = async (context) => {
         .where(eq(exitNodes.exitNodeId, exitNodeIdToQuery))
         .limit(1);
 
-    if (oldSite.pubKey && oldSite.pubKey !== publicKey && oldSite.exitNodeId) {
-        logger.info("Public key mismatch. Deleting old peer...");
-        await deletePeer(oldSite.exitNodeId, oldSite.pubKey);
+    // Without ping results the site stays where it was, which may not be a
+    // fixed node.
+    if (
+        requireFixedExitNode &&
+        (!exitNode || exitNode.type !== "gerbil" || !exitNode.fixed)
+    ) {
+        logger.warn(
+            `Site ${siteId} requires a fixed exit node but is on exit node ${exitNodeIdToQuery}, which is not fixed`
+        );
+        sendNewtError(NewtErrorCodes.NO_FIXED_EXIT_NODE, newt.newtId);
+        return;
+    }
+
+    // oldSite is the row from before this register. Remove its peer when the
+    // key changed or the site moved to another exit node; a newt keeps its key
+    // when it moves, so the old node would otherwise keep the peer.
+    const stalePeer = getStalePeer(
+        { exitNodeId: oldSite.exitNodeId, pubKey: oldSite.pubKey },
+        { exitNodeId: exitNodeIdToQuery, pubKey: publicKey }
+    );
+    if (stalePeer) {
+        logger.info(
+            `Site ${siteId} moved or changed key. Deleting old peer from exit node ${stalePeer.exitNodeId}...`
+        );
+        try {
+            await deletePeer(stalePeer.exitNodeId, stalePeer.publicKey);
+        } catch (error) {
+            logger.error(
+                `Failed to delete old peer from exit node ${stalePeer.exitNodeId}: ${error}`
+            );
+        }
     }
 
     if (!siteSubnet) {
@@ -231,10 +323,31 @@ export const handleNewtRegisterMessage: MessageHandler = async (context) => {
         // add the peer to the exit node
         await addPeer(exitNodeIdToQuery, {
             publicKey: publicKey,
-            allowedIps: [siteSubnet]
+            allowedIps: [siteSubnet],
+            bandwidthLimit: oldSite.bandwidthLimit
         });
     } catch (error) {
         logger.error(`Failed to add peer to exit node: ${error}`);
+    }
+
+    // Connected clients relay through the site's exit node. They are otherwise
+    // only told which one that is when newt asks for its client config, which it
+    // does when its process starts, so a site that moves without restarting
+    // would leave them on the old node. This sends them the peer update.
+    if (oldSite.exitNodeId !== exitNodeIdToQuery && oldSite.publicKey) {
+        buildClientConfigurationForNewtClient(
+            {
+                ...oldSite,
+                exitNodeId: exitNodeIdToQuery,
+                exitNodeSubnet: siteSubnet,
+                pubKey: publicKey
+            },
+            exitNode
+        ).catch((error) => {
+            logger.error(
+                `Failed to tell clients that site ${siteId} moved: ${error}`
+            );
+        });
     }
 
     let remoteExitNodeId: string | undefined;

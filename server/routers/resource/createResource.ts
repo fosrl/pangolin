@@ -48,6 +48,10 @@ import {
     type ResourceAiProviderAttachment
 } from "@server/lib/aiInferenceResource";
 import { checkReservedHost } from "@server/lib/reservedHosts";
+import {
+    getExitNodeScopeForResources,
+    notifyTraefikConfigChanged
+} from "@server/lib/traefik/configUpdates";
 
 const createResourceParamsSchema = z.strictObject({
     orgId: z.string()
@@ -106,6 +110,12 @@ const createHttpResourceSchema = z
             ),
         stickySession: z.boolean().optional(),
         postAuthPath: z.string().nullable().optional(),
+        requestLogging: z
+            .boolean()
+            .optional()
+            .describe(
+                "Whether to write HTTP request logs for this resource (default true). Request analytics are built from these logs. Traefik's own access log is not affected."
+            ),
         mode: z
             .enum(["http", "ssh", "rdp", "vnc", "tcp", "udp", "inference"])
             .optional(),
@@ -119,6 +129,12 @@ const createHttpResourceSchema = z
             .optional()
             .describe(
                 "For inference-mode resources: AI providers to attach. Providers are attached in inherit mode, using each provider's own allow/block lists. Effective allow model keys must be unique across attached providers."
+            ),
+        allowAiTranslation: z
+            .boolean()
+            .optional()
+            .describe(
+                "For inference-mode resources: let the AI gateway serve client API formats an attached provider doesn't speak natively, by translating requests and responses."
             )
     })
     .refine(
@@ -361,7 +377,9 @@ async function createHttpResource(
         authDaemonPort,
         authDaemonMode,
         pamMode,
-        aiProviders: aiProviderInputs
+        requestLogging,
+        aiProviders: aiProviderInputs,
+        allowAiTranslation
     } = parsedBody.data;
     const subdomain = parsedBody.data.subdomain;
     const stickySession = parsedBody.data.stickySession;
@@ -391,6 +409,15 @@ async function createHttpResource(
             createHttpError(
                 HttpCode.BAD_REQUEST,
                 "AI providers can only be attached to inference-mode resources"
+            )
+        );
+    }
+
+    if (allowAiTranslation && effectiveMode !== "inference") {
+        return next(
+            createHttpError(
+                HttpCode.BAD_REQUEST,
+                "AI translation can only be enabled on inference-mode resources"
             )
         );
     }
@@ -581,6 +608,11 @@ async function createHttpResource(
                 ssl: true,
                 stickySession: stickySession,
                 postAuthPath: postAuthPath,
+                requestLogging: requestLogging ?? true,
+                allowAiTranslation:
+                    effectiveMode === "inference"
+                        ? (allowAiTranslation ?? false)
+                        : false,
                 wildcard,
                 matchBaseDomain,
                 health: "unknown",
@@ -624,6 +656,14 @@ async function createHttpResource(
     }
 
     await createCertificate(domainId, fullDomain, db);
+
+    // a new resource has no targets yet, so no node routes it: once it has
+    // a valid certificate every node loads it, and inference resources are
+    // served everywhere
+    notifyTraefikConfigChanged(
+        getExitNodeScopeForResources([resource.resourceId]),
+        `resource ${resource.resourceId} created`
+    );
 
     return response<CreateResourceResponse>(res, {
         data: resource,

@@ -22,16 +22,11 @@ import type { ClientSettings } from "@server/lib/clientSettings";
 import { isLicensedOrSubscribed } from "#private/lib/isLicencedOrSubscribed";
 import { tierMatrix, TierFeature } from "@server/lib/billing/tierMatrix";
 import { and, asc, eq } from "drizzle-orm";
-
-export function parseMatchDomains(value: string | null): string[] | undefined {
-    if (!value) return undefined;
-    try {
-        const parsed = JSON.parse(value);
-        return Array.isArray(parsed) && parsed.length > 0 ? parsed : undefined;
-    } catch {
-        return undefined;
-    }
-}
+import {
+    matchDomainPattern,
+    parseMatchDomainEntries,
+    toMatchDomainRoute
+} from "@server/lib/matchDomains";
 
 function toClientSettings(row: RoleClientSettings): ClientSettings {
     const settings: ClientSettings = {};
@@ -48,8 +43,11 @@ function toClientSettings(row: RoleClientSettings): ClientSettings {
         settings.preferLocalRoutes = row.preferLocalRoutes;
     }
 
-    const matchDomains = parseMatchDomains(row.matchDomains);
-    if (matchDomains) settings.matchDomains = matchDomains;
+    const matchDomains = parseMatchDomainEntries(row.matchDomains);
+    if (matchDomains) {
+        settings.matchDomains = matchDomains.map(matchDomainPattern);
+        settings.matchDomainRoutes = matchDomains.map(toMatchDomainRoute);
+    }
 
     if (row.exitNodeSiteResourceId !== null) {
         settings.exitNodeSiteResourceId = row.exitNodeSiteResourceId;

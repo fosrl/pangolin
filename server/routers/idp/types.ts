@@ -38,6 +38,16 @@ export const IdpSchema = createSelectSchema(idp, {
 
 export const IdpOidcConfigSchema = createSelectSchema(idpOidcConfig, {
     authUrl: (s) => s.openapi({ description: "Authorization endpoint URL." }),
+    rpLogoutEnabled: (s) =>
+        s.openapi({
+            description:
+                "Whether logging out of Pangolin also ends the session at the provider (RP-initiated logout)."
+        }),
+    endSessionUrl: (s) =>
+        s.openapi({
+            description:
+                "The provider's end session endpoint. Null on Azure uses the tenant's logout endpoint."
+        }),
     clientId: (s) => s.openapi({ description: "OAuth client ID." }),
     clientSecret: (s) => s.openapi({ description: "OAuth client secret." }),
     emailPath: (s) =>

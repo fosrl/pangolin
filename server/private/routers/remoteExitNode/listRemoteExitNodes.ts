@@ -24,6 +24,8 @@ import { fromError } from "zod-validation-error";
 import { ListRemoteExitNodesResponse } from "@server/routers/remoteExitNode/types";
 import { getLatestVersion } from "@server/lib/latestVersions";
 import semver from "semver";
+import { OpenAPITags, registry } from "@server/openApi";
+import { createApiSuccessResponses } from "@server/lib/openapi/createApiResponseSchema";
 
 const listRemoteExitNodesParamsSchema = z.strictObject({
     orgId: z.string()
@@ -42,6 +44,40 @@ const listRemoteExitNodesSchema = z.object({
         .default("0")
         .transform(Number)
         .pipe(z.int().nonnegative())
+});
+
+const ListRemoteExitNodesResponseDataSchema = z.object({
+    remoteExitNodes: z.array(
+        z.object({
+            remoteExitNodeId: z.string(),
+            dateCreated: z.string(),
+            version: z.string().nullable(),
+            exitNodeId: z.number().nullable(),
+            name: z.string(),
+            address: z.string(),
+            endpoint: z.string(),
+            online: z.boolean(),
+            type: z.string().nullable(),
+            updateAvailable: z.boolean().optional()
+        })
+    ),
+    pagination: z.object({
+        total: z.number(),
+        limit: z.number(),
+        offset: z.number()
+    })
+});
+
+registry.registerPath({
+    method: "get",
+    path: "/org/{orgId}/remote-exit-nodes",
+    description: "List the remote exit nodes in the organization.",
+    tags: [OpenAPITags.RemoteExitNode],
+    request: {
+        params: listRemoteExitNodesParamsSchema,
+        query: listRemoteExitNodesSchema
+    },
+    responses: createApiSuccessResponses(ListRemoteExitNodesResponseDataSchema)
 });
 
 export function queryRemoteExitNodes(orgId: string) {
@@ -109,12 +145,16 @@ export async function listRemoteExitNodes(
 
         const countQuery = db
             .select({ count: count() })
-            .from(remoteExitNodes)
+            .from(exitNodeOrgs)
+            .where(eq(exitNodeOrgs.orgId, orgId))
             .innerJoin(
                 exitNodes,
-                eq(exitNodes.exitNodeId, remoteExitNodes.exitNodeId)
+                eq(exitNodes.exitNodeId, exitNodeOrgs.exitNodeId)
             )
-            .where(eq(exitNodes.type, "remoteExitNode"));
+            .innerJoin(
+                remoteExitNodes,
+                eq(remoteExitNodes.exitNodeId, exitNodeOrgs.exitNodeId)
+            );
 
         const remoteExitNodesList = await baseQuery.limit(limit).offset(offset);
         const totalCountResult = await countQuery;

@@ -426,6 +426,15 @@ export default function GeneralPage() {
                 />
             )}
 
+            {client.olmBlocked && (
+                <ActionBanner
+                    variant="destructive"
+                    title={t("blockedByUser")}
+                    titleIcon={<Shield className="w-5 h-5" />}
+                    description={t("deviceBlockedByUserDescription")}
+                />
+            )}
+
             {/* Device Information Section */}
             {client.fingerprint && (
                 <SettingsSection>

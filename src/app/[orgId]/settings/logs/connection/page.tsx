@@ -6,6 +6,7 @@ import { DateTimeValue } from "@app/components/DateTimePicker";
 import { LogDataTable } from "@app/components/LogDataTable";
 import { PaidFeaturesAlert } from "@app/components/PaidFeaturesAlert";
 import LogRetentionWarning from "@app/components/LogRetentionWarning";
+import LogRateLimitWarning from "@app/components/LogRateLimitWarning";
 import SettingsSectionTitle from "@app/components/SettingsSectionTitle";
 import { useEnvContext } from "@app/hooks/useEnvContext";
 import { useOrgContext } from "@app/hooks/useOrgContext";
@@ -14,6 +15,11 @@ import { useStoredPageSize } from "@app/hooks/useStoredPageSize";
 import { toast } from "@app/hooks/useToast";
 import { createApiClient } from "@app/lib/api";
 import { getSevenDaysAgo } from "@app/lib/getSevenDaysAgo";
+import {
+    getLogTimeRange,
+    logDateRangeFromUrlParams,
+    logDateRangeToUrlParams
+} from "@app/lib/logTimeRange";
 import { getPrivateResourceSettingsHref } from "@app/lib/launcherResourceAdminHref";
 import { logQueries } from "@app/lib/queries";
 import { build } from "@server/build";
@@ -75,13 +81,9 @@ export default function ConnectionLogsPage() {
     );
 
     const getDefaultDateRange = () => {
-        const startParam = searchParams.get("start");
-        const endParam = searchParams.get("end");
-        if (startParam && endParam) {
-            return {
-                startDate: { date: new Date(startParam) },
-                endDate: { date: new Date(endParam) }
-            };
+        const fromUrl = logDateRangeFromUrlParams(searchParams);
+        if (fromUrl) {
+            return fromUrl;
         }
         return {
             startDate: { date: getSevenDaysAgo() },
@@ -95,36 +97,7 @@ export default function ConnectionLogsPage() {
     }>(getDefaultDateRange());
 
     const queryFilters = useMemo(() => {
-        let timeStart: string | undefined;
-        let timeEnd: string | undefined;
-
-        if (dateRange.startDate?.date) {
-            const dt = new Date(dateRange.startDate.date);
-            if (dateRange.startDate.time) {
-                const [h, m, s] = dateRange.startDate.time
-                    .split(":")
-                    .map(Number);
-                dt.setHours(h, m, s || 0);
-            }
-            timeStart = dt.toISOString();
-        }
-
-        if (dateRange.endDate?.date) {
-            const dt = new Date(dateRange.endDate.date);
-            if (dateRange.endDate.time) {
-                const [h, m, s] = dateRange.endDate.time.split(":").map(Number);
-                dt.setHours(h, m, s || 0);
-            } else {
-                const now = new Date();
-                dt.setHours(
-                    now.getHours(),
-                    now.getMinutes(),
-                    now.getSeconds(),
-                    now.getMilliseconds()
-                );
-            }
-            timeEnd = dt.toISOString();
-        }
+        const { timeStart, timeEnd } = getLogTimeRange(dateRange);
 
         return {
             timeStart,
@@ -163,10 +136,9 @@ export default function ConnectionLogsPage() {
     ) => {
         setDateRange({ startDate, endDate });
         setCurrentPage(0);
-        updateUrlParamsForAllFilters({
-            start: startDate.date?.toISOString() || "",
-            end: endDate.date?.toISOString() || ""
-        });
+        updateUrlParamsForAllFilters(
+            logDateRangeToUrlParams(startDate, endDate)
+        );
     };
 
     const handlePageChange = (newPage: number) => {
@@ -211,6 +183,8 @@ export default function ConnectionLogsPage() {
             | {
                   start: string;
                   end: string;
+                  startTime: string;
+                  endTime: string;
               }
     ) => {
         const params = new URLSearchParams(searchParams);
@@ -227,12 +201,7 @@ export default function ConnectionLogsPage() {
     const exportData = async () => {
         try {
             const params: any = {
-                timeStart: dateRange.startDate?.date
-                    ? new Date(dateRange.startDate.date).toISOString()
-                    : undefined,
-                timeEnd: dateRange.endDate?.date
-                    ? new Date(dateRange.endDate.date).toISOString()
-                    : undefined,
+                ...getLogTimeRange(dateRange),
                 ...filters
             };
 
@@ -599,6 +568,13 @@ export default function ConnectionLogsPage() {
                     logTypeLabel={t("connectionLogs")}
                 />
             )}
+
+            <LogRateLimitWarning
+                orgId={orgId as string}
+                logType="connection"
+                logTypeLabel={t("connectionLogs")}
+                rateLimitedAt={org.org.connectionLogsRateLimitedAt}
+            />
 
             <LogDataTable
                 columns={columns}

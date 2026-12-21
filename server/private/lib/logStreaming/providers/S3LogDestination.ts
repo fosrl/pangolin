@@ -15,7 +15,13 @@ import { S3Client, PutObjectCommand } from "@aws-sdk/client-s3";
 import { gzip as gzipCallback } from "zlib";
 import { promisify } from "util";
 import { randomUUID } from "crypto";
-import logger from "@server/logger";
+import http from "http";
+import https from "https";
+import {
+    assertSafeOutboundUrl,
+    getOutboundPolicy,
+    guardedLookup
+} from "@server/lib/outboundUrlGuard";
 import { LogEvent, S3Config, S3PayloadFormat } from "../types";
 import { LogDestinationProvider } from "./LogDestinationProvider";
 
@@ -61,6 +67,26 @@ const DEFAULT_FORMAT: S3PayloadFormat = "json_array";
  * **Custom endpoint**: set `config.endpoint` to target any S3-compatible
  * storage service (e.g. MinIO, Cloudflare R2).
  */
+/**
+ * Agents shared by every S3 client. Endpoints, buckets and regions are
+ * tenant-supplied, so each connection's address goes through the outbound
+ * guard (no internal networks on SaaS) at connect time. Created once rather
+ * than per client so keep-alive sockets are reused, not leaked.
+ */
+let guardedAgents: { httpAgent: http.Agent; httpsAgent: https.Agent } | null =
+    null;
+
+function getGuardedAgents() {
+    if (!guardedAgents) {
+        const lookup = guardedLookup(getOutboundPolicy());
+        guardedAgents = {
+            httpAgent: new http.Agent({ keepAlive: true, lookup }),
+            httpsAgent: new https.Agent({ keepAlive: true, lookup })
+        };
+    }
+    return guardedAgents;
+}
+
 export class S3LogDestination implements LogDestinationProvider {
     readonly type = "s3";
 
@@ -104,12 +130,17 @@ export class S3LogDestination implements LogDestinationProvider {
                 secretAccessKey: this.config.secretAccessKey
             },
             requestHandler: {
-                requestTimeout: REQUEST_TIMEOUT_MS
+                requestTimeout: REQUEST_TIMEOUT_MS,
+                ...getGuardedAgents()
             }
         };
 
-        if (this.config.endpoint?.trim()) {
-            clientConfig.endpoint = this.config.endpoint.trim();
+        const endpoint = this.config.endpoint?.trim();
+        if (endpoint) {
+            // The agents' lookup is skipped for IP literals, so check the
+            // endpoint itself too
+            await assertSafeOutboundUrl(endpoint);
+            clientConfig.endpoint = endpoint;
         }
 
         const client = new S3Client(clientConfig);

@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { setNestedProperty } from "./parseDotNotation";
+import { MAX_ARRAY_INDEX, setNestedProperty } from "./parseDotNotation";
 import { processContainerLabels } from "./parseDockerContainers";
 
 test("Docker label prototype pollution", () => {
@@ -50,4 +50,28 @@ test("Docker label prototype pollution", () => {
         80,
         "normal paths still work"
     );
+});
+
+test("Docker label array index is capped", () => {
+    for (const path of [
+        "resources.app.targets[1000000].hostname",
+        "resources.app.targets[99999999]",
+        `resources.app.auth.sso-users[${MAX_ARRAY_INDEX + 1}]`
+    ]) {
+        const obj: any = {};
+        assert.equal(setNestedProperty(obj, path, "x"), false, path);
+        assert.deepEqual(obj, {}, `${path} leaves the object untouched`);
+    }
+
+    const obj: any = {};
+    assert.equal(
+        setNestedProperty(
+            obj,
+            `resources.app.targets[${MAX_ARRAY_INDEX}].port`,
+            "80"
+        ),
+        true
+    );
+    assert.equal(obj.resources.app.targets.length, MAX_ARRAY_INDEX + 1);
+    assert.equal(obj.resources.app.targets[MAX_ARRAY_INDEX].port, 80);
 });

@@ -1,7 +1,10 @@
-import { sendToClient } from "#dynamic/routers/ws";
+import { disconnectClient, sendToClient } from "#dynamic/routers/ws";
 import { db, olms } from "@server/db";
 import { eq } from "drizzle-orm";
+import logger from "@server/logger";
 import { OlmErrorCodes } from "../olm/error";
+
+export type OlmErrorCode = (typeof OlmErrorCodes)[keyof typeof OlmErrorCodes];
 
 export async function sendTerminateClient(
     clientId: number,
@@ -27,4 +30,23 @@ export async function sendTerminateClient(
             message: error.message
         }
     });
+}
+
+/**
+ * Tells the olm why it is being kicked, then closes its websocket so it
+ * does not linger connected until the offline checker notices.
+ */
+export async function terminateOlm(
+    clientId: number,
+    olmId: string,
+    error: OlmErrorCode
+) {
+    try {
+        await sendTerminateClient(clientId, error, olmId);
+        // wait a moment to ensure the message is sent
+        await new Promise((resolve) => setTimeout(resolve, 1000));
+        await disconnectClient(olmId);
+    } catch (err) {
+        logger.error(`Error terminating olm ${olmId}`, { error: err });
+    }
 }

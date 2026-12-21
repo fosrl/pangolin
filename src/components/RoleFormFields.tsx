@@ -1,5 +1,7 @@
 "use client";
 
+import LearnMoreLink from "@app/components/LearnMoreLink";
+
 import {
     FormControl,
     FormDescription,
@@ -40,7 +42,6 @@ import {
 } from "@app/lib/roleFormTextImport";
 import { tierMatrix } from "@server/lib/billing/tierMatrix";
 import type { Role } from "@server/db";
-import { ExternalLink } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { useState } from "react";
 import { useFormContext, useWatch } from "react-hook-form";
@@ -176,20 +177,35 @@ export function RoleFormSection({
     title,
     description,
     footer,
+    action,
     children
 }: {
     title: string;
     description: React.ReactNode;
     footer?: React.ReactNode;
+    /** Rendered at the top right of the section header. */
+    action?: React.ReactNode;
     children: React.ReactNode;
 }) {
+    const heading = (
+        <>
+            <SettingsSectionTitle>{title}</SettingsSectionTitle>
+            <SettingsSectionDescription>
+                {description}
+            </SettingsSectionDescription>
+        </>
+    );
     return (
         <SettingsSection>
             <SettingsSectionHeader>
-                <SettingsSectionTitle>{title}</SettingsSectionTitle>
-                <SettingsSectionDescription>
-                    {description}
-                </SettingsSectionDescription>
+                {action ? (
+                    <div className="flex justify-between items-start gap-4">
+                        <div>{heading}</div>
+                        {action}
+                    </div>
+                ) : (
+                    heading
+                )}
             </SettingsSectionHeader>
             <SettingsSectionBody>
                 <SettingsSectionForm variant="half">
@@ -206,15 +222,7 @@ export function RoleClientSettingsDescription() {
     return (
         <>
             {t("accessRoleClientSettingsDescription")}{" "}
-            <a
-                href={ROLE_CLIENT_SETTINGS_DOCS_URL}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="text-primary hover:underline inline-flex items-center gap-1"
-            >
-                {t("learnMore")}
-                <ExternalLink className="size-3.5 shrink-0" />
-            </a>
+            <LearnMoreLink href={ROLE_CLIENT_SETTINGS_DOCS_URL} />
         </>
     );
 }

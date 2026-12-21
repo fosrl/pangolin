@@ -55,7 +55,13 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 import DismissableBanner from "@app/components/DismissableBanner";
-import CopyTextBox from "@app/components/CopyTextBox";
+import CopyToClipboard from "@app/components/CopyToClipboard";
+import {
+    InfoSection,
+    InfoSectionContent,
+    InfoSections,
+    InfoSectionTitle
+} from "@app/components/InfoSection";
 import ConfirmDeleteDialog from "@app/components/ConfirmDeleteDialog";
 import { SitePriceCalculator } from "@app/components/SitePriceCalculator";
 import { Checkbox } from "@app/components/ui/checkbox";
@@ -106,52 +112,35 @@ function UsageRow({
     const t = useTranslations();
     const isOver = max !== undefined && used > max;
     const percent = max ? (used / max) * 100 : 0;
+    const summary = max || isOver ? usedMaxText : usedText;
+    const overBy = isOver
+        ? ` (${t("licenseUsageOverBy", { count: max ? used - max : used })})`
+        : "";
 
     return (
-        <div className="space-y-2">
-            <div className="text-sm font-medium">{label}</div>
-            <div
-                className={`text-2xl flex items-center gap-2 ${isOver ? "text-amber-600 dark:text-amber-500" : ""}`}
-            >
-                {isOver && <AlertTriangle className="w-5 h-5" />}
-                {usedText}
+        <div className="space-y-1.5">
+            <div className="flex items-center justify-between gap-4 text-sm">
+                <span className="font-medium">{label}</span>
+                <span
+                    className={`flex items-center gap-1 text-right ${isOver ? "text-amber-600 dark:text-amber-500" : "text-muted-foreground"}`}
+                >
+                    {isOver && <AlertTriangle className="size-4 shrink-0" />}
+                    {summary}
+                    {overBy}
+                </span>
             </div>
             {max ? (
-                <div className="space-y-2">
-                    <div className="flex justify-between text-sm">
-                        <span
-                            className={
-                                isOver
-                                    ? "text-amber-600 dark:text-amber-500"
-                                    : "text-muted-foreground"
-                            }
-                        >
-                            {usedMaxText}
-                            {isOver &&
-                                ` (${t("licenseUsageOverBy", { count: used - max })})`}
-                        </span>
-                        <span
-                            className={
-                                isOver
-                                    ? "text-amber-600 dark:text-amber-500"
-                                    : "text-muted-foreground"
-                            }
-                        >
-                            {Math.round(percent)}%
-                        </span>
-                    </div>
-                    <Progress
-                        value={Math.min(percent, 100)}
-                        variant={isOver ? "warning" : "default"}
-                        className="h-5"
-                    />
-                </div>
+                <Progress
+                    value={Math.min(percent, 100)}
+                    variant={isOver ? "warning" : "default"}
+                    className="h-2"
+                />
             ) : (
-                <div className="text-sm text-muted-foreground">
-                    {isOver
-                        ? `${usedMaxText} (${t("licenseUsageOverBy", { count: used })})`
-                        : noLimitText}
-                </div>
+                !isOver && (
+                    <div className="text-xs text-muted-foreground">
+                        {noLimitText}
+                    </div>
+                )
             )}
         </div>
     );
@@ -523,7 +512,7 @@ export default function LicensePage() {
                                 {t("licenseUsageDescription")}
                             </SettingsSectionDescription>
                         </SettingsSectionHeader>
-                        <div className="space-y-6">
+                        <div className="space-y-4">
                             <UsageRow
                                 label={t("licenseUsageSites")}
                                 used={licenseStatus?.usedSites || 0}
@@ -599,25 +588,31 @@ export default function LicensePage() {
                                     </div>
                                 )}
                             </div>
-                            <div className="space-y-2">
-                                <div className="text-sm font-medium">
-                                    {t("licenseTierLabel")}
-                                </div>
-                                <div className="text-lg">
-                                    {getTierLabel(licenseStatus?.tier, t)}
-                                </div>
-                                {rows.length > 1 && (
-                                    <div className="text-sm text-muted-foreground">
-                                        {t("licenseMultipleKeysDescription")}
-                                    </div>
+                            <InfoSections cols={2} size="sm">
+                                <InfoSection>
+                                    <InfoSectionTitle>
+                                        {t("licenseTierLabel")}
+                                    </InfoSectionTitle>
+                                    <InfoSectionContent>
+                                        {getTierLabel(licenseStatus?.tier, t)}
+                                    </InfoSectionContent>
+                                </InfoSection>
+                                {licenseStatus?.hostId && (
+                                    <InfoSection>
+                                        <InfoSectionTitle>
+                                            {t("hostId")}
+                                        </InfoSectionTitle>
+                                        <InfoSectionContent>
+                                            <CopyToClipboard
+                                                text={licenseStatus.hostId}
+                                            />
+                                        </InfoSectionContent>
+                                    </InfoSection>
                                 )}
-                            </div>
-                            {licenseStatus?.hostId && (
-                                <div className="space-y-2">
-                                    <div className="text-sm font-medium">
-                                        {t("hostId")}
-                                    </div>
-                                    <CopyTextBox text={licenseStatus.hostId} />
+                            </InfoSections>
+                            {rows.length > 1 && (
+                                <div className="text-sm text-muted-foreground">
+                                    {t("licenseMultipleKeysDescription")}
                                 </div>
                             )}
                         </div>

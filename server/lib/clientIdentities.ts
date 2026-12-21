@@ -18,6 +18,7 @@ import {
     supportsClientIdentities
 } from "@server/lib/clientVersionChecks";
 import logger from "@server/logger";
+import { invalidateVerifySessionCache } from "@server/lib/verifySessionCache";
 
 // Keeps IN (...) lists well under the bound-parameter limits of both
 // Postgres and SQLite when an org has thousands of clients.
@@ -311,6 +312,9 @@ export async function pushClientIdentitiesForUser(
     userId: string,
     trx: Transaction | typeof db = db
 ) {
+    // The same identity goes to HTTP resources in the Remote-* headers, so
+    // drop the user's cached copy of it too
+    void invalidateVerifySessionCache({ userId });
     const userClients = await trx
         .select({ clientId: clients.clientId })
         .from(clients)

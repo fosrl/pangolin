@@ -2,6 +2,29 @@
 // config <-> logger import cycle that TraefikConfigManager pulls in.
 
 /**
+ * The local wildcard certificate covering `domain`, if any. A wildcard covers
+ * one level of subdomain, so the only candidate is the certificate stored
+ * under the part of the domain after its first label: a direct lookup
+ * instead of a scan over every certificate, which matters once a node holds
+ * thousands of domains and certificates and checks them every cycle.
+ */
+export function findCoveringWildcard(
+    domain: string,
+    lastLocalCertificateState: Map<
+        string,
+        { exists: boolean; wildcard: boolean | null }
+    >
+): string | null {
+    const dot = domain.indexOf(".");
+    if (dot === -1) {
+        return null;
+    }
+    const parent = domain.slice(dot + 1);
+    const state = lastLocalCertificateState.get(parent);
+    return state?.exists && state.wildcard ? parent : null;
+}
+
+/**
  * Check if a domain is covered by existing wildcard certificates
  */
 export function isDomainCoveredByWildcard(
@@ -11,21 +34,5 @@ export function isDomainCoveredByWildcard(
         { exists: boolean; wildcard: boolean | null }
     >
 ): boolean {
-    for (const [certDomain, state] of lastLocalCertificateState) {
-        if (state.exists && state.wildcard) {
-            // If stored as example.com but is wildcard, check subdomains
-            if (domain.endsWith("." + certDomain)) {
-                // Check that it's only one level deep (wildcard only covers one level)
-                const prefix = domain.substring(
-                    0,
-                    domain.length - ("." + certDomain).length
-                );
-                // If prefix contains a dot, it's more than one level deep
-                if (!prefix.includes(".")) {
-                    return true;
-                }
-            }
-        }
-    }
-    return false;
+    return findCoveringWildcard(domain, lastLocalCertificateState) !== null;
 }

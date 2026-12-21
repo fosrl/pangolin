@@ -70,7 +70,8 @@ export async function Layout({
             navItems={commandNavItems}
         >
             <EnvProvider env={shellEnv}>
-                <div className="flex h-screen-safe overflow-hidden">
+                {/* `dashboard-shell`: makes room for the Ask Pangolin AI panel (globals.css) */}
+                <div className="dashboard-shell flex h-screen-safe overflow-hidden">
                     {/* Desktop Sidebar */}
                     {showSidebar && (
                         <LayoutSidebar

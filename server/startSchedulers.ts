@@ -1,5 +1,6 @@
 import { build } from "@server/build";
 import { startPingAccumulator } from "./routers/newt/pingAccumulator";
+import { startHolePunchAccumulator } from "@server/lib/holePunchAccumulator";
 import { startOlmOfflineChecker } from "./routers/olm";
 import { startNewtOfflineChecker } from "./routers/newt";
 import { initTelemetryClient } from "@server/lib/telemetry";
@@ -14,6 +15,8 @@ export function startSchedulers() {
     // Start the ping accumulator for all builds - it batches per-site online/lastPing
     // updates into periodic bulk writes, preventing connection pool exhaustion.
     startPingAccumulator();
+    // Batches lastHolePunch writes; the live value is kept in the cache.
+    startHolePunchAccumulator();
 
     if (build !== "saas") {
         startOlmOfflineChecker(); // this is to handle the offline check for olms

@@ -4,7 +4,7 @@ import { idp, idpOrg, apiKeyOrg } from "@server/db";
 import { and, eq } from "drizzle-orm";
 import createHttpError from "http-errors";
 import HttpCode from "@server/types/HttpCode";
-import { getFirstString } from "@server/lib/requestParams";
+import { getFirstString, parseId } from "@server/lib/requestParams";
 import { ownApiKeyOrg } from "@server/lib/requestAuthState";
 
 export async function verifyApiKeyIdpAccess(
@@ -18,7 +18,7 @@ export async function verifyApiKeyIdpAccess(
             getFirstString(req.params.idpId) ||
             getFirstString(req.body.idpId) ||
             getFirstString(req.query.idpId);
-        const idpId = Number.parseInt(idpIdRaw ?? "", 10);
+        const idpId = parseId(idpIdRaw);
         const orgId = getFirstString(req.params.orgId);
 
         if (!apiKey) {

@@ -61,6 +61,8 @@ import {
     type ClientErrorResponse
 } from "@server/lib/aiGatewayAuthError";
 import { resolveAiCapabilityFromPath } from "@server/lib/aiCapabilities";
+import { renderErrorPage } from "@server/lib/errorPages";
+import { getErrorPageBranding } from "#dynamic/lib/errorPages/branding";
 import { verifyPassword } from "@server/auth/password";
 import {
     checkOrgAccessPolicy,
@@ -70,6 +72,10 @@ import { logRequestAudit } from "./logRequestAudit";
 import { logAccessAudit } from "#dynamic/lib/logAccessAudit";
 import { isCountryInRegion } from "@server/lib/regionMatch";
 import { localCache } from "#dynamic/lib/cache";
+import {
+    verifySessionCache,
+    type VerifySessionCacheTags
+} from "@server/lib/verifySessionCache";
 import { APP_VERSION } from "@server/lib/consts";
 import { isLicensedOrSubscribed } from "#dynamic/lib/isLicencedOrSubscribed";
 import { tierMatrix } from "@server/lib/billing/tierMatrix";
@@ -253,7 +259,7 @@ export async function verifyResourceSession(
                   emailWhitelistEnabled: boolean | null;
                   org: Org;
               }
-            | undefined = localCache.get(resourceCacheKey);
+            | undefined = verifySessionCache.get(resourceCacheKey);
 
         if (!resourceData) {
             const result = await getResourceByDomain(cleanHost);
@@ -273,11 +279,14 @@ export async function verifyResourceSession(
                 //     parsedBody.data
                 // );
 
-                return notAllowed(res);
+                return blockedWithErrorPage(res, 404, parsedBody.data, clientIp, ipCC);
             }
 
             resourceData = result;
-            localCache.set(resourceCacheKey, resourceData, 5);
+            verifySessionCache.set(resourceCacheKey, resourceData, {
+                orgId: result.org.orgId,
+                resourceId: result.resource?.resourceId
+            });
         }
 
         const {
@@ -306,7 +315,7 @@ export async function verifyResourceSession(
             //     parsedBody.data
             // );
 
-            return notAllowed(res);
+            return blockedWithErrorPage(res, 404, parsedBody.data, clientIp, ipCC);
         }
 
         const { blockAccess, mode } = resource;
@@ -328,13 +337,13 @@ export async function verifyResourceSession(
                 parsedBody.data
             );
 
-            return notAllowed(res);
+            return blockedWithErrorPage(res, 403, parsedBody.data, clientIp, ipCC);
         }
 
         // check the rules
         if (applyRules) {
             const action = await checkRules(
-                resource.resourceId,
+                resource,
                 clientIp,
                 path,
                 ipCC,
@@ -372,7 +381,7 @@ export async function verifyResourceSession(
                     parsedBody.data
                 );
 
-                return notAllowed(res);
+                return blockedWithErrorPage(res, 403, parsedBody.data, clientIp, ipCC);
             } else if (action == "PASS") {
                 logger.debug(
                     "Resource passed by rule, continuing to auth checks"
@@ -620,7 +629,7 @@ export async function verifyResourceSession(
         // check for HTTP Basic Auth header
         const clientHeaderAuthKey = `headerAuth:${resource.resourceId}:${clientHeaderAuth}`;
         if (headerAuth && clientHeaderAuth) {
-            if (localCache.get(clientHeaderAuthKey)) {
+            if (verifySessionCache.get(clientHeaderAuthKey)) {
                 logger.debug(
                     "Resource allowed because header auth is valid (cached)"
                 );
@@ -661,7 +670,10 @@ export async function verifyResourceSession(
                 )
             ) {
                 await headerAuthRateLimitStore.decrement(rateLimitKey);
-                localCache.set(clientHeaderAuthKey, clientHeaderAuth, 5);
+                verifySessionCache.set(clientHeaderAuthKey, clientHeaderAuth, {
+                    orgId: resource.orgId,
+                    resourceId: resource.resourceId
+                });
                 logger.debug("Resource allowed because header auth is valid");
 
                 logRequestAudit(
@@ -754,7 +766,7 @@ export async function verifyResourceSession(
         if (resourceSessionToken) {
             const sessionCacheKey = `session:${resource.resourceId}:${resourceSessionToken}`;
             let resourceSession: ResourceSession | null | undefined =
-                localCache.get(sessionCacheKey);
+                verifySessionCache.get(sessionCacheKey);
 
             if (!resourceSession) {
                 const result = await validateResourceSessionToken(
@@ -764,7 +776,11 @@ export async function verifyResourceSession(
 
                 resourceSession = result?.resourceSession;
                 if (resourceSession) {
-                    localCache.set(sessionCacheKey, resourceSession, 5);
+                    verifySessionCache.set(
+                        sessionCacheKey,
+                        resourceSession,
+                        resourceSessionTags(resource, resourceSession)
+                    );
                 }
             }
 
@@ -880,14 +896,18 @@ export async function verifyResourceSession(
 
                     const whitelistCacheKey = `whitelistEmail:${resourceSession.whitelistId}:${resourceSession.policyWhitelistId}`;
                     let whitelistEmail: string | null | undefined =
-                        localCache.get(whitelistCacheKey);
+                        verifySessionCache.get(whitelistCacheKey);
 
                     if (whitelistEmail === undefined) {
                         whitelistEmail = await getWhitelistEmail(
                             resourceSession.whitelistId,
                             resourceSession.policyWhitelistId
                         );
-                        localCache.set(whitelistCacheKey, whitelistEmail, 12);
+                        verifySessionCache.set(
+                            whitelistCacheKey,
+                            whitelistEmail,
+                            resourceSessionTags(resource, resourceSession)
+                        );
                     }
 
                     logRequestAudit(
@@ -917,16 +937,10 @@ export async function verifyResourceSession(
                 }
 
                 if (resourceSession.accessTokenId) {
-                    const [tokenItem] = await db
-                        .select()
-                        .from(resourceAccessToken)
-                        .where(
-                            eq(
-                                resourceAccessToken.accessTokenId,
-                                resourceSession.accessTokenId
-                            )
-                        )
-                        .limit(1);
+                    const tokenItem = await getAccessTokenById(
+                        resourceSession.accessTokenId,
+                        resource
+                    );
 
                     if (
                         tokenItem &&
@@ -972,7 +986,7 @@ export async function verifyResourceSession(
                     }:${resource.resourceId}`;
 
                     let allowedUserData: BasicUserData | null | undefined =
-                        localCache.get(userAccessCacheKey);
+                        verifySessionCache.get(userAccessCacheKey);
 
                     if (allowedUserData === undefined) {
                         allowedUserData = await isUserAllowedToAccessResource(
@@ -981,8 +995,17 @@ export async function verifyResourceSession(
                             resourceData.org
                         );
 
-                        // this is query intensive so let it cache a little longer
-                        localCache.set(userAccessCacheKey, allowedUserData, 12);
+                        verifySessionCache.set(
+                            userAccessCacheKey,
+                            allowedUserData,
+                            {
+                                ...resourceSessionTags(
+                                    resource,
+                                    resourceSession
+                                ),
+                                userId: allowedUserData?.userId
+                            }
+                        );
                     }
 
                     if (
@@ -1119,10 +1142,13 @@ async function findRedirect(
     path: string
 ): Promise<RedirectByHost | null> {
     const cacheKey = `redirects:${host}`;
-    let candidates: RedirectByHost[] | undefined = localCache.get(cacheKey);
+    let candidates: RedirectByHost[] | undefined =
+        verifySessionCache.get(cacheKey);
     if (!candidates) {
         candidates = await getRedirectsByHost(host);
-        localCache.set(cacheKey, candidates, 5);
+        // a host's redirects can belong to any org, and an empty list has
+        // none to tag
+        verifySessionCache.set(cacheKey, candidates, { anyOrg: true });
     }
 
     // Candidates come back highest priority first, matching the order
@@ -1179,37 +1205,74 @@ function redirected(res: Response, redirectUrl: string, permanent: boolean) {
     return response<VerifyUserResponse>(res, data);
 }
 
+// Where a login redirect for the org goes: its own login page domain when it
+// has one and its plan allows it, otherwise the dashboard. Denied requests
+// (often scanners) land here, so it is kept in this process per org.
+async function getLoginEndpoint(orgId: string | undefined): Promise<string> {
+    const dashboardUrl = config.getRawConfig().app.dashboard_url!;
+    if (!orgId) {
+        return dashboardUrl;
+    }
+
+    const cacheKey = `loginEndpoint:${orgId}`;
+    const cached = verifySessionCache.get<string>(cacheKey);
+    if (cached !== undefined) {
+        return cached;
+    }
+
+    let loginPage: LoginPage | null = null;
+    if (await isLicensedOrSubscribed(orgId, tierMatrix.loginPageDomain)) {
+        loginPage = await getOrgLoginPage(orgId);
+    }
+
+    let endpoint = dashboardUrl;
+    if (loginPage && loginPage.domainId && loginPage.fullDomain) {
+        const method = dashboardUrl?.startsWith("https") ? "https" : "http";
+        endpoint = `${method}://${loginPage.fullDomain}`;
+    }
+
+    verifySessionCache.set(cacheKey, endpoint, { orgId });
+    return endpoint;
+}
+
+async function blockedWithErrorPage(
+    res: Response,
+    code: 403 | 404,
+    request: Pick<
+        VerifyResourceSessionSchema,
+        "host" | "path" | "method" | "headers"
+    >,
+    clientIp: string | undefined,
+    countryCode: string | undefined
+) {
+    if (
+        config.getRawConfig().flags?.disable_error_pages ||
+        isProgrammaticApiRequest(request.path, request.method, request.headers)
+    ) {
+        return notAllowed(res);
+    }
+
+    return notAllowedWithClientError(res, {
+        statusCode: code,
+        contentType: "text/html; charset=utf-8",
+        body: renderErrorPage(code, {
+            host: request.host,
+            path: request.path,
+            clientIp,
+            countryCode,
+            branding: await getErrorPageBranding()
+        })
+    });
+}
+
 async function notAllowed(
     res: Response,
     redirectPath?: string,
     orgId?: string
 ) {
-    let loginPage: LoginPage | null = null;
-    if (orgId) {
-        const allowed = await isLicensedOrSubscribed(
-            orgId,
-            tierMatrix.loginPageDomain
-        );
-        if (allowed) {
-            loginPage = await getOrgLoginPage(orgId);
-        }
-    }
-
-    let redirectUrl: string | undefined = undefined;
-    if (redirectPath) {
-        let endpoint: string;
-
-        if (loginPage && loginPage.domainId && loginPage.fullDomain) {
-            const secure = config
-                .getRawConfig()
-                .app.dashboard_url?.startsWith("https");
-            const method = secure ? "https" : "http";
-            endpoint = `${method}://${loginPage.fullDomain}`;
-        } else {
-            endpoint = config.getRawConfig().app.dashboard_url!;
-        }
-        redirectUrl = `${endpoint}${redirectPath}`;
-    }
+    const redirectUrl = redirectPath
+        ? `${await getLoginEndpoint(orgId)}${redirectPath}`
+        : undefined;
 
     const data = {
         data: { valid: false, redirectUrl, pangolinVersion: APP_VERSION },
@@ -1299,7 +1362,7 @@ async function allowAccessToken(
     if (resourceSessionToken) {
         const sessionCacheKey = `session:${resource.resourceId}:${resourceSessionToken}`;
         let resourceSession: ResourceSession | null | undefined =
-            localCache.get(sessionCacheKey);
+            verifySessionCache.get(sessionCacheKey);
 
         if (!resourceSession) {
             const result = await validateResourceSessionToken(
@@ -1308,7 +1371,11 @@ async function allowAccessToken(
             );
             resourceSession = result?.resourceSession;
             if (resourceSession) {
-                localCache.set(sessionCacheKey, resourceSession, 5);
+                verifySessionCache.set(
+                    sessionCacheKey,
+                    resourceSession,
+                    resourceSessionTags(resource, resourceSession)
+                );
             }
         }
 
@@ -1384,6 +1451,42 @@ async function createAccessTokenSession(
     return sess;
 }
 
+// Tags for what was read for, or allowed by, a resource session
+function resourceSessionTags(
+    resource: Resource,
+    resourceSession: ResourceSession
+): VerifySessionCacheTags {
+    return {
+        orgId: resource.orgId,
+        resourceId: resource.resourceId,
+        sessionId: resourceSession.sessionId,
+        userSessionId: resourceSession.userSessionId ?? undefined
+    };
+}
+
+async function getAccessTokenById(
+    accessTokenId: string,
+    resource: Resource
+): Promise<ResourceAccessToken | null> {
+    const cacheKey = `accessToken:${accessTokenId}`;
+    const cached = verifySessionCache.get<ResourceAccessToken | null>(cacheKey);
+    if (cached !== undefined) {
+        return cached;
+    }
+
+    const [tokenItem] = await db
+        .select()
+        .from(resourceAccessToken)
+        .where(eq(resourceAccessToken.accessTokenId, accessTokenId))
+        .limit(1);
+
+    verifySessionCache.set(cacheKey, tokenItem ?? null, {
+        orgId: resource.orgId,
+        resourceId: tokenItem?.resourceId ?? resource.resourceId
+    });
+    return tokenItem ?? null;
+}
+
 async function getAccessTokenUserData(
     tokenItem: ResourceAccessToken,
     orgId: string
@@ -1393,7 +1496,7 @@ async function getAccessTokenUserData(
     }
 
     const cacheKey = `accessTokenUser:${tokenItem.userId}:${orgId}`;
-    const cached = localCache.get(cacheKey) as BasicUserData | null | undefined;
+    const cached = verifySessionCache.get<BasicUserData | null>(cacheKey);
     if (cached !== undefined) {
         return cached ?? undefined;
     }
@@ -1405,7 +1508,10 @@ async function getAccessTokenUserData(
         .limit(1);
 
     if (!user) {
-        localCache.set(cacheKey, null, 5);
+        verifySessionCache.set(cacheKey, null, {
+            orgId,
+            userId: tokenItem.userId
+        });
         return undefined;
     }
 
@@ -1418,7 +1524,10 @@ async function getAccessTokenUserData(
         role: userOrgRoles.map((r) => r.roleName).join(", ") || null
     };
 
-    localCache.set(cacheKey, userData, 12);
+    verifySessionCache.set(cacheKey, userData, {
+        orgId,
+        userId: user.userId
+    });
     return userData;
 }
 
@@ -1527,32 +1636,9 @@ async function headerAuthChallenged(
     redirectPath?: string,
     orgId?: string
 ) {
-    let loginPage: LoginPage | null = null;
-    if (orgId) {
-        const allowed = await isLicensedOrSubscribed(
-            orgId,
-            tierMatrix.loginPageDomain
-        );
-        if (allowed) {
-            loginPage = await getOrgLoginPage(orgId);
-        }
-    }
-
-    let redirectUrl: string | undefined = undefined;
-    if (redirectPath) {
-        let endpoint: string;
-
-        if (loginPage && loginPage.domainId && loginPage.fullDomain) {
-            const secure = config
-                .getRawConfig()
-                .app.dashboard_url?.startsWith("https");
-            const method = secure ? "https" : "http";
-            endpoint = `${method}://${loginPage.fullDomain}`;
-        } else {
-            endpoint = config.getRawConfig().app.dashboard_url!;
-        }
-        redirectUrl = `${endpoint}${redirectPath}`;
-    }
+    const redirectUrl = redirectPath
+        ? `${await getLoginEndpoint(orgId)}${redirectPath}`
+        : undefined;
 
     const data = {
         data: {
@@ -1649,20 +1735,22 @@ async function isUserAllowedToAccessResource(
 }
 
 async function checkRules(
-    resourceId: number,
+    resource: Resource,
     clientIp: string | undefined,
     path: string | undefined,
     ipCC?: string,
     ipAsn?: number,
     method?: string
 ): Promise<"ACCEPT" | "DROP" | "PASS" | undefined> {
+    const { resourceId, orgId } = resource;
     const ruleCacheKey = `rules:${resourceId}`;
 
-    let rules: ResourceRule[] | undefined = localCache.get(ruleCacheKey);
+    let rules: ResourceRule[] | undefined =
+        verifySessionCache.get(ruleCacheKey);
 
     if (!rules) {
         rules = await getResourceRules(resourceId);
-        localCache.set(ruleCacheKey, rules, 5);
+        verifySessionCache.set(ruleCacheKey, rules, { orgId, resourceId });
     }
 
     if (rules.length === 0) {
@@ -1689,7 +1777,11 @@ async function checkRules(
         } else if (
             path &&
             rule.match == "PATH" &&
-            isPathAllowed(rule.value, path)
+            isPathAllowed(
+                rule.value,
+                path,
+                rule.action === "ACCEPT" ? "all" : "any"
+            )
         ) {
             return rule.action as any;
         } else if (

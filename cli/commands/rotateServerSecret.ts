@@ -1,8 +1,8 @@
 import { CommandModule } from "yargs";
-import { db, idp, idpOidcConfig, idpTestLinks, licenseKey, certificates, eventStreamingDestinations, alertWebhookActions, aiProviders, virtualApiKeys, userIdpClaims } from "@server/db";
+import { db, idp, idpOidcConfig, idpTestLinks, licenseKey, certificates, eventStreamingDestinations, alertWebhookActions, aiProviders, virtualApiKeys, userIdpClaims, sessionIdpTokens, targets, orgs, idpGrants } from "@server/db";
 import { encrypt, decrypt } from "@server/lib/crypto";
 import { configFilePath1, configFilePath2 } from "@server/lib/consts";
-import { eq } from "drizzle-orm";
+import { eq, isNotNull } from "drizzle-orm";
 import fs from "fs";
 import * as yaml from "js-yaml";
 
@@ -139,6 +139,18 @@ export const rotateServerSecret: CommandModule<
                 .from(idp);
             const loginClaims = await db.select().from(userIdpClaims);
             const testLinks = await db.select().from(idpTestLinks);
+            const sessionIdTokens = await db.select().from(sessionIdpTokens);
+            const targetTokens = await db
+                .select({ targetId: targets.targetId, authToken: targets.authToken })
+                .from(targets)
+                .where(isNotNull(targets.authToken));
+            const orgCaKeys = await db
+                .select({ orgId: orgs.orgId, sshCaPrivateKey: orgs.sshCaPrivateKey })
+                .from(orgs)
+                .where(isNotNull(orgs.sshCaPrivateKey));
+            const grants = await db
+                .select({ grantId: idpGrants.grantId, refreshToken: idpGrants.refreshToken })
+                .from(idpGrants);
 
             console.log(`Found ${idpConfigs.length} OIDC IdP configuration(s)`);
             console.log(`Found ${licenseKeys.length} license key(s)`);
@@ -150,6 +162,10 @@ export const rotateServerSecret: CommandModule<
             console.log(`Found ${idpApiConfigs.filter((r) => r.apiConfig).length} IdP API configuration(s)`);
             console.log(`Found ${loginClaims.length} stored login claim snapshot(s)`);
             console.log(`Found ${testLinks.filter((l) => l.result).length} IdP test link result(s)`);
+            console.log(`Found ${sessionIdTokens.length} session ID token(s)`);
+            console.log(`Found ${targetTokens.length} target auth token(s)`);
+            console.log(`Found ${orgCaKeys.length} org SSH CA private key(s)`);
+            console.log(`Found ${grants.length} IdP refresh token(s)`);
 
             // Prepare all decrypted and re-encrypted values
             console.log("\nDecrypting and re-encrypting values...");
@@ -204,6 +220,10 @@ export const rotateServerSecret: CommandModule<
             const idpApiConfigUpdates: { idpId: number; encrypted: string }[] = [];
             const loginClaimsUpdates: { userId: string; encrypted: string }[] = [];
             const testLinkUpdates: { linkId: string; encrypted: string }[] = [];
+            const sessionIdTokenUpdates: { sessionId: string; encrypted: string }[] = [];
+            const targetTokenUpdates: { targetId: number; encrypted: string }[] = [];
+            const orgCaKeyUpdates: { orgId: string; encrypted: string }[] = [];
+            const grantUpdates: { grantId: string; encrypted: string }[] = [];
 
             // Process idp.apiConfig (IdP API integration credentials)
             for (const row of idpApiConfigs) {
@@ -242,6 +262,60 @@ export const rotateServerSecret: CommandModule<
                     });
                 } catch (error) {
                     console.error(`Error processing IdP test link ${link.linkId}:`, error);
+                    throw error;
+                }
+            }
+
+            // Process sessionIdpTokens (ID tokens kept for RP-initiated logout)
+            for (const row of sessionIdTokens) {
+                try {
+                    sessionIdTokenUpdates.push({
+                        sessionId: row.sessionId,
+                        encrypted: encrypt(decrypt(row.idToken, oldSecret), newSecret)
+                    });
+                } catch (error) {
+                    console.error(`Error processing ID token of session ${row.sessionId}:`, error);
+                    throw error;
+                }
+            }
+
+            // Process targets.authToken (target auth tokens sent to sites)
+            for (const row of targetTokens) {
+                if (!row.authToken) continue;
+                try {
+                    targetTokenUpdates.push({
+                        targetId: row.targetId,
+                        encrypted: encrypt(decrypt(row.authToken, oldSecret), newSecret)
+                    });
+                } catch (error) {
+                    console.error(`Error processing auth token of target ${row.targetId}:`, error);
+                    throw error;
+                }
+            }
+
+            // Process orgs.sshCaPrivateKey (each org's SSH CA private key)
+            for (const row of orgCaKeys) {
+                if (!row.sshCaPrivateKey) continue;
+                try {
+                    orgCaKeyUpdates.push({
+                        orgId: row.orgId,
+                        encrypted: encrypt(decrypt(row.sshCaPrivateKey, oldSecret), newSecret)
+                    });
+                } catch (error) {
+                    console.error(`Error processing SSH CA private key of org ${row.orgId}:`, error);
+                    throw error;
+                }
+            }
+
+            // Process idpGrants.refreshToken (refresh tokens for session revalidation)
+            for (const row of grants) {
+                try {
+                    grantUpdates.push({
+                        grantId: row.grantId,
+                        encrypted: encrypt(decrypt(row.refreshToken, oldSecret), newSecret)
+                    });
+                } catch (error) {
+                    console.error(`Error processing refresh token of IdP grant ${row.grantId}:`, error);
                     throw error;
                 }
             }
@@ -453,6 +527,34 @@ export const rotateServerSecret: CommandModule<
                         .where(eq(idpTestLinks.linkId, update.linkId));
                 }
 
+                for (const update of sessionIdTokenUpdates) {
+                    await trx
+                        .update(sessionIdpTokens)
+                        .set({ idToken: update.encrypted })
+                        .where(eq(sessionIdpTokens.sessionId, update.sessionId));
+                }
+
+                for (const update of targetTokenUpdates) {
+                    await trx
+                        .update(targets)
+                        .set({ authToken: update.encrypted })
+                        .where(eq(targets.targetId, update.targetId));
+                }
+
+                for (const update of orgCaKeyUpdates) {
+                    await trx
+                        .update(orgs)
+                        .set({ sshCaPrivateKey: update.encrypted })
+                        .where(eq(orgs.orgId, update.orgId));
+                }
+
+                for (const update of grantUpdates) {
+                    await trx
+                        .update(idpGrants)
+                        .set({ refreshToken: update.encrypted })
+                        .where(eq(idpGrants.grantId, update.grantId));
+                }
+
                 // Update idpOidcConfig entries
                 for (const update of idpUpdates) {
                     await trx
@@ -558,6 +660,10 @@ export const rotateServerSecret: CommandModule<
             console.log(`Rotated ${idpApiConfigUpdates.length} IdP API configuration(s)`);
             console.log(`Rotated ${loginClaimsUpdates.length} stored login claim snapshot(s)`);
             console.log(`Rotated ${testLinkUpdates.length} IdP test link result(s)`);
+            console.log(`Rotated ${sessionIdTokenUpdates.length} session ID token(s)`);
+            console.log(`Rotated ${targetTokenUpdates.length} target auth token(s)`);
+            console.log(`Rotated ${orgCaKeyUpdates.length} org SSH CA private key(s)`);
+            console.log(`Rotated ${grantUpdates.length} IdP refresh token(s)`);
 
             // Update config file with new secret
             console.log("\nUpdating config file...");
@@ -576,6 +682,10 @@ export const rotateServerSecret: CommandModule<
             console.log(`  - IdP API configurations: ${idpApiConfigUpdates.length}`);
             console.log(`  - Login claim snapshots: ${loginClaimsUpdates.length}`);
             console.log(`  - IdP test link results: ${testLinkUpdates.length}`);
+            console.log(`  - Session ID tokens: ${sessionIdTokenUpdates.length}`);
+            console.log(`  - Target auth tokens: ${targetTokenUpdates.length}`);
+            console.log(`  - Org SSH CA private keys: ${orgCaKeyUpdates.length}`);
+            console.log(`  - IdP refresh tokens: ${grantUpdates.length}`);
             console.log(`  - License keys: ${licenseKeyUpdates.length}`);
             console.log(`  - Certificates: ${certUpdates.length}`);
             console.log(`  - Event streaming destinations: ${streamingDestinationUpdates.length}`);

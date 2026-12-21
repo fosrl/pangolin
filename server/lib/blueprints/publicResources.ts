@@ -63,6 +63,7 @@ import {
     TargetData
 } from "./types";
 import { getOrCreateLabelIds, syncResourceLabels } from "./labels";
+import { matchTargets, TargetMatchKey } from "./matchTargets";
 import { findOrgUsersByIdentifier } from "./findOrgUser";
 import { LimitId } from "../billing";
 import { usageService } from "../billing/usageService";
@@ -117,7 +118,8 @@ export async function updatePublicResources(
         async function createTarget( // reusable function to create a target
             resourceId: number,
             targetData: TargetData,
-            resourceName: string
+            resourceName: string,
+            mode: string | undefined
         ) {
             const targetSiteId = targetData.site;
             let site: Partial<Site> | undefined;
@@ -195,12 +197,13 @@ export async function updatePublicResources(
                     resourceId: resourceId,
                     siteId: site.siteId!,
                     ip: targetData.hostname,
-                    mode: resourceData.mode as Target["mode"],
+                    mode: mode as Target["mode"],
                     method: targetData.method,
                     port: targetData.port,
                     enabled: targetData.enabled,
                     internalPort: internalPortToCreate,
                     authToken: authToken,
+                    name: targetData.name,
                     path: targetData.path,
                     pathMatchType: targetData["path-match"],
                     rewritePath:
@@ -451,6 +454,12 @@ export async function updatePublicResources(
                             forwardIdentityHeaders:
                                 resourceData["forward-identity-headers"] ??
                                 true,
+                            requestLogging:
+                                resourceData["request-logging"] ?? true,
+                            allowAiTranslation:
+                                resourceData.mode === "inference"
+                                    ? (resourceData["ai-translation"] ?? false)
+                                    : false,
                             tlsServerName:
                                 resourceData["tls-server-name"] || null,
                             loadBalancingStrategy:
@@ -679,6 +688,12 @@ export async function updatePublicResources(
                             forwardIdentityHeaders:
                                 resourceData["forward-identity-headers"] ??
                                 true,
+                            requestLogging:
+                                resourceData["request-logging"] ?? true,
+                            allowAiTranslation:
+                                resourceData.mode === "inference"
+                                    ? (resourceData["ai-translation"] ?? false)
+                                    : false,
                             tlsServerName:
                                 resourceData["tls-server-name"] || null,
                             loadBalancingStrategy:
@@ -813,6 +828,44 @@ export async function updatePublicResources(
                 .where(eq(targets.resourceId, existingResource.resourceId))
                 .orderBy(asc(targets.targetId));
 
+            // A targets-only blueprint (e.g. Docker labels that only set
+            // targets) has no mode, so use the existing resource's mode.
+            const targetMode = resourceData.mode ?? existingResource.mode;
+
+            // Named targets are matched per site, so resolve each target's
+            // site the same way the update and create paths below do.
+            const siteIdsByNiceId = new Map<string, number | undefined>();
+            const matchKeys: TargetMatchKey[] = [];
+            for (const targetData of resourceData.targets) {
+                if (!targetData || Object.keys(targetData).length === 0) {
+                    matchKeys.push(null);
+                    continue;
+                }
+                let targetSiteId = siteId;
+                if (targetData.site) {
+                    if (!siteIdsByNiceId.has(targetData.site)) {
+                        const [site] = await trx
+                            .select({ siteId: sites.siteId })
+                            .from(sites)
+                            .where(
+                                and(
+                                    eq(sites.niceId, targetData.site),
+                                    eq(sites.orgId, orgId)
+                                )
+                            )
+                            .limit(1);
+                        siteIdsByNiceId.set(targetData.site, site?.siteId);
+                    }
+                    targetSiteId = siteIdsByNiceId.get(targetData.site);
+                }
+                matchKeys.push({ name: targetData.name, siteId: targetSiteId });
+            }
+
+            const { matches, unmatched } = matchTargets(
+                matchKeys,
+                existingResourceTargets
+            );
+
             // Create new targets
             for (const [index, targetData] of resourceData.targets.entries()) {
                 if (
@@ -823,7 +876,7 @@ export async function updatePublicResources(
                     // If targetData is null or an empty object, we can skip it
                     continue;
                 }
-                const existingTarget = existingResourceTargets[index];
+                const existingTarget = matches[index];
 
                 if (existingTarget) {
                     const targetSiteId = targetData.site;
@@ -896,17 +949,18 @@ export async function updatePublicResources(
                             siteId: site.siteId,
                             ip: targetData.hostname,
                             method:
-                                resourceData.mode == "http" // the other types of ssh, rdp, and vnc use the browser gateway targets and not this one so this is okay
+                                targetMode == "http" // the other types of ssh, rdp, and vnc use the browser gateway targets and not this one so this is okay
                                     ? (targetData.method ?? null)
                                     : null,
                             port: targetData.port,
                             enabled: targetData.enabled,
-                            // Targets are matched to existing rows by
-                            // position, so every optional field must be
+                            // Unnamed targets are matched to existing rows
+                            // by position, so every optional field must be
                             // written explicitly (null when omitted).
                             // Drizzle skips `undefined` keys in .set(),
                             // which would otherwise make a target inherit
                             // the previous target's value at this index.
+                            name: targetData.name ?? null,
                             path: targetData.path ?? null,
                             pathMatchType: targetData["path-match"] ?? null,
                             rewritePath:
@@ -918,7 +972,7 @@ export async function updatePublicResources(
                             rewritePathType:
                                 targetData["rewrite-match"] ?? null,
                             priority: targetData.priority,
-                            mode: resourceData.mode as Target["mode"]
+                            mode: targetMode as Target["mode"]
                         })
                         .where(eq(targets.targetId, existingTarget.targetId))
                         .returning();
@@ -1043,22 +1097,15 @@ export async function updatePublicResources(
                     await createTarget(
                         existingResource.resourceId,
                         targetData,
-                        existingResource.name
+                        existingResource.name,
+                        targetMode
                     );
                 }
             }
 
-            if (existingResourceTargets.length > resourceData.targets.length) {
-                const targetsToDelete = existingResourceTargets.slice(
-                    resourceData.targets.length
-                );
-                logger.debug(
-                    `Targets to delete: ${JSON.stringify(targetsToDelete)}`
-                );
-                for (const target of targetsToDelete) {
-                    if (!target) {
-                        continue;
-                    }
+            if (unmatched.length > 0) {
+                logger.debug(`Targets to delete: ${JSON.stringify(unmatched)}`);
+                for (const target of unmatched) {
                     if (siteId && target.siteId !== siteId) {
                         logger.debug(
                             `Skipping target ${target.targetId} for deletion. Site ID does not match filter.`
@@ -1364,6 +1411,11 @@ export async function updatePublicResources(
                     setHostHeader: resourceData["host-header"] || null,
                     forwardIdentityHeaders:
                         resourceData["forward-identity-headers"] ?? true,
+                    requestLogging: resourceData["request-logging"] ?? true,
+                    allowAiTranslation:
+                        resourceData.mode === "inference"
+                            ? (resourceData["ai-translation"] ?? false)
+                            : false,
                     tlsServerName: resourceData["tls-server-name"] || null,
                     loadBalancingStrategy:
                         resourceData["load-balancing-strategy"] ?? "wrr",
@@ -1581,7 +1633,8 @@ export async function updatePublicResources(
                 await createTarget(
                     newResource.resourceId,
                     targetData,
-                    newResource.name
+                    newResource.name,
+                    resourceData.mode
                 );
             }
 

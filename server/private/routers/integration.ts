@@ -28,6 +28,8 @@ import * as customDnsRecord from "#private/routers/customDnsRecord";
 import * as roleClientSettings from "#private/routers/roleClientSettings";
 import * as loginPage from "#private/routers/loginPage";
 import * as dnsBlocking from "#private/routers/dnsBlocking";
+import * as remoteExitNode from "#private/routers/remoteExitNode";
+import * as aiGovernance from "#private/routers/aiGovernance";
 import {
     verifyApiKeyHasAction,
     verifyApiKeyDomainAccess,
@@ -46,7 +48,8 @@ import * as user from "#private/routers/user";
 import * as client from "#private/routers/client";
 import {
     verifyValidSubscription,
-    verifyValidLicense
+    verifyValidLicense,
+    verifyApiKeyRemoteExitNodeAccess
 } from "#private/middlewares";
 import { ActionsEnum } from "@server/auth/actions";
 import {
@@ -84,9 +87,17 @@ if (build == "saas") {
     );
 
     authenticated.post(
+        "/cert/sync",
+        verifyApiKeyIsRoot,
+        certificates.syncCertificate
+    );
+
+    // old path, for pops builds deployed before the rename; remove once
+    // every pops worker calls /cert/sync
+    authenticated.post(
         "/cert/sync-to-newts",
         verifyApiKeyIsRoot,
-        certificates.syncCertToNewts
+        certificates.syncCertificate
     );
 
     authenticated.post(
@@ -99,6 +110,13 @@ if (build == "saas") {
         `/org/:orgId/send-trial-notification`,
         verifyApiKeyIsRoot,
         org.sendTrialNotification
+    );
+
+    // exit nodes without SMTP relay whitelist codes here (email_relay)
+    authenticated.post(
+        `/resource/:resourceId/send-whitelist-otp`,
+        verifyApiKeyIsRoot,
+        resource.sendWhitelistOtp
     );
 }
 
@@ -427,6 +445,43 @@ authenticated.put(
     siteProvisioning.createSiteProvisioningKey
 );
 
+authenticated.put(
+    "/org/:orgId/remote-exit-node",
+    verifyValidLicense,
+    verifyApiKeyOrgAccess,
+    verifyLimits,
+    verifyApiKeyHasAction(ActionsEnum.createRemoteExitNode),
+    logActionAudit(ActionsEnum.createRemoteExitNode),
+    remoteExitNode.createRemoteExitNode
+);
+
+authenticated.get(
+    "/org/:orgId/remote-exit-nodes",
+    verifyValidLicense,
+    verifyApiKeyOrgAccess,
+    verifyApiKeyHasAction(ActionsEnum.listRemoteExitNode),
+    remoteExitNode.listRemoteExitNodes
+);
+
+authenticated.get(
+    "/org/:orgId/remote-exit-node/:remoteExitNodeId",
+    verifyValidLicense,
+    verifyApiKeyOrgAccess,
+    verifyApiKeyRemoteExitNodeAccess,
+    verifyApiKeyHasAction(ActionsEnum.getRemoteExitNode),
+    remoteExitNode.getRemoteExitNode
+);
+
+authenticated.delete(
+    "/org/:orgId/remote-exit-node/:remoteExitNodeId",
+    verifyValidLicense,
+    verifyApiKeyOrgAccess,
+    verifyApiKeyRemoteExitNodeAccess,
+    verifyApiKeyHasAction(ActionsEnum.deleteRemoteExitNode),
+    logActionAudit(ActionsEnum.deleteRemoteExitNode),
+    remoteExitNode.deleteRemoteExitNode
+);
+
 authenticated.get(
     "/org/:orgId/site-provisioning-keys",
     verifyValidLicense,
@@ -525,6 +580,13 @@ authenticated.get(
     verifyApiKeyOrgAccess,
     verifyApiKeyHasAction(ActionsEnum.listEventStreamingDestinations),
     eventStreamingDestination.listEventStreamingDestinations
+);
+
+authenticated.post(
+    "/org/:orgId/event-streaming-destinations/test",
+    verifyApiKeyOrgAccess,
+    verifyApiKeyHasAction(ActionsEnum.createEventStreamingDestination),
+    eventStreamingDestination.testEventStreamingDestination
 );
 
 authenticated.put(
@@ -777,4 +839,26 @@ authenticated.get(
     verifyApiKeyOrgAccess,
     verifyApiKeyHasAction(ActionsEnum.viewLogs),
     dnsBlocking.queryDnsAnalytics
+);
+
+// AI app governance event log (lists and role settings are in the public router)
+
+authenticated.get(
+    "/org/:orgId/logs/ai-governance",
+    verifyValidLicense,
+    verifyValidSubscription(tierMatrix.aiGovernance),
+    verifyApiKeyOrgAccess,
+    verifyApiKeyHasAction(ActionsEnum.viewLogs),
+    aiGovernance.queryAiGovernanceLogs
+);
+
+authenticated.get(
+    "/org/:orgId/logs/ai-governance/export",
+    verifyValidLicense,
+    verifyValidSubscription(tierMatrix.aiGovernance),
+    verifyValidSubscription(tierMatrix.logExport),
+    verifyApiKeyOrgAccess,
+    verifyApiKeyHasAction(ActionsEnum.exportLogs),
+    logActionAudit(ActionsEnum.exportLogs),
+    aiGovernance.exportAiGovernanceLogs
 );

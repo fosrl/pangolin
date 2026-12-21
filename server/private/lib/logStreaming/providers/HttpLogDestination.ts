@@ -18,6 +18,7 @@ import {
     PartialDeliveryError
 } from "./LogDestinationProvider";
 import { assertSafeOutboundUrl } from "@server/lib/outboundUrlGuard";
+import { guardedFetch } from "@server/lib/guardedFetch";
 
 // ---------------------------------------------------------------------------
 // Constants
@@ -102,9 +103,15 @@ export class HttpLogDestination implements LogDestinationProvider {
     readonly type = "http";
 
     private readonly config: HttpConfig;
+    private readonly fetchImpl: typeof guardedFetch;
 
-    constructor(config: HttpConfig) {
+    /** `fetchImpl` is for tests; it defaults to guardedFetch. */
+    constructor(
+        config: HttpConfig,
+        fetchImpl: typeof guardedFetch = guardedFetch
+    ) {
         this.config = config;
+        this.fetchImpl = fetchImpl;
     }
 
     // -----------------------------------------------------------------------
@@ -157,8 +164,10 @@ export class HttpLogDestination implements LogDestinationProvider {
         const headers = this.buildHeaders(contentType);
 
         // Destination URLs are tenant-supplied: refuse this host, the
-        // metadata service and (on SaaS) internal networks, and never follow
-        // redirects. Checked once per request, not again on rate-limit retries.
+        // metadata service and (on SaaS) anything but public addresses. This
+        // check fails fast with a clear error; guardedFetch checks again on
+        // the address it connects to, so a DNS answer that changes between
+        // the two cannot get around it. guardedFetch never follows redirects.
         await assertSafeOutboundUrl(this.config.url);
 
         for (let attempt = 0; ; attempt++) {
@@ -196,12 +205,15 @@ export class HttpLogDestination implements LogDestinationProvider {
         );
 
         try {
-            return await fetch(this.config.url, {
+            return await this.fetchImpl(this.config.url, {
                 method: "POST",
-                headers,
+                headers: {
+                    ...headers,
+                    // guardedFetch would otherwise send the body chunked
+                    "Content-Length": String(Buffer.byteLength(body))
+                },
                 body,
-                signal: controller.signal,
-                redirect: "manual"
+                signal: controller.signal
             });
         } catch (err: unknown) {
             const isAbort = err instanceof Error && err.name === "AbortError";
@@ -372,7 +384,9 @@ export class HttpLogDestination implements LogDestinationProvider {
         try {
             return JSON.parse(rendered);
         } catch {
-            logger.warn(
+            // The template is the customer's: they see the result at their
+            // endpoint, so this is not worth more than a debug line
+            logger.debug(
                 `HttpLogDestination: body template produced invalid JSON for ` +
                     `event type "${event.logType}" destined for "${this.config.url}". ` +
                     `Sending rendered template as a raw string. ` +

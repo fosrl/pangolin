@@ -5,6 +5,7 @@ import {
     SettingsSection,
     SettingsSectionBody,
     SettingsSectionDescription,
+    SettingsSectionFooter,
     SettingsSectionHeader,
     SettingsSectionTitle,
     SettingsSubsectionDescription,
@@ -17,8 +18,10 @@ import { launcherQueries } from "@app/lib/queries";
 import type { VirtualApiKeyWithResources } from "@server/routers/virtualApiKey/types";
 import { formatVirtualApiKeyPreview } from "@app/lib/virtualApiKeyFormat";
 import { useQuery } from "@tanstack/react-query";
-import { Loader2 } from "lucide-react";
+import { ArrowRight, Loader2 } from "lucide-react";
 import { useTranslations } from "next-intl";
+import Link from "next/link";
+import { useEnvContext } from "@app/hooks/useEnvContext";
 
 type LauncherInferenceApiKeysSectionProps = {
     orgId: string;
@@ -97,6 +100,7 @@ export function LauncherInferenceApiKeysSection({
     resourceGuid
 }: LauncherInferenceApiKeysSectionProps) {
     const t = useTranslations();
+    const { env } = useEnvContext();
     const { data, isPending, isError } = useQuery(
         launcherQueries.myVirtualApiKeys(orgId, resourceGuid)
     );
@@ -165,6 +169,16 @@ export function LauncherInferenceApiKeysSection({
                     </div>
                 ) : null}
             </SettingsSectionBody>
+            {!env.flags.disableVirtualApiKeysUi ? (
+                <SettingsSectionFooter>
+                    <Button variant="outline" asChild>
+                        <Link href={`/${orgId}/keys`}>
+                            {t("resourceLauncherApiKeysViewAll")}
+                            <ArrowRight className="ml-2 size-4" />
+                        </Link>
+                    </Button>
+                </SettingsSectionFooter>
+            ) : null}
         </SettingsSection>
     );
 }

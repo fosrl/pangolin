@@ -71,12 +71,15 @@ server/
     validators.ts, schemas.ts  Shared zod validators
     deleteResource.ts, deleteSiteResource.ts, deleteOrg.ts   Cascading delete helpers
     rebuildClientAssociations.ts   Recomputes client <-> site resource access
+    aiTranslation/         AI gateway API-format translation: IR (ir.ts), translate.ts, protocols/<format>.ts
+    aiProviderCloudAuth.ts AWS SigV4 + Google service-account auth for AI providers
   db/
     index.ts               GENERATED: re-exports ./pg or ./sqlite + `driver`
     pg/schema/{schema,privateSchema}.ts       Postgres tables
     sqlite/schema/{schema,privateSchema}.ts   SQLite tables (must mirror pg)
   setup/                   Startup tasks + migrations (scriptsPg/, scriptsSqlite/). Don't edit unless asked
   emails/                  React email templates
+  routers/aiGateway/       Gateway request pipeline (pipeline.ts), upstream calls (upstream.ts), /v1/models
   routers/newt/            Messages to/from Newt (site connector) over websockets
   routers/olm/             Messages to/from Olm (client connector)
   routers/gerbil/          Exit node (WireGuard) coordination

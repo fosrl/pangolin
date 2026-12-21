@@ -13,9 +13,40 @@ const ALWAYS_BLOCKED = new Set([
     "reserved"
 ]);
 
-// Internal networks. Self-hosted installs often point AI providers at local
-// models, so these are only blocked when the server asks for it (SaaS).
-const PRIVATE = new Set(["private", "uniqueLocal", "carrierGradeNat"]);
+// Internal networks (private, unique-local, CGNAT and other special-use
+// space) are only blocked when the server asks for it (SaaS): self-hosted
+// installs often point AI providers at local models. Blocking is an
+// allowlist of public unicast, so 6to4, Teredo, NAT64 and the like, which can
+// carry an internal IPv4 address inside an IPv6 one, are refused too.
+
+// Special-use blocks that ipaddr.js 1.x still reports as "unicast"
+const NON_PUBLIC_UNICAST = [
+    ipaddr.parseCIDR("198.18.0.0/15"), // benchmarking
+    ipaddr.parseCIDR("64:ff9b:1::/48"), // local-use NAT64
+    ipaddr.parseCIDR("100::/64"), // discard-only
+    ipaddr.parseCIDR("fec0::/10") // deprecated site-local
+];
+// Only global unicast IPv6 space is routable on the internet
+const IPV6_GLOBAL_UNICAST = ipaddr.parseCIDR("2000::/3");
+
+function isPublicUnicast(addr: ipaddr.IPv4 | ipaddr.IPv6): boolean {
+    if (addr.range() !== "unicast") {
+        return false;
+    }
+    const inRange = (cidr: [ipaddr.IPv4 | ipaddr.IPv6, number]) => {
+        const [base, bits] = cidr;
+        if (addr.kind() !== base.kind()) {
+            return false;
+        }
+        return addr.kind() === "ipv4"
+            ? (addr as ipaddr.IPv4).match(base as ipaddr.IPv4, bits)
+            : (addr as ipaddr.IPv6).match(base as ipaddr.IPv6, bits);
+    };
+    if (addr.kind() === "ipv6" && !inRange(IPV6_GLOBAL_UNICAST)) {
+        return false;
+    }
+    return !NON_PUBLIC_UNICAST.some(inRange);
+}
 
 export type OutboundPolicy = {
     allowPrivate: boolean;
@@ -42,8 +73,8 @@ export function outboundAddressBlockReason(
     if (ALWAYS_BLOCKED.has(range)) {
         return `${range} address ${addr.toString()} is not allowed`;
     }
-    if (!policy.allowPrivate && PRIVATE.has(range)) {
-        return `${range} address ${addr.toString()} is not allowed`;
+    if (!policy.allowPrivate && !isPublicUnicast(addr)) {
+        return `${range === "unicast" ? "non-public" : range} address ${addr.toString()} is not allowed`;
     }
     return null;
 }
@@ -68,6 +99,11 @@ export function outboundHostBlockReason(
     }
     if (host === "localhost" || host.endsWith(".localhost")) {
         return "localhost is not allowed";
+    }
+    // A public name always has a dot. Single-label names only resolve
+    // through local search domains (e.g. Kubernetes services).
+    if (!policy.allowPrivate && !host.includes(".")) {
+        return "hostname must be a public domain name";
     }
     for (const reserved of policy.reservedHostnames) {
         const r = reserved.toLowerCase();

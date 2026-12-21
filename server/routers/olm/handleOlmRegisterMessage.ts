@@ -7,7 +7,7 @@ import {
     olms,
     sites
 } from "@server/db";
-import { and, count, eq, ne, or } from "drizzle-orm";
+import { and, count, eq, inArray, ne, notInArray, or } from "drizzle-orm";
 import logger from "@server/logger";
 import { checkOrgAccessPolicy } from "#dynamic/lib/checkOrgAccessPolicy";
 import { validateSessionToken } from "@server/auth/sessions/app";
@@ -30,9 +30,12 @@ import {
 } from "#dynamic/lib/exitNodes";
 import { getUniqueSubnetForExitNode } from "@server/lib/exitNodes";
 import { addPeer, deletePeer } from "../gerbil/peers";
+import { getStalePeer } from "../gerbil/stalePeer";
 import { formatEndpoint } from "@server/lib/ip";
 import { shouldUseJitMode } from "@server/lib/jitMode";
-import { sendDnsBlocklistToOlm } from "@server/lib/dnsBlocklist";
+import { getJitOnlySiteIds } from "@server/lib/jitResources";
+import { getClientLastHolePunch } from "@server/lib/holePunchAccumulator";
+import { sendPoliciesToOlm } from "@server/lib/dnsBlocklist";
 
 const HOLEPUNCH_STALE_CHAIN_THRESHOLD = 18;
 const HOLEPUNCH_STALE_CHAIN_TTL_SECONDS = 1800;
@@ -125,7 +128,7 @@ export const handleOlmRegisterMessage: MessageHandler = async (context) => {
             .where(eq(olms.olmId, olm.olmId));
     }
 
-    const [client] = await primaryDb // read from the primary here so there is no latency with the last update on the holepunch
+    const [client] = await primaryDb // read from the primary so the public key and exit node are current
         .select()
         .from(clients)
         .where(eq(clients.clientId, olm.clientId))
@@ -434,6 +437,13 @@ export const handleOlmRegisterMessage: MessageHandler = async (context) => {
     await releaseSubnetLock?.();
 
     if (!jitMode) {
+        // Sites the client only reaches through JIT private resources stay
+        // JIT: they go out in JIT form and connect on first use. Every other
+        // site is connected now.
+        const jitOnlySiteIds = Array.from(
+            await getJitOnlySiteIds(client.clientId)
+        );
+
         // getOlmToken marks every association JIT when the client is over the
         // limit, before it knows this client disabled JIT mode. The update
         // above only runs when the key or exit node changed, so clear those
@@ -444,15 +454,56 @@ export const handleOlmRegisterMessage: MessageHandler = async (context) => {
             .where(
                 and(
                     eq(clientSitesAssociationsCache.clientId, client.clientId),
-                    eq(clientSitesAssociationsCache.isJitMode, true)
+                    eq(clientSitesAssociationsCache.isJitMode, true),
+                    jitOnlySiteIds.length > 0
+                        ? notInArray(
+                              clientSitesAssociationsCache.siteId,
+                              jitOnlySiteIds
+                          )
+                        : undefined
                 )
             );
+
+        if (jitOnlySiteIds.length > 0) {
+            await db
+                .update(clientSitesAssociationsCache)
+                .set({ isJitMode: true })
+                .where(
+                    and(
+                        eq(
+                            clientSitesAssociationsCache.clientId,
+                            client.clientId
+                        ),
+                        eq(clientSitesAssociationsCache.isJitMode, false),
+                        inArray(
+                            clientSitesAssociationsCache.siteId,
+                            jitOnlySiteIds
+                        )
+                    )
+                );
+        }
     }
 
-    if (client.pubKey && client.pubKey !== publicKey && client.exitNodeId) {
-        // test the old client to see if its different then remove
-        logger.info("Public key mismatch. Deleting old peer...");
-        await deletePeer(client.exitNodeId, client.pubKey);
+    // client is the row from before this register. Remove its peer when the
+    // key changed or it moved to another exit node. No exit node picked means
+    // the row keeps the old one.
+    const stalePeer = getStalePeer(
+        { exitNodeId: client.exitNodeId, pubKey: client.pubKey },
+        { exitNodeId: exitNodeId ?? client.exitNodeId, pubKey: publicKey }
+    );
+    if (stalePeer) {
+        logger.info(
+            `[handleOlmRegisterMessage] Client moved or changed key. Deleting old peer from exit node ${stalePeer.exitNodeId}...`,
+            { orgId: client.orgId, clientId: client.clientId }
+        );
+        try {
+            await deletePeer(stalePeer.exitNodeId, stalePeer.publicKey);
+        } catch (error) {
+            logger.error(
+                `[handleOlmRegisterMessage] Failed to delete old peer from exit node ${stalePeer.exitNodeId}: ${error}`,
+                { orgId: client.orgId, clientId: client.clientId }
+            );
+        }
     }
 
     if (clientSubnet && exitNodeId) {
@@ -460,7 +511,8 @@ export const handleOlmRegisterMessage: MessageHandler = async (context) => {
             // add the peer to the exit node so it can connect
             await addPeer(exitNodeId, {
                 publicKey: publicKey,
-                allowedIps: [clientSubnet]
+                allowedIps: [clientSubnet],
+                bandwidthLimit: null
             });
         } catch (error) {
             logger.error(`Failed to add peer to exit node: ${error}`);
@@ -488,7 +540,13 @@ export const handleOlmRegisterMessage: MessageHandler = async (context) => {
     // this prevents us from accepting a register from an olm that has not hole punched yet.
     // the olm will pump the register so we can keep checking
     // TODO: I still think there is a better way to do this rather than locking it out here but ???
-    if (now - (client.lastHolePunch || 0) > 12 && sitesCount > 0) {
+    // Hole punch times are kept in the cache and written to the database in
+    // batches, so the column alone can be up to a flush interval old.
+    const lastHolePunch = await getClientLastHolePunch(
+        client.clientId,
+        client.lastHolePunch
+    );
+    if (now - (lastHolePunch || 0) > 12 && sitesCount > 0) {
         logger.warn(
             `[handleOlmRegisterMessage] Client last hole punch is too old and we have sites to send; skipping this register. The client is failing to hole punch and identify its network address with the server. Can the client reach the server on its relay UDP port?`,
             { orgId: client.orgId, clientId: client.clientId }
@@ -539,9 +597,7 @@ export const handleOlmRegisterMessage: MessageHandler = async (context) => {
     // olm was loaded when the websocket connected, before the version update
     // above, so after a client upgrade its version is stale. Use the version the
     // client just reported for the support check.
-    void sendDnsBlocklistToOlm(
-        olmVersion ? { ...olm, version: olmVersion } : olm
-    );
+    void sendPoliciesToOlm(olmVersion ? { ...olm, version: olmVersion } : olm);
 
     // NOTE: its important that the client here is the old client and the public key is the new key
     await waitForClientRebuildIdle(olm.clientId);

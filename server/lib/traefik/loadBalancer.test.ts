@@ -85,3 +85,39 @@ test("builds load balancer servers and strategy", () => {
         );
     }
 });
+
+test("leaves out offline-site and unhealthy targets", () => {
+    const online = makeTarget("192.0.2.1", "local");
+    const offline = makeTarget("192.0.2.2", "local");
+    offline.site.online = false;
+    const unhealthy = makeTarget("192.0.2.3", "local");
+    unhealthy.health = "unhealthy";
+
+    assert.deepEqual(
+        buildHttpLoadBalancerServers([online, offline, unhealthy]),
+        [{ url: "http://192.0.2.1:8080" }],
+        "HTTP list should keep only the healthy target on an online site"
+    );
+    assert.deepEqual(
+        buildTcpUdpLoadBalancerServers([online, offline, unhealthy]),
+        [{ address: "192.0.2.1:8080" }],
+        "TCP/UDP list should keep only the healthy target on an online site"
+    );
+
+    assert.deepEqual(
+        buildHttpLoadBalancerServers([offline]),
+        [],
+        "HTTP list should be empty when every site is offline"
+    );
+    assert.deepEqual(
+        buildTcpUdpLoadBalancerServers([offline]),
+        [],
+        "TCP/UDP list should be empty when every site is offline"
+    );
+
+    assert.deepEqual(
+        buildHttpLoadBalancerServers([unhealthy, offline]),
+        [],
+        "An unhealthy target on an online site should not let offline targets back in"
+    );
+});
