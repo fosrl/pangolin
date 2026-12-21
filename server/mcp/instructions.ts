@@ -11,7 +11,7 @@ export function buildInstructions(options: {
     /** this build leaves out tools for paid features */
     missingPaidTools?: boolean;
 }): string {
-    return `You are connected to a Pangolin server: an identity-aware reverse proxy and zero-trust VPN. These tools read and change its live configuration through its integration API, limited by the API key's organizations and permissions.
+    return `You are connected to a Pangolin server: an identity-aware reverse proxy and zero-trust VPN. These tools read and change its live configuration through its integration API, limited by the organizations and permissions of the API key or signed-in user.
 
 # How Pangolin fits together
 - Organization (orgId): holds everything below. Call get_context first, then list_orgs if you don't know the orgId.

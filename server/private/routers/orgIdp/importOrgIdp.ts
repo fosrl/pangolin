@@ -28,6 +28,7 @@ import { getUserOrgRoleIds } from "@server/lib/userOrgRoles";
 import { OpenAPITags, registry } from "@server/openApi";
 import { OrgIdpCreatedSchema } from "@server/routers/orgIdp/types";
 import { createApiSuccessResponses } from "@server/lib/openapi/createApiResponseSchema";
+import { isUserOrgAdmin } from "@server/mcp/oauth/adminOrgs";
 
 const paramsSchema = z.strictObject({
     orgId: z.string().nonempty(),
@@ -149,7 +150,18 @@ export async function importOrgIdp(
             );
         }
 
-        if (req.apiKey) {
+        if (req.mcpOAuth) {
+            // an MCP client acting as a user: the user must be admin of the
+            // source org too (the target org was checked by the middleware)
+            if (!(await isUserOrgAdmin(req.mcpOAuth.userId, sourceOrgId))) {
+                return next(
+                    createHttpError(
+                        HttpCode.FORBIDDEN,
+                        "You must be an organization admin in the source organization where this IdP is linked"
+                    )
+                );
+            }
+        } else if (req.apiKey) {
             // The integration route is root-only. Org keys can't belong to
             // both the source and target org, so they can't prove access to
             // the source org's IdP.

@@ -2070,6 +2070,78 @@ export const deviceWebAuthCodes = pgTable("deviceWebAuthCodes", {
     approvingSessionId: varchar("approvingSessionId")
 });
 
+export const mcpOAuthClients = pgTable("mcpOAuthClients", {
+    clientId: varchar("clientId").primaryKey(),
+    clientName: text("clientName"),
+    // the registered client metadata (RFC 7591) as JSON
+    metadata: text("metadata").notNull(),
+    createdAt: bigint("createdAt", { mode: "number" }).notNull()
+});
+
+export const mcpOAuthAuthorizationRequests = pgTable(
+    "mcpOAuthAuthorizationRequests",
+    {
+        requestId: varchar("requestId").primaryKey(),
+        clientId: varchar("clientId")
+            .notNull()
+            .references(() => mcpOAuthClients.clientId, {
+                onDelete: "cascade"
+            }),
+        redirectUri: text("redirectUri").notNull(),
+        codeChallenge: text("codeChallenge").notNull(),
+        state: text("state"),
+        scope: text("scope"),
+        resource: text("resource"),
+        expiresAt: bigint("expiresAt", { mode: "number" }).notNull()
+    }
+);
+
+export const mcpOAuthGrants = pgTable(
+    "mcpOAuthGrants",
+    {
+        grantId: varchar("grantId").primaryKey(),
+        clientId: varchar("clientId")
+            .notNull()
+            .references(() => mcpOAuthClients.clientId, {
+                onDelete: "cascade"
+            }),
+        userId: varchar("userId")
+            .notNull()
+            .references(() => users.userId, { onDelete: "cascade" }),
+        readOnly: boolean("readOnly").notNull().default(false),
+        resource: text("resource"),
+        createdAt: bigint("createdAt", { mode: "number" }).notNull(),
+        lastUsedAt: bigint("lastUsedAt", { mode: "number" })
+    },
+    (table) => [index("idx_mcpOAuthGrants_userId").on(table.userId)]
+);
+
+export const mcpOAuthCodes = pgTable("mcpOAuthCodes", {
+    codeHash: varchar("codeHash").primaryKey(),
+    grantId: varchar("grantId")
+        .notNull()
+        .references(() => mcpOAuthGrants.grantId, { onDelete: "cascade" }),
+    redirectUri: text("redirectUri").notNull(),
+    codeChallenge: text("codeChallenge").notNull(),
+    expiresAt: bigint("expiresAt", { mode: "number" }).notNull()
+});
+
+export const mcpOAuthTokens = pgTable(
+    "mcpOAuthTokens",
+    {
+        tokenHash: varchar("tokenHash").primaryKey(),
+        grantId: varchar("grantId")
+            .notNull()
+            .references(() => mcpOAuthGrants.grantId, { onDelete: "cascade" }),
+        type: varchar("type").$type<"access" | "refresh">().notNull(),
+        expiresAt: bigint("expiresAt", { mode: "number" }).notNull(),
+        // set when a refresh token is exchanged; presenting it again revokes
+        // the grant (refresh token reuse)
+        usedAt: bigint("usedAt", { mode: "number" })
+    },
+    (table) => [index("idx_mcpOAuthTokens_grantId").on(table.grantId)]
+);
+
 export const roundTripMessageTracker = pgTable("roundTripMessageTracker", {
     messageId: serial("messageId").primaryKey(),
     wsClientId: varchar("clientId"),
@@ -2502,6 +2574,8 @@ export type LicenseKey = InferSelectModel<typeof licenseKey>;
 export type SecurityKey = InferSelectModel<typeof securityKeys>;
 export type WebauthnChallenge = InferSelectModel<typeof webauthnChallenge>;
 export type DeviceWebAuthCode = InferSelectModel<typeof deviceWebAuthCodes>;
+export type McpOAuthClient = InferSelectModel<typeof mcpOAuthClients>;
+export type McpOAuthGrant = InferSelectModel<typeof mcpOAuthGrants>;
 export type RequestAuditLog = InferSelectModel<typeof requestAuditLog>;
 export type RoundTripMessageTracker = InferSelectModel<
     typeof roundTripMessageTracker

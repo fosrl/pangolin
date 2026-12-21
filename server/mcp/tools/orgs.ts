@@ -48,15 +48,30 @@ const getContext = defineTool({
                 : undefined)
         },
         dashboardUrl: ctx.dashboardUrl,
-        apiKey: {
-            id: ctx.key.apiKeyId,
-            name: ctx.key.name,
-            scope: ctx.key.isRoot
-                ? "root (every organization)"
-                : "organization",
-            orgIds: ctx.key.isRoot ? "all (use list_orgs)" : ctx.key.orgIds,
-            allowedActions: ctx.key.actions
-        },
+        ...(ctx.key.user
+            ? {
+                  signedInUser: {
+                      user: ctx.key.user.label,
+                      client: ctx.key.user.clientName,
+                      scope: "organization admin in each of orgIds",
+                      orgIds: ctx.key.orgIds,
+                      allowedActions:
+                          "all, in those organizations (root-only operations aren't available)"
+                  }
+              }
+            : {
+                  apiKey: {
+                      id: ctx.key.apiKeyId,
+                      name: ctx.key.name,
+                      scope: ctx.key.isRoot
+                          ? "root (every organization)"
+                          : "organization",
+                      orgIds: ctx.key.isRoot
+                          ? "all (use list_orgs)"
+                          : ctx.key.orgIds,
+                      allowedActions: ctx.key.actions
+                  }
+              }),
         readOnly: ctx.readOnly,
         ...(ctx.unavailableTools?.length
             ? {
@@ -82,7 +97,7 @@ const listOrgs = defineTool({
     name: "list_orgs",
     title: "List organizations",
     description:
-        "List the organizations this API key can reach. An organization holds sites, resources, clients, users, roles and settings; almost every other tool needs its orgId. Org-scoped keys see only their own organizations.",
+        "List the organizations this connection can reach (an API key's orgs, or the orgs where the signed-in user is admin). An organization holds sites, resources, clients, users, roles and settings; almost every other tool needs its orgId. Org-scoped keys see only their own organizations.",
     kind: "read",
     operations: ["GET /org/{orgId}"],
     optionalOperations: ["GET /orgs"],

@@ -18,6 +18,11 @@ export type McpKeyInfo = {
     orgIds: string[];
     /** the integration API actions the key may perform */
     actions: string[];
+    /**
+     * Set when the agent signed in with OAuth: it acts as this user, as an
+     * admin of every org in orgIds, so it may perform every action there.
+     */
+    user?: { userId: string; label: string; clientName: string | null };
 };
 
 export type ToolContext = {

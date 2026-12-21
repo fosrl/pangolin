@@ -71,6 +71,8 @@ export function createLoopbackApiCaller(options: {
     authorization: string;
     /** the agent's IP, so audit logs show it rather than the loopback */
     forwardedFor?: string;
+    /** sent with every call (the loopback marker for MCP OAuth tokens) */
+    headers?: Record<string, string>;
     fetchImpl?: typeof fetch;
 }): ApiCaller {
     const doFetch = options.fetchImpl ?? fetch;
@@ -85,6 +87,7 @@ export function createLoopbackApiCaller(options: {
                 buildQueryString(request.query);
 
             const headers: Record<string, string> = {
+                ...options.headers,
                 authorization: options.authorization,
                 accept: "application/json",
                 "x-pangolin-source": "mcp"

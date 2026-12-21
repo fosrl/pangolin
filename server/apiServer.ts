@@ -31,6 +31,8 @@ import { hybridRouter } from "#dynamic/routers/hybrid";
 import { billingWebhookHandler } from "#dynamic/routers/billing/webhooks";
 import { createIntegrationApiApp } from "./integrationApiServer";
 import { INTEGRATION_API_DASHBOARD_PATH } from "./lib/integrationApiPaths";
+import { createMcpOAuthRouter } from "./mcp/oauth/router";
+import { MCP_OAUTH_PATH } from "./mcp/oauth/urls";
 
 const dev = config.isDev;
 const externalPort = config.getRawConfig().server.external_port;
@@ -50,6 +52,10 @@ export function createApiServer() {
             INTEGRATION_API_DASHBOARD_PATH,
             createIntegrationApiApp(INTEGRATION_API_DASHBOARD_PATH)
         );
+    }
+
+    if (config.getRawConfig().mcp.enabled) {
+        apiServer.use(MCP_OAUTH_PATH, createMcpOAuthRouter());
     }
 
     if (build == "saas") {

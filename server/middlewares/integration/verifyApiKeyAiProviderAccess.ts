@@ -1,10 +1,11 @@
 import { Request, Response, NextFunction } from "express";
-import { AiProvider, aiProviders, apiKeyOrg, db } from "@server/db";
+import { AiProvider, aiProviders, db } from "@server/db";
 import { and, eq } from "drizzle-orm";
 import createHttpError from "http-errors";
 import HttpCode from "@server/types/HttpCode";
 import { getFirstString, parseId } from "@server/lib/requestParams";
 import { ownApiKeyOrg } from "@server/lib/requestAuthState";
+import { getApiKeyOrgRows } from "@server/lib/apiKeyOrgAccess";
 
 export async function verifyApiKeyAiProviderAccess(
     req: Request,
@@ -71,16 +72,7 @@ export async function verifyApiKeyAiProviderAccess(
         const orgId = provider.orgId;
 
         if (ownApiKeyOrg(req)?.orgId !== orgId) {
-            const apiKeyOrgRes = await db
-                .select()
-                .from(apiKeyOrg)
-                .where(
-                    and(
-                        eq(apiKeyOrg.apiKeyId, apiKey.apiKeyId),
-                        eq(apiKeyOrg.orgId, orgId)
-                    )
-                )
-                .limit(1);
+            const apiKeyOrgRes = await getApiKeyOrgRows(req, orgId);
             req.apiKeyOrg = apiKeyOrgRes[0];
         }
 

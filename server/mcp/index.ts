@@ -1,4 +1,9 @@
-import { Router, type Request, type Response } from "express";
+import {
+    Router,
+    type NextFunction,
+    type Request,
+    type Response
+} from "express";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 import { eq } from "drizzle-orm";
 import { apiKeyActions, apiKeyOrg, db } from "@server/db";
@@ -9,6 +14,19 @@ import {
 } from "@server/lib/integrationApiPaths";
 import logger from "@server/logger";
 import { verifyApiKey } from "@server/middlewares";
+import { authenticateMcpAccessToken } from "@server/middlewares/integration/verifyApiKey";
+import { listUserAdminOrgIds } from "./oauth/adminOrgs";
+import {
+    MCP_DASHBOARD_PATH,
+    MCP_STANDALONE_PATH,
+    mcpResourceUrl,
+    protectedResourceMetadataUrl
+} from "./oauth/urls";
+import {
+    isMcpAccessToken,
+    mcpLoopbackHeaders,
+    SCOPE_FULL
+} from "./oauth/tokens";
 import { createLoopbackApiCaller, type ApiCaller } from "./apiCaller";
 import { createDocsTools, type DocsTools } from "./docs";
 import { buildInstructions } from "./instructions";
@@ -21,10 +39,11 @@ import { ALL_TOOLS } from "./tools";
 /**
  * The MCP server, served by the integration API at POST <api>/mcp (both
  * /api/v1/integration/mcp on the dashboard domain and /v1/mcp on the separate
- * integration API port). Agents
- * authenticate with an integration API key (`Authorization: Bearer <key>`),
- * so the key's organizations and actions decide what they can do. OAuth can
- * be added later in front of the same tools.
+ * integration API port). Agents authenticate with an integration API key
+ * (`Authorization: Bearer <key>`), so the key's organizations and actions
+ * decide what they can do, or with an OAuth token from Pangolin's own OAuth
+ * server (oauth/), which acts as the user who approved it in every org where
+ * that user is admin.
  *
  * Options per connection, as query parameters on the URL:
  * - `readonly=true`: only tools that read are offered.
@@ -76,11 +95,13 @@ export function createMcpRouter(options: {
 
     const apiBaseUrl = options.apiBaseUrl ?? loopbackApiBaseUrl();
 
-    router.post("/mcp", verifyApiKey, async (req: Request, res: Response) => {
+    router.post("/mcp", authenticate, async (req: Request, res: Response) => {
         try {
             const { catalog, tools, unavailable } = prepare();
-            const key = await loadKeyInfo(req);
-            const readOnly = flag(req, "readonly", false);
+            const key = await loadKeyInfo(req, res);
+            // a read-only OAuth authorization can't be widened per connection
+            const readOnly =
+                flag(req, "readonly", false) || !!req.mcpOAuth?.readOnly;
             const genericApiTools =
                 mcpConfig.generic_api_tools && flag(req, "generic", true);
 
@@ -89,7 +110,9 @@ export function createMcpRouter(options: {
                 createLoopbackApiCaller({
                     baseUrl: apiBaseUrl,
                     authorization: req.headers.authorization!,
-                    forwardedFor: req.ip
+                    forwardedFor: req.ip,
+                    // lets the integration API accept the OAuth token
+                    headers: req.mcpOAuth ? mcpLoopbackHeaders() : undefined
                 });
 
             const server = createMcpServer({
@@ -164,7 +187,70 @@ function dashboardUrl(): string {
     return (config.getRawConfig().app.dashboard_url ?? "").replace(/\/+$/, "");
 }
 
-async function loadKeyInfo(req: Request): Promise<McpKeyInfo> {
+async function authenticate(req: Request, res: Response, next: NextFunction) {
+    const challenge = (error?: string) => {
+        const mcpPath = req.originalUrl.startsWith(MCP_STANDALONE_PATH)
+            ? MCP_STANDALONE_PATH
+            : MCP_DASHBOARD_PATH;
+        const metadata = protectedResourceMetadataUrl(
+            mcpResourceUrl(req, mcpPath)
+        );
+        res.setHeader(
+            "WWW-Authenticate",
+            `Bearer resource_metadata="${metadata}", scope="${SCOPE_FULL}"` +
+                (error ? `, error="${error}"` : "")
+        );
+    };
+
+    const header = req.headers.authorization;
+    const token = header?.startsWith("Bearer ") ? header.slice(7).trim() : "";
+    if (isMcpAccessToken(token)) {
+        try {
+            if (await authenticateMcpAccessToken(req, token)) {
+                // the user must still be admin somewhere; if not, the client
+                // should sign in again (and the consent page will refuse)
+                const orgIds = await listUserAdminOrgIds(req.mcpOAuth!.userId);
+                if (orgIds.length > 0) {
+                    res.locals.mcpAdminOrgIds = orgIds;
+                    return next();
+                }
+            }
+        } catch (e) {
+            return next(e);
+        }
+        challenge("invalid_token");
+        return res.status(401).json({
+            jsonrpc: "2.0",
+            error: { code: -32001, message: "Invalid or expired token" },
+            id: null
+        });
+    }
+
+    return verifyApiKey(req, res, (err?: any) => {
+        if (err && err.status === 401)
+            challenge(token ? "invalid_token" : undefined);
+        next(err);
+    });
+}
+
+async function loadKeyInfo(req: Request, res: Response): Promise<McpKeyInfo> {
+    const oauth = req.mcpOAuth;
+    if (oauth) {
+        return {
+            apiKeyId: req.apiKey!.apiKeyId,
+            name: req.apiKey!.name,
+            isRoot: false,
+            orgIds:
+                (res.locals.mcpAdminOrgIds as string[] | undefined) ??
+                (await listUserAdminOrgIds(oauth.userId)),
+            actions: [],
+            user: {
+                userId: oauth.userId,
+                label: oauth.userLabel,
+                clientName: oauth.clientName
+            }
+        };
+    }
     const apiKey = req.apiKey!;
     const [orgs, actions] = await Promise.all([
         apiKey.isRoot

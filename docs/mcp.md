@@ -9,11 +9,20 @@ installs that set one up (`flags.enable_integration_api`).
 
 ## Connecting
 
-Agents authenticate with an integration API key, like any API client. The
-key's organizations and actions limit what the agent can do. There is no OAuth
-yet.
+Agents sign in one of two ways:
+
+- **OAuth** (the default for MCP clients): add the URL with no header. The
+  client gets a 401, discovers Pangolin's OAuth server, and opens the browser
+  to sign in to Pangolin and approve it. The token acts as that user in every
+  org where they are admin. See [OAuth](#oauth).
+- **An integration API key**, like any API client. The key's organizations and
+  actions limit what the agent can do. Use this for headless agents.
 
 ```sh
+# OAuth
+claude mcp add --transport http pangolin https://<dashboard-host>/api/v1/integration/mcp
+
+# API key
 claude mcp add --transport http pangolin https://<dashboard-host>/api/v1/integration/mcp \
   --header "Authorization: Bearer <apiKeyId>.<secret>"
 ```
@@ -68,6 +77,60 @@ agent --MCP--> /api/v1/integration/mcp --(tool)--> ApiCaller --HTTP loopback--> 
   **Docs tools** (`docs.ts`) pass `search_docs` and `read_docs_page` through
   from `docs.pangolin.net/mcp`, so agents look things up instead of guessing.
 
+## OAuth
+
+Pangolin is its own OAuth 2.1 authorization server for the MCP endpoint
+(`server/mcp/oauth/`). It is on whenever `mcp.enabled` is, in every edition.
+
+- **Discovery.** A 401 from `/mcp` carries `WWW-Authenticate: Bearer
+  resource_metadata="…"`. The protected resource metadata (RFC 9728) and the
+  authorization server metadata (RFC 8414) are served at the host's root
+  (`/.well-known/oauth-protected-resource/<mcp path>` and
+  `/.well-known/oauth-authorization-server`): by the Next.js server on the
+  dashboard domain (`server/nextServer.ts`), and by the standalone
+  integration API server for `/v1/mcp`. The issuer is `app.dashboard_url`.
+- **Endpoints** are the MCP SDK's handlers at `/api/v1/oauth/{register,
+  authorize,token,revoke}` on the dashboard API server, mounted ahead of its
+  CORS and CSRF checks. Any client may register (dynamic client
+  registration). Every client is public: PKCE (S256) is required and no
+  client secret is issued or stored.
+- **Consent.** `/oauth/authorize` saves the request and sends the browser to
+  `/auth/mcp/authorize/<requestId>`. Without a session that page sends the
+  user to the normal `/auth/login` (password, passkeys, 2FA, IdPs), which
+  returns them there. The page lists the orgs where the user is admin and
+  offers read-only access. Only users who are admin of at least one org can
+  approve. The dashboard routes are `/api/v1/mcp-oauth/request/:requestId`
+  (+ `/approve`, `/deny`).
+- **Scopes.** `mcp` (full) and `mcp:read` (read-only). A read-only grant works
+  like `?readonly=true`, can't be widened by a connection or a refresh, and
+  the integration API also refuses its non-GET calls. A client that asks only
+  for `mcp:read` can't be given full access.
+- **Tokens.** Access tokens last 1 hour, refresh tokens 30 days. Each refresh
+  issues a new refresh token; replaying a used one revokes the whole grant.
+  Revoking a refresh token revokes the grant. Codes and tokens are random
+  with a prefix (`pmcp_at_`, `pmcp_rt_`, `pmcp_ac_`) and stored as SHA-256
+  hashes, so `rotateServerSecret` has nothing to re-encrypt. Expired rows are
+  cleaned up hourly. Tables: `mcpOAuthClients`,
+  `mcpOAuthAuthorizationRequests`, `mcpOAuthGrants`, `mcpOAuthCodes`,
+  `mcpOAuthTokens`.
+- **MCP only.** The MCP server calls the integration API over loopback with
+  the agent's token plus `x-pangolin-mcp-loopback`, a random secret that
+  lives only in this process. `verifyApiKey` refuses an MCP token without it,
+  so the token isn't a general API credential.
+- **Permissions.** `verifyApiKey` signs the token in as a stand-in
+  `req.apiKey` (`mcp-oauth:<grantId>`, not root) plus `req.mcpOAuth`. Every
+  integration access check gets the key's org link from
+  `getApiKeyOrgRows()` (`server/lib/apiKeyOrgAccess.ts`), which for an OAuth
+  token returns a link only when the user is admin of that org **right now**.
+  `verifyApiKeyHasAction` lets it through (admins hold every action);
+  `verifyApiKeyIsRoot` refuses it. Losing admin in every org makes the MCP
+  endpoint answer 401 so the client signs in again. Audit logs record the
+  user as the actor.
+
+When you add an integration access middleware, get the key's org link from
+`getApiKeyOrgRows()`; don't query `apiKeyOrg` directly, or OAuth tokens
+won't reach the route.
+
 ## Product tools vs. the generic fallback
 
 Tools are named and described for what a user wants to do, not for one route
@@ -110,10 +173,16 @@ should cover it. The generic tools reach it either way.
 - `server/mcp/mcp.test.ts`: the endpoint end to end over HTTP with a real API
   key against the dev database: auth, org scoping, read-only mode, the generic
   toggle and prompts.
+- `server/mcp/oauth/oauth.test.ts`: the OAuth flow over HTTP: registration,
+  consent, PKCE, refresh rotation and reuse, revocation, scopes.
+- `server/mcp/mcpOAuth.test.ts`: the MCP endpoint with an OAuth token: org
+  scoping by admin role, read-only grants, the loopback-only rule, losing
+  admin.
 
 ## Later
 
-- OAuth for the MCP endpoint, so users don't paste API keys.
+- A "connected apps" page to list and revoke MCP OAuth grants (revocation
+  works through the OAuth revoke endpoint today).
 - The dashboard assistant can reuse the tools with an `ApiCaller` that calls
   the dashboard API with the user's session (`createMcpRouter`'s
   `createApiCaller` option, or the tools directly).

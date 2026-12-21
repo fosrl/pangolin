@@ -8,6 +8,7 @@ import * as domain from "./domain";
 import * as target from "./target";
 import * as user from "./user";
 import * as auth from "./auth";
+import * as mcpOAuth from "./mcpOAuth";
 import * as role from "./role";
 import * as dnsBlocking from "./dnsBlocking";
 import * as aiGovernance from "./aiGovernance";
@@ -2706,4 +2707,18 @@ authenticated.post(
         store: createStore()
     }),
     auth.verifyDeviceWebAuth
+);
+
+// MCP OAuth consent page (/auth/mcp/authorize/[requestId])
+authenticated.get(
+    "/mcp-oauth/request/:requestId",
+    mcpOAuth.getMcpAuthorizationRequestHandler
+);
+authenticated.post(
+    "/mcp-oauth/request/:requestId/approve",
+    mcpOAuth.approveMcpAuthorizationRequestHandler
+);
+authenticated.post(
+    "/mcp-oauth/request/:requestId/deny",
+    mcpOAuth.denyMcpAuthorizationRequestHandler
 );

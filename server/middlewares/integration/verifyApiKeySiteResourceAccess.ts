@@ -6,6 +6,7 @@ import createHttpError from "http-errors";
 import HttpCode from "@server/types/HttpCode";
 import { getFirstString, parseId } from "@server/lib/requestParams";
 import { ownApiKeyOrg } from "@server/lib/requestAuthState";
+import { getApiKeyOrgRows } from "@server/lib/apiKeyOrgAccess";
 
 export async function verifyApiKeySiteResourceAccess(
     req: Request,
@@ -52,16 +53,10 @@ export async function verifyApiKeySiteResourceAccess(
 
         // Verify that the API key has access to the organization
         if (!ownApiKeyOrg(req)) {
-            const apiKeyOrgRes = await db
-                .select()
-                .from(apiKeyOrg)
-                .where(
-                    and(
-                        eq(apiKeyOrg.apiKeyId, apiKey.apiKeyId),
-                        eq(apiKeyOrg.orgId, siteResource.orgId)
-                    )
-                )
-                .limit(1);
+            const apiKeyOrgRes = await getApiKeyOrgRows(
+                req,
+                siteResource.orgId
+            );
 
             if (apiKeyOrgRes.length === 0) {
                 return next(

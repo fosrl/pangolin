@@ -24,6 +24,8 @@ import { z } from "zod";
 import { stripIntegerBounds } from "./lib/openapi/stripIntegerBounds";
 import { createMcpRouter } from "./mcp";
 import { INTEGRATION_API_STANDALONE_PATH } from "./lib/integrationApiPaths";
+import { createMcpOAuthMetadataRouter } from "./mcp/oauth/router";
+import { MCP_STANDALONE_PATH } from "./mcp/oauth/urls";
 
 const dev = process.env.ENVIRONMENT !== "prod";
 
@@ -96,6 +98,14 @@ export function createIntegrationApiServer() {
     const externalPort = config.getRawConfig().server.integration_port;
 
     const server = express();
+    const trustProxy = config.getRawConfig().server.trust_proxy;
+    if (trustProxy) {
+        server.set("trust proxy", trustProxy);
+    }
+    if (config.getRawConfig().mcp.enabled) {
+        // OAuth discovery for MCP clients of /v1/mcp, at this host's root
+        server.use(createMcpOAuthMetadataRouter(MCP_STANDALONE_PATH));
+    }
     server.use(
         INTEGRATION_API_STANDALONE_PATH,
         createIntegrationApiApp(INTEGRATION_API_STANDALONE_PATH)

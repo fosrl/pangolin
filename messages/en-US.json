@@ -4826,5 +4826,22 @@
     "approvalTypeDevice": "Devices",
     "approvalTypeAiApp": "AI apps",
     "requestingAiAppApproval": "requested access to an AI app",
-    "approvalRevoke": "Revoke"
+    "approvalRevoke": "Revoke",
+    "mcpAuthorizeTitle": "Connect MCP Client",
+    "mcpAuthorizeSignedInAs": "Signed in. The client will act as this account.",
+    "mcpAuthorizeUnknownClient": "Unnamed MCP client",
+    "mcpAuthorizeWantsAccess": "wants to manage Pangolin on your behalf",
+    "mcpAuthorizeRedirectHost": "You'll be sent back to {host}",
+    "mcpAuthorizeOrgsFull": "It will have full admin access to:",
+    "mcpAuthorizeOrgsReadOnly": "It will have read-only access to:",
+    "mcpAuthorizeOrgsNote": "Access follows your admin roles: if you stop being an admin of an organization, the client loses access to it.",
+    "mcpAuthorizeReadOnly": "Read-only access",
+    "mcpAuthorizeReadOnlyDescription": "The client can view configuration but can't change anything.",
+    "mcpAuthorizeReadOnlyRequested": "This client asked for read-only access.",
+    "mcpAuthorizeTrustWarning": "Only allow access if you started this connection and trust the client.",
+    "mcpAuthorizeNotAdmin": "Only organization admins can connect MCP clients. This account isn't an admin of any organization.",
+    "mcpAuthorizeInvalidRequest": "This authorization request is invalid, expired or already used. Start the connection again from your MCP client.",
+    "mcpAuthorizeFailed": "Couldn't complete the authorization",
+    "mcpAuthorizeAllow": "Allow Access",
+    "mcpAuthorizeDeny": "Deny"
 }

@@ -23,6 +23,14 @@ export function verifyApiKeyHasAction(action: ActionsEnum) {
                 );
             }
 
+            // an MCP OAuth token acts as a user who is admin of every org it
+            // can reach (getApiKeyOrgRows checks that), and admins hold
+            // every action; root-only routes still refuse it
+            // (verifyApiKeyIsRoot)
+            if (req.mcpOAuth) {
+                return next();
+            }
+
             const [actionRes] = await db
                 .select()
                 .from(apiKeyActions)

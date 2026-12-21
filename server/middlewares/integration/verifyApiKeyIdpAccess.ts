@@ -6,6 +6,7 @@ import createHttpError from "http-errors";
 import HttpCode from "@server/types/HttpCode";
 import { getFirstString, parseId } from "@server/lib/requestParams";
 import { ownApiKeyOrg } from "@server/lib/requestAuthState";
+import { getApiKeyOrgRows } from "@server/lib/apiKeyOrgAccess";
 
 export async function verifyApiKeyIdpAccess(
     req: Request,
@@ -61,15 +62,10 @@ export async function verifyApiKeyIdpAccess(
         }
 
         if (!ownApiKeyOrg(req)) {
-            const apiKeyOrgRes = await db
-                .select()
-                .from(apiKeyOrg)
-                .where(
-                    and(
-                        eq(apiKeyOrg.apiKeyId, apiKey.apiKeyId),
-                        eq(apiKeyOrg.orgId, idpRes.idpOrg.orgId)
-                    )
-                );
+            const apiKeyOrgRes = await getApiKeyOrgRows(
+                req,
+                idpRes.idpOrg.orgId
+            );
             req.apiKeyOrg = apiKeyOrgRes[0];
         }
 

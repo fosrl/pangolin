@@ -1,11 +1,41 @@
 import { verifyPassword } from "@server/auth/password";
-import { db } from "@server/db";
-import { apiKeys } from "@server/db";
+import { apiKeys, db } from "@server/db";
 import logger from "@server/logger";
 import HttpCode from "@server/types/HttpCode";
 import { eq } from "drizzle-orm";
 import { Request, Response, NextFunction } from "express";
 import createHttpError from "http-errors";
+import { users } from "@server/db";
+import { verifyMcpAccessToken } from "@server/mcp/oauth/provider";
+import {
+    isMcpAccessToken,
+    isMcpLoopbackRequest
+} from "@server/mcp/oauth/tokens";
+
+export async function authenticateMcpAccessToken(
+    req: Request,
+    token: string
+): Promise<boolean> {
+    const principal = await verifyMcpAccessToken(token);
+    if (!principal) return false;
+    const [user] = await db
+        .select({ username: users.username, email: users.email })
+        .from(users)
+        .where(eq(users.userId, principal.userId))
+        .limit(1);
+    if (!user) return false;
+    const userLabel = user.email || user.username;
+    req.mcpOAuth = { ...principal, username: user.username, userLabel };
+    req.apiKey = {
+        apiKeyId: `mcp-oauth:${principal.grantId}`,
+        name: `${principal.clientName || "MCP client"} (${userLabel})`,
+        apiKeyHash: "",
+        lastChars: "",
+        createdAt: "",
+        isRoot: false
+    };
+    return true;
+}
 
 export async function verifyApiKey(
     req: Request,
@@ -22,6 +52,36 @@ export async function verifyApiKey(
         }
 
         const key = authHeader.split(" ")[1]; // Get the token part after "Bearer"
+
+        if (isMcpAccessToken(key)) {
+            // MCP OAuth tokens only work through the MCP server
+            if (!isMcpLoopbackRequest(req)) {
+                return next(
+                    createHttpError(
+                        HttpCode.UNAUTHORIZED,
+                        "MCP tokens can only be used with the MCP server"
+                    )
+                );
+            }
+            if (!(await authenticateMcpAccessToken(req, key))) {
+                return next(
+                    createHttpError(
+                        HttpCode.UNAUTHORIZED,
+                        "Invalid or expired MCP token"
+                    )
+                );
+            }
+            if (req.mcpOAuth!.readOnly && req.method !== "GET") {
+                return next(
+                    createHttpError(
+                        HttpCode.FORBIDDEN,
+                        "This MCP connection is read-only"
+                    )
+                );
+            }
+            return next();
+        }
+
         const [apiKeyId, apiKeySecret] = key.split(".");
 
         const [apiKey] = await db
