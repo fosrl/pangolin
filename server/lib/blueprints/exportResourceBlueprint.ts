@@ -394,7 +394,6 @@ async function buildAiProvidersAndBudget(
         amount: b.amount,
         unit: b.unit,
         period: b.period,
-        enforcement: b.enforcement,
         enabled: b.enabled
     }));
 

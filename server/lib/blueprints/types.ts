@@ -10,7 +10,6 @@ import { isValidHttpMethodList } from "@server/lib/validators";
 import { routePathSchema, wildcardSubdomainSchema } from "@server/lib/schemas";
 import config from "@server/lib/config";
 import {
-    aiBudgetEnforcementSchema,
     aiBudgetPeriodSchema,
     aiBudgetUnitSchema
 } from "@server/routers/aiBudget/validation";
@@ -297,7 +296,6 @@ export const AiBudgetSchema = z.object({
     amount: z.number().positive(),
     unit: aiBudgetUnitSchema,
     period: aiBudgetPeriodSchema.optional().default("monthly"),
-    enforcement: aiBudgetEnforcementSchema.optional().default("hard"),
     enabled: z.boolean().optional().default(true)
 });
 
