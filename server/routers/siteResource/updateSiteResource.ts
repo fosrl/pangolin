@@ -19,7 +19,11 @@ import {
     SiteResourceSchema
 } from "@server/routers/siteResource/types";
 import { createApiSuccessResponses } from "@server/lib/openapi/createApiResponseSchema";
-import { isIpInCidr, portRangeStringSchema } from "@server/lib/ip";
+import {
+    isIpInCidr,
+    overlapsTunnelIpv6Prefix,
+    portRangeStringSchema
+} from "@server/lib/ip";
 import {
     handleMessagingForUpdatedSiteResource,
     isOrgRebuildRateLimited,
@@ -117,8 +121,7 @@ const updateSiteResourceSchema = z
                 data.destination
             ) {
                 const isValidIP = z
-                    // .union([z.ipv4(), z.ipv6()])
-                    .union([z.ipv4()]) // for now lets just do ipv4 until we verify ipv6 works everywhere
+                    .union([z.ipv4(), z.ipv6()])
                     .safeParse(data.destination).success;
 
                 if (isValidIP) {
@@ -435,6 +438,15 @@ export async function updateSiteResource(
                 createHttpError(
                     HttpCode.BAD_REQUEST,
                     "IP can not be in the CIDR range of the organization's subnet or utility subnet"
+                )
+            );
+        }
+
+        if (overlapsTunnelIpv6Prefix(effectiveDestination)) {
+            return next(
+                createHttpError(
+                    HttpCode.BAD_REQUEST,
+                    "Destination can not overlap the IPv6 range used for client and site tunnel addresses"
                 )
             );
         }

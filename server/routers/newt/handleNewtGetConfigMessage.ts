@@ -11,7 +11,7 @@ import {
     canCompress,
     supportsCertReferences
 } from "@server/lib/clientVersionChecks";
-import { dedupeCertsForTargets } from "@server/lib/ip";
+import { dedupeCertsForTargets, getTunnelIpv6 } from "@server/lib/ip";
 import { waitForSiteRebuildIdle } from "@server/lib/rebuildClientAssociations";
 import { getSiteLastHolePunch } from "@server/lib/holePunchAccumulator";
 
@@ -149,6 +149,8 @@ export const handleNewtGetConfigMessage: MessageHandler = async (context) => {
             type: "newt/wg/receive-config",
             data: {
                 ipAddress: site.address,
+                // optional: newt without IPv6 support ignores it
+                ipv6Address: getTunnelIpv6(site.address),
                 peers,
                 targets: targetsToSend,
                 certs,

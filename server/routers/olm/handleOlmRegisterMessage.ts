@@ -31,7 +31,7 @@ import {
 import { getUniqueSubnetForExitNode } from "@server/lib/exitNodes";
 import { addPeer, deletePeer } from "../gerbil/peers";
 import { getStalePeer } from "../gerbil/stalePeer";
-import { formatEndpoint } from "@server/lib/ip";
+import { formatEndpoint, getTunnelIpv6 } from "@server/lib/ip";
 import { shouldUseJitMode } from "@server/lib/jitMode";
 import { getJitOnlySiteIds } from "@server/lib/jitResources";
 import { getClientLastHolePunch } from "@server/lib/holePunchAccumulator";
@@ -620,6 +620,8 @@ export const handleOlmRegisterMessage: MessageHandler = async (context) => {
             data: {
                 sites: siteConfigurations,
                 tunnelIP: client.subnet,
+                // optional: olm without IPv6 support ignores it
+                tunnelIPv6: getTunnelIpv6(client.subnet),
                 utilitySubnet: org.utilitySubnet,
                 exitNode:
                     exitNode && clientSubnet

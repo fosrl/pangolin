@@ -13,6 +13,7 @@
 
 import { clientSitesAssociationsCache, clients, db } from "@server/db";
 import logger from "@server/logger";
+import { tunnelSourceAddrToIpv4 } from "@server/lib/ip";
 import { and, eq, inArray } from "drizzle-orm";
 
 export type ResolvedClient = {
@@ -22,11 +23,13 @@ export type ResolvedClient = {
 };
 
 /**
- * Strip the port from a source address (e.g. "100.90.128.1:38004" →
- * "100.90.128.1").
+ * The client's IPv4 tunnel address behind a source address newt logged:
+ * the port is stripped ("100.90.128.1:38004" gives "100.90.128.1"), and a
+ * tunnel IPv6 source ("[fd50:616e:676f::645a:8001]:38004") maps back to
+ * the IPv4 address it was derived from.
  */
 export function sourceAddrToIp(addr: string): string {
-    return addr.includes(":") ? addr.split(":")[0] : addr;
+    return tunnelSourceAddrToIpv4(addr);
 }
 
 /**

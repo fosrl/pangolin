@@ -114,8 +114,11 @@ export const getPortStringFromMode = (
     return customValue;
 };
 
+// IPv6 literals contain letters too (2001:db8::1), so they're ruled out first
 export const isHostname = (destination: string | null): boolean =>
-    !!destination && /[a-zA-Z]/.test(destination);
+    !!destination &&
+    /[a-zA-Z]/.test(destination) &&
+    !z.ipv6().safeParse(destination).success;
 
 export const cleanForFQDN = (name: string): string =>
     name

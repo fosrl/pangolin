@@ -11,7 +11,7 @@ import { clients, clientSitesAssociationsCache, Olm, sites } from "@server/db";
 import { and, eq, inArray, isNotNull } from "drizzle-orm";
 import logger from "@server/logger";
 import { generateAliasConfig } from "@server/lib/ip";
-import { generateRemoteSubnets } from "@server/lib/ip";
+import { generateRemoteSubnets, getClientPeerAllowedIps } from "@server/lib/ip";
 import { addPeersBatch as newtAddPeersBatch } from "@server/routers/newt/peers";
 import { canCompress } from "@server/lib/clientVersionChecks";
 import { parseSiteChainBatch, resolveNewtIdsBySite } from "./batchUtils";
@@ -163,14 +163,14 @@ export const handleOlmServerPeerAddMessage: MessageHandler = async (
     }
 
     // NOTE: here we are always starting direct to the peer and will relay later
-    const clientAllowedIp = `${client.subnet.split("/")[0]}/32`; // we want to only allow from that client
+    const clientAllowedIps = getClientPeerAllowedIps(client.subnet); // we want to only allow from that client
     await newtAddPeersBatch(
         readySites.map((site) => ({
             siteId: site.siteId,
             newtId: newtIdBySiteId.get(site.siteId)!,
             peer: {
                 publicKey: client.pubKey!,
-                allowedIps: [clientAllowedIp],
+                allowedIps: clientAllowedIps,
                 endpoint: endpoint // this is the client's endpoint with reference to the site's exit node
             }
         }))
