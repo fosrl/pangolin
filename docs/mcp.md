@@ -164,6 +164,29 @@ input against the route's schema before calling it.
 When you **add or change an integration API route**, check whether an MCP tool
 should cover it. The generic tools reach it either way.
 
+When you **add a feature or option** (a new IdP type, resource mode, site type,
+log type or setting), update the MCP text that lists its siblings in the same
+change. Tool inputs that come from route schemas follow on their own, but
+these are written by hand and go stale:
+
+- tool `description`s that list the options ("Google, Azure, Okta or any
+  OIDC provider");
+- `.describe()` text, enums and lists in `defineTool` inputs;
+- `DOCS` links;
+- `server/mcp/instructions.ts` (the routing hints at the top).
+
+For a new IdP type, for example: add or extend the tool in
+`server/mcp/tools/identityProviders.ts`, name the type in the IdP tool
+descriptions and `instructions.ts`, and add its docs link. To find every
+place, search `server/mcp/` for the existing siblings' names (`azure`, `okta`).
+Removing or renaming an option means removing it from that text too.
+
+Paid fields: tool inputs take their field schemas from the routes, so a field
+wrapped in `paidField(...)` in its route (`docs/crud-endpoints.md` § 6b) is
+already marked "Paid feature" in the tool. Don't add the note in a tool's
+description; mark the route's field instead. A `defineTool` field you type
+yourself instead of taking from `catalog.field()` loses the mark.
+
 ## Tests
 
 - `server/mcp/tools.test.ts`: every tool's input builds, and the requests the

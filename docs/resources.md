@@ -46,7 +46,10 @@ can do.
    - `server/routers/resource/createResource.ts`, `updateResource.ts`, or
    - `server/routers/siteResource/createSiteResource.ts`, `updateSiteResource.ts`
 
-   and the `get`/`list` response types if the field is returned.
+   and the `get`/`list` response types if the field is returned. If the field
+   needs a paid feature, wrap it in `paidField(...)` there (see
+   `docs/crud-endpoints.md` § 6b) so the API docs and MCP tools note the plan,
+   and let `enforcePaidFields` refuse it.
 3. **Blueprint schema**: add the field to `PublicResourceSchema` or
    `PrivateResourceSchema` in `server/lib/blueprints/types.ts`. Blueprint keys are
    **kebab-case** (e.g. `"auth-daemon"`, `"estimated-time"`). DB/API fields are

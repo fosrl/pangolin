@@ -41,7 +41,7 @@ export function buildInstructions(options: {
 - Look before you change: list or get the existing objects first, reuse existing sites, domains and roles, and use real IDs from tool results. Never invent IDs.
 - Ask the user before destructive tools (deletes, replacing access lists, revoking, regenerating credentials) and before making anything publicly reachable without authentication (sso off, raw TCP/UDP, rule ACCEPT).
 - Secrets returned once (site and client secrets, share links, API keys) must be handed to the user; don't log or repeat them elsewhere.
-- Some features need Enterprise Edition or a paid Cloud plan; a 403 often means that or a missing API key permission. Say which, don't retry blindly.${
+- Some features need Enterprise Edition or a paid Cloud plan. Fields marked "Paid feature" in a tool's input are refused with 403 when the org isn't licensed, and nothing in that call is applied: tell the user which feature and plan the message names, then offer to redo the rest of the change without those fields. Don't retry them or look for another way to set them. Other 403s usually mean a missing API key permission or admin role.${
         options.missingPaidTools
             ? "\n- This server's edition doesn't offer every feature: get_context lists the tools it leaves out (unavailableOnThisEdition). When the user asks for one of those, say it needs an upgrade instead of looking for another way."
             : ""
