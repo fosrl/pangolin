@@ -26,6 +26,7 @@ import createHttpError from "http-errors";
 import logger from "@server/logger";
 import { fromError } from "zod-validation-error";
 import { SetRemoteExitNodePreferenceLabelsResponse } from "@server/routers/remoteExitNode";
+import { OpenAPITags, registry } from "@server/openApi";
 
 const paramsSchema = z.strictObject({
     orgId: z.string().min(1),
@@ -37,6 +38,26 @@ const bodySchema = z.strictObject({
 });
 
 export type SetRemoteExitNodePreferenceLabelsBody = z.infer<typeof bodySchema>;
+
+registry.registerPath({
+    method: "post",
+    path: "/org/{orgId}/remote-exit-node/{remoteExitNodeId}/preference-labels",
+    description: "Replace the labels that prefer a remote exit node.",
+    tags: [OpenAPITags.RemoteExitNode],
+    request: {
+        params: paramsSchema,
+        body: {
+            content: {
+                "application/json": {
+                    schema: bodySchema
+                }
+            }
+        }
+    },
+    responses: {
+        200: { description: "Successful response" }
+    }
+});
 
 export async function setRemoteExitNodePreferenceLabels(
     req: Request,

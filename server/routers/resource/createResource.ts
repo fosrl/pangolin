@@ -18,6 +18,7 @@ import {
 import response from "@server/lib/response";
 import HttpCode from "@server/types/HttpCode";
 import createHttpError from "http-errors";
+import { paidFeatureError } from "@server/lib/billing/paidFields";
 import { eq, and, ne } from "drizzle-orm";
 import { fromError } from "zod-validation-error";
 import logger from "@server/logger";
@@ -439,12 +440,7 @@ async function createHttpResource(
             tierMatrix.wildcardSubdomain
         );
         if (!isLicensed) {
-            return next(
-                createHttpError(
-                    HttpCode.FORBIDDEN,
-                    "Wildcard subdomains are not supported on your current plan. Please upgrade to access this feature."
-                )
-            );
+            return next(paidFeatureError("Wildcard subdomains"));
         }
     }
 
@@ -461,12 +457,7 @@ async function createHttpResource(
                 .limit(1);
 
             if (domain.length > 0) {
-                return next(
-                    createHttpError(
-                        HttpCode.BAD_REQUEST,
-                        "Your current subscription does not support custom domain namespaces. Please upgrade to access this feature."
-                    )
-                );
+                return next(paidFeatureError("Custom domain namespaces"));
             }
         }
     }

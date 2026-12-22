@@ -162,6 +162,24 @@ registry.registerPath({
     responses: createApiSuccessResponses(ResourcePolicySchema, 201)
 });
 
+registry.registerPath({
+    method: "post",
+    path: "/org/{orgId}/public-resource-policy",
+    description: "Create a resource policy.",
+    tags: [OpenAPITags.PublicResourcePolicy],
+    request: {
+        params: createResourcePolicyParamsSchema,
+        body: {
+            content: {
+                "application/json": {
+                    schema: createResourcePolicyBodySchema
+                }
+            }
+        }
+    },
+    responses: createApiSuccessResponses(ResourcePolicySchema, 201)
+});
+
 export async function createResourcePolicy(
     req: Request,
     res: Response,

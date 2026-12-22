@@ -20,7 +20,6 @@ import {
     primaryDb,
     resources,
     siteResources,
-    users,
     virtualApiKeys
 } from "@server/db";
 import response from "@server/lib/response";
@@ -44,6 +43,7 @@ import {
     type SQL
 } from "drizzle-orm";
 import { getSevenDaysAgo } from "@app/lib/getSevenDaysAgo";
+import { getUserNames, type UserNames } from "@server/lib/userDisplayNames";
 import { generateCSV } from "@server/routers/auditLogs/generateCSV";
 import { MAX_EXPORT_LIMIT } from "@server/routers/auditLogs";
 import { getAiApp } from "@app/lib/aiAppCatalog";
@@ -215,7 +215,7 @@ function parseRules(value: string | null): string[] {
 type NamedResource = { name: string; niceId: string };
 
 type LogNames = {
-    users: Map<string, { email: string | null; name: string | null }>;
+    users: Map<string, UserNames>;
     clients: Map<number, string>;
     keys: Map<string, { kind: string; name: string | null; preview: string }>;
     resources: Map<number, NamedResource>;
@@ -240,24 +240,15 @@ function uniqueIds<T extends string | number>(
 // Users, devices, keys and resources live in the main database, which may
 // differ from the logs one.
 async function loadNames(rows: LogIds[]): Promise<LogNames> {
-    const userIds = uniqueIds(rows.map((r) => r.userId));
     const clientIds = uniqueIds(rows.map((r) => r.clientId));
     const keyIds = uniqueIds(rows.map((r) => r.virtualApiKeyId));
     const resourceIds = uniqueIds(rows.map((r) => r.resourceId));
     const siteResourceIds = uniqueIds(rows.map((r) => r.siteResourceId));
 
-    const [userRows, clientRows, keyRows, resourceRows, siteResourceRows] =
+    const [userNames, clientRows, keyRows, resourceRows, siteResourceRows] =
         await Promise.all([
-            userIds.length
-                ? primaryDb
-                      .select({
-                          userId: users.userId,
-                          email: users.email,
-                          name: users.name
-                      })
-                      .from(users)
-                      .where(inArray(users.userId, userIds))
-                : [],
+            // email, name and the display name the dashboard shows
+            getUserNames(rows.map((r) => r.userId)),
             clientIds.length
                 ? primaryDb
                       .select({
@@ -303,7 +294,7 @@ async function loadNames(rows: LogIds[]): Promise<LogNames> {
         ]);
 
     return {
-        users: new Map(userRows.map((u) => [u.userId, u])),
+        users: userNames,
         clients: new Map(clientRows.map((c) => [c.clientId, c.name])),
         keys: new Map(
             keyRows.map((k) => [
@@ -386,6 +377,7 @@ async function enrich(
             userId: r.userId,
             userEmail: user?.email ?? null,
             userName: user?.name ?? null,
+            userDisplayName: user?.displayName ?? null,
             ...actorOf(r, names),
             virtualApiKeyId: r.virtualApiKeyId,
             resourceId: r.resourceId ?? r.siteResourceId,
@@ -592,7 +584,8 @@ export async function exportAiGovernanceLogs(
                 userId: r.userId,
                 userEmail: r.userEmail,
                 clientId: r.clientId,
-                clientName: r.clientName
+                clientName: r.clientName,
+                userDisplayName: r.userDisplayName
             }))
         );
 

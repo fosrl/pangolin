@@ -10,6 +10,7 @@ import { startRebuildQueueProcessor } from "@server/lib/rebuildClientAssociation
 import { initTestLinkCleanupInterval } from "@server/lib/idp/testLinks";
 import { startDnsBlocklistWatcher } from "@server/lib/dnsBlocklist";
 import { startRemoteListRefresher } from "#dynamic/lib/dnsBlocklist/remoteLists";
+import { initMcpOAuthCleanupInterval } from "@server/mcp/oauth/provider";
 
 export function startSchedulers() {
     // Start the ping accumulator for all builds - it batches per-site online/lastPing
@@ -28,6 +29,7 @@ export function startSchedulers() {
     initLogCleanupInterval();
     // all builds: unlike logs, test link results are cleaned up on saas too
     initTestLinkCleanupInterval();
+    initMcpOAuthCleanupInterval();
     startDnsBlocklistWatcher();
     startRemoteListRefresher();
     initAcmeCertSync();

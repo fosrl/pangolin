@@ -32,6 +32,25 @@ registry.registerPath({
     path: "/site-resource/{siteResourceId}/ai-providers/remove",
     description:
         "Remove an AI provider attachment from an inference site resource. At least one provider must remain.",
+    tags: [OpenAPITags.PrivateResourceLegacy],
+    request: {
+        params: removeAiProviderFromSiteResourceParamsSchema,
+        body: {
+            content: {
+                "application/json": {
+                    schema: removeAiProviderFromSiteResourceBodySchema
+                }
+            }
+        }
+    },
+    responses: createApiSuccessResponses(EmptyDataSchema)
+});
+
+registry.registerPath({
+    method: "post",
+    path: "/private-resource/{siteResourceId}/ai-providers/remove",
+    description:
+        "Remove an AI provider attachment from an inference site resource. At least one provider must remain.",
     tags: [OpenAPITags.PrivateResource],
     request: {
         params: removeAiProviderFromSiteResourceParamsSchema,

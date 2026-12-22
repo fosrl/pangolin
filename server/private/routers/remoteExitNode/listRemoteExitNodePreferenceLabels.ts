@@ -26,10 +26,25 @@ import createHttpError from "http-errors";
 import logger from "@server/logger";
 import { fromError } from "zod-validation-error";
 import { ListRemoteExitNodePreferenceLabelsResponse } from "@server/routers/remoteExitNode";
+import { OpenAPITags, registry } from "@server/openApi";
 
 const paramsSchema = z.strictObject({
     orgId: z.string().min(1),
     remoteExitNodeId: z.string().min(1)
+});
+
+registry.registerPath({
+    method: "get",
+    path: "/org/{orgId}/remote-exit-node/{remoteExitNodeId}/preference-labels",
+    description:
+        "List the labels that prefer a remote exit node: sites with these labels connect through it.",
+    tags: [OpenAPITags.RemoteExitNode],
+    request: {
+        params: paramsSchema
+    },
+    responses: {
+        200: { description: "Successful response" }
+    }
 });
 
 export async function listRemoteExitNodePreferenceLabels(

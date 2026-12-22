@@ -9,10 +9,24 @@ import { fromError } from "zod-validation-error";
 import { and, count, eq, ne } from "drizzle-orm";
 import { usageService } from "@server/lib/billing/usageService";
 import { LimitId } from "@server/lib/billing";
+import { OpenAPITags, registry } from "@server/openApi";
+import { createApiSuccessResponses } from "@server/lib/openapi/createApiResponseSchema";
 
 const paramsSchema = z.strictObject({
     domainId: z.string(),
     orgId: z.string()
+});
+
+registry.registerPath({
+    method: "delete",
+    path: "/org/{orgId}/domain/{domainId}",
+    description:
+        "Delete a domain from an organization. Resources that use the domain stop being served on it.",
+    tags: [OpenAPITags.Domain],
+    request: {
+        params: paramsSchema
+    },
+    responses: createApiSuccessResponses(z.object({ success: z.boolean() }))
 });
 
 export type DeleteAccountDomainResponse = {

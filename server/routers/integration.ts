@@ -22,6 +22,8 @@ import * as virtualApiKey from "./virtualApiKey";
 import * as redirect from "./redirect";
 import * as labels from "./labels";
 import * as reKey from "./re-key";
+import * as certificates from "./certificates";
+import * as serverInfo from "./serverInfo";
 import {
     verifyApiKey,
     verifyApiKeyOrgAccess,
@@ -34,6 +36,8 @@ import {
     verifyApiKeySetResourceUsers,
     verifyApiKeyAccessTokenAccess,
     verifyApiKeyIsRoot,
+    verifyApiKeyNotMcp,
+    verifyApiKeyCanCreateOrg,
     verifyApiKeyClientAccess,
     verifyApiKeySiteResourceAccess,
     verifyApiKeySetResourceClients,
@@ -46,6 +50,7 @@ import {
     verifyApiKeyAiGuardrailAccess,
     verifyApiKeyVirtualApiKeyAccess,
     verifyApiKeyRedirectAccess,
+    verifyCertificateAccess,
     verifyUserHasAction
 } from "@server/middlewares";
 import HttpCode from "@server/types/HttpCode";
@@ -73,7 +78,7 @@ authenticated.get(
 
 authenticated.put(
     "/org",
-    verifyApiKeyIsRoot,
+    verifyApiKeyCanCreateOrg,
     verifyApiKeyHasAction(ActionsEnum.createOrg),
     logActionAudit(ActionsEnum.createOrg),
     org.createOrg
@@ -188,12 +193,6 @@ authenticated.delete(
     verifyApiKeyHasAction(ActionsEnum.deleteSite),
     logActionAudit(ActionsEnum.deleteSite),
     site.deleteSite
-);
-
-authenticated.get(
-    "/org/:orgId/user-resources",
-    verifyApiKeyOrgAccess,
-    resource.getUserResources
 );
 
 // Site Resource endpoints
@@ -491,18 +490,6 @@ authenticated.post(
 
 authenticated.put(
     ["/org/:orgId/resource", "/org/:orgId/public-resource"],
-    verifyApiKeyOrgAccess,
-    verifyLimits,
-    verifyApiKeyHasAction(ActionsEnum.createResource),
-    logActionAudit(ActionsEnum.createResource),
-    resource.createResource
-);
-
-authenticated.put(
-    [
-        "/org/:orgId/site/:siteId/resource",
-        "/org/:orgId/site/:siteId/public-resource"
-    ],
     verifyApiKeyOrgAccess,
     verifyLimits,
     verifyApiKeyHasAction(ActionsEnum.createResource),
@@ -1417,6 +1404,9 @@ if (
 ) {
     authenticated.post(
         "/user/:userId/session",
+        // never for MCP, even a server admin's: a session for another user
+        // would outlive the grant and its user's own access
+        verifyApiKeyNotMcp,
         verifyApiKeyIsRoot,
         verifyApiKeyHasAction(ActionsEnum.createUserSession),
         logActionAudit(ActionsEnum.createUserSession),
@@ -2253,4 +2243,226 @@ authenticated.delete(
     verifyApiKeyHasAction(ActionsEnum.deleteResourceMtlsCertificate),
     logActionAudit(ActionsEnum.deleteResourceMtlsCertificate),
     resource.deleteResourceMtlsCertificate
+);
+
+// Server
+
+authenticated.get("/server-info", serverInfo.getServerInfo);
+
+authenticated.get(
+    "/pick-org-defaults",
+    verifyApiKeyCanCreateOrg,
+    verifyApiKeyHasAction(ActionsEnum.createOrg),
+    org.pickOrgDefaults
+);
+
+authenticated.get(
+    "/org/:orgId/api-key/:apiKeyId",
+    verifyApiKeyIsRoot,
+    verifyApiKeyHasAction(ActionsEnum.getApiKey),
+    apiKeys.getApiKey
+);
+
+// Sites
+
+authenticated.post(
+    "/site/:siteId/restart",
+    verifyApiKeySiteAccess,
+    verifyApiKeyHasAction(ActionsEnum.restartSite),
+    logActionAudit(ActionsEnum.restartSite),
+    site.restartSite
+);
+
+authenticated.post(
+    "/site/:siteId/approve",
+    verifyApiKeySiteAccess,
+    verifyApiKeyHasAction(ActionsEnum.updateSiteApprovals),
+    logActionAudit(ActionsEnum.updateSiteApprovals),
+    site.approveSite
+);
+
+authenticated.post(
+    "/site/:siteId/reject",
+    verifyApiKeySiteAccess,
+    verifyApiKeyHasAction(ActionsEnum.updateSiteApprovals),
+    logActionAudit(ActionsEnum.updateSiteApprovals),
+    site.rejectSite
+);
+
+authenticated.get(
+    "/site/:siteId/status-history",
+    verifyApiKeySiteAccess,
+    verifyApiKeyHasAction(ActionsEnum.getSite),
+    site.getSiteStatusHistory
+);
+
+authenticated.get(
+    "/org/:orgId/site-status-histories",
+    verifyApiKeyOrgAccess,
+    verifyApiKeyHasAction(ActionsEnum.listSites),
+    site.getBatchedSiteStatusHistory
+);
+
+// Blueprint export
+
+authenticated.get(
+    "/site/:siteId/blueprint",
+    verifyApiKeySiteAccess,
+    verifyApiKeyHasAction(ActionsEnum.getSite),
+    verifyApiKeyHasAction(ActionsEnum.getResource),
+    verifyApiKeyHasAction(ActionsEnum.getSiteResource),
+    site.exportSiteBlueprint
+);
+
+authenticated.get(
+    [
+        "/resource/:resourceId/blueprint",
+        "/public-resource/:resourceId/blueprint"
+    ],
+    verifyApiKeyResourceAccess,
+    verifyApiKeyHasAction(ActionsEnum.getResource),
+    resource.exportResourceBlueprint
+);
+
+authenticated.get(
+    [
+        "/site-resource/:siteResourceId/blueprint",
+        "/private-resource/:siteResourceId/blueprint"
+    ],
+    verifyApiKeySiteResourceAccess,
+    verifyApiKeyHasAction(ActionsEnum.getSiteResource),
+    siteResource.exportSiteResourceBlueprint
+);
+
+// Public resource uptime
+
+authenticated.get(
+    [
+        "/resource/:resourceId/status-history",
+        "/public-resource/:resourceId/status-history"
+    ],
+    verifyApiKeyResourceAccess,
+    verifyApiKeyHasAction(ActionsEnum.getResource),
+    resource.getResourceStatusHistory
+);
+
+authenticated.get(
+    [
+        "/org/:orgId/resource-status-histories",
+        "/org/:orgId/public-resource-status-histories"
+    ],
+    verifyApiKeyOrgAccess,
+    verifyApiKeyHasAction(ActionsEnum.listResources),
+    resource.getBatchedResourceStatusHistory
+);
+
+// Lookups by nice ID. The handlers only read rows of the org in the path, so
+// the org check is the access check.
+
+authenticated.get(
+    ["/org/:orgId/resource/:niceId", "/org/:orgId/public-resource/:niceId"],
+    verifyApiKeyOrgAccess,
+    verifyApiKeyHasAction(ActionsEnum.getResource),
+    resource.getResource
+);
+
+authenticated.get(
+    [
+        "/org/:orgId/site-resource/:niceId",
+        "/org/:orgId/private-resource/:niceId"
+    ],
+    verifyApiKeyOrgAccess,
+    verifyApiKeyHasAction(ActionsEnum.getSiteResource),
+    siteResource.getSiteResource
+);
+
+authenticated.get(
+    "/org/:orgId/client/:niceId",
+    verifyApiKeyOrgAccess,
+    verifyApiKeyHasAction(ActionsEnum.getClient),
+    client.getClient
+);
+
+authenticated.get(
+    [
+        "/org/:orgId/resource-policy/:niceId",
+        "/org/:orgId/public-resource-policy/:niceId"
+    ],
+    verifyApiKeyOrgAccess,
+    verifyApiKeyHasAction(ActionsEnum.getResourcePolicy),
+    policy.getResourcePolicy
+);
+
+// Certificates
+
+authenticated.get(
+    "/org/:orgId/certificate/:domainId/:domain",
+    verifyApiKeyOrgAccess,
+    verifyCertificateAccess,
+    verifyApiKeyHasAction(ActionsEnum.getCertificate),
+    certificates.getCertificate
+);
+
+authenticated.get(
+    "/org/:orgId/batched-certificates",
+    verifyApiKeyOrgAccess,
+    verifyApiKeyHasAction(ActionsEnum.getCertificate),
+    certificates.getBatchedCertificates
+);
+
+authenticated.post(
+    "/org/:orgId/certificate/:certId/restart",
+    verifyApiKeyOrgAccess,
+    verifyCertificateAccess,
+    verifyLimits,
+    verifyApiKeyHasAction(ActionsEnum.restartCertificate),
+    logActionAudit(ActionsEnum.restartCertificate),
+    certificates.restartCertificate
+);
+
+// Users
+
+authenticated.get(
+    "/org/:orgId/user/:userId/login-claims",
+    verifyApiKeyOrgAccess,
+    verifyApiKeyUserAccess,
+    verifyApiKeyHasAction(ActionsEnum.updateOrgUser),
+    user.getOrgUserLoginClaims
+);
+
+// Global IdP test sign-in links (server admins)
+
+authenticated.put(
+    "/idp/:idpId/oidc/test-links",
+    verifyApiKeyIsRoot,
+    verifyApiKeyHasAction(ActionsEnum.updateIdp),
+    idp.createIdpTestLink
+);
+
+authenticated.get(
+    "/idp/:idpId/oidc/test-links",
+    verifyApiKeyIsRoot,
+    verifyApiKeyHasAction(ActionsEnum.updateIdp),
+    idp.listIdpTestLinks
+);
+
+authenticated.get(
+    "/idp/:idpId/oidc/test-results/latest",
+    verifyApiKeyIsRoot,
+    verifyApiKeyHasAction(ActionsEnum.updateIdp),
+    idp.getLatestIdpTestResult
+);
+
+authenticated.get(
+    "/idp/:idpId/oidc/test-links/:linkId",
+    verifyApiKeyIsRoot,
+    verifyApiKeyHasAction(ActionsEnum.updateIdp),
+    idp.getIdpTestLink
+);
+
+authenticated.delete(
+    "/idp/:idpId/oidc/test-links/:linkId",
+    verifyApiKeyIsRoot,
+    verifyApiKeyHasAction(ActionsEnum.updateIdp),
+    idp.deleteIdpTestLink
 );

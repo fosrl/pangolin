@@ -37,7 +37,11 @@ export enum OpenAPITags {
     VirtualApiKey = "Virtual API Key",
     Redirect = "Redirect",
     Label = "Label",
-    RemoteExitNode = "Remote Exit Node"
+    RemoteExitNode = "Remote Exit Node",
+    Approval = "Device Approval",
+    Certificate = "Certificate",
+    LoginPage = "Login Page",
+    Server = "Server"
 }
 
 // Order here controls the order tags are displayed in Swagger UI

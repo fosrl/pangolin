@@ -2,16 +2,21 @@ import { Request } from "express";
 import { db, roles } from "@server/db";
 import { and, eq, inArray } from "drizzle-orm";
 import { getUserOrgRoleIds } from "@server/lib/userOrgRoles";
+import { isUserOrgAdmin } from "@server/mcp/oauth/adminOrgs";
 
 /**
  * Whether the caller of an org-scoped route is an administrator of the org:
- * a root API key, or a user holding a role with isAdmin set. Used to stop a
+ * a root API key, or a user holding a role with isAdmin set (signed in, or
+ * through an MCP OAuth token). Used to stop a
  * narrow custom role from handing out more than it holds.
  */
 export async function callerIsOrgAdmin(
     req: Request,
     orgId: string
 ): Promise<boolean> {
+    if (req.mcpOAuth) {
+        return isUserOrgAdmin(req.mcpOAuth.userId, orgId);
+    }
     if (req.apiKey) {
         return req.apiKey.isRoot === true;
     }

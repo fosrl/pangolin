@@ -22,6 +22,7 @@ import response from "@server/lib/response";
 import { and, eq, or, type InferInsertModel } from "drizzle-orm";
 import { pushPoliciesForUser } from "@server/lib/olmPolicies";
 import type { NextFunction, Request, Response } from "express";
+import { OpenAPITags, registry } from "@server/openApi";
 
 const paramsSchema = z.strictObject({
     orgId: z.string(),
@@ -33,6 +34,26 @@ const bodySchema = z.strictObject({
 });
 
 export type ProcessApprovalResponse = Approval;
+
+registry.registerPath({
+    method: "put",
+    path: "/org/{orgId}/approvals/{approvalId}",
+    description: "Approve or deny a pending device approval request.",
+    tags: [OpenAPITags.Approval],
+    request: {
+        params: paramsSchema,
+        body: {
+            content: {
+                "application/json": {
+                    schema: bodySchema
+                }
+            }
+        }
+    },
+    responses: {
+        200: { description: "Successful response" }
+    }
+});
 
 export async function processPendingApproval(
     req: Request,

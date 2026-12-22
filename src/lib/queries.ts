@@ -1445,7 +1445,7 @@ export const httpLogsFiltersSchema = z.object({
     action: z.string().optional().catch(undefined),
     host: z.string().optional().catch(undefined),
     location: z.string().optional().catch(undefined),
-    actor: z.string().optional().catch(undefined),
+    actorId: z.string().optional().catch(undefined),
     method: z.string().optional().catch(undefined),
     reason: z.string().optional().catch(undefined),
     path: z.string().optional().catch(undefined),
@@ -1474,7 +1474,7 @@ export const accessLogsFiltersSchema = z.object({
     resourceId: z.coerce.number().optional().catch(undefined),
     action: z.string().optional().catch(undefined),
     location: z.string().optional().catch(undefined),
-    actor: z.string().optional().catch(undefined),
+    actorId: z.string().optional().catch(undefined),
     type: z.string().optional().catch(undefined),
     ip: z.array(z.string()).optional().catch(undefined)
 });
@@ -1499,7 +1499,7 @@ export const actionLogsFiltersSchema = z.object({
     page: z.coerce.number().optional().catch(0).default(0),
     pageSize: z.coerce.number().optional().catch(20).default(20),
     action: z.string().optional().catch(undefined),
-    actor: z.string().optional().catch(undefined)
+    actorId: z.string().optional().catch(undefined)
 });
 
 export type ActionLogFilters = z.output<typeof actionLogsFiltersSchema>;

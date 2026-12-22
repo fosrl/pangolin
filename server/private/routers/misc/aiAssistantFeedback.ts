@@ -17,7 +17,8 @@ import { z } from "zod";
 import { fromError } from "zod-validation-error";
 import HttpCode from "@server/types/HttpCode";
 import { response as sendResponse } from "@server/lib/response";
-import { getAiAssistantConfig } from "#private/lib/aiAssistant/model";
+import { build } from "@server/build";
+import { getAiAssistantConfig } from "@server/lib/aiAssistant/settings";
 import { recordMessageVote } from "#private/lib/aiAssistant/analytics";
 
 const bodySchema = z.strictObject({
@@ -32,7 +33,8 @@ export async function aiAssistantFeedback(
     res: Response,
     next: NextFunction
 ): Promise<any> {
-    if (!getAiAssistantConfig()) {
+    // votes go to Pangolin Cloud's analytics
+    if (build !== "saas" || !getAiAssistantConfig()) {
         return next(
             createHttpError(
                 HttpCode.NOT_FOUND,

@@ -13,6 +13,7 @@ import { getUserOrgRoleIds } from "@server/lib/userOrgRoles";
 import { usageService } from "@server/lib/billing/usageService";
 import { LimitId } from "@server/lib/billing";
 import { build } from "@server/build";
+import { isUserOrgAdmin } from "@server/mcp/oauth/adminOrgs";
 
 const paramsSchema = z.strictObject({
     orgId: z.string().nonempty(),
@@ -150,7 +151,27 @@ export async function importOrgDomain(
             );
         }
 
-        if (req.apiKey) {
+        if (req.mcpOAuth) {
+            // an MCP client acting as a user (a server admin: the route is
+            // root-only): sharing changes both orgs, so the user must be
+            // admin of both, as in the dashboard
+            if (!(await isUserOrgAdmin(req.mcpOAuth.userId, sourceOrgId))) {
+                return next(
+                    createHttpError(
+                        HttpCode.FORBIDDEN,
+                        "You must be an organization admin in the source organization where this domain is linked"
+                    )
+                );
+            }
+            if (!(await isUserOrgAdmin(req.mcpOAuth.userId, targetOrgId))) {
+                return next(
+                    createHttpError(
+                        HttpCode.FORBIDDEN,
+                        "You must be an organization admin in the organization you're sharing the domain with"
+                    )
+                );
+            }
+        } else if (req.apiKey) {
             // An org key can't belong to both the source and the target org,
             // so it can't prove access to the source org's domain.
             if (!req.apiKey.isRoot) {

@@ -120,6 +120,7 @@ export type AiGovernanceLogRow = {
     userId: string | null;
     userEmail: string | null;
     userName: string | null;
+    userDisplayName: string | null;
     /**
      * Who made the request: the manual virtual API key it used, else the
      * user, else the machine client.

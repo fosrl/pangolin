@@ -2138,6 +2138,84 @@ export const deviceWebAuthCodes = sqliteTable("deviceWebAuthCodes", {
     approvingSessionId: text("approvingSessionId")
 });
 
+export const mcpOAuthClients = sqliteTable("mcpOAuthClients", {
+    clientId: text("clientId").primaryKey(),
+    clientName: text("clientName"),
+    // the registered client metadata (RFC 7591) as JSON
+    metadata: text("metadata").notNull(),
+    createdAt: integer("createdAt").notNull()
+});
+
+export const mcpOAuthAuthorizationRequests = sqliteTable(
+    "mcpOAuthAuthorizationRequests",
+    {
+        requestId: text("requestId").primaryKey(),
+        clientId: text("clientId")
+            .notNull()
+            .references(() => mcpOAuthClients.clientId, {
+                onDelete: "cascade"
+            }),
+        redirectUri: text("redirectUri").notNull(),
+        codeChallenge: text("codeChallenge").notNull(),
+        state: text("state"),
+        scope: text("scope"),
+        resource: text("resource"),
+        expiresAt: integer("expiresAt").notNull()
+    }
+);
+
+export const mcpOAuthGrants = sqliteTable(
+    "mcpOAuthGrants",
+    {
+        grantId: text("grantId").primaryKey(),
+        clientId: text("clientId")
+            .notNull()
+            .references(() => mcpOAuthClients.clientId, {
+                onDelete: "cascade"
+            }),
+        userId: text("userId")
+            .notNull()
+            .references(() => users.userId, { onDelete: "cascade" }),
+        readOnly: integer("readOnly", { mode: "boolean" })
+            .notNull()
+            .default(false),
+        serverAdmin: integer("serverAdmin", { mode: "boolean" })
+            .notNull()
+            .default(false),
+        resource: text("resource"),
+        createdAt: integer("createdAt").notNull(),
+        lastUsedAt: integer("lastUsedAt"),
+        signedInAt: integer("signedInAt")
+    },
+    (table) => [index("idx_mcpOAuthGrants_userId").on(table.userId)]
+);
+
+export const mcpOAuthCodes = sqliteTable("mcpOAuthCodes", {
+    codeHash: text("codeHash").primaryKey(),
+    grantId: text("grantId")
+        .notNull()
+        .references(() => mcpOAuthGrants.grantId, { onDelete: "cascade" }),
+    redirectUri: text("redirectUri").notNull(),
+    codeChallenge: text("codeChallenge").notNull(),
+    expiresAt: integer("expiresAt").notNull()
+});
+
+export const mcpOAuthTokens = sqliteTable(
+    "mcpOAuthTokens",
+    {
+        tokenHash: text("tokenHash").primaryKey(),
+        grantId: text("grantId")
+            .notNull()
+            .references(() => mcpOAuthGrants.grantId, { onDelete: "cascade" }),
+        type: text("type").$type<"access" | "refresh">().notNull(),
+        expiresAt: integer("expiresAt").notNull(),
+        // set when a refresh token is exchanged; presenting it again revokes
+        // the grant (refresh token reuse)
+        usedAt: integer("usedAt")
+    },
+    (table) => [index("idx_mcpOAuthTokens_grantId").on(table.grantId)]
+);
+
 export const roundTripMessageTracker = sqliteTable("roundTripMessageTracker", {
     messageId: integer("messageId").primaryKey({ autoIncrement: true }),
     wsClientId: text("clientId"),
@@ -2639,6 +2717,8 @@ export type SecurityKey = InferSelectModel<typeof securityKeys>;
 export type WebauthnChallenge = InferSelectModel<typeof webauthnChallenge>;
 export type RequestAuditLog = InferSelectModel<typeof requestAuditLog>;
 export type DeviceWebAuthCode = InferSelectModel<typeof deviceWebAuthCodes>;
+export type McpOAuthClient = InferSelectModel<typeof mcpOAuthClients>;
+export type McpOAuthGrant = InferSelectModel<typeof mcpOAuthGrants>;
 export type RoundTripMessageTracker = InferSelectModel<
     typeof roundTripMessageTracker
 >;

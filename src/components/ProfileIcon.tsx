@@ -29,6 +29,7 @@ import SecurityKeyForm from "./SecurityKeyForm";
 import Enable2FaDialog from "./Enable2FaDialog";
 import ChangePasswordDialog from "./ChangePasswordDialog";
 import ViewDevicesDialog from "./ViewDevicesDialog";
+import ConnectedAgentsDialog from "./ConnectedAgentsDialog";
 import { UserType } from "@server/types/UserTypes";
 import type { LogoutResponse } from "@server/routers/auth";
 import type { AxiosResponse } from "axios";
@@ -51,6 +52,7 @@ export default function ProfileIcon() {
     const [openSecurityKey, setOpenSecurityKey] = useState(false);
     const [openChangePassword, setOpenChangePassword] = useState(false);
     const [openViewDevices, setOpenViewDevices] = useState(false);
+    const [openConnectedAgents, setOpenConnectedAgents] = useState(false);
 
     const t = useTranslations();
 
@@ -103,6 +105,12 @@ export default function ProfileIcon() {
                 open={openViewDevices}
                 setOpen={setOpenViewDevices}
             />
+            {env.flags.mcpEnabled && (
+                <ConnectedAgentsDialog
+                    open={openConnectedAgents}
+                    setOpen={setOpenConnectedAgents}
+                />
+            )}
 
             <DropdownMenu>
                 <DropdownMenuTrigger asChild>
@@ -167,6 +175,13 @@ export default function ProfileIcon() {
                     <DropdownMenuItem onClick={() => setOpenViewDevices(true)}>
                         <span>{t("viewDevices") || "View Devices"}</span>
                     </DropdownMenuItem>
+                    {env.flags.mcpEnabled && (
+                        <DropdownMenuItem
+                            onClick={() => setOpenConnectedAgents(true)}
+                        >
+                            <span>{t("connectedAgents")}</span>
+                        </DropdownMenuItem>
+                    )}
                     <DropdownMenuSeparator />
                     <DropdownMenuLabel>{t("theme")}</DropdownMenuLabel>
                     <DropdownMenuSub>

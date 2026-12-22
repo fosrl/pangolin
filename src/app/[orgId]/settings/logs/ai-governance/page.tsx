@@ -361,8 +361,14 @@ export default function AiGovernanceLogsPage() {
                 </div>
             ),
             cell: ({ row }) => {
-                const { actor, actorType, userEmail, userName, userId } =
-                    row.original;
+                const {
+                    actor,
+                    actorType,
+                    userDisplayName,
+                    userEmail,
+                    userName,
+                    userId
+                } = row.original;
                 if (!actor) {
                     return (
                         <span className="text-xs text-muted-foreground">-</span>
@@ -377,13 +383,16 @@ export default function AiGovernanceLogsPage() {
                 // The user a manual key is associated with
                 const keyUser =
                     actorType === "virtualApiKey"
-                        ? userEmail || userName || userId
+                        ? userDisplayName || userEmail || userName || userId
                         : null;
+                // users show by display name, as on the other log pages
+                const label =
+                    actorType === "user" ? userDisplayName || actor : actor;
                 return (
                     <div className="flex flex-col whitespace-nowrap">
                         <span className="flex items-center gap-1">
                             <ActorIcon className="h-4 w-4" />
-                            {actor}
+                            {label}
                         </span>
                         {keyUser && (
                             <span className="text-xs text-muted-foreground">

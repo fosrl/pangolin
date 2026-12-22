@@ -9,6 +9,7 @@ import { NextFunction, Request, Response } from "express";
 import createHttpError from "http-errors";
 import { z } from "zod";
 import { fromError } from "zod-validation-error";
+import { OpenAPITags, registry } from "@server/openApi";
 
 const orgParamsSchema = z.object({
     orgId: z.string().nonempty()
@@ -43,6 +44,36 @@ const resourceIdParamsSchema = z.object({
         .openapi({
             description: "Filter by resourceIds (repeat query param)"
         })
+});
+
+registry.registerPath({
+    method: "get",
+    path: "/org/{orgId}/resource-status-histories",
+    description:
+        "Get the health history of several public resources of an organization at once, keyed by resource ID. Repeat `resourceIds` for each resource. Each day has its uptime percentage and downtime windows. `days` defaults to 90 (max 365); `tzOffsetMinutes` shifts day boundaries to the caller's time zone.",
+    tags: [OpenAPITags.PublicResourceLegacy],
+    request: {
+        params: orgParamsSchema,
+        query: resourceIdParamsSchema
+    },
+    responses: {
+        200: { description: "Successful response" }
+    }
+});
+
+registry.registerPath({
+    method: "get",
+    path: "/org/{orgId}/public-resource-status-histories",
+    description:
+        "Get the health history of several public resources of an organization at once, keyed by resource ID. Repeat `resourceIds` for each resource. Each day has its uptime percentage and downtime windows. `days` defaults to 90 (max 365); `tzOffsetMinutes` shifts day boundaries to the caller's time zone.",
+    tags: [OpenAPITags.PublicResource],
+    request: {
+        params: orgParamsSchema,
+        query: resourceIdParamsSchema
+    },
+    responses: {
+        200: { description: "Successful response" }
+    }
 });
 
 export async function getBatchedResourceStatusHistory(

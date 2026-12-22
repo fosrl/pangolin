@@ -15,6 +15,7 @@ import {
     countRequestQuery
 } from "./queryRequestAuditLog";
 import { generateCSV } from "./generateCSV";
+import { withActorDisplayNames } from "@server/routers/auditLogs/actorNames";
 
 export const MAX_EXPORT_LIMIT = 50_000;
 
@@ -75,7 +76,7 @@ export async function exportRequestAuditLogs(
 
         const log = await baseQuery.limit(MAX_EXPORT_LIMIT);
 
-        const csvData = generateCSV(log);
+        const csvData = generateCSV(await withActorDisplayNames(log));
 
         res.setHeader("Content-Type", "text/csv; charset=utf-8");
         res.setHeader(

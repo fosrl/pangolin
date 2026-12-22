@@ -17,7 +17,6 @@ import {
     siteResources,
     sites,
     clients,
-    users,
     primaryDb
 } from "@server/db";
 import { registry } from "@server/openApi";
@@ -35,6 +34,8 @@ import { QueryConnectionAuditLogResponse } from "@server/routers/auditLogs/types
 import response from "@server/lib/response";
 import logger from "@server/logger";
 import { getSevenDaysAgo } from "@app/lib/getSevenDaysAgo";
+import { getUserNames } from "@server/lib/userDisplayNames";
+import { toUserFilterOptions } from "@server/routers/auditLogs/actorNames";
 
 export const queryConnectionAuditLogsQuery = z.object({
     // iso string just validate its a parseable date
@@ -206,13 +207,6 @@ async function enrichWithDetails(
                 .filter((id): id is number => id !== null && id !== undefined)
         )
     ];
-    const userIds = [
-        ...new Set(
-            logs
-                .map((log) => log.userId)
-                .filter((id): id is string => id !== null && id !== undefined)
-        )
-    ];
 
     // Fetch resource details from main database
     const resourceMap = new Map<number, { name: string; niceId: string }>();
@@ -277,20 +271,7 @@ async function enrichWithDetails(
     }
 
     // Fetch user details from main database
-    const userMap = new Map<string, { email: string | null }>();
-    if (userIds.length > 0) {
-        const userDetails = await primaryDb
-            .select({
-                userId: users.userId,
-                email: users.email
-            })
-            .from(users)
-            .where(inArray(users.userId, userIds));
-
-        for (const u of userDetails) {
-            userMap.set(u.userId, { email: u.email });
-        }
-    }
+    const userMap = await getUserNames(logs.map((log) => log.userId));
 
     // Enrich logs with details
     return logs.map((log) => ({
@@ -314,7 +295,10 @@ async function enrichWithDetails(
         clientType: log.clientId
             ? (clientMap.get(log.clientId)?.type ?? null)
             : null,
-        userEmail: log.userId ? (userMap.get(log.userId)?.email ?? null) : null
+        userEmail: log.userId ? (userMap.get(log.userId)?.email ?? null) : null,
+        userDisplayName: log.userId
+            ? (userMap.get(log.userId)?.displayName ?? null)
+            : null
     }));
 }
 
@@ -411,26 +395,8 @@ async function queryUniqueFilterAttributes(
         }));
     }
 
-    // Enrich user IDs with emails from main database
-    const userIdsList = uniqueUsers
-        .map((row) => row.userId)
-        .filter((id): id is string => id !== null);
-
-    let usersWithEmails: Array<{ id: string; email: string | null }> = [];
-    if (userIdsList.length > 0) {
-        const userDetails = await primaryDb
-            .select({
-                userId: users.userId,
-                email: users.email
-            })
-            .from(users)
-            .where(inArray(users.userId, userIdsList));
-
-        usersWithEmails = userDetails.map((u) => ({
-            id: u.userId,
-            email: u.email
-        }));
-    }
+    // Enrich user IDs with names from main database
+    const userNames = await getUserNames(uniqueUsers.map((row) => row.userId));
 
     return {
         protocols: uniqueProtocols
@@ -441,7 +407,7 @@ async function queryUniqueFilterAttributes(
             .filter((addr): addr is string => addr !== null),
         clients: clientsWithNames,
         resources: sortNamedFilterOptions(resourcesWithNames),
-        users: usersWithEmails
+        users: toUserFilterOptions(userNames)
     };
 }
 

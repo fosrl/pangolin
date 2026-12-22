@@ -1,5 +1,9 @@
 import { Download, Terminal } from "lucide-react";
 import { useTranslations } from "next-intl";
+import {
+    clientUpCommand,
+    pangolinCliInstallCommand
+} from "@app/lib/installCommands";
 import { useState } from "react";
 import { FaDocker, FaWindows } from "react-icons/fa";
 import CopyTextBox from "./CopyTextBox";
@@ -45,11 +49,11 @@ export function OlmInstallCommands({
             Run: [
                 {
                     title: t("install"),
-                    command: `curl -fsSL https://static.pangolin.net/get-cli.sh | sudo bash`
+                    command: pangolinCliInstallCommand(true)
                 },
                 {
                     title: t("run"),
-                    command: `sudo pangolin up client --id ${id} --secret ${secret} --endpoint ${endpoint} --attach`
+                    command: clientUpCommand({ id, secret, endpoint })
                 }
             ],
             Service: [

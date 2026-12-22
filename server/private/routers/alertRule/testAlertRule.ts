@@ -28,6 +28,7 @@ import {
     RESOURCE_EVENT_TYPES,
     AI_BUDGET_EVENT_TYPES
 } from "./createAlertRule";
+import { OpenAPITags, registry } from "@server/openApi";
 
 const paramsSchema = z.strictObject({
     orgId: z.string().nonempty()
@@ -52,6 +53,27 @@ const bodySchema = z.object({
     emails: z.array(z.email()).optional().default([]),
     // Webhook actions
     webhookActions: z.array(webhookActionSchema).optional().default([])
+});
+
+registry.registerPath({
+    method: "post",
+    path: "/org/{orgId}/test-alert-rule",
+    description:
+        "Send a test alert for an event type to the given email recipients and webhooks, without saving a rule. Use it to check a webhook or mail setup.",
+    tags: [OpenAPITags.AlertRule],
+    request: {
+        params: paramsSchema,
+        body: {
+            content: {
+                "application/json": {
+                    schema: bodySchema
+                }
+            }
+        }
+    },
+    responses: {
+        200: { description: "Successful response" }
+    }
 });
 
 export async function testAlertRule(

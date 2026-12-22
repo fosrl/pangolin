@@ -27,6 +27,7 @@ import {
     ResourceRuleMatchType
 } from "../validators";
 import { isLicensedOrSubscribed } from "#dynamic/lib/isLicencedOrSubscribed";
+import { paidFeatureError } from "@server/lib/billing/paidFields";
 import { tierMatrix } from "../billing/tierMatrix";
 import { findOrgUsersByIdentifier } from "./findOrgUser";
 import { syncMtlsCertificates } from "../mtls";
@@ -51,9 +52,7 @@ export async function updateResourcePolicies(
             tierMatrix.resourcePolicies
         );
         if (!isLicensed) {
-            throw new Error(
-                "Your current subscription does not support shared resource policies. Please upgrade to access this feature."
-            );
+            throw new Error(paidFeatureError("Resource policies").message);
         }
 
         // Validate rules

@@ -4,6 +4,10 @@ import { configFilePath1, configFilePath2 } from "./consts";
 import { z } from "zod";
 import stoi from "./stoi";
 import { getEnvOrYaml, readEnvOrFile } from "./getEnvOrYaml";
+import {
+    aiAssistantConfigSchema,
+    refineAiAssistantConfig
+} from "./aiAssistant/configSchema";
 import { getRunMode } from "./runMode";
 // type-only: offlineThresholds imports config, which imports this file
 import type { OfflineThresholds } from "@server/lib/offlineThresholds";
@@ -464,6 +468,7 @@ export const configSchema = z
                 disable_user_create_org: z.boolean().optional(),
                 allow_raw_resources: z.boolean().optional(),
                 enable_integration_api: z.boolean().optional(),
+                disable_integration_api_on_dashboard: z.boolean().optional(),
                 disable_integration_api_docs: z.boolean().optional(),
                 enable_api_create_user_sessions: z
                     .boolean()
@@ -618,7 +623,27 @@ export const configSchema = z
                     .int()
                     .default(DEFAULT_OFFLINE_THRESHOLDS.remoteExitNodeMs)
             })
-            .prefault({})
+            .prefault({}),
+        mcp: z
+            .object({
+                enabled: z.boolean().optional().default(true),
+                // search_api_operations / call_api_operation: reach any
+                // integration API operation, not just the product tools
+                generic_api_tools: z.boolean().optional().default(true),
+                // docs search tools, passed through from the docs MCP server
+                docs_tools: z.boolean().optional().default(true),
+                docs_mcp_url: z
+                    .url()
+                    .optional()
+                    .default("https://docs.pangolin.net/mcp")
+            })
+            .prefault({}),
+        // "Ask Pangolin AI" chat panel in the dashboard sidebar, for org
+        // admins: answers from the docs and makes changes through the MCP
+        // tools. Off unless this section is set, on every build.
+        ai_assistant: refineAiAssistantConfig(
+            aiAssistantConfigSchema
+        ).optional()
     })
     .refine(
         (data) => {

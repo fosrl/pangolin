@@ -14,6 +14,7 @@ import { useLicenseStatusContext } from "@app/hooks/useLicenseStatusContext";
 import { useUserContext } from "@app/hooks/useUserContext";
 import { useSubscriptionStatusContext } from "@app/hooks/useSubscriptionStatusContext";
 import { cn } from "@app/lib/cn";
+import { SidebarEdgeHandle } from "@app/components/SidebarEdgeHandle";
 import { approvalQueries } from "@app/lib/queries";
 import { build } from "@server/build";
 import { useQuery } from "@tanstack/react-query";
@@ -104,6 +105,12 @@ export function LayoutSidebar({
     const canShowProductUpdates =
         user.serverAdmin || Boolean(currentOrg?.isOwner || currentOrg?.isAdmin);
 
+    // the assistant acts as the user in the orgs they administer, so only
+    // admins get it (the server checks too)
+    const showAiAssistant =
+        env.flags.aiAssistantEnabled &&
+        orgs.some((org) => org.isAdmin || org.isOwner);
+
     const showTrial =
         build === "saas" && Boolean(orgId) && subscriptionContext?.isTrial;
 
@@ -189,25 +196,34 @@ export function LayoutSidebar({
                 )}
 
                 {build === "enterprise" && (
-                    <div className="px-4">
+                    // empty once licensed: hidden so it doesn't add a flex gap
+                    <div className="px-4 empty:hidden">
                         <SidebarLicenseButton
                             isCollapsed={isSidebarCollapsed}
                         />
                     </div>
                 )}
-                {build === "saas" && (
+                {showAiAssistant ? (
                     <div className="px-4">
-                        {env.flags.aiAssistantEnabled ? (
-                            <SidebarAskAiButton
-                                isCollapsed={isSidebarCollapsed}
-                                orgId={orgId}
-                            />
-                        ) : (
+                        <SidebarAskAiButton
+                            isCollapsed={isSidebarCollapsed}
+                            orgId={orgId}
+                            userId={user.userId}
+                            cloud={build === "saas"}
+                            adminOrgIds={orgs
+                                .filter((org) => org.isAdmin || org.isOwner)
+                                .map((org) => org.orgId)}
+                            serverAdmin={Boolean(user.serverAdmin)}
+                        />
+                    </div>
+                ) : (
+                    build === "saas" && (
+                        <div className="px-4">
                             <SidebarSupportButton
                                 isCollapsed={isSidebarCollapsed}
                             />
-                        )}
-                    </div>
+                        </div>
+                    )
                 )}
 
                 {!isSidebarCollapsed && (
@@ -290,21 +306,19 @@ export function LayoutSidebar({
             <TooltipProvider>
                 <Tooltip>
                     <TooltipTrigger asChild>
-                        <button
+                        <SidebarEdgeHandle
                             onClick={() => {
                                 const newCollapsedState = !isSidebarCollapsed;
                                 setIsSidebarCollapsed(newCollapsedState);
                                 setSidebarStateCookie(newCollapsedState);
                             }}
-                            className="cursor-pointer absolute -right-2.5 top-1/2 transform -translate-y-1/2 w-2 h-8 rounded-full flex items-center justify-center transition-all duration-200 ease-in-out hover:scale-110 group z-1"
+                            className="absolute -right-2.5 top-1/2 -translate-y-1/2"
                             aria-label={
                                 isSidebarCollapsed
                                     ? "Expand sidebar"
                                     : "Collapse sidebar"
                             }
-                        >
-                            <div className="w-0.5 h-4 bg-current opacity-30 group-hover:opacity-100 transition-opacity duration-200" />
-                        </button>
+                        />
                     </TooltipTrigger>
                     <TooltipContent side="right" sideOffset={8}>
                         <p>
