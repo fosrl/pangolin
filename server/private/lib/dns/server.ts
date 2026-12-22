@@ -43,6 +43,7 @@ import {
     type CustomRecordMatch,
     type CustomZoneRecord
 } from "./customRecordMatch";
+import { getInfrastructureZones } from "./infrastructureZones";
 import { rateLimitService } from "../rateLimit";
 
 type DNSRecord = {
@@ -582,21 +583,21 @@ export class AuthoritativeDNSServer {
 
         const labels = queryName.replace(/\.$/, "").split(".");
 
-        // Infrastructure zone cuts (e.g. this deployment's own nameserver
-        // zone, cname/site extension zones) that this server is
-        // authoritative for regardless of the customer `domains` table.
+        // Infrastructure zone cuts (cname/site extension zones and anything
+        // in dns.zones) that this server is authoritative for regardless of
+        // the customer `domains` table.
         // Static config, so always available - checked alongside allDomains
         // below rather than gating a separate fast path on it.
-        const configuredZones = (config.getRawConfig().dns?.zones ?? []).map(
-            (z) => z.toLowerCase()
+        const infrastructureZones = getInfrastructureZones(
+            config.getRawConfig().dns
         );
 
-        // Fast path: O(1) in-memory Set/array lookup — no DB or network I/O
+        // Fast path: O(1) in-memory Set lookup — no DB or network I/O
         for (let i = 0; i < labels.length; i++) {
             const candidate = labels.slice(i).join(".");
             if (
                 this.allDomains.has(candidate) ||
-                configuredZones.includes(candidate)
+                infrastructureZones.has(candidate)
             ) {
                 this.authoritativeDomainCache.set(cacheKey, candidate);
                 return candidate;
