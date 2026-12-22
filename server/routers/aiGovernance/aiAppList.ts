@@ -10,7 +10,7 @@ import {
 } from "@server/db";
 import response from "@server/lib/response";
 import HttpCode from "@server/types/HttpCode";
-import createHttpError from "http-errors";
+import createHttpError, { type HttpError } from "http-errors";
 import logger from "@server/logger";
 import { fromError } from "zod-validation-error";
 import { OpenAPITags, registry } from "@server/openApi";
@@ -18,7 +18,15 @@ import { and, asc, count, eq, inArray } from "drizzle-orm";
 import { pushPoliciesForRoles } from "@server/lib/olmPolicies";
 import { aiAppSupportsRegulation } from "@app/lib/aiAppCatalog";
 import { checkRegulateListSettings } from "#dynamic/lib/aiGovernance/regulation";
+import { isLicensedOrSubscribed } from "#dynamic/lib/isLicencedOrSubscribed";
 import {
+    enforcePaidFields,
+    paidFeatureError,
+    paidField
+} from "@server/lib/billing/paidFields";
+import { TierFeature, tierMatrix } from "@server/lib/billing/tierMatrix";
+import {
+    AI_APP_IDS_NOTE,
     aiAppIdsSchema,
     getRoleIdsUsingAiAppList,
     parseListApps
@@ -43,15 +51,26 @@ const listParamsSchema = z.strictObject({
     listId: z.coerce.number<string>().int().positive()
 });
 
+const aiGovernancePaid = {
+    feature: TierFeature.AiGovernance,
+    label: "AI governance"
+} as const;
+
 // Settings shared by create and update. Routing only applies to regulate
 // lists and is ignored on block lists. Guardrails are not on lists: regulated
 // apps get the guardrails of the roles that use the list (aiGuardrails).
 const settingsSchema = {
     name: z.string().trim().min(1).max(255),
     description: z.string().trim().max(1000).nullable().optional(),
-    apps: aiAppIdsSchema,
-    routing: z.enum(AI_APP_LIST_ROUTINGS).optional(),
-    gatewaySiteResourceId: z.number().int().positive().nullable().optional()
+    apps: aiAppIdsSchema.describe(AI_APP_IDS_NOTE),
+    routing: paidField(z.enum(AI_APP_LIST_ROUTINGS).optional(), {
+        ...aiGovernancePaid,
+        off: ["device"]
+    }),
+    gatewaySiteResourceId: paidField(
+        z.number().int().positive().nullable().optional(),
+        { ...aiGovernancePaid, off: [null] }
+    )
 };
 
 const createBodySchema = z.strictObject({
@@ -69,7 +88,7 @@ function badRequest(error: z.ZodError) {
 }
 
 /**
- * The stored values for a list's settings, or an error message. Block lists
+ * The stored values for a list's settings, or an error. Block lists
  * are free; a regulate list needs the org to be able to regulate apps (see
  * #dynamic/lib/aiGovernance/regulation, which also checks the gateway).
  */
@@ -79,7 +98,7 @@ async function toColumns(
     settings: Settings
 ): Promise<
     | Omit<AiAppList, "aiAppListId" | "orgId" | "mode" | "updatedAt">
-    | { error: string }
+    | { error: HttpError }
 > {
     const regulate = mode === "regulate";
     const routing = regulate ? (settings.routing ?? "device") : "device";
@@ -92,18 +111,30 @@ async function toColumns(
         );
         if (blockOnly.length > 0) {
             return {
-                error: `These apps can only be blocked: ${blockOnly.join(", ")}`
+                error: createHttpError(
+                    HttpCode.BAD_REQUEST,
+                    `These apps can only be blocked: ${blockOnly.join(", ")}`
+                )
             };
         }
         // A regulate list with nothing set up uses no paid feature, so an
         // unlicensed org can create one and see what it can configure.
         const unconfigured = settings.apps.length === 0 && routing === "device";
         if (!unconfigured) {
+            const licensed = await isLicensedOrSubscribed(
+                orgId,
+                tierMatrix[TierFeature.AiGovernance]
+            );
+            if (!licensed) {
+                return { error: paidFeatureError("Regulating AI apps") };
+            }
             const error = await checkRegulateListSettings(orgId, {
                 routing,
                 gatewaySiteResourceId
             });
-            if (error) return { error };
+            if (error) {
+                return { error: createHttpError(HttpCode.BAD_REQUEST, error) };
+            }
         }
     }
 
@@ -294,7 +325,7 @@ registry.registerPath({
     method: "put",
     path: "/org/{orgId}/ai-app-list",
     description:
-        "Create an AI app list. mode (block or regulate) can't be changed later. Routing only applies to regulate lists, whose apps get the guardrails of the roles using the list. Regulate lists need a license or subscription, and some apps can only be blocked. The role AI governance endpoint manages lists for you.",
+        "Create an AI app list. mode (block or regulate) can't be changed later. Routing only applies to regulate lists, whose apps get the guardrails of the roles using the list. Regulating apps is a paid feature; blocking is free. A list has no effect until a role uses it: to govern a role's apps, use the role AI governance endpoint, which creates and manages the role's lists for you.",
     tags: [OpenAPITags.Org],
     request: {
         params: orgParamsSchema,
@@ -322,9 +353,16 @@ export async function createAiAppList(
         const { orgId } = parsedParams.data;
         const { mode, ...settings } = parsedBody.data;
 
+        const paidError = await enforcePaidFields(
+            orgId,
+            { ...parsedBody.data },
+            createBodySchema
+        );
+        if (paidError) return next(paidError);
+
         const columns = await toColumns(orgId, mode, settings);
         if ("error" in columns) {
-            return next(createHttpError(HttpCode.BAD_REQUEST, columns.error));
+            return next(columns.error);
         }
 
         const [list] = await db
@@ -392,9 +430,17 @@ export async function updateAiAppList(
             );
         }
 
+        const paidError = await enforcePaidFields(
+            orgId,
+            { ...parsedBody.data },
+            updateBodySchema,
+            existing
+        );
+        if (paidError) return next(paidError);
+
         const columns = await toColumns(orgId, existing.mode, parsedBody.data);
         if ("error" in columns) {
-            return next(createHttpError(HttpCode.BAD_REQUEST, columns.error));
+            return next(columns.error);
         }
 
         const [list] = await db

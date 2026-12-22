@@ -46,15 +46,16 @@ export const AI_PROVIDER_SECTION_DOCS = {
 } as const;
 
 /**
- * Docs for AI governance: the overview page, and the budgets, guardrails and
- * AI app sections wherever they show up. guardrails, apps and governance are
- * planned pages in the docs repo (content/docs/manage/ai/) and are not
- * written yet.
+ * Docs for AI governance: the overview page, and the budgets, guardrails, AI
+ * app and log sections wherever they show up. AI apps on devices are under
+ * Shadow AI in the docs.
  */
 export const AI_GOVERNANCE_DOCS = {
     governance: "/manage/ai/governance",
     budgets: "/manage/ai/budgets",
     guardrails: "/manage/ai/guardrails",
-    apps: "/manage/ai/ai-apps",
-    approval: "/manage/ai/ai-apps#require-approval"
+    apps: "/manage/shadow-ai/ai-apps",
+    supportedApps: "/manage/shadow-ai/supported-apps",
+    approval: "/manage/shadow-ai/ai-apps#require-approval",
+    logs: "/manage/analytics/ai-governance"
 } as const;

@@ -37,9 +37,3 @@ export async function checkAiGuardrailSettings(
 ): Promise<string | null> {
     return "AI guardrails require a license or subscription";
 }
-
-export async function checkAiAppApprovalSettings(
-    orgId: string
-): Promise<string | null> {
-    return "Requiring approval for AI apps requires a license or subscription";
-}

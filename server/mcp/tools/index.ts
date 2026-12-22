@@ -1,6 +1,7 @@
 import type { AnyTool } from "../tool";
 import { accessTools } from "./access";
 import { aiGatewayTools } from "./aiGateway";
+import { aiGovernanceTools } from "./aiGovernance";
 import { approvalTools } from "./approvals";
 import { clientTools } from "./clients";
 import { blueprintTools, domainTools } from "./domainsAndBlueprints";
@@ -28,6 +29,7 @@ export const ALL_TOOLS: AnyTool[] = [
     ...blueprintTools,
     ...logTools,
     ...aiGatewayTools,
+    ...aiGovernanceTools,
     ...monitoringTools,
     ...uptimeTools,
     ...genericTools

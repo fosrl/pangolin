@@ -12,7 +12,6 @@ import {
 import { ApiError } from "../apiCaller";
 import { operationTool } from "./factory";
 
-/** whether the Enterprise Edition has an active license, and which tier */
 async function enterpriseLicense(ctx: ToolContext) {
     if (!ctx.catalog.has("GET /server-info")) return undefined;
     const info: any = await ctx.api
@@ -20,8 +19,7 @@ async function enterpriseLicense(ctx: ToolContext) {
         .catch(() => undefined);
     if (!info) return undefined;
     return {
-        licenseActive: info.enterpriseLicenseValid,
-        licenseTier: info.enterpriseLicenseType ?? undefined
+        licenseActive: info.enterpriseLicenseValid
     };
 }
 
@@ -295,7 +293,7 @@ const updateOrgSettings = operationTool({
     name: "update_org_settings",
     title: "Update organization settings",
     description:
-        "Change an organization's name, security settings (require two-factor auth, max session length, password expiry) and log retention (days kept for request, access, action, connection, AI session, SSH and DNS logs). Only the fields you pass change.",
+        "Change an organization's name, security settings (require two-factor auth, max session length, password expiry) and log retention (days kept for request, access, action, connection, AI session, AI governance, SSH and DNS logs), and whether admins are emailed about approval requests (approvalEmailsEnabled). Only the fields you pass change.",
     kind: "write",
     idempotent: true,
     op: "POST /org/{orgId}"

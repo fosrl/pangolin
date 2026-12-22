@@ -152,13 +152,19 @@ function errorResult(message: string): CallToolResult {
     return { content: [{ type: "text", text: message }], isError: true };
 }
 
+function forbiddenHint(message: string): string {
+    return /paid feature|licen[sc]e|subscription|\bplan\b/i.test(message)
+        ? ""
+        : " This is about access, not the license or plan: the API key or user may lack this permission or access to this organization (see get_context).";
+}
+
 export function describeError(e: unknown): string {
     if (e instanceof ApiError) {
         const hint =
             e.status === 401
                 ? " The API key was rejected."
                 : e.status === 403
-                  ? " The API key may not have this permission or access to this organization (see get_context), or the feature isn't available on this edition or plan."
+                  ? forbiddenHint(e.message)
                   : e.status === 404
                     ? " Check the ID; list the items first to find it."
                     : e.status === 429

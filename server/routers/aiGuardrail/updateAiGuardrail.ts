@@ -8,13 +8,12 @@ import logger from "@server/logger";
 import { fromError } from "zod-validation-error";
 import { OpenAPITags, registry } from "@server/openApi";
 import { eq } from "drizzle-orm";
-import { AI_GUARDRAIL_ACTIONS } from "@app/lib/aiAppCatalog";
+import { toAiGuardrailView } from "@server/lib/aiGovernance/guardrails";
+import { enforcePaidFields, paidField } from "@server/lib/billing/paidFields";
 import {
-    aiPiiDetectorsSchema,
-    aiRegexRulesSchema,
-    toAiGuardrailView
-} from "@server/lib/aiGovernance/guardrails";
-import { checkAiGuardrailSettings } from "#dynamic/lib/aiGovernance/regulation";
+    guardrailFields,
+    guardrailPaid
+} from "@server/routers/aiGuardrail/guardrailFields";
 import { pushPoliciesForRoles } from "@server/lib/olmPolicies";
 import type { CreateOrEditAiGuardrailResponse } from "@server/routers/aiGuardrail/types";
 import {
@@ -35,18 +34,33 @@ const bodySchema = z.strictObject({
     siteResourceId: z.coerce.number().int().positive().nullable().optional(),
     roleId: z.coerce.number().int().positive().nullable().optional(),
     virtualApiKeyId: z.string().nonempty().nullable().optional(),
-    secretsEnabled: z.boolean().optional(),
-    secretsAction: z.enum(AI_GUARDRAIL_ACTIONS).optional(),
-    piiDetectors: aiPiiDetectorsSchema.optional(),
-    regexRules: aiRegexRulesSchema.optional(),
-    enabled: z.boolean().optional()
+    secretsEnabled: paidField(
+        guardrailFields.secretsEnabled.optional(),
+        guardrailPaid.secretsEnabled
+    ),
+    secretsAction: paidField(
+        guardrailFields.secretsAction.optional(),
+        guardrailPaid.secretsAction
+    ),
+    piiDetectors: paidField(
+        guardrailFields.piiDetectors.optional(),
+        guardrailPaid.piiDetectors
+    ),
+    regexRules: paidField(
+        guardrailFields.regexRules.optional(),
+        guardrailPaid.regexRules
+    ),
+    enabled: paidField(
+        guardrailFields.enabled.optional(),
+        guardrailPaid.enabled
+    )
 });
 
 registry.registerPath({
     method: "post",
     path: "/ai-guardrail/{guardrailId}",
     description:
-        "Update AI guardrails. Fields left out keep their value; send null for a scope field to clear it. Requires a license or subscription.",
+        "Update AI guardrails. Fields left out keep their value; send null for a scope field to clear it.",
     tags: [OpenAPITags.AiGuardrail],
     request: {
         params: paramsSchema,
@@ -142,12 +156,13 @@ export async function updateAiGuardrail(
             return next(createHttpError(HttpCode.NOT_FOUND, ownershipError));
         }
 
-        const licenseError = await checkAiGuardrailSettings(orgId, {
-            secretsEnabled: body.secretsEnabled ?? existing.secretsEnabled
-        });
-        if (licenseError) {
-            return next(createHttpError(HttpCode.FORBIDDEN, licenseError));
-        }
+        const paidError = await enforcePaidFields(
+            orgId,
+            body,
+            bodySchema,
+            existing
+        );
+        if (paidError) return next(paidError);
 
         if (await guardrailScopeTaken(orgId, nextScope, guardrailId)) {
             return next(

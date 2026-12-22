@@ -91,26 +91,25 @@ const querySchema = z.object({
         }),
     userId: z.string().optional(),
     clientId: z.coerce.number<string>().int().positive().optional(),
-    appId: z.string().max(64).optional().openapi({
-        description:
+    appId: z
+        .string()
+        .max(64)
+        .optional()
+        .describe(
             'An AI app id, or "none" for requests through the AI gateway'
-    }),
+        ),
     actor: z
         .string()
         .regex(/^(user:.+|virtualApiKey:.+|client:\d{1,10})$/)
         .optional()
-        .openapi({
-            description:
-                'Who made the request: "user:<id>", "virtualApiKey:<id>" or "client:<id>" (a machine client)'
-        }),
+        .describe(
+            'Who made the request: "user:<id>", "virtualApiKey:<id>" or "client:<id>" (a machine client)'
+        ),
     resource: z
         .string()
         .regex(/^(public|private):\d{1,10}$/)
         .optional()
-        .openapi({
-            description:
-                'The AI gateway resource: "public:<id>" or "private:<id>"'
-        }),
+        .describe('The AI gateway resource: "public:<id>" or "private:<id>"'),
     action: z
         .enum(AI_GOVERNANCE_LOG_ACTIONS as [string, ...string[]])
         .optional(),

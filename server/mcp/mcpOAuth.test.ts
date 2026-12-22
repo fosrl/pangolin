@@ -10,6 +10,7 @@ import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/
 import type { OAuthClientInformationFull } from "@modelcontextprotocol/sdk/shared/auth.js";
 import { authenticated } from "#dynamic/routers/integration";
 import {
+    aiGuardrails,
     db,
     mcpOAuthClients,
     roles,
@@ -227,6 +228,44 @@ describe("MCP endpoint with OAuth", { timeout: 60_000 }, () => {
             await client.close();
         } finally {
             await deleteTestOrg(laterOrgId);
+        }
+    });
+
+    test("guardrails are reachable by ID in the user's admin orgs only", async () => {
+        const now = Date.now();
+        const [own, other] = await db
+            .insert(aiGuardrails)
+            .values(
+                [orgId, otherOrgId].map((id) => ({
+                    orgId: id,
+                    createdAt: now,
+                    updatedAt: now
+                }))
+            )
+            .returning();
+        const client = await connect(await issueToken());
+        try {
+            const updated = await client.callTool({
+                name: "update_ai_guardrail",
+                arguments: { guardrailId: own.guardrailId, enabled: false }
+            });
+            assert.ok(!updated.isError, text(updated));
+            const got = await client.callTool({
+                name: "get_ai_guardrail",
+                arguments: { guardrailId: own.guardrailId }
+            });
+            assert.ok(!got.isError, text(got));
+            assert.match(text(got), /"enabled": false/);
+
+            const refused = await client.callTool({
+                name: "get_ai_guardrail",
+                arguments: { guardrailId: other.guardrailId }
+            });
+            assert.equal(refused.isError, true);
+            assert.match(text(refused), /403/);
+            assert.match(text(refused), /not the license or plan/);
+        } finally {
+            await client.close();
         }
     });
 

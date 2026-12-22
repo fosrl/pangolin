@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { AI_GOVERNANCE_DOCS } from "@app/lib/docsLinks";
 import { objectShape, type OperationKey } from "../operations";
 import {
     defineTool,
@@ -17,7 +18,8 @@ const DOCS = {
     ssh: "https://docs.pangolin.net/manage/analytics/ssh",
     dns: "https://docs.pangolin.net/manage/analytics/dns",
     aiSessions: "https://docs.pangolin.net/manage/ai/session-logs",
-    aiUsage: "https://docs.pangolin.net/manage/ai/usage-analytics"
+    aiUsage: "https://docs.pangolin.net/manage/ai/usage-analytics",
+    aiGovernance: `https://docs.pangolin.net${AI_GOVERNANCE_DOCS.logs}`
 };
 
 /** query fields the log tools handle themselves */
@@ -200,6 +202,13 @@ export const logTools: AnyTool[] = [
         op: "GET /org/{orgId}/logs/ai",
         defaultLimit: 50,
         maxLimit: 500
+    }),
+    logTool({
+        name: "query_ai_governance_logs",
+        title: "Query AI governance logs",
+        description: `Search what AI governance did: requests from governed AI apps on devices, and AI gateway requests that matched a guardrail, each with the action taken (allowed, blocked, redacted, detected, pending approval, or upstream: sent to the AI gateway), the rules that matched and who made it. The matched text is never included. Filter by app, action, user, client, actor or AI gateway resource; values for actor and resource are in filterAttributes. ${TIME_NOTE} Enterprise/Cloud. Docs: ${DOCS.aiGovernance}`,
+        op: "GET /org/{orgId}/logs/ai-governance",
+        defaultLimit: 50
     }),
     defineTool({
         name: "get_ai_usage",

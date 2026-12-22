@@ -88,9 +88,11 @@ checks the merged next scope, like `updateAiBudget`.
 ## Licensing
 
 Guardrails need `TierFeature.AiGovernance`, and secrets detection also needs
-`TierFeature.AiSecretsDetection`. The check is `checkAiGuardrailSettings` from
-`#dynamic/lib/aiGovernance/regulation` (the OSS stub always refuses). It
-returns `403`. Deleting is always allowed.
+`TierFeature.AiSecretsDetection`. The create and update routes mark the fields
+with `paidField` (`guardrailFields.ts`) and call `enforcePaidFields`, so an
+unlicensed org gets a `403` naming the fields, but can still turn checks off,
+disable a guardrail or delete it. Blueprints use `checkAiGuardrailSettings`
+from `#dynamic/lib/aiGovernance/regulation` (the OSS stub always refuses).
 
 ## Routes
 

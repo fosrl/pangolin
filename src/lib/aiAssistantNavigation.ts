@@ -22,6 +22,11 @@ export const DASHBOARD_PAGES: readonly { path: string; what: string }[] = [
     { path: "/{orgId}/settings/clients/user", what: "user devices" },
     { path: "/{orgId}/settings/clients/machine", what: "machine clients" },
     { path: "/{orgId}/settings/access", what: "users, roles and invitations" },
+    { path: "/{orgId}/settings/ai-providers", what: "AI providers" },
+    {
+        path: "/{orgId}/settings/ai-governance",
+        what: "AI governance (budgets, guardrails and AI app rules)"
+    },
     { path: "/{orgId}/settings/domains", what: "domains" },
     { path: "/{orgId}/settings/health-checks", what: "health checks" },
     { path: "/{orgId}/settings/alerting", what: "alert rules" },
@@ -31,6 +36,10 @@ export const DASHBOARD_PAGES: readonly { path: string; what: string }[] = [
     { path: "/{orgId}/settings/logs/request", what: "request logs" },
     { path: "/{orgId}/settings/logs/access", what: "access logs" },
     { path: "/{orgId}/settings/logs/action", what: "action (audit) logs" },
+    {
+        path: "/{orgId}/settings/logs/ai-governance",
+        what: "AI governance logs"
+    },
     { path: "/{orgId}/settings/general", what: "organization settings" },
     { path: "/admin", what: "server admin (server admins only)" }
 ];

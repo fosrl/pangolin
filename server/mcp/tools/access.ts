@@ -150,7 +150,7 @@ const updateRole = operationTool({
     name: "update_role",
     title: "Update role",
     description:
-        "Change a role's name, description, device approval or SSH settings.",
+        "Change a role's name, description, device approval or SSH settings. Its AI app rules are set with update_role_ai_governance.",
     kind: "write",
     idempotent: true,
     op: "POST /role/{roleId}"

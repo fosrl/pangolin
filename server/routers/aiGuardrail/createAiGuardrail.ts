@@ -7,13 +7,12 @@ import createHttpError from "http-errors";
 import logger from "@server/logger";
 import { fromError } from "zod-validation-error";
 import { OpenAPITags, registry } from "@server/openApi";
-import { AI_GUARDRAIL_ACTIONS } from "@app/lib/aiAppCatalog";
+import { toAiGuardrailView } from "@server/lib/aiGovernance/guardrails";
+import { enforcePaidFields, paidField } from "@server/lib/billing/paidFields";
 import {
-    aiPiiDetectorsSchema,
-    aiRegexRulesSchema,
-    toAiGuardrailView
-} from "@server/lib/aiGovernance/guardrails";
-import { checkAiGuardrailSettings } from "#dynamic/lib/aiGovernance/regulation";
+    guardrailFields,
+    guardrailPaid
+} from "@server/routers/aiGuardrail/guardrailFields";
 import { pushPoliciesForRoles } from "@server/lib/olmPolicies";
 import type { CreateOrEditAiGuardrailResponse } from "@server/routers/aiGuardrail/types";
 import {
@@ -34,11 +33,24 @@ const bodySchema = z
         siteResourceId: z.coerce.number().int().positive().optional(),
         roleId: z.coerce.number().int().positive().optional(),
         virtualApiKeyId: z.string().nonempty().optional(),
-        secretsEnabled: z.boolean().optional().default(false),
-        secretsAction: z.enum(AI_GUARDRAIL_ACTIONS).optional().default("block"),
-        piiDetectors: aiPiiDetectorsSchema.optional().default([]),
-        regexRules: aiRegexRulesSchema.optional().default([]),
-        enabled: z.boolean().optional().default(true)
+        secretsEnabled: paidField(
+            guardrailFields.secretsEnabled.optional().default(false),
+            guardrailPaid.secretsEnabled
+        ),
+        secretsAction: paidField(
+            guardrailFields.secretsAction.optional().default("block"),
+            guardrailPaid.secretsAction
+        ),
+        piiDetectors: paidField(
+            guardrailFields.piiDetectors.optional().default([]),
+            guardrailPaid.piiDetectors
+        ),
+        regexRules: paidField(
+            guardrailFields.regexRules.optional().default([]),
+            guardrailPaid.regexRules
+        ),
+        // Not paid here: a new guardrail does nothing without the fields above
+        enabled: guardrailFields.enabled.optional().default(true)
     })
     .superRefine((data, ctx) => refineGuardrailScopeFields(data, ctx));
 
@@ -46,7 +58,7 @@ registry.registerPath({
     method: "put",
     path: "/org/{orgId}/ai-guardrail",
     description:
-        "Create the AI guardrails (secrets detection, PII detectors, custom regex rules) for one scope: a provider, model, public resource, private resource, role or virtual API key, or the whole organization when none is set. A scope has at most one guardrail. Devices enforce the guardrails of their user's roles on regulated AI apps. Requires a license or subscription.",
+        "Create the AI guardrails (secrets detection, PII detectors, custom regex rules) for one scope: a provider, model, public resource, private resource, role or virtual API key, or the whole organization when none is set. A scope has at most one guardrail. Devices enforce the guardrails of their user's roles on the AI apps the role guards or routes; the AI gateway enforces every scope that applies to a request.",
     tags: [OpenAPITags.AiGuardrail],
     request: {
         params: paramsSchema,
@@ -96,12 +108,8 @@ export async function createAiGuardrail(
             return next(createHttpError(HttpCode.NOT_FOUND, ownershipError));
         }
 
-        const licenseError = await checkAiGuardrailSettings(orgId, {
-            secretsEnabled: body.secretsEnabled
-        });
-        if (licenseError) {
-            return next(createHttpError(HttpCode.FORBIDDEN, licenseError));
-        }
+        const paidError = await enforcePaidFields(orgId, body, bodySchema);
+        if (paidError) return next(paidError);
 
         if (await guardrailScopeTaken(orgId, scope)) {
             return next(

@@ -1,7 +1,18 @@
 import { z } from "zod";
 import { db, roleAiAppLists, aiAppLists, Transaction } from "@server/db";
 import { and, eq, inArray } from "drizzle-orm";
-import { isAiAppId } from "@app/lib/aiAppCatalog";
+import {
+    AI_APP_IDS,
+    aiAppSupportsRegulation,
+    aiAppSupportsUpstream,
+    isAiAppId
+} from "@app/lib/aiAppCatalog";
+
+const appIds = (match: (id: string) => boolean) =>
+    AI_APP_IDS.filter(match).join(", ");
+
+/** The app ids and what each allows, for field descriptions. */
+export const AI_APP_IDS_NOTE = `App ids that can be blocked, guarded or routed through an AI gateway: ${appIds(aiAppSupportsUpstream)}. Blocked or guarded: ${appIds((id) => aiAppSupportsRegulation(id) && !aiAppSupportsUpstream(id))}. Only blocked: ${appIds((id) => !aiAppSupportsRegulation(id))}.`;
 
 export const aiAppIdsSchema = z
     .array(z.string().refine(isAiAppId, { message: "Unknown AI app" }))

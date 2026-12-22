@@ -227,21 +227,3 @@ export async function checkAiGuardrailSettings(
 
     return null;
 }
-
-/**
- * Why a role can't require approval for its AI apps, or null. Approval needs
- * the org's license for AI governance. Turning it off is always allowed, so
- * only call this when it's being turned on.
- */
-export async function checkAiAppApprovalSettings(
-    orgId: string
-): Promise<string | null> {
-    const licensed = await isLicensedOrSubscribed(
-        orgId,
-        tierMatrix[TierFeature.AiGovernance]
-    );
-    if (!licensed) {
-        return "Requiring approval for AI apps requires a license or subscription";
-    }
-    return null;
-}

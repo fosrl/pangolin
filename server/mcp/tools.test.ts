@@ -1036,6 +1036,72 @@ describe("MCP tools for operations added with the coverage review", () => {
         }
     });
 
+    test("AI governance tools send valid requests", async () => {
+        const overview = await run("get_ai_governance_overview", {
+            orgId: "acme"
+        });
+        assertCallsValid(overview.calls);
+        assert.equal(
+            (overview.result as any).dashboard,
+            "https://pangolin.example.com/acme/settings/ai-governance"
+        );
+
+        const role = await run("update_role_ai_governance", {
+            roleId: 2,
+            enabled: true,
+            requireApproval: true,
+            apps: { "chatgpt-web": "block", "claude-code": "gateway" },
+            gatewaySiteResourceId: 41
+        });
+        assertCallsValid(role.calls);
+
+        const rules = {
+            secretsEnabled: true,
+            secretsAction: "redact",
+            piiDetectors: [{ type: "EMAIL", action: "detect" }],
+            regexRules: [{ name: "Ticket", pattern: "TICKET-\\d+" }]
+        };
+        const create = await run("create_ai_guardrail", {
+            orgId: "acme",
+            roleId: 2,
+            ...rules
+        });
+        assertCallsValid(create.calls);
+        const update = await run("update_ai_guardrail", {
+            guardrailId: 3,
+            roleId: null,
+            enabled: false
+        });
+        assertCallsValid(update.calls);
+        assert.deepEqual(update.calls[0].request.body, {
+            roleId: null,
+            enabled: false
+        });
+    });
+
+    test("AI governance inputs say which apps exist and what is paid", () => {
+        const props = (name: string) =>
+            byName.get(name)!.jsonSchema.properties as Record<string, any>;
+        const role = props("update_role_ai_governance");
+        assert.match(role.apps.description, /claude-code/);
+        assert.match(role.requireApproval.description, /Paid feature/);
+        assert.match(role.gatewaySiteResourceId.description, /Paid feature/);
+        for (const name of ["create_ai_guardrail", "update_ai_guardrail"]) {
+            for (const field of [
+                "secretsEnabled",
+                "secretsAction",
+                "piiDetectors",
+                "regexRules"
+            ]) {
+                assert.match(
+                    props(name)[field].description,
+                    /Paid feature/,
+                    `${name}.${field}`
+                );
+            }
+        }
+    });
+
     test("enterprise tools send valid requests", async (t) => {
         if (build === "oss") return t.skip("enterprise only");
 
@@ -1050,6 +1116,16 @@ describe("MCP tools for operations added with the coverage review", () => {
             decision: "approved"
         });
         assertCallsValid(decide.calls);
+
+        const governance = await run("query_ai_governance_logs", {
+            orgId: "acme",
+            appId: "none",
+            action: "blocked",
+            actor: "user:abc",
+            resource: "public:12",
+            timeStart: "24h"
+        });
+        assertCallsValid(governance.calls);
 
         // branding merges onto what is there; the route needs every field
         const branding = await run("set_login_page_branding", {
