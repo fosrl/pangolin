@@ -70,6 +70,12 @@ export const configSchema = z
                         .string()
                         .nonempty("base_domain must not be empty")
                         .transform((url) => url.toLowerCase()),
+                    // "ns" delegates the domain to Pangolin's nameservers
+                    // (Enterprise, needs dns.nameserver_name in privateConfig.yml)
+                    type: z
+                        .enum(["wildcard", "ns"])
+                        .optional()
+                        .default("wildcard"),
                     cert_resolver: z.string().optional(), // null falls back to traefik.cert_resolver
                     prefer_wildcard_cert: z.boolean().optional().default(false)
                 })
