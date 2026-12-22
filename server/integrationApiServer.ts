@@ -1,4 +1,9 @@
-import express from "express";
+import express, {
+    type NextFunction,
+    type Request,
+    type Response
+} from "express";
+import HttpCode from "@server/types/HttpCode";
 import { jsonBodyParser } from "@server/lib/jsonBodyParser";
 import { initRequestAuthStateMiddleware } from "@server/middlewares/initRequestAuthState";
 import cors from "cors";
@@ -85,9 +90,27 @@ export function createIntegrationApiApp(basePath: string) {
 
     // Error handling
     app.use(notFoundMiddleware);
+    app.use(explainMcpOrgPolicyRefusal);
     app.use(errorHandlerMiddleware);
 
     return app;
+}
+
+/**
+ * An access check refused an MCP OAuth token because an org's security
+ * policy (two-factor, session length, password age) doesn't let its user in:
+ * say which, so the agent can tell the user, instead of "no access".
+ */
+function explainMcpOrgPolicyRefusal(
+    err: any,
+    req: Request,
+    _res: Response,
+    next: NextFunction
+) {
+    if (req.mcpOrgPolicyError && err?.status === HttpCode.FORBIDDEN) {
+        err.message = `${req.mcpOrgPolicyError} Sign in to the dashboard to fix it, then connect the agent again.`;
+    }
+    next(err);
 }
 
 /**

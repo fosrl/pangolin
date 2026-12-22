@@ -2112,7 +2112,8 @@ export const mcpOAuthGrants = pgTable(
         serverAdmin: boolean("serverAdmin").notNull().default(false),
         resource: text("resource"),
         createdAt: bigint("createdAt", { mode: "number" }).notNull(),
-        lastUsedAt: bigint("lastUsedAt", { mode: "number" })
+        lastUsedAt: bigint("lastUsedAt", { mode: "number" }),
+        signedInAt: bigint("signedInAt", { mode: "number" })
     },
     (table) => [index("idx_mcpOAuthGrants_userId").on(table.userId)]
 );

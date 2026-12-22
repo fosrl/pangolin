@@ -111,12 +111,25 @@ Pangolin is its own OAuth 2.1 authorization server for the MCP endpoint
   for `mcp:read` can't be given full access.
 - **Tokens.** Access tokens last 1 hour, refresh tokens 30 days. Each refresh
   issues a new refresh token; replaying a used one revokes the whole grant.
-  Revoking a refresh token revokes the grant. Codes and tokens are random
+  Revoking a refresh token revokes the grant, and so does **Connected
+  agents** in the user's profile menu (`GET /user/:userId/mcp-grants`,
+  `DELETE /user/:userId/mcp-grant/:grantId`, `server/mcp/oauth/userGrants.ts`).
+  Codes and tokens are random
   with a prefix (`pmcp_at_`, `pmcp_rt_`, `pmcp_ac_`) and stored as SHA-256
   hashes, so `rotateServerSecret` has nothing to re-encrypt. Expired rows are
   cleaned up hourly. Tables: `mcpOAuthClients`,
   `mcpOAuthAuthorizationRequests`, `mcpOAuthGrants`, `mcpOAuthCodes`,
   `mcpOAuthTokens`.
+- **Org security policies.** `getApiKeyOrgRows` also runs the dashboard's
+  `checkOrgAccessPolicy` (`server/mcp/oauth/orgPolicy.ts`): required 2FA,
+  password expiry and max session length. A grant's session length counts
+  from `mcpOAuthGrants.signedInAt`, the approving session's `issuedAt`; the
+  dashboard assistant is checked against the user's own session. A refusal's
+  403 says which policy failed (`req.mcpOrgPolicyError`).
+- **Not for MCP.** Routes that would let an agent step outside its user's
+  access refuse every MCP client with `verifyApiKeyNotMcp`, and `NOT_FOR_MCP`
+  (`server/mcp/operations.ts`) keeps them out of the generic tools. Today:
+  `POST /user/:userId/session`, even for server admins.
 - **MCP only.** The MCP server calls the integration API over loopback with
   the agent's token plus `x-pangolin-mcp-loopback`, a random secret that
   lives only in this process. `verifyApiKey` refuses an MCP token without it,

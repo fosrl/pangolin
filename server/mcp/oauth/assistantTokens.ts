@@ -21,7 +21,12 @@ export const ASSISTANT_CLIENT_NAME = "Pangolin AI assistant";
 
 const tokens = new Map<
     string,
-    { userId: string; readOnly: boolean; expiresAt: number }
+    {
+        userId: string;
+        readOnly: boolean;
+        sessionId: string | null;
+        expiresAt: number;
+    }
 >();
 
 export function isAssistantToken(token: string): boolean {
@@ -30,7 +35,14 @@ export function isAssistantToken(token: string): boolean {
 
 export function issueAssistantToken(
     userId: string,
-    { readOnly = false }: { readOnly?: boolean } = {}
+    {
+        readOnly = false,
+        sessionId = null
+    }: {
+        readOnly?: boolean;
+        /** the dashboard session the chat runs in: orgs' policies use it */
+        sessionId?: string | null;
+    } = {}
 ): {
     token: string;
     revoke: () => void;
@@ -41,6 +53,7 @@ export function issueAssistantToken(
     tokens.set(hash, {
         userId,
         readOnly,
+        sessionId,
         expiresAt: nowSeconds() + MAX_LIFETIME_SECONDS
     });
     return { token, revoke: () => void tokens.delete(hash) };
@@ -66,7 +79,11 @@ export function verifyAssistantToken(
         readOnly: entry.readOnly,
         // the user is in the dashboard as themselves: a server admin gets
         // server admin access (still checked live, like an OAuth grant)
-        serverAdmin: true
+        serverAdmin: true,
+        // the user's own dashboard session, as the dashboard checks it
+        signIn: entry.sessionId
+            ? { sessionId: entry.sessionId }
+            : { signedInAt: null }
     };
 }
 

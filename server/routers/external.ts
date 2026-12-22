@@ -2744,3 +2744,14 @@ authenticated.post(
     "/mcp-oauth/request/:requestId/deny",
     mcpOAuth.denyMcpAuthorizationRequestHandler
 );
+// Connected agents in the user's profile: their own MCP grants
+authenticated.get(
+    "/user/:userId/mcp-grants",
+    verifyIsLoggedInUser,
+    mcpOAuth.listUserMcpGrantsHandler
+);
+authenticated.delete(
+    "/user/:userId/mcp-grant/:grantId",
+    verifyIsLoggedInUser,
+    mcpOAuth.revokeUserMcpGrantHandler
+);

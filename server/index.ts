@@ -95,6 +95,7 @@ declare global {
             userOrg?: UserOrg;
             apiKeyOrg?: ApiKeyOrg;
             apiKeyServerLevel?: boolean;
+            mcpOrgPolicyError?: string;
             userOrgRoleIds?: number[];
             userOrgId?: string;
             userOrgIds?: string[];

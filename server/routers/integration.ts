@@ -35,6 +35,7 @@ import {
     verifyApiKeySetResourceUsers,
     verifyApiKeyAccessTokenAccess,
     verifyApiKeyIsRoot,
+    verifyApiKeyNotMcp,
     verifyApiKeyCanCreateOrg,
     verifyApiKeyClientAccess,
     verifyApiKeySiteResourceAccess,
@@ -1393,6 +1394,9 @@ if (
 ) {
     authenticated.post(
         "/user/:userId/session",
+        // never for MCP, even a server admin's: a session for another user
+        // would outlive the grant and its user's own access
+        verifyApiKeyNotMcp,
         verifyApiKeyIsRoot,
         verifyApiKeyHasAction(ActionsEnum.createUserSession),
         logActionAudit(ActionsEnum.createUserSession),

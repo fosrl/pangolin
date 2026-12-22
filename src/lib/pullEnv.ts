@@ -84,6 +84,7 @@ export function pullEnv(): Env {
                     ? true
                     : false,
             aiAssistantEnabled: process.env.AI_ASSISTANT_ENABLED === "true",
+            mcpEnabled: process.env.MCP_ENABLED === "true",
             aiAssistantApprovals: aiAssistantApprovals(
                 process.env.AI_ASSISTANT_APPROVALS
             ),

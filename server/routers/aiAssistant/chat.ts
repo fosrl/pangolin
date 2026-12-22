@@ -235,7 +235,11 @@ export async function aiAssistantChat(
         close: async () => {}
     };
     const [pangolin, docs, extras] = await Promise.all([
-        connectPangolinTools(user.userId, { readOnly: cfg.read_only }),
+        connectPangolinTools(user.userId, {
+            readOnly: cfg.read_only,
+            // orgs' security policies are checked against this session
+            sessionId: req.session?.sessionId ?? null
+        }),
         cfg.docs_tools
             ? connectMcp(cfg.docs_mcp_url, { excluded: DOCS_EXCLUDED_TOOLS })
             : Promise.resolve(empty),

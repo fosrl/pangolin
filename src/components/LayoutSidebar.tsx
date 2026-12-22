@@ -196,7 +196,8 @@ export function LayoutSidebar({
                 )}
 
                 {build === "enterprise" && (
-                    <div className="px-4">
+                    // empty once licensed: hidden so it doesn't add a flex gap
+                    <div className="px-4 empty:hidden">
                         <SidebarLicenseButton
                             isCollapsed={isSidebarCollapsed}
                         />

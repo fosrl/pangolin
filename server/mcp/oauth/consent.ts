@@ -124,7 +124,12 @@ function redirectWith(
 export async function approveMcpAuthorizationRequest(
     requestId: string,
     userId: string,
-    options: { readOnly: boolean; serverAdmin?: boolean }
+    options: {
+        readOnly: boolean;
+        serverAdmin?: boolean;
+        /** the approving session's issuedAt (orgs' max session length) */
+        signedInAt?: number | null;
+    }
 ): Promise<{ redirectUrl: string }> {
     const { request } = await loadRequest(requestId);
 
@@ -165,7 +170,8 @@ export async function approveMcpAuthorizationRequest(
             readOnly,
             serverAdmin,
             resource: request.resource,
-            createdAt: now
+            createdAt: now,
+            signedInAt: options.signedInAt ?? null
         });
         await trx.insert(mcpOAuthCodes).values({
             codeHash: hashToken(code),

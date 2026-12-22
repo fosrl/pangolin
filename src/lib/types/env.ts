@@ -40,6 +40,8 @@ export type Env = {
         enableApiCreateUserSessions: boolean;
         disableLoginOrgNames: boolean;
         aiAssistantEnabled: boolean;
+        /** mcp.enabled: AI agents can connect (Connected agents in profile) */
+        mcpEnabled: boolean;
         /** ai_assistant.approvals: who decides whether changes need approval */
         aiAssistantApprovals: "always" | "user_choice" | "never";
         /** ai_assistant.suggestions: suggested questions in an empty chat */

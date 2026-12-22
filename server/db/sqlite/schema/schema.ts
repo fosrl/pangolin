@@ -2189,7 +2189,8 @@ export const mcpOAuthGrants = sqliteTable(
             .default(false),
         resource: text("resource"),
         createdAt: integer("createdAt").notNull(),
-        lastUsedAt: integer("lastUsedAt")
+        lastUsedAt: integer("lastUsedAt"),
+        signedInAt: integer("signedInAt")
     },
     (table) => [index("idx_mcpOAuthGrants_userId").on(table.userId)]
 );

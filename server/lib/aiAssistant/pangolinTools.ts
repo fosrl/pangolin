@@ -17,11 +17,17 @@ import { connectMcp, type McpConnection } from "./mcpClient";
  */
 export async function connectPangolinTools(
     userId: string,
-    { readOnly = false }: { readOnly?: boolean } = {}
+    {
+        readOnly = false,
+        sessionId = null
+    }: { readOnly?: boolean; sessionId?: string | null } = {}
 ): Promise<(McpConnection & { available: boolean }) | null> {
     const url = loopbackMcpUrl();
     if (!url) return null;
-    const { token, revoke } = issueAssistantToken(userId, { readOnly });
+    const { token, revoke } = issueAssistantToken(userId, {
+        readOnly,
+        sessionId
+    });
     const connection = await connectMcp(url, {
         clientName: "pangolin-dashboard-assistant",
         headers: {

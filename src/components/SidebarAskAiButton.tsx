@@ -44,7 +44,7 @@ import {
     Loader2,
     Mail,
     Maximize2,
-    MessageCircle,
+    LifeBuoy,
     Minus,
     RotateCcw,
     Search,
@@ -92,7 +92,7 @@ import { SupportEmailForm } from "@app/components/SupportEmailForm";
 import { AiAssistantMarkdown } from "@app/components/AiAssistantMarkdown";
 
 /**
- * "Ask Pangolin AI": a floating chat panel on the right for org admins. It
+ * "Pangolin AI": a floating chat panel on the right for org admins. It
  * answers from the docs and, through this server's MCP tools, looks at and
  * changes the user's setup as the user (`POST /ai-assistant/chat`). When the
  * server requires approvals, changes wait for Approve/Deny in the chat. On
@@ -238,8 +238,8 @@ export function SidebarAskAiButton({
     }, [userId]);
 
     const open = () => setMode("open");
-    // Cloud's button also leads to email support
-    const label = t(cloud ? "askAiSidebarButton" : "askAiTitle");
+    const label = t("askAiAssistantName");
+    const supportLabel = t("askAiGetSupport");
 
     const trigger = isCollapsed ? (
         <TooltipProvider>
@@ -253,7 +253,7 @@ export function SidebarAskAiButton({
                         aria-expanded={mode === "open"}
                         onClick={open}
                     >
-                        <MessageCircle className="h-4 w-4" />
+                        <Sparkles className="h-4 w-4" />
                     </Button>
                 </TooltipTrigger>
                 <TooltipContent side="right" sideOffset={8}>
@@ -268,14 +268,48 @@ export function SidebarAskAiButton({
             aria-expanded={mode === "open"}
             onClick={open}
         >
-            <MessageCircle className="h-4 w-4" />
+            <Sparkles className="h-4 w-4" />
             {label}
         </Button>
+    );
+
+    const supportTrigger = isCollapsed ? (
+        <TooltipProvider>
+            <Tooltip>
+                <TooltipTrigger asChild>
+                    <Button
+                        size="icon"
+                        className="mt-1 w-8 h-8 text-muted-foreground"
+                        variant="ghost"
+                        aria-label={supportLabel}
+                        aria-expanded={mode === "open"}
+                        onClick={open}
+                    >
+                        <LifeBuoy className="h-4 w-4" />
+                    </Button>
+                </TooltipTrigger>
+                <TooltipContent side="right" sideOffset={8}>
+                    <p>{supportLabel}</p>
+                </TooltipContent>
+            </Tooltip>
+        </TooltipProvider>
+    ) : (
+        // looks like the footer links right below it (LayoutSidebar)
+        <button
+            type="button"
+            className="mt-2 block cursor-pointer text-left text-xs text-muted-foreground"
+            aria-expanded={mode === "open"}
+            onClick={open}
+        >
+            {supportLabel}
+        </button>
     );
 
     return (
         <>
             {trigger}
+            {/* same panel: people who need support may not think to click the AI button */}
+            {cloud && supportTrigger}
             {mounted &&
                 createPortal(
                     <AskAi
@@ -640,7 +674,7 @@ function AskAiPanel({
             ref={panelRef}
             role="dialog"
             aria-modal={false}
-            aria-label={t("askAiTitle")}
+            aria-label={t("askAiAssistantName")}
             aria-hidden={!open}
             inert={!open}
             className={cn(
@@ -665,7 +699,7 @@ function AskAiPanel({
                     <div className="flex-1 pr-1">
                         <p className="flex items-center gap-1.5 text-sm font-bold">
                             <Sparkles className="size-4 text-primary" />
-                            {t("askAiTitle")}
+                            {t("askAiAssistantName")}
                         </p>
                         <p className="mt-0.5 text-xs leading-5 text-muted-foreground">
                             {t("askAiDisclaimer")}
@@ -935,7 +969,7 @@ function MinimizedPill({
     return (
         <div
             role="region"
-            aria-label={t("askAiTitle")}
+            aria-label={t("askAiAssistantName")}
             className="fixed right-4 bottom-4 z-50 flex animate-[ask-ai-in_200ms_var(--ease-brand)] items-center gap-1 rounded-full border bg-background py-1.5 pr-1.5 pl-2 shadow-md"
         >
             <button
@@ -951,7 +985,7 @@ function MinimizedPill({
                     )}
                 </span>
                 <span className="truncate font-medium">
-                    {busy ? t("askAiAnswering") : t("askAiTitle")}
+                    {busy ? t("askAiAnswering") : t("askAiAssistantName")}
                 </span>
             </button>
             <button

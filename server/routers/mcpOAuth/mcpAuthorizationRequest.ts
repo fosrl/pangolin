@@ -92,7 +92,8 @@ export async function approveMcpAuthorizationRequestHandler(
             req.user!.userId,
             {
                 readOnly: body.data.readOnly,
-                serverAdmin: body.data.serverAdmin
+                serverAdmin: body.data.serverAdmin,
+                signedInAt: req.session?.issuedAt ?? null
             }
         );
         return response<DecideMcpAuthorizationRequestResponse>(res, {

@@ -51,7 +51,8 @@ function fullEnv(): Env {
             aiAssistantEnabled: false,
             aiAssistantApprovals: "always",
             aiAssistantSuggestions: true,
-            aiAssistantReadOnly: false
+            aiAssistantReadOnly: false,
+            mcpEnabled: true
         },
         branding: {
             appName: "Pangolin",

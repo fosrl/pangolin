@@ -5,7 +5,7 @@ import {
 } from "./assistantTokens";
 import { randomBytes } from "crypto";
 import type { Response } from "express";
-import { and, eq, isNull, lt, notExists, sql } from "drizzle-orm";
+import { and, eq, isNull, lt, notExists, or, sql } from "drizzle-orm";
 import type {
     AuthorizationParams,
     OAuthServerProvider
@@ -56,6 +56,12 @@ export type McpOAuthPrincipal = {
     userId: string;
     readOnly: boolean;
     serverAdmin: boolean;
+    /**
+     * What orgs' security policies are checked against (orgPolicy.ts): the
+     * dashboard session the dashboard assistant runs in, or for a grant,
+     * when the user signed in to approve it.
+     */
+    signIn: { sessionId: string } | { signedInAt: number | null };
 };
 
 export function scopeForGrant(readOnly: boolean, serverAdmin = false): string {
@@ -148,6 +154,37 @@ async function deleteGrant(grantId: string) {
     await db.delete(mcpOAuthGrants).where(eq(mcpOAuthGrants.grantId, grantId));
 }
 
+/**
+ * How often a grant's lastUsedAt (Connected agents in the user's profile)
+ * moves while its agent works: every tool call checks its token, and often
+ * makes several API calls, so it's written at most this often, not per call.
+ */
+export const LAST_USED_RESOLUTION_SECONDS = 60;
+
+/** Records that the agent used its grant, unless another call just did. */
+async function markGrantUsed(grantId: string, now: number) {
+    try {
+        await db
+            .update(mcpOAuthGrants)
+            .set({ lastUsedAt: now })
+            .where(
+                and(
+                    eq(mcpOAuthGrants.grantId, grantId),
+                    or(
+                        isNull(mcpOAuthGrants.lastUsedAt),
+                        lt(
+                            mcpOAuthGrants.lastUsedAt,
+                            now - LAST_USED_RESOLUTION_SECONDS + 1
+                        )
+                    )
+                )
+            );
+    } catch (e) {
+        // never refuse a call over bookkeeping
+        logger.warn("Failed to record an MCP grant's last use", e);
+    }
+}
+
 /** Looks up an MCP access token. Undefined when unknown or expired. */
 export async function verifyMcpAccessToken(
     token: string
@@ -162,6 +199,8 @@ export async function verifyMcpAccessToken(
             userId: mcpOAuthGrants.userId,
             readOnly: mcpOAuthGrants.readOnly,
             serverAdmin: mcpOAuthGrants.serverAdmin,
+            signedInAt: mcpOAuthGrants.signedInAt,
+            lastUsedAt: mcpOAuthGrants.lastUsedAt,
             clientName: mcpOAuthClients.clientName
         })
         .from(mcpOAuthTokens)
@@ -180,14 +219,22 @@ export async function verifyMcpAccessToken(
             )
         )
         .limit(1);
-    if (!row || row.expiresAt <= nowSeconds()) return undefined;
+    const now = nowSeconds();
+    if (!row || row.expiresAt <= now) return undefined;
+    if (
+        row.lastUsedAt === null ||
+        now - row.lastUsedAt >= LAST_USED_RESOLUTION_SECONDS
+    ) {
+        await markGrantUsed(row.grantId, now);
+    }
     return {
         grantId: row.grantId,
         clientId: row.clientId,
         clientName: row.clientName,
         userId: row.userId,
         readOnly: row.readOnly,
-        serverAdmin: row.serverAdmin
+        serverAdmin: row.serverAdmin,
+        signIn: { signedInAt: row.signedInAt }
     };
 }
 

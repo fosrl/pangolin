@@ -7,10 +7,12 @@ import ReactMarkdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import Link from "next/link";
 import { inDashboardPath } from "@app/lib/aiAssistantNavigation";
+import { ANSWER_DISALLOWED_ELEMENTS } from "@app/lib/aiAssistantMarkdown";
 import { useEnvContext } from "@app/hooks/useEnvContext";
 
 // Matches `.ask-ai-prose` on the docs site. The dashboard has no typography
-// plugin, so each element is styled here. Raw HTML in answers is not rendered.
+// plugin, so each element is styled here. Raw HTML in answers is not
+// rendered, and neither are images (ANSWER_DISALLOWED_ELEMENTS).
 const components: Components = {
     p: ({ children }) => (
         <p className="my-3 first:mt-0 last:mb-0">{children}</p>
@@ -157,7 +159,11 @@ export const AiAssistantMarkdown = memo(function AiAssistantMarkdown({
 }) {
     return (
         <div className="text-sm leading-[1.6] text-foreground">
-            <ReactMarkdown remarkPlugins={[remarkGfm]} components={components}>
+            <ReactMarkdown
+                remarkPlugins={[remarkGfm]}
+                components={components}
+                disallowedElements={[...ANSWER_DISALLOWED_ELEMENTS]}
+            >
                 {text}
             </ReactMarkdown>
         </div>

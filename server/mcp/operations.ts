@@ -170,6 +170,15 @@ export function objectShape(
 }
 
 /**
+ * Integration API operations MCP never offers, even where the API serves
+ * them: their routes also refuse MCP clients (verifyApiKeyNotMcp).
+ */
+export const NOT_FOR_MCP: ReadonlySet<OperationKey> = new Set([
+    // a dashboard session for any user (flags.enable_api_create_user_sessions)
+    operationKey("POST", "/user/{userId}/session")
+]);
+
+/**
  * Builds the catalog from the OpenAPI registry, keeping the operations the
  * router serves. Call it after every router module has been imported (they
  * register their paths on import).
@@ -186,6 +195,7 @@ export function buildOperationCatalog(router: Router): OperationCatalog {
         if (!METHODS.has(method)) continue;
         const key = operationKey(method, route.path);
         if (!mountedShapes.has(routeShape(key))) continue;
+        if (NOT_FOR_MCP.has(key)) continue;
         const tags = (route.tags ?? []) as string[];
         const description = route.description ?? route.summary ?? "";
         const bodyContent = (route.request?.body as any)?.content?.[

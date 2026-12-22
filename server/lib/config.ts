@@ -68,6 +68,9 @@ export class Config {
         process.env.SESSION_COOKIE_NAME =
             parsedConfig.server.session_cookie_name;
         process.env.EMAIL_ENABLED = parsedConfig.email ? "true" : "false";
+        // MCP for AI agents: "Connected agents" in the user's profile
+        process.env.MCP_ENABLED =
+            parsedConfig.mcp?.enabled === false ? "false" : "true";
         // the "Ask Pangolin AI" panel, on every build
         process.env.AI_ASSISTANT_ENABLED = parsedConfig.ai_assistant?.enabled
             ? "true"

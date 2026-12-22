@@ -23,6 +23,8 @@ import { testId } from "@test/db";
 import { authenticateMcpAccessToken } from "./verifyApiKey";
 import { verifyApiKeyIsRoot } from "./verifyApiKeyIsRoot";
 import { verifyApiKeyCanCreateOrg } from "./verifyApiKeyCanCreateOrg";
+import { verifyApiKeyNotMcp } from "./verifyApiKeyNotMcp";
+import { NOT_FOR_MCP, operationKey } from "@server/mcp/operations";
 
 /**
  * Server admin access over MCP OAuth: the root-only routes work for a server
@@ -157,6 +159,24 @@ describe("MCP server admin access", { timeout: 30_000 }, () => {
         assert.equal(req.mcpOAuth?.serverAdmin, true);
         assert.equal(req.apiKey?.isRoot, false);
         assert.equal(await run(verifyApiKeyIsRoot, req), undefined);
+    });
+
+    test("creating a user session is refused to MCP, even for a server admin", async () => {
+        const req = await signedIn(await accessToken(serverAdminId, true));
+        // a server admin's grant passes the root check...
+        assert.equal(await run(verifyApiKeyIsRoot, req), undefined);
+        // ...but the session route also refuses every MCP client
+        const err = await run(verifyApiKeyNotMcp, req);
+        assert.equal(err?.status, 403);
+        assert.ok(
+            NOT_FOR_MCP.has(operationKey("POST", "/user/{userId}/session"))
+        );
+
+        // a real API key is let through
+        const keyReq = {
+            apiKey: { apiKeyId: "k", isRoot: true }
+        } as unknown as Request;
+        assert.equal(await run(verifyApiKeyNotMcp, keyReq), undefined);
     });
 
     test("without server admin access, root routes are refused", async () => {
