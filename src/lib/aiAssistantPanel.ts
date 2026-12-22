@@ -61,3 +61,10 @@ export function savePanelMode(userId: string, mode: PanelMode): void {
         // storage blocked: the panel starts closed next time
     }
 }
+
+/**
+ * Sent on window once the assistant changed something and the page's server
+ * data has been refreshed. The page content remounts on it, so forms and
+ * providers that copied their data on mount show the new values.
+ */
+export const AI_CHANGED_EVENT = "pangolin:ai-assistant-changed";

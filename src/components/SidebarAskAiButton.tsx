@@ -8,7 +8,8 @@ import {
     useEffect,
     useMemo,
     useRef,
-    useState
+    useState,
+    useTransition
 } from "react";
 import { createPortal } from "react-dom";
 import { useChat } from "@ai-sdk/react";
@@ -71,6 +72,7 @@ import { cn } from "@app/lib/cn";
 import { SidebarEdgeHandle } from "@app/components/SidebarEdgeHandle";
 import {
     AI_PANEL_DEFAULT_WIDTH,
+    AI_CHANGED_EVENT,
     AI_PANEL_MAX_WIDTH,
     AI_PANEL_MIN_WIDTH,
     clampPanelWidth,
@@ -315,6 +317,14 @@ function AskAi({
     const { env } = useEnvContext();
     const router = useRouter();
     const queryClient = useQueryClient();
+    // refreshing after a change: once it lands, the page content remounts
+    const [refreshing, startRefresh] = useTransition();
+    const refreshedAfterChange = useRef(false);
+    useEffect(() => {
+        if (refreshing || !refreshedAfterChange.current) return;
+        refreshedAfterChange.current = false;
+        window.dispatchEvent(new Event(AI_CHANGED_EVENT));
+    }, [refreshing]);
     const [view, setView] = useState<View>("chat");
     const [input, setInput] = useState("");
     const [votes, setVotes] = useState<Record<string, Vote>>({});
@@ -424,7 +434,8 @@ function AskAi({
                     (p as { state?: string }).state === "output-available"
             );
             if (changed) {
-                router.refresh();
+                refreshedAfterChange.current = true;
+                startRefresh(() => router.refresh());
                 void queryClient.invalidateQueries();
             }
         }
@@ -633,7 +644,7 @@ function AskAiPanel({
             aria-hidden={!open}
             inert={!open}
             className={cn(
-                "fixed z-50 flex flex-col overflow-hidden rounded-2xl border bg-card text-card-foreground",
+                "fixed z-50 flex flex-col rounded-2xl border bg-card text-card-foreground",
                 "shadow-xl",
                 // phones: an overlay card
                 "inset-x-2 top-4 bottom-2",
@@ -646,91 +657,95 @@ function AskAiPanel({
                     : "pointer-events-none translate-y-2 opacity-0 transition-[translate,opacity] duration-200 min-[90rem]:translate-x-full min-[90rem]:translate-y-0 min-[90rem]:opacity-100"
             )}
         >
-            <PanelResizeHandle panelRef={panelRef} width={width} />
-            <div className="flex items-start gap-1 border-b bg-muted/50 px-4 py-3">
-                <div className="flex-1 pr-1">
-                    <p className="flex items-center gap-1.5 text-sm font-bold">
-                        <Sparkles className="size-4 text-primary" />
-                        {t("askAiTitle")}
-                    </p>
-                    <p className="mt-0.5 text-xs leading-5 text-muted-foreground">
-                        {t("askAiDisclaimer")}
-                    </p>
-                </div>
-                <button
-                    type="button"
-                    className={cn(
-                        iconButton,
-                        view === "history" && "bg-accent text-foreground"
-                    )}
-                    aria-label={t("askAiHistory")}
-                    title={t("askAiHistory")}
-                    aria-pressed={view === "history"}
-                    disabled={isBusy(chat.status)}
-                    onClick={() =>
-                        setView(view === "history" ? "chat" : "history")
-                    }
-                >
-                    <History className="size-4" />
-                </button>
-                <button
-                    type="button"
-                    className={iconButton}
-                    aria-label={t("askAiMinimize")}
-                    title={t("askAiMinimize")}
-                    onClick={onMinimize}
-                >
-                    <Minus className="size-4" />
-                </button>
-                <button
-                    type="button"
-                    className={cn(iconButton, "-mr-1.5")}
-                    aria-label={t("close")}
-                    title={t("close")}
-                    onClick={onClose}
-                >
-                    <X className="size-4" />
-                </button>
-            </div>
-
-            {view === "chat" ? (
-                <>
-                    <MessageList chat={chat} className="min-h-0 flex-1" />
-                    <div className="p-3 pt-0">
-                        <div className="rounded-xl border bg-background shadow-xs transition-[border-color,box-shadow] focus-within:border-ring focus-within:ring-[3px] focus-within:ring-ring/50">
-                            <ChatInput
-                                chat={chat}
-                                input={input}
-                                setInput={setInput}
-                            />
-                            <InputActions chat={chat} />
-                        </div>
-                        {cloud && (
-                            <EmailSupportCallout
-                                onClick={() => setView("email")}
-                            />
-                        )}
+            {/* outside the panel's border, like the left sidebar's handle */}
+            {open && <PanelResizeHandle panelRef={panelRef} width={width} />}
+            {/* clips the content to the rounded corners; the handle stays outside it */}
+            <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-[inherit]">
+                <div className="flex items-start gap-1 border-b bg-muted/50 px-4 py-3">
+                    <div className="flex-1 pr-1">
+                        <p className="flex items-center gap-1.5 text-sm font-bold">
+                            <Sparkles className="size-4 text-primary" />
+                            {t("askAiTitle")}
+                        </p>
+                        <p className="mt-0.5 text-xs leading-5 text-muted-foreground">
+                            {t("askAiDisclaimer")}
+                        </p>
                     </div>
-                </>
-            ) : view === "history" ? (
-                <ChatHistory onBack={() => setView("chat")} />
-            ) : (
-                <div className="flex-1 overflow-y-auto p-4">
                     <button
                         type="button"
-                        className={cn(pill, "mb-4")}
-                        onClick={() => setView("chat")}
+                        className={cn(
+                            iconButton,
+                            view === "history" && "bg-accent text-foreground"
+                        )}
+                        aria-label={t("askAiHistory")}
+                        title={t("askAiHistory")}
+                        aria-pressed={view === "history"}
+                        disabled={isBusy(chat.status)}
+                        onClick={() =>
+                            setView(view === "history" ? "chat" : "history")
+                        }
                     >
-                        <ArrowLeft className="size-3.5" />
-                        {t("askAiBackToChat")}
+                        <History className="size-4" />
                     </button>
-                    <SupportEmailForm
-                        description={t("askAiEmailFormDescription")}
-                        cancelLabel={t("askAiBackToChat")}
-                        onCancel={() => setView("chat")}
-                    />
+                    <button
+                        type="button"
+                        className={iconButton}
+                        aria-label={t("askAiMinimize")}
+                        title={t("askAiMinimize")}
+                        onClick={onMinimize}
+                    >
+                        <Minus className="size-4" />
+                    </button>
+                    <button
+                        type="button"
+                        className={cn(iconButton, "-mr-1.5")}
+                        aria-label={t("close")}
+                        title={t("close")}
+                        onClick={onClose}
+                    >
+                        <X className="size-4" />
+                    </button>
                 </div>
-            )}
+
+                {view === "chat" ? (
+                    <>
+                        <MessageList chat={chat} className="min-h-0 flex-1" />
+                        <div className="p-3 pt-0">
+                            <div className="rounded-xl border bg-background shadow-xs transition-[border-color,box-shadow] focus-within:border-ring focus-within:ring-[3px] focus-within:ring-ring/50">
+                                <ChatInput
+                                    chat={chat}
+                                    input={input}
+                                    setInput={setInput}
+                                />
+                                <InputActions chat={chat} />
+                            </div>
+                            {cloud && (
+                                <EmailSupportCallout
+                                    onClick={() => setView("email")}
+                                />
+                            )}
+                        </div>
+                    </>
+                ) : view === "history" ? (
+                    <ChatHistory onBack={() => setView("chat")} />
+                ) : (
+                    <div className="flex-1 overflow-y-auto p-4">
+                        <button
+                            type="button"
+                            className={cn(pill, "mb-4")}
+                            onClick={() => setView("chat")}
+                        >
+                            <ArrowLeft className="size-3.5" />
+                            {t("askAiBackToChat")}
+                        </button>
+                        <SupportEmailForm
+                            description={t("askAiEmailFormDescription")}
+                            cancelLabel={t("askAiBackToChat")}
+                            onCancel={() => setView("chat")}
+                        />
+                    </div>
+                )}
+            </div>
         </div>
     );
 }
@@ -791,7 +806,7 @@ function PanelResizeHandle({
 
     return (
         <SidebarEdgeHandle
-            className="absolute top-1/2 left-0 hidden -translate-y-1/2 cursor-col-resize touch-none sm:flex"
+            className="absolute top-1/2 -left-2.5 hidden -translate-y-1/2 cursor-col-resize touch-none sm:flex"
             role="separator"
             aria-orientation="vertical"
             aria-label={t("askAiResizePanel")}
@@ -1071,7 +1086,6 @@ function ChatInput({
                                 : t("askAiInputPlaceholder")
                         }
                         aria-label={t("askAiInputPlaceholder")}
-                        disabled={busy}
                         className={cn(
                             field,
                             "resize-none overflow-y-auto bg-transparent placeholder:text-muted-foreground focus-visible:outline-none"
@@ -1081,6 +1095,8 @@ function ChatInput({
                             // keyCode 229: IME composition in Safari
                             if (e.nativeEvent.isComposing || e.keyCode === 229)
                                 return;
+                            // while answering, Enter does nothing (no send, no
+                            // new line): the message waits until it can be sent
                             if (e.key === "Enter" && !e.shiftKey) onSubmit(e);
                         }}
                     />
