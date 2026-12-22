@@ -1,6 +1,7 @@
 import { Request, Response, NextFunction } from "express";
 import { z } from "zod";
 import { clients, db, exitNodes, logsDb, statusHistory } from "@server/db";
+import { runInTransaction } from "@server/lib/runInTransaction";
 import { roles, userSites, sites, roleSites, Site, orgs } from "@server/db";
 import response from "@server/lib/response";
 import HttpCode from "@server/types/HttpCode";
@@ -364,7 +365,108 @@ export async function createSite(
                 }
             }
 
-            await db.transaction(async (trx) => {
+            // Validate everything that can fail before opening the
+            // transaction: returning an error from inside the callback
+            // after a write would commit partial state on Postgres
+            // (and, on SQLite, send the error before rollback).
+            if (type === "wireguard") {
+                if (!subnet) {
+                    return next(
+                        createHttpError(
+                            HttpCode.BAD_REQUEST,
+                            "Subnet is required for tunneled sites"
+                        )
+                    );
+                }
+
+                if (!exitNodeId) {
+                    return next(
+                        createHttpError(
+                            HttpCode.BAD_REQUEST,
+                            "Exit node ID is required for tunneled sites"
+                        )
+                    );
+                }
+
+                if (!pubKey) {
+                    return next(
+                        createHttpError(
+                            HttpCode.BAD_REQUEST,
+                            "Public key is required for wireguard sites"
+                        )
+                    );
+                }
+            }
+
+            if (type === "wireguard" && exitNodeId) {
+                const { exitNode, hasAccess } = await verifyExitNodeOrgAccess(
+                    exitNodeId,
+                    orgId
+                );
+
+                if (!exitNode) {
+                    logger.warn("Exit node not found");
+                    return next(
+                        createHttpError(
+                            HttpCode.NOT_FOUND,
+                            "Exit node not found"
+                        )
+                    );
+                }
+
+                if (!hasAccess) {
+                    logger.warn("Not authorized to use this exit node");
+                    return next(
+                        createHttpError(
+                            HttpCode.FORBIDDEN,
+                            "Not authorized to use this exit node"
+                        )
+                    );
+                }
+            }
+
+            if (type === "local" && exitNodeId) {
+                // A local site on an exit node is served by that node's
+                // Traefik, so the org must be allowed to use the node.
+                // Otherwise a local site on another org's remote exit
+                // node would proxy into that org's network.
+                const { exitNode, hasAccess } = await verifyExitNodeOrgAccess(
+                    exitNodeId,
+                    orgId
+                );
+
+                if (!exitNode) {
+                    return next(
+                        createHttpError(
+                            HttpCode.NOT_FOUND,
+                            "Exit node not found"
+                        )
+                    );
+                }
+
+                if (!hasAccess) {
+                    return next(
+                        createHttpError(
+                            HttpCode.FORBIDDEN,
+                            "Not authorized to use this exit node"
+                        )
+                    );
+                }
+            }
+
+            const [adminRole] = await db
+                .select()
+                .from(roles)
+                .where(and(eq(roles.isAdmin, true), eq(roles.orgId, orgId)))
+                .limit(1);
+
+            if (!adminRole) {
+                return next(
+                    createHttpError(HttpCode.NOT_FOUND, `Admin role not found`)
+                );
+            }
+
+            await runInTransaction(async (trx) => {
                 if (type == "newt") {
                     [newSite] = await trx
                         .insert(sites)
@@ -389,47 +491,7 @@ export async function createSite(
                     });
                 } else if (type == "wireguard") {
                     // we are creating a site with an exit node (tunneled)
-                    if (!subnet) {
-                        return next(
-                            createHttpError(
-                                HttpCode.BAD_REQUEST,
-                                "Subnet is required for tunneled sites"
-                            )
-                        );
-                    }
-
-                    if (!exitNodeId) {
-                        return next(
-                            createHttpError(
-                                HttpCode.BAD_REQUEST,
-                                "Exit node ID is required for tunneled sites"
-                            )
-                        );
-                    }
-
-                    const { exitNode, hasAccess } =
-                        await verifyExitNodeOrgAccess(exitNodeId, orgId);
-
-                    if (!exitNode) {
-                        logger.warn("Exit node not found");
-                        return next(
-                            createHttpError(
-                                HttpCode.NOT_FOUND,
-                                "Exit node not found"
-                            )
-                        );
-                    }
-
-                    if (!hasAccess) {
-                        logger.warn("Not authorized to use this exit node");
-                        return next(
-                            createHttpError(
-                                HttpCode.FORBIDDEN,
-                                "Not authorized to use this exit node"
-                            )
-                        );
-                    }
-
+                    // (subnet/exitNode/access validated above, before the tx)
                     [newSite] = await trx
                         .insert(sites)
                         .values({
@@ -444,31 +506,7 @@ export async function createSite(
                         })
                         .returning();
                 } else if (type == "local") {
-                    // A local site on an exit node is served by that node's
-                    // Traefik, so the org must be allowed to use the node.
-                    // Otherwise a local site on another org's remote exit
-                    // node would proxy into that org's network.
-                    if (exitNodeId) {
-                        const { exitNode, hasAccess } =
-                            await verifyExitNodeOrgAccess(exitNodeId, orgId);
-                        if (!exitNode) {
-                            return next(
-                                createHttpError(
-                                    HttpCode.NOT_FOUND,
-                                    "Exit node not found"
-                                )
-                            );
-                        }
-                        if (!hasAccess) {
-                            return next(
-                                createHttpError(
-                                    HttpCode.FORBIDDEN,
-                                    "Not authorized to use this exit node"
-                                )
-                            );
-                        }
-                    }
-
+                    // exit-node access validated above, before the tx
                     [newSite] = await trx
                         .insert(sites)
                         .values({
@@ -492,32 +530,17 @@ export async function createSite(
                     );
                 }
 
-                const adminRole = await trx
-                    .select()
-                    .from(roles)
-                    .where(and(eq(roles.isAdmin, true), eq(roles.orgId, orgId)))
-                    .limit(1);
-
-                if (adminRole.length === 0) {
-                    return next(
-                        createHttpError(
-                            HttpCode.NOT_FOUND,
-                            `Admin role not found`
-                        )
-                    );
-                }
-
                 await trx.insert(roleSites).values({
-                    roleId: adminRole[0].roleId,
+                    roleId: adminRole.roleId,
                     siteId: newSite.siteId
                 });
 
                 if (
                     req.user &&
-                    !req.userOrgRoleIds?.includes(adminRole[0].roleId)
+                    !req.userOrgRoleIds?.includes(adminRole.roleId)
                 ) {
                     // make sure the user can access the site
-                    trx.insert(userSites).values({
+                    await trx.insert(userSites).values({
                         userId: req.user?.userId!,
                         siteId: newSite.siteId
                     });
@@ -534,26 +557,9 @@ export async function createSite(
                         dateCreated: moment().toISOString()
                     });
                 } else if (type == "wireguard") {
-                    if (!pubKey) {
-                        return next(
-                            createHttpError(
-                                HttpCode.BAD_REQUEST,
-                                "Public key is required for wireguard sites"
-                            )
-                        );
-                    }
-
-                    if (!exitNodeId) {
-                        return next(
-                            createHttpError(
-                                HttpCode.BAD_REQUEST,
-                                "Exit node ID is required for wireguard sites"
-                            )
-                        );
-                    }
-
-                    await addPeer(exitNodeId, {
-                        publicKey: pubKey,
+                    // pubKey/exitNodeId validated above, before the tx
+                    await addPeer(exitNodeId as number, {
+                        publicKey: pubKey as string,
                         allowedIps: [],
                         bandwidthLimit: newSite?.bandwidthLimit ?? null
                     });

@@ -1,6 +1,7 @@
 import { Request, Response, NextFunction } from "express";
 import { z } from "zod";
 import { db } from "@server/db";
+import { runInTransaction } from "@server/lib/runInTransaction";
 import { resources, userResources, userSites } from "@server/db";
 import response from "@server/lib/response";
 import HttpCode from "@server/types/HttpCode";
@@ -32,7 +33,8 @@ export async function addUserSite(
 
         const { userId, siteId } = parsedBody.data;
 
-        await db.transaction(async (trx) => {
+        let createdUserSite: typeof userSites.$inferInsert | undefined;
+        await runInTransaction(async (trx) => {
             const newUserSite = await trx
                 .insert(userSites)
                 .values({
@@ -53,13 +55,17 @@ export async function addUserSite(
             //     });
             // }
 
-            return response(res, {
-                data: newUserSite[0],
-                success: true,
-                error: false,
-                message: "Site added to user successfully",
-                status: HttpCode.CREATED
-            });
+            createdUserSite = newUserSite[0];
+
+            return;
+        });
+
+        return response(res, {
+            data: createdUserSite,
+            success: true,
+            error: false,
+            message: "Site added to user successfully",
+            status: HttpCode.CREATED
         });
     } catch (error) {
         logger.error(error);

@@ -1,6 +1,7 @@
 import { Request, Response, NextFunction } from "express";
 import { z } from "zod";
 import { db } from "@server/db";
+import { runInTransaction } from "@server/lib/runInTransaction";
 import { resources, roleResources, roleSites } from "@server/db";
 import response from "@server/lib/response";
 import HttpCode from "@server/types/HttpCode";
@@ -47,7 +48,8 @@ export async function addRoleSite(
 
         const { roleId } = parsedParams.data;
 
-        await db.transaction(async (trx) => {
+        let createdRoleSite: typeof roleSites.$inferInsert | undefined;
+        await runInTransaction(async (trx) => {
             const newRoleSite = await trx
                 .insert(roleSites)
                 .values({
@@ -68,13 +70,17 @@ export async function addRoleSite(
             //     });
             // }
             //
-            return response(res, {
-                data: newRoleSite[0],
-                success: true,
-                error: false,
-                message: "Site added to role successfully",
-                status: HttpCode.CREATED
-            });
+            createdRoleSite = newRoleSite[0];
+
+            return;
+        });
+
+        return response(res, {
+            data: createdRoleSite,
+            success: true,
+            error: false,
+            message: "Site added to role successfully",
+            status: HttpCode.CREATED
         });
     } catch (error) {
         logger.error(error);

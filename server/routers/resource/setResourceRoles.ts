@@ -1,6 +1,7 @@
 import { Request, Response, NextFunction } from "express";
 import { z } from "zod";
 import { db, resources } from "@server/db";
+import { runInTransaction } from "@server/lib/runInTransaction";
 import { apiKeys, roleResources, roles, rolePolicies } from "@server/db";
 import response from "@server/lib/response";
 import HttpCode from "@server/types/HttpCode";
@@ -141,7 +142,7 @@ export async function setResourceRoles(
             resource.resourcePolicyId === null &&
             resource.defaultResourcePolicyId !== null;
 
-        await db.transaction(async (trx) => {
+        await runInTransaction(async (trx) => {
             if (isInlinePolicy) {
                 const policyId = resource.defaultResourcePolicyId!;
 
@@ -193,13 +194,15 @@ export async function setResourceRoles(
                 );
             }
 
-            return response(res, {
-                data: {},
-                success: true,
-                error: false,
-                message: "Roles set for resource successfully",
-                status: HttpCode.CREATED
-            });
+            return;
+        });
+
+        return response(res, {
+            data: {},
+            success: true,
+            error: false,
+            message: "Roles set for resource successfully",
+            status: HttpCode.CREATED
         });
     } catch (error) {
         logger.error(error);

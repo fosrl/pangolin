@@ -1,9 +1,10 @@
-import { db, users } from "@server/db";
+import { users } from "@server/db";
 import type { Transaction } from "@server/db";
 import { eq } from "drizzle-orm";
 import moment from "moment";
 import { hashPassword, verifyPassword } from "@server/auth/password";
 import { generateId, invalidateAllSessions } from "@server/auth/sessions/app";
+import { runInTransaction } from "@server/lib/runInTransaction";
 import { UserType } from "@server/types/UserTypes";
 
 export type SetServerAdminCredentialsResult = {
@@ -32,23 +33,15 @@ export async function setServerAdminCredentials(
     const email = rawEmail.trim().toLowerCase();
     const passwordHash = await hashPassword(password);
 
-    let outcome:
-        Awaited<ReturnType<typeof applyServerAdminCredentials>> | undefined;
+    const outcome = await runInTransaction((trx) =>
+        applyServerAdminCredentials(trx, email, password, passwordHash)
+    );
 
-    await db.transaction(async (trx) => {
-        outcome = await applyServerAdminCredentials(
-            trx,
-            email,
-            password,
-            passwordHash
-        );
-    });
-
-    if (outcome!.userIdToInvalidate) {
-        await invalidateAllSessions(outcome!.userIdToInvalidate);
+    if (outcome.userIdToInvalidate) {
+        await invalidateAllSessions(outcome.userIdToInvalidate);
     }
 
-    return outcome!.result;
+    return outcome.result;
 }
 
 /**
