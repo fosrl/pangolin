@@ -515,7 +515,9 @@ export async function buildPublicResourceBlueprintConfig(
     if (policy) {
         resourceConfig.policy = policy;
     }
-    if (auth) {
+    // ConfigSchema rejects auth on raw tcp/udp resources, but still accepts a
+    // shared policy and rules
+    if (auth && isHttpLike) {
         resourceConfig.auth = auth;
     }
     if (rules.length > 0) {
