@@ -371,7 +371,7 @@ export async function stopPingAccumulator(): Promise<void> {
         logger.error("Error during final ping accumulator flush", { error });
     }
 
-    logger.info("Ping accumulator stopped");
+    logger.debug("Ping accumulator stopped");
 }
 
 /**
