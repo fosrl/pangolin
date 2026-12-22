@@ -22,6 +22,7 @@ import {
     rebuildClientAssociationsFromSiteResource,
     isOrgRebuildRateLimited
 } from "@server/lib/rebuildClientAssociations";
+import { findConflictingSiteResourceDomain } from "@server/lib/siteResourceDomainConflict";
 import response from "@server/lib/response";
 import logger from "@server/logger";
 import { OpenAPITags, registry } from "@server/openApi";
@@ -536,20 +537,13 @@ export async function createSiteResource(
             fullDomain = domainResult.fullDomain;
             finalSubdomain = domainResult.subdomain;
 
-            // make sure the full domain is unique
-            const existingResource = await db
-                .select()
-                .from(siteResources)
-                .where(
-                    and(
-                        eq(siteResources.fullDomain, fullDomain),
-                        mode == "inference"
-                            ? ne(siteResources.mode, "inference")
-                            : eq(siteResources.mode, "inference")
-                    )
-                ); // exclude looking at the ones on exit nodes if this is an inference resource
+            // make sure the full domain is unique within its mode namespace
+            const existingResource = await findConflictingSiteResourceDomain({
+                fullDomain,
+                isInference: mode === "inference"
+            });
 
-            if (existingResource.length > 0) {
+            if (existingResource) {
                 return next(
                     createHttpError(
                         HttpCode.CONFLICT,

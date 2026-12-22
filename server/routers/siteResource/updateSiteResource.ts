@@ -11,6 +11,7 @@ import {
     userSiteResources
 } from "@server/db";
 import { validateAndConstructDomain } from "@server/lib/domainUtils";
+import { findConflictingSiteResourceDomain } from "@server/lib/siteResourceDomainConflict";
 import response from "@server/lib/response";
 import { eq, and, ne, inArray } from "drizzle-orm";
 import { OpenAPITags, registry } from "@server/openApi";
@@ -534,24 +535,15 @@ export async function updateSiteResource(
             fullDomain = domainResult.fullDomain;
             finalSubdomain = domainResult.subdomain;
 
-            // make sure the full domain is unique
-            const [existingDomain] = await db
-                .select()
-                .from(siteResources)
-                .where(
-                    and(
-                        eq(siteResources.fullDomain, fullDomain),
-                        mode == "inference"
-                            ? ne(siteResources.mode, "inference")
-                            : eq(siteResources.mode, "inference")
-                    )
-                ); // exclude looking at the ones on exit nodes if this is an inference resource
+            // make sure the full domain is unique within its mode namespace
+            const existingDomain = await findConflictingSiteResourceDomain({
+                fullDomain,
+                isInference:
+                    (mode ?? existingSiteResource.mode) === "inference",
+                excludeSiteResourceId: existingSiteResource.siteResourceId
+            });
 
-            if (
-                existingDomain &&
-                existingDomain.siteResourceId !==
-                    existingSiteResource.siteResourceId
-            ) {
+            if (existingDomain) {
                 return next(
                     createHttpError(
                         HttpCode.CONFLICT,
