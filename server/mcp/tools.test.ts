@@ -633,6 +633,93 @@ describe("MCP tools send what the routes accept", () => {
         assertCallsValid(oidc.calls);
     });
 
+    test("set_idp_sign_out turns sign-out on per provider", async () => {
+        /** runs the tool against an IdP of the given type */
+        async function signOut(
+            idpOidcConfig: Record<string, unknown>,
+            args: Record<string, unknown>
+        ) {
+            const p = byName.get("set_idp_sign_out")!;
+            const parsed = p.schema.parse({ idpId: 7, ...args });
+            const calls: Call[] = [];
+            const api = restrictApiCaller(
+                {
+                    async call(op, request = {}) {
+                        calls.push({ op, request });
+                        return (
+                            op === "GET /idp/{idpId}"
+                                ? { idp: { idpId: 7 }, idpOidcConfig }
+                                : {}
+                        ) as any;
+                    }
+                },
+                [...p.tool.operations, ...(p.tool.optionalOperations ?? [])],
+                "set_idp_sign_out"
+            );
+            const result = await p.tool.run(parsed, ctxFor(api), args);
+            return { calls, result: result as any };
+        }
+
+        // Okta finds its end session URL from the sign-in URL
+        const okta = await signOut(
+            {
+                variant: "okta",
+                authUrl: "https://acme.okta.com/oauth2/default/v1/authorize"
+            },
+            { enabled: true }
+        );
+        assertCallsValid(okta.calls);
+        assert.deepEqual(okta.calls[1].request.body, { rpLogoutEnabled: true });
+        assert.equal(
+            okta.result.endSessionUrl,
+            "https://acme.okta.com/oauth2/default/v1/logout"
+        );
+        assert.equal(
+            okta.result.postLogoutRedirectUri,
+            "https://pangolin.example.com/auth/login"
+        );
+        assert.match(okta.result.registerIt, /Sign-out redirect URIs/);
+
+        // a generic provider needs the URL, and gets it sent
+        await assert.rejects(
+            signOut(
+                { variant: "oidc", authUrl: "https://sso.example.com/auth" },
+                { enabled: true }
+            ),
+            /needs its end session URL/
+        );
+        const oidc = await signOut(
+            { variant: "oidc", authUrl: "https://sso.example.com/auth" },
+            {
+                enabled: true,
+                endSessionUrl: "https://sso.example.com/logout"
+            }
+        );
+        assertCallsValid(oidc.calls);
+        assert.deepEqual(oidc.calls[1].request.body, {
+            rpLogoutEnabled: true,
+            endSessionUrl: "https://sso.example.com/logout"
+        });
+
+        // Google can't, and nothing is changed
+        const google = signOut(
+            {
+                variant: "google",
+                authUrl: "https://accounts.google.com/o/oauth2/v2/auth"
+            },
+            { enabled: true }
+        );
+        await assert.rejects(google, /Google doesn't support/);
+
+        // turning it off works for any provider
+        const off = await signOut({ variant: "google" }, { enabled: false });
+        assertCallsValid(off.calls);
+        assert.deepEqual(off.calls[1].request.body, {
+            rpLogoutEnabled: false
+        });
+        assert.equal(off.result.signOut, "off");
+    });
+
     test("apply_blueprint sends YAML as base64 JSON", async () => {
         const { calls } = await run("apply_blueprint", {
             orgId: "acme",

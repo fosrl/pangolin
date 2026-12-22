@@ -5,6 +5,11 @@ import {
     JUMPCLOUD_REGIONS,
     jumpcloudUrls
 } from "@server/lib/idp/jumpcloudRegions";
+import {
+    postLogoutRedirectUri,
+    resolveEndSessionUrl
+} from "@server/lib/idp/endSessionUrl";
+import type { OidcIdpVariant } from "@server/lib/idp/oidcClientDefaults";
 import { ApiError } from "../apiCaller";
 import type { OperationCatalog, OperationKey } from "../operations";
 import {
@@ -29,8 +34,13 @@ const DOCS = {
     jmespath: "https://docs.pangolin.net/manage/identity-providers/jmespath",
     directorySync:
         "https://docs.pangolin.net/manage/identity-providers/directory-sync",
-    testing: "https://docs.pangolin.net/manage/identity-providers/testing"
+    testing: "https://docs.pangolin.net/manage/identity-providers/testing",
+    signOut: "https://docs.pangolin.net/manage/identity-providers/sign-out"
 };
+
+/** after a create tool: how to turn on signing out of the IdP too */
+const SIGN_OUT_TEXT =
+    "To also sign users out of the provider when they log out of Pangolin, use set_idp_sign_out afterwards.";
 
 /** org IdPs: Cloud and Enterprise with identity_provider_mode "org" */
 const ORG_CREATE: OperationKey = "PUT /org/{orgId}/idp/oidc";
@@ -261,7 +271,7 @@ const createGoogleIdp = defineTool({
 const createAzureIdp = defineTool({
     name: "create_azure_idp",
     title: "Add Microsoft Entra ID (Azure AD) sign-in",
-    description: `Let users sign in with Microsoft Entra ID (Azure AD). Register an app in Entra (Web platform), create a client secret, and pass the tenant ID, client ID and secret; the endpoints and the permanent user ID (oid) are set for you. apiIntegrationEnabled uses the same app (with Microsoft Graph User.Read.All and GroupMember.Read.All application permissions) for group-based roles and directory sync. Returns the redirect URL to add to the app registration. ${SCOPE_TEXT} The Azure type needs Cloud or Enterprise. Docs: ${DOCS.azure}`,
+    description: `Let users sign in with Microsoft Entra ID (Azure AD). Register an app in Entra (Web platform), create a client secret, and pass the tenant ID, client ID and secret; the endpoints and the permanent user ID (oid) are set for you. apiIntegrationEnabled uses the same app (with Microsoft Graph User.Read.All and GroupMember.Read.All application permissions) for group-based roles and directory sync. Returns the redirect URL to add to the app registration. ${SCOPE_TEXT} ${SIGN_OUT_TEXT} The Azure type needs Cloud or Enterprise. Docs: ${DOCS.azure}`,
     kind: "write",
     ...createOps,
     input: (c) =>
@@ -295,7 +305,7 @@ const createAzureIdp = defineTool({
 const createOktaIdp = defineTool({
     name: "create_okta_idp",
     title: "Add Okta sign-in",
-    description: `Let users sign in with Okta. Create an OIDC Web Application in Okta, and pass your Okta domain (e.g. "acme.okta.com"), the client ID and secret; leave authServerId empty for the org authorization server or give a custom one ("default"). directoryApi connects an Okta API service app (private key JWT) for group lookup and directory sync. Returns the redirect URL to add as a sign-in redirect URI. ${SCOPE_TEXT} Docs: ${DOCS.okta}`,
+    description: `Let users sign in with Okta. Create an OIDC Web Application in Okta, and pass your Okta domain (e.g. "acme.okta.com"), the client ID and secret; leave authServerId empty for the org authorization server or give a custom one ("default"). directoryApi connects an Okta API service app (private key JWT) for group lookup and directory sync. Returns the redirect URL to add as a sign-in redirect URI. ${SCOPE_TEXT} ${SIGN_OUT_TEXT} Docs: ${DOCS.okta}`,
     kind: "write",
     ...createOps,
     input: (c) =>
@@ -342,7 +352,7 @@ const createOktaIdp = defineTool({
 const createJumpcloudIdp = defineTool({
     name: "create_jumpcloud_idp",
     title: "Add JumpCloud sign-in",
-    description: `Let users sign in with JumpCloud. In the JumpCloud Admin Portal, create a Custom OIDC SSO application (Client Authentication Type "Client Secret Basic", Subject Claim "JumpCloud User ID", the Email and Profile standard scopes checked), then pass its client ID and secret and the region of your JumpCloud organization (us, eu or in). The endpoints, scopes and the permanent user ID (sub) are set for you, and the JumpCloud logout endpoint is used when sign-out of the identity provider is on. directoryApi connects a JumpCloud service account (Settings > Service Accounts, Read Only role) for group lookup and directory sync; it's separate from the SSO application. Returns the redirect URL to add under the application's Redirect URIs. ${SCOPE_TEXT} Docs: ${DOCS.jumpcloud}`,
+    description: `Let users sign in with JumpCloud. In the JumpCloud Admin Portal, create a Custom OIDC SSO application (Client Authentication Type "Client Secret Basic", Subject Claim "JumpCloud User ID", the Email and Profile standard scopes checked), then pass its client ID and secret and the region of your JumpCloud organization (us, eu or in). The endpoints, scopes and the permanent user ID (sub) are set for you, and the JumpCloud logout endpoint is used when sign-out of the identity provider is on. directoryApi connects a JumpCloud service account (Settings > Service Accounts, Read Only role) for group lookup and directory sync; it's separate from the SSO application. Returns the redirect URL to add under the application's Redirect URIs. ${SCOPE_TEXT} ${SIGN_OUT_TEXT} Docs: ${DOCS.jumpcloud}`,
     kind: "write",
     ...createOps,
     input: (c) =>
@@ -381,7 +391,7 @@ const createJumpcloudIdp = defineTool({
 const createOidcIdp = defineTool({
     name: "create_oidc_idp",
     title: "Add a generic OpenID Connect provider",
-    description: `Let users sign in with any OpenID Connect provider (Authentik, Keycloak, Zitadel, Pocket ID...). Pass the provider's authorization and token endpoints, client ID and secret. identifierPath picks the claim that identifies a user (default "sub"; use one that never changes, not email). For Google, Microsoft Entra ID, Okta or JumpCloud use their own tools instead. ${SCOPE_TEXT} Docs: ${DOCS.oidc}`,
+    description: `Let users sign in with any OpenID Connect provider (Authentik, Keycloak, Zitadel, Pocket ID...). Pass the provider's authorization and token endpoints, client ID and secret. identifierPath picks the claim that identifies a user (default "sub"; use one that never changes, not email). For Google, Microsoft Entra ID, Okta or JumpCloud use their own tools instead. ${SCOPE_TEXT} ${SIGN_OUT_TEXT} Docs: ${DOCS.oidc}`,
     kind: "write",
     ...createOps,
     input: (c) =>
@@ -413,6 +423,16 @@ const createOidcIdp = defineTool({
             })
         )
 });
+
+/** where each provider takes the post-logout redirect URI (docs: sign-out) */
+const POST_LOGOUT_STEPS: Record<OidcIdpVariant, string> = {
+    okta: "In Okta, add it to the app integration's Sign-out redirect URIs (General tab).",
+    azure: "In Entra ID, add it to the app registration under Authentication, next to the existing redirect URI.",
+    jumpcloud:
+        "JumpCloud has no separate sign-out redirect setting. If it doesn't send users back to Pangolin, add it to the application's Redirect URIs (SSO tab).",
+    oidc: "Register it at the provider as a post-logout redirect URI (Keycloak: Valid post logout redirect URIs; Authentik: Redirect URIs/Origins).",
+    google: "Google doesn't support it."
+};
 
 /** runs a call against the org route when the server has org IdPs, else the global one */
 async function orgOrGlobal<T>(
@@ -495,7 +515,7 @@ const updateIdp = defineTool({
             changes: z
                 .record(z.string(), z.unknown())
                 .describe(
-                    "Fields to change, as in the create tools: clientId, clientSecret, authUrl, tokenUrl, identifierPath, emailPath, namePath, scopes, autoProvision, allowManualProvisioning, roleMapping, orgMapping, createMissingRoles, apiIntegrationEnabled, apiConfig, directorySyncEnabled, directorySyncDeletions, sessionRevalidation, name. Use describe_api_operation on the update route for the full list."
+                    "Fields to change, as in the create tools: clientId, clientSecret, authUrl, tokenUrl, identifierPath, emailPath, namePath, scopes, autoProvision, allowManualProvisioning, roleMapping, orgMapping, createMissingRoles, apiIntegrationEnabled, apiConfig, directorySyncEnabled, directorySyncDeletions, sessionRevalidation, rpLogoutEnabled, endSessionUrl, name. For signing out of the IdP (rpLogoutEnabled, endSessionUrl), prefer set_idp_sign_out. Use describe_api_operation on the update route for the full list."
                 )
         }),
     run: ({ idpId, orgId, changes }, ctx) =>
@@ -513,6 +533,87 @@ const updateIdp = defineTool({
                     body: changes
                 })
         )
+});
+
+const setIdpSignOut = defineTool({
+    name: "set_idp_sign_out",
+    title: "Set sign-out of the identity provider",
+    description: `Turn signing out of the identity provider on or off. When on, logging out of Pangolin (Log Out in the user menu) also ends the user's session at the IdP (OpenID Connect RP-initiated logout), so the next sign-in asks for their credentials again. Azure (Entra ID), Okta and JumpCloud find their end session URL themselves; a generic OIDC provider needs endSessionUrl (its end_session_endpoint, from its /.well-known/openid-configuration). Google doesn't support it. The user must register the returned postLogoutRedirectUri at the provider, or the IdP shows its own "signed out" page instead of returning to Pangolin. Docs: ${DOCS.signOut}`,
+    kind: "write",
+    idempotent: true,
+    operations: [GLOBAL_GET, GLOBAL_UPDATE],
+    optionalOperations: [ORG_GET, ORG_UPDATE],
+    input: () =>
+        z.object({
+            ...idpRef,
+            enabled: z
+                .boolean()
+                .describe("Sign users out of the IdP when they log out."),
+            endSessionUrl: z
+                .union([z.url(), z.literal("")])
+                .optional()
+                .describe(
+                    `The IdP's end session URL. Needed for generic OIDC providers; leave out for Azure, Okta and JumpCloud. "" clears a URL set before.`
+                )
+        }),
+    run: async ({ idpId, orgId, enabled, endSessionUrl }, ctx) => {
+        const idp: any = await orgOrGlobal(
+            ctx,
+            orgId,
+            () =>
+                ctx.api.call(ORG_GET, {
+                    params: { orgId: orgId!, idpId }
+                }),
+            () => ctx.api.call(GLOBAL_GET, { params: { idpId } })
+        );
+        const oidc = idp?.idpOidcConfig ?? {};
+        const variant = (oidc.variant ?? "oidc") as OidcIdpVariant;
+        if (enabled && variant === "google") {
+            throw new Error(
+                "Google doesn't support signing out of the identity provider: Google accounts stay signed in when users log out of Pangolin."
+            );
+        }
+        const urlToUse =
+            endSessionUrl === ""
+                ? null
+                : resolveEndSessionUrl({
+                      variant,
+                      authUrl: oidc.authUrl ?? "",
+                      endSessionUrl: endSessionUrl ?? oidc.endSessionUrl ?? null
+                  });
+        if (enabled && !urlToUse) {
+            throw new Error(
+                variant === "oidc"
+                    ? "This provider needs its end session URL: pass endSessionUrl (the end_session_endpoint in its /.well-known/openid-configuration). Ask the user if you can't find it."
+                    : "Couldn't work out this provider's end session URL from its sign-in URL; pass endSessionUrl."
+            );
+        }
+        const body = compact({ rpLogoutEnabled: enabled, endSessionUrl });
+        await orgOrGlobal(
+            ctx,
+            orgId,
+            () =>
+                ctx.api.call(ORG_UPDATE, {
+                    params: { orgId: orgId!, idpId },
+                    body
+                }),
+            () => ctx.api.call(GLOBAL_UPDATE, { params: { idpId }, body })
+        );
+        if (!enabled) {
+            return {
+                signOut: "off",
+                note: "Logging out of Pangolin no longer ends the IdP session."
+            };
+        }
+        return {
+            signOut: "on",
+            endSessionUrl: urlToUse,
+            postLogoutRedirectUri: postLogoutRedirectUri(ctx.dashboardUrl),
+            registerIt: POST_LOGOUT_STEPS[variant],
+            note: "Users who were already signed in also sign out of the IdP, but some IdPs ask them to confirm until they sign in again.",
+            docs: DOCS.signOut
+        };
+    }
 });
 
 const deleteIdp = defineTool({
@@ -770,6 +871,7 @@ export const identityProviderTools: AnyTool[] = [
     createJumpcloudIdp,
     createOidcIdp,
     updateIdp,
+    setIdpSignOut,
     deleteIdp,
     syncIdp,
     testIdpApi
