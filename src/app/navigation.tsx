@@ -278,7 +278,7 @@ export const orgNavSections = (
             },
             {
                 title: "sidebarAiAppLists",
-                href: "/{orgId}/settings/ai-app-lists",
+                href: "/{orgId}/settings/ai-governance",
                 icon: <BotOff className="size-4 flex-none" />
             }
         ]
@@ -654,7 +654,7 @@ export const commandBarNavSections = (
             },
             {
                 title: "commandAiAppLists",
-                href: "/{orgId}/settings/ai-app-lists",
+                href: "/{orgId}/settings/ai-governance",
                 icon: <BotOff className="size-4 flex-none" />
             }
         ]

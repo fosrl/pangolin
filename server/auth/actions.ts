@@ -58,6 +58,7 @@ export enum ActionsEnum {
     createAiAppList = "createAiAppList",
     updateAiAppList = "updateAiAppList",
     deleteAiAppList = "deleteAiAppList",
+    getAiGovernanceOverview = "getAiGovernanceOverview",
     inviteUser = "inviteUser",
     listInvitations = "listInvitations",
     removeInvitation = "removeInvitation",
@@ -232,6 +233,11 @@ export enum ActionsEnum {
     getAiBudget = "getAiBudget",
     listAiBudgets = "listAiBudgets",
     updateAiBudget = "updateAiBudget",
+    createAiGuardrail = "createAiGuardrail",
+    deleteAiGuardrail = "deleteAiGuardrail",
+    getAiGuardrail = "getAiGuardrail",
+    listAiGuardrails = "listAiGuardrails",
+    updateAiGuardrail = "updateAiGuardrail",
     createVirtualApiKey = "createVirtualApiKey",
     deleteVirtualApiKey = "deleteVirtualApiKey",
     getVirtualApiKey = "getVirtualApiKey",
@@ -242,6 +248,43 @@ export enum ActionsEnum {
     getRedirect = "getRedirect",
     listRedirects = "listRedirects",
     updateRedirect = "updateRedirect"
+}
+
+export async function userHasOrgAction(
+    userId: string,
+    orgId: string,
+    actionId: string,
+    roleIds?: number[]
+): Promise<boolean> {
+    const userOrgRoleIds = roleIds ?? (await getUserOrgRoleIds(userId, orgId));
+
+    if (userOrgRoleIds.length > 0) {
+        const [roleAction] = await db
+            .select({ actionId: roleActions.actionId })
+            .from(roleActions)
+            .where(
+                and(
+                    eq(roleActions.actionId, actionId),
+                    inArray(roleActions.roleId, userOrgRoleIds),
+                    eq(roleActions.orgId, orgId)
+                )
+            )
+            .limit(1);
+        if (roleAction) return true;
+    }
+
+    const [userAction] = await db
+        .select({ actionId: userActions.actionId })
+        .from(userActions)
+        .where(
+            and(
+                eq(userActions.userId, userId),
+                eq(userActions.actionId, actionId),
+                eq(userActions.orgId, orgId)
+            )
+        )
+        .limit(1);
+    return !!userAction;
 }
 
 export async function checkUserActionPermission(
@@ -274,41 +317,12 @@ export async function checkUserActionPermission(
             }
         }
 
-        // If no direct permission, check role-based permission (any of user's roles)
-        const roleActionPermission = await db
-            .select()
-            .from(roleActions)
-            .where(
-                and(
-                    eq(roleActions.actionId, actionId),
-                    inArray(roleActions.roleId, userOrgRoleIds),
-                    eq(roleActions.orgId, req.userOrgId!)
-                )
-            )
-            .limit(1);
-
-        if (roleActionPermission.length > 0) {
-            return true;
-        }
-
-        // Check if the user has direct permission for the action in the current org
-        const userActionPermission = await db
-            .select()
-            .from(userActions)
-            .where(
-                and(
-                    eq(userActions.userId, userId),
-                    eq(userActions.actionId, actionId),
-                    eq(userActions.orgId, req.userOrgId!)
-                )
-            )
-            .limit(1);
-
-        if (userActionPermission.length > 0) {
-            return true;
-        }
-
-        return false;
+        return await userHasOrgAction(
+            userId,
+            req.userOrgId!,
+            actionId,
+            userOrgRoleIds
+        );
     } catch (error) {
         console.error("Error checking user action permission:", error);
         throw createHttpError(

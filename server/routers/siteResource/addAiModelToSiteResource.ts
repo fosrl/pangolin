@@ -32,6 +32,25 @@ registry.registerPath({
     path: "/site-resource/{siteResourceId}/ai-models/add",
     description:
         "Add a single model to an inference site resource allow/block selection. Requires at least one attached AI provider in select mode. The model must belong to a select-mode provider and its listType must match the provider catalog entry. listType defaults to allow.",
+    tags: [OpenAPITags.PrivateResourceLegacy],
+    request: {
+        params: addAiModelToSiteResourceParamsSchema,
+        body: {
+            content: {
+                "application/json": {
+                    schema: addAiModelToSiteResourceBodySchema
+                }
+            }
+        }
+    },
+    responses: createApiSuccessResponses(EmptyDataSchema, 201)
+});
+
+registry.registerPath({
+    method: "post",
+    path: "/private-resource/{siteResourceId}/ai-models/add",
+    description:
+        "Add a single model to an inference site resource allow/block selection. Requires at least one attached AI provider in select mode. The model must belong to a select-mode provider and its listType must match the provider catalog entry. listType defaults to allow.",
     tags: [OpenAPITags.PrivateResource],
     request: {
         params: addAiModelToSiteResourceParamsSchema,

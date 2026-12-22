@@ -29,6 +29,7 @@ import { LimitId } from "../billing";
 import { usageService } from "../billing/usageService";
 import { syncInferenceAiConfig } from "./aiProviders";
 import { syncAiBudgets } from "./aiBudgets";
+import { syncAiGuardrails } from "./aiGuardrails";
 
 async function resolveCidrAlias(
     resourceNiceId: string,
@@ -405,6 +406,14 @@ export async function updatePrivateResources(
                 budgets: resourceData["ai-budget"]
             });
 
+            await syncAiGuardrails({
+                orgId,
+                trx,
+                scope: "site",
+                siteResourceId,
+                guardrails: resourceData["ai-guardrails"]
+            });
+
             await trx
                 .delete(clientSiteResources)
                 .where(eq(clientSiteResources.siteResourceId, siteResourceId));
@@ -725,6 +734,14 @@ export async function updatePrivateResources(
                 scope: "site",
                 siteResourceId,
                 budgets: resourceData["ai-budget"]
+            });
+
+            await syncAiGuardrails({
+                orgId,
+                trx,
+                scope: "site",
+                siteResourceId,
+                guardrails: resourceData["ai-guardrails"]
             });
 
             const [adminRole] = await trx

@@ -2,66 +2,17 @@ import { z } from "zod";
 import { db, roleAiAppLists, aiAppLists, Transaction } from "@server/db";
 import { and, eq, inArray } from "drizzle-orm";
 import {
-    AI_GUARDRAIL_ACTIONS,
-    AI_PII_TYPES,
-    AI_REDACTION_STRATEGIES,
-    AI_REGEX_FLAGS,
-    aiRegexPatternError,
-    isAiAppId,
-    type AiPiiDetector,
-    type AiRegexRule
+    AI_APP_IDS,
+    aiAppSupportsRegulation,
+    aiAppSupportsUpstream,
+    isAiAppId
 } from "@app/lib/aiAppCatalog";
 
-export const MAX_AI_REGEX_RULES = 100;
+const appIds = (match: (id: string) => boolean) =>
+    AI_APP_IDS.filter(match).join(", ");
 
-export const aiRegexRuleSchema = z
-    .strictObject({
-        name: z.string().trim().min(1).max(255),
-        pattern: z.string().min(1).max(1000),
-        flags: z.enum(AI_REGEX_FLAGS).default(""),
-        action: z.enum(AI_GUARDRAIL_ACTIONS).default("block"),
-        redactionStrategy: z.enum(AI_REDACTION_STRATEGIES).default("replace"),
-        entityType: z
-            .string()
-            .trim()
-            .max(64)
-            .regex(/^[A-Za-z0-9_]*$/)
-            .default(""),
-        allowedValues: z.array(z.string().max(1000)).max(500).default([])
-    })
-    .superRefine((rule, ctx) => {
-        const error = aiRegexPatternError(rule.pattern);
-        if (error) {
-            ctx.addIssue({ code: "custom", path: ["pattern"], message: error });
-        }
-    });
-
-const aiPiiDetectorSchema = z
-    .strictObject({
-        type: z.enum(AI_PII_TYPES),
-        action: z.enum(AI_GUARDRAIL_ACTIONS),
-        pattern: z.string().min(1).max(1000).optional(),
-        allowedValues: z.array(z.string().max(1000)).max(500).optional()
-    })
-    .superRefine((detector, ctx) => {
-        const error =
-            detector.pattern !== undefined &&
-            aiRegexPatternError(detector.pattern);
-        if (error) {
-            ctx.addIssue({ code: "custom", path: ["pattern"], message: error });
-        }
-    });
-
-/** One detector per type; a later entry replaces an earlier one. */
-function uniquePii(detectors: AiPiiDetector[]): AiPiiDetector[] {
-    return [...new Map(detectors.map((d) => [d.type, d])).values()];
-}
-
-/** The built-in PII detectors a list turns on. */
-export const aiPiiDetectorsSchema = z
-    .array(aiPiiDetectorSchema)
-    .max(AI_PII_TYPES.length)
-    .transform(uniquePii);
+/** The app ids and what each allows, for field descriptions. */
+export const AI_APP_IDS_NOTE = `App ids that can be blocked, guarded or routed through an AI gateway: ${appIds(aiAppSupportsUpstream)}. Blocked or guarded: ${appIds((id) => aiAppSupportsRegulation(id) && !aiAppSupportsUpstream(id))}. Only blocked: ${appIds((id) => !aiAppSupportsRegulation(id))}.`;
 
 export const aiAppIdsSchema = z
     .array(z.string().refine(isAiAppId, { message: "Unknown AI app" }))
@@ -83,45 +34,7 @@ export function parseListApps(value: string | null | undefined): string[] {
     }
 }
 
-/** Regex rules stored on a list, dropping any that no longer validate. */
-export function parseListRules(
-    value: string | null | undefined
-): AiRegexRule[] {
-    if (!value) return [];
-    try {
-        const parsed = JSON.parse(value);
-        if (!Array.isArray(parsed)) return [];
-        const rules: AiRegexRule[] = [];
-        for (const entry of parsed) {
-            const result = aiRegexRuleSchema.safeParse(entry);
-            if (result.success) rules.push(result.data as AiRegexRule);
-        }
-        return rules;
-    } catch {
-        return [];
-    }
-}
-
-/** PII detectors stored on a list, dropping any that no longer validate. */
-export function parseListPii(
-    value: string | null | undefined
-): AiPiiDetector[] {
-    if (!value) return [];
-    try {
-        const parsed = JSON.parse(value);
-        if (!Array.isArray(parsed)) return [];
-        return uniquePii(
-            parsed.flatMap((entry) => {
-                const result = aiPiiDetectorSchema.safeParse(entry);
-                return result.success ? [result.data] : [];
-            })
-        );
-    } catch {
-        return [];
-    }
-}
-
-/** Ids of the AI Governances each of these roles selects. */
+/** Ids of the AI app lists each of these roles selects. */
 export async function getListIdsForRoles(
     roleIds: number[],
     trx: Transaction | typeof db = db

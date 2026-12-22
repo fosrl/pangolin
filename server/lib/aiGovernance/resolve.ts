@@ -2,6 +2,7 @@ import { createHash } from "crypto";
 import { and, eq, inArray } from "drizzle-orm";
 import {
     aiAppLists,
+    aiGuardrails,
     clients,
     db,
     Olm,
@@ -44,7 +45,8 @@ export const EMPTY_AI_POLICY: ResolvedAiPolicy = {
 /**
  * Computes the AI app policy an olm enforces from the enabled AI governance
  * settings of its roles. Block lists apply in every build; regulate lists
- * only where the org may regulate apps.
+ * only where the org may regulate apps. Regulated apps get the merged
+ * guardrails of all of the olm's roles.
  */
 export async function resolveAiPolicyForOlm(
     olm: Olm
@@ -66,7 +68,13 @@ export async function resolveAiPolicyForOlm(
         .select({
             roleId: roleAiGovernance.roleId,
             requireApproval: roleAiGovernance.requireApproval,
-            list: aiAppLists
+            list: {
+                aiAppListId: aiAppLists.aiAppListId,
+                mode: aiAppLists.mode,
+                apps: aiAppLists.apps,
+                routing: aiAppLists.routing,
+                gatewaySiteResourceId: aiAppLists.gatewaySiteResourceId
+            }
         })
         .from(roleAiGovernance)
         .innerJoin(
@@ -87,7 +95,33 @@ export async function resolveAiPolicyForOlm(
     if (rows.length === 0) return EMPTY_AI_POLICY;
 
     const collected = collectLists(rows);
-    const regulated = await resolveRegulatedApps(olm, orgId, collected);
+    // Devices only enforce role guardrails. Guardrails on providers, models,
+    // resources and keys are for the AI gateway.
+    const guardrails =
+        collected.regulated.size === 0
+            ? []
+            : await db
+                  .select({
+                      secretsEnabled: aiGuardrails.secretsEnabled,
+                      secretsAction: aiGuardrails.secretsAction,
+                      piiDetectors: aiGuardrails.piiDetectors,
+                      regexRules: aiGuardrails.regexRules
+                  })
+                  .from(aiGuardrails)
+                  .where(
+                      and(
+                          inArray(aiGuardrails.roleId, roleIds),
+                          eq(aiGuardrails.orgId, orgId),
+                          eq(aiGuardrails.enabled, true)
+                      )
+                  )
+                  .orderBy(aiGuardrails.guardrailId);
+    const regulated = await resolveRegulatedApps(
+        olm,
+        orgId,
+        collected,
+        guardrails
+    );
     const apps = assemblePolicyApps(collected.blocked, regulated);
     if (apps.length === 0) return EMPTY_AI_POLICY;
 

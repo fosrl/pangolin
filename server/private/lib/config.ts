@@ -153,11 +153,6 @@ export class PrivateConfig {
                 this.rawPrivateConfig.flags.use_pangolin_dns.toString();
         }
 
-        process.env.AI_ASSISTANT_ENABLED =
-            build === "saas" && this.rawPrivateConfig.ai_assistant?.enabled
-                ? "true"
-                : "false";
-
         if (this.rawPrivateConfig.acme?.cert_mode) {
             process.env.CERT_MODE = this.rawPrivateConfig.acme.cert_mode;
         }

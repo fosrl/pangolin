@@ -31,6 +31,7 @@ import {
 import { eq, isNull, sql, not, and, desc, gte, lte } from "drizzle-orm";
 import response from "@server/lib/response";
 import { getUserDeviceName } from "@server/db/names";
+import { OpenAPITags, registry } from "@server/openApi";
 
 const paramsSchema = z.strictObject({
     orgId: z.string()
@@ -247,6 +248,32 @@ export type ListApprovalsResponse = {
         cursorTimestamp: number | null;
     };
 };
+
+registry.registerPath({
+    method: "get",
+    path: "/org/{orgId}/approvals",
+    description:
+        "List device approval requests: user devices or AI apps waiting for an admin before they can connect. Filter with `approvalState` (pending by default in the dashboard) and `type`; page with the cursors from the response.",
+    tags: [OpenAPITags.Approval],
+    request: {
+        params: paramsSchema,
+        // the handler's schema falls back on bad values (.catch), which OpenAPI
+        // can't describe
+        query: z.object({
+            limit: z.number().int().positive().optional(),
+            cursorPending: z.number().int().min(0).max(1).optional(),
+            cursorTimestamp: z.number().int().positive().optional(),
+            approvalState: z
+                .enum(["pending", "approved", "denied", "all"])
+                .optional(),
+            clientId: z.number().int().positive().optional(),
+            type: z.enum(["user_device", "ai_app", "all"]).optional()
+        })
+    },
+    responses: {
+        200: { description: "Successful response" }
+    }
+});
 
 export async function listApprovals(
     req: Request,

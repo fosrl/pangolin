@@ -569,7 +569,7 @@ const cleanup = async (): Promise<void> => {
             });
         });
 
-        logger.info("WebSocket cleanup completed");
+        logger.debug("WebSocket cleanup completed");
     } catch (error) {
         logger.error("Error during WebSocket cleanup:", error);
     }

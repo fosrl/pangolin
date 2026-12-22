@@ -18,7 +18,6 @@ import {
     siteResources,
     sites,
     clients,
-    users,
     primaryDb
 } from "@server/db";
 import { registry } from "@server/openApi";
@@ -36,6 +35,8 @@ import { QuerySshSessionLogResponse } from "@server/routers/auditLogs/types";
 import response from "@server/lib/response";
 import logger from "@server/logger";
 import { getSevenDaysAgo } from "@app/lib/getSevenDaysAgo";
+import { getUserNames } from "@server/lib/userDisplayNames";
+import { toUserFilterOptions } from "@server/routers/auditLogs/actorNames";
 
 export const querySshSessionLogsQuery = z.object({
     // iso string just validate its a parseable date
@@ -208,7 +209,7 @@ async function enrichWithDetails(
         resourceDetails,
         siteDetails,
         clientDetails,
-        userDetails
+        userMap
     ] = await Promise.all([
         siteResourceIds.length > 0
             ? primaryDb
@@ -251,19 +252,13 @@ async function enrichWithDetails(
                   .from(clients)
                   .where(inArray(clients.clientId, clientIds))
             : [],
-        userIds.length > 0
-            ? primaryDb
-                  .select({ id: users.userId, email: users.email })
-                  .from(users)
-                  .where(inArray(users.userId, userIds))
-            : []
+        getUserNames(userIds)
     ]);
 
     const siteResourceMap = new Map(siteResourceDetails.map((r) => [r.id, r]));
     const resourceMap = new Map(resourceDetails.map((r) => [r.id, r]));
     const siteMap = new Map(siteDetails.map((s) => [s.id, s]));
     const clientMap = new Map(clientDetails.map((c) => [c.id, c]));
-    const userMap = new Map(userDetails.map((u) => [u.id, u]));
 
     return logs.map((log) => {
         const resource = log.siteResourceId
@@ -288,7 +283,8 @@ async function enrichWithDetails(
             clientName: client?.name ?? null,
             clientNiceId: client?.niceId ?? null,
             clientType: client?.type ?? null,
-            userEmail: user?.email ?? null
+            userEmail: user?.email ?? null,
+            userDisplayName: user?.displayName ?? null
         };
     });
 }
@@ -358,7 +354,7 @@ async function queryUniqueFilterAttributes(
         publicResourceDetails,
         siteDetails,
         clientDetails,
-        userDetails
+        userNames
     ] = await Promise.all([
         siteResourceIds.length > 0
             ? primaryDb
@@ -387,12 +383,7 @@ async function queryUniqueFilterAttributes(
                   .from(clients)
                   .where(inArray(clients.clientId, clientIds))
             : [],
-        userIds.length > 0
-            ? primaryDb
-                  .select({ id: users.userId, email: users.email })
-                  .from(users)
-                  .where(inArray(users.userId, userIds))
-            : []
+        getUserNames(userIds)
     ]);
 
     return {
@@ -408,7 +399,7 @@ async function queryUniqueFilterAttributes(
         ]),
         sites: sortNamedFilterOptions(siteDetails),
         clients: clientDetails,
-        users: userDetails,
+        users: toUserFilterOptions(userNames),
         usernames: uniqueUsernames.map((row) => row.username).sort()
     };
 }

@@ -58,6 +58,14 @@ export function getAiBudgetScopeListPath(scope: AiBudgetScope): string {
     return scopeConfig[scope.type].listPath(scope.id);
 }
 
+/** Budgets and guardrails share scopes; this lists a scope's guardrails. */
+export function getAiGuardrailScopeListPath(scope: AiBudgetScope): string {
+    return getAiBudgetScopeListPath(scope).replace(
+        /\/ai-budgets$/,
+        "/ai-guardrails"
+    );
+}
+
 export function getAiBudgetScopeBodyField(
     scope: AiBudgetScope
 ): AiBudgetScopeBodyField {

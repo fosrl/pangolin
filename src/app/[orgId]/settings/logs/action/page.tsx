@@ -43,10 +43,10 @@ export default function GeneralPage() {
 
     const [filters, setFilters] = useState<{
         action?: string;
-        actor?: string;
+        actorId?: string;
     }>({
         action: searchParams.get("action") || undefined,
-        actor: searchParams.get("actor") || undefined
+        actorId: searchParams.get("actorId") || undefined
     });
 
     const [currentPage, setCurrentPage] = useState<number>(0);
@@ -91,7 +91,7 @@ export default function GeneralPage() {
     const rows = data?.log ?? [];
     const totalCount = data?.pagination?.total ?? 0;
     const filterAttributes = {
-        actors: data?.filterAttributes?.actors ?? []
+        actorOptions: data?.filterAttributes?.actorOptions ?? []
     };
 
     const handleDateRangeChange = (
@@ -248,19 +248,21 @@ export default function GeneralPage() {
             }
         },
         {
-            accessorKey: "actor",
+            accessorKey: "actorDisplayName",
             header: () => {
                 return (
                     <div className="flex items-center gap-2 px-2">
                         <ColumnFilterButton
-                            options={filterAttributes.actors.map((actor) => ({
-                                value: actor,
-                                label: actor
-                            }))}
+                            options={filterAttributes.actorOptions.map(
+                                (actor) => ({
+                                    value: actor.id,
+                                    label: actor.name
+                                })
+                            )}
                             label={t("actor")}
-                            selectedValue={filters.actor}
+                            selectedValue={filters.actorId}
                             onValueChange={(value) =>
-                                handleFilterChange("actor", value)
+                                handleFilterChange("actorId", value)
                             }
                             searchPlaceholder={t("searchPlaceholder")}
                             emptyMessage={t("emptySearchOptions")}
@@ -276,7 +278,7 @@ export default function GeneralPage() {
                         ) : (
                             <Key className="h-4 w-4" />
                         )}
-                        {row.original.actor || (
+                        {row.original.actorDisplayName || (
                             <span className="text-xs text-muted-foreground">
                                 -
                             </span>
@@ -306,6 +308,14 @@ export default function GeneralPage() {
         return (
             <div className="space-y-4">
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
+                    {row.actorType === "user" && row.actor && (
+                        <div>
+                            <strong>{t("username")}:</strong>
+                            <p className="text-muted-foreground mt-1 break-all">
+                                {row.actor}
+                            </p>
+                        </div>
+                    )}
                     <div>
                         <strong>Metadata:</strong>
                         <pre className="text-muted-foreground mt-1 text-xs bg-background p-2 rounded border overflow-auto">

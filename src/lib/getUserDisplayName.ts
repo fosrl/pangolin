@@ -1,4 +1,4 @@
-import { GetUserResponse } from "@server/routers/user";
+import type { GetUserResponse } from "@server/routers/user";
 
 type UserDisplayNameInput =
     | {

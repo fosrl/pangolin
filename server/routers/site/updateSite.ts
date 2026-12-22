@@ -12,6 +12,11 @@ import { OpenAPITags, registry } from "@server/openApi";
 import { SiteSchema } from "@server/routers/site/types";
 import { createApiSuccessResponses } from "@server/lib/openapi/createApiResponseSchema";
 import { isLicensedOrSubscribed } from "#dynamic/lib/isLicencedOrSubscribed";
+import {
+    enforcePaidFields,
+    paidFeatureError,
+    paidField
+} from "@server/lib/billing/paidFields";
 import { tierMatrix, TierFeature } from "@server/lib/billing/tierMatrix";
 import { build } from "@server/build";
 import { sendToClient } from "#dynamic/routers/ws";
@@ -25,8 +30,19 @@ const updateSiteBodySchema = z
         name: z.string().min(1).max(255).optional(),
         niceId: z.string().min(1).max(255).optional(),
         dockerSocketEnabled: z.boolean().optional(),
-        autoUpdateEnabled: z.boolean().optional(),
-        autoUpdateOverrideOrg: z.boolean().optional(),
+        // kept off when the org isn't licensed for site auto-update
+        autoUpdateEnabled: paidField(z.boolean().optional(), {
+            feature: TierFeature.NewtAutoUpdate,
+            label: "Site auto-update",
+            off: [false, null],
+            whenUnlicensed: false
+        }),
+        autoUpdateOverrideOrg: paidField(z.boolean().optional(), {
+            feature: TierFeature.NewtAutoUpdate,
+            label: "Site auto-update",
+            off: [false, null],
+            whenUnlicensed: false
+        }),
         requireFixedExitNode: z.boolean().optional().openapi({
             description:
                 "Only connect the site to exit nodes whose public IP address never changes. Pangolin Cloud only, on a paid plan."
@@ -124,14 +140,15 @@ export async function updateSite(
             }
         }
 
-        const hasNewtAutoUpdateFeature = await isLicensedOrSubscribed(
+        // refuses turning on site auto-update when the org isn't licensed
+        // for it (403 naming the feature), and keeps it off
+        const paidError = await enforcePaidFields(
             existingSite.orgId,
-            tierMatrix[TierFeature.NewtAutoUpdate]
+            parsedBody.data as Record<string, unknown>,
+            updateSiteBodySchema,
+            existingSite
         );
-        if (!hasNewtAutoUpdateFeature) {
-            parsedBody.data.autoUpdateEnabled = false; // force it off
-            parsedBody.data.autoUpdateOverrideOrg = false; // force it off
-        }
+        if (paidError) return next(paidError);
 
         if (updateData.requireFixedExitNode) {
             if (build !== "saas") {
@@ -147,12 +164,7 @@ export async function updateSite(
                 tierMatrix[TierFeature.FixedExitNodes]
             );
             if (!hasFixedExitNodesFeature) {
-                return next(
-                    createHttpError(
-                        HttpCode.FORBIDDEN,
-                        "Fixed exit nodes require a paid plan"
-                    )
-                );
+                return next(paidFeatureError("Fixed exit nodes"));
             }
         }
 

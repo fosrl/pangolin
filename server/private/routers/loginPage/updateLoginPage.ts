@@ -29,6 +29,7 @@ import {
 } from "@server/lib/traefik/configUpdates";
 
 import { UpdateLoginPageResponse } from "@server/routers/loginPage/types";
+import { OpenAPITags, registry } from "@server/openApi";
 
 const paramsSchema = z
     .object({
@@ -58,6 +59,27 @@ const bodySchema = z
     );
 
 export type UpdateLoginPageBody = z.infer<typeof bodySchema>;
+
+registry.registerPath({
+    method: "post",
+    path: "/org/{orgId}/login-page/{loginPageId}",
+    description:
+        "Change the domain or subdomain of the organization's custom login page.",
+    tags: [OpenAPITags.LoginPage],
+    request: {
+        params: paramsSchema,
+        body: {
+            content: {
+                "application/json": {
+                    schema: bodySchema
+                }
+            }
+        }
+    },
+    responses: {
+        200: { description: "Successful response" }
+    }
+});
 
 export async function updateLoginPage(
     req: Request,

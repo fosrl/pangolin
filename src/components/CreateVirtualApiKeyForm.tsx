@@ -1,5 +1,7 @@
 "use client";
 
+import LearnMoreLink from "@app/components/LearnMoreLink";
+import { AI_GOVERNANCE_DOCS } from "@app/lib/docsLinks";
 import { Button } from "@app/components/ui/button";
 import {
     Form,
@@ -49,6 +51,18 @@ import {
 } from "@app/components/multi-resource-selector";
 import type { SelectedResource } from "@app/components/resource-selector";
 import { HorizontalTabs } from "@app/components/HorizontalTabs";
+import {
+    SettingsSubsectionDescription,
+    SettingsSubsectionHeader,
+    SettingsSubsectionTitle
+} from "@app/components/Settings";
+import {
+    AiGuardrailFields,
+    guardrailFormValues,
+    saveAiGuardrail,
+    useAiGuardrailAccess
+} from "@app/components/AiGuardrailsEditor";
+
 import {
     BudgetRowsFields,
     getBudgetRowsErrors,
@@ -103,6 +117,10 @@ export default function CreateVirtualApiKeyForm({
     >([]);
     const [pendingBudgetRows, setPendingBudgetRows] = useState<BudgetRow[]>([]);
     const [attemptedBudgetsSave, setAttemptedBudgetsSave] = useState(false);
+    const guardrailAccess = useAiGuardrailAccess();
+    const [guardrailValues, setGuardrailValues] = useState(() =>
+        guardrailFormValues(null)
+    );
     const [sendEmail, setSendEmail] = useState(false);
     const [sendToAttributedUser, setSendToAttributedUser] = useState(false);
     const [emailTags, setEmailTags] = useState<Tag[]>([]);
@@ -128,6 +146,7 @@ export default function CreateVirtualApiKeyForm({
         setSelectedResources([]);
         setPendingBudgetRows([]);
         setAttemptedBudgetsSave(false);
+        setGuardrailValues(guardrailFormValues(null));
         setSendEmail(false);
         setSendToAttributedUser(false);
         setEmailTags([]);
@@ -238,6 +257,31 @@ export default function CreateVirtualApiKeyForm({
                 }
             }
 
+            if (guardrailAccess.show && guardrailAccess.allowed) {
+                try {
+                    await saveAiGuardrail({
+                        api,
+                        orgId: org.org.orgId,
+                        scope: {
+                            type: "virtualApiKey",
+                            id: key.virtualApiKeyId
+                        },
+                        existing: null,
+                        values: guardrailValues,
+                        secretsAllowed: guardrailAccess.secretsAllowed
+                    });
+                } catch (e) {
+                    toast({
+                        variant: "destructive",
+                        title: t("aiGuardrailsErrorSave"),
+                        description: formatAxiosError(
+                            e,
+                            t("aiGuardrailsErrorSave")
+                        )
+                    });
+                }
+            }
+
             const resourceLookup = new Map(
                 selectedResources.map((r) => [
                     r.resourceId,
@@ -290,7 +334,7 @@ export default function CreateVirtualApiKeyForm({
                 }
             }}
         >
-            <CredenzaContent>
+            <CredenzaContent className="sm:max-w-3xl">
                 <CredenzaHeader>
                     <CredenzaTitle>{t("virtualApiKeysCreate")}</CredenzaTitle>
                     <CredenzaDescription>
@@ -314,9 +358,7 @@ export default function CreateVirtualApiKeyForm({
                                         items={[
                                             { title: t("general"), href: "#" },
                                             {
-                                                title: t(
-                                                    "virtualApiKeysInferenceBudget"
-                                                ),
+                                                title: t("aiGuardrailsTab"),
                                                 href: "#"
                                             }
                                         ]}
@@ -527,6 +569,21 @@ export default function CreateVirtualApiKeyForm({
                                         </div>
 
                                         <div className="space-y-4 mt-4">
+                                            <SettingsSubsectionHeader className="pt-0">
+                                                <SettingsSubsectionTitle>
+                                                    {t("aiBudgetsHeading")}
+                                                </SettingsSubsectionTitle>
+                                                <SettingsSubsectionDescription>
+                                                    {t(
+                                                        "aiBudgetsHeadingDescription"
+                                                    )}{" "}
+                                                    <LearnMoreLink
+                                                        href={
+                                                            AI_GOVERNANCE_DOCS.budgets
+                                                        }
+                                                    />
+                                                </SettingsSubsectionDescription>
+                                            </SettingsSubsectionHeader>
                                             <BudgetRowsFields
                                                 rows={pendingBudgetRows}
                                                 onChange={setPendingBudgetRows}
@@ -534,6 +591,17 @@ export default function CreateVirtualApiKeyForm({
                                                     attemptedBudgetsSave
                                                 }
                                             />
+                                            {guardrailAccess.show && (
+                                                <div className="space-y-4 pt-2">
+                                                    <AiGuardrailFields
+                                                        value={guardrailValues}
+                                                        onChange={
+                                                            setGuardrailValues
+                                                        }
+                                                        disabled={false}
+                                                    />
+                                                </div>
+                                            )}
                                         </div>
                                     </HorizontalTabs>
                                 </form>

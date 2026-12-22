@@ -23,6 +23,7 @@ import {
 import { usageService } from "@server/lib/billing/usageService";
 import { LimitId } from "@server/lib/billing";
 import { ActionsEnum, checkUserActionPermission } from "@server/auth/actions";
+import { apiKeyHasAction } from "@server/middlewares/integration/verifyApiKeyHasAction";
 import {
     deleteAssociatedResourcesForSite,
     exceedsSiteAssociatedResourceDeleteLimit,
@@ -106,14 +107,13 @@ export async function deleteSite(
         }
 
         if (deleteResources) {
-            const canDeletePublic = await checkUserActionPermission(
-                ActionsEnum.deleteResource,
-                req
-            );
-            const canDeletePrivate = await checkUserActionPermission(
-                ActionsEnum.deleteSiteResource,
-                req
-            );
+            // the integration API authenticates a key, not a session user
+            const can = (action: ActionsEnum) =>
+                req.apiKey
+                    ? apiKeyHasAction(req, action)
+                    : checkUserActionPermission(action, req);
+            const canDeletePublic = await can(ActionsEnum.deleteResource);
+            const canDeletePrivate = await can(ActionsEnum.deleteSiteResource);
 
             if (!canDeletePublic || !canDeletePrivate) {
                 return next(

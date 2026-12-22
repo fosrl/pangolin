@@ -102,7 +102,7 @@ export function DnsAnalyticsData(props: DnsAnalyticsDataProps) {
 
     const userOptions = (data?.filterAttributes.users ?? []).map((u) => ({
         value: u.id,
-        label: u.email ?? u.id
+        label: u.displayName ?? u.id
     }));
     const clientOptions = (data?.filterAttributes.clients ?? []).map((c) => ({
         value: String(c.id),
@@ -323,7 +323,7 @@ export function DnsAnalyticsData(props: DnsAnalyticsDataProps) {
                         isLoading={isLoading}
                         items={(data?.topUsers ?? []).map((u) => ({
                             key: u.userId,
-                            label: u.email ?? u.userId,
+                            label: u.displayName ?? u.userId,
                             count: u.total,
                             secondary: u.blocked
                         }))}

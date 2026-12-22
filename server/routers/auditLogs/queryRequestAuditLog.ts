@@ -32,6 +32,10 @@ import { QueryRequestAuditLogResponse } from "@server/routers/auditLogs/types";
 import response from "@server/lib/response";
 import logger from "@server/logger";
 import { getSevenDaysAgo } from "@app/lib/getSevenDaysAgo";
+import {
+    getActorFilterAttributes,
+    withActorDisplayNames
+} from "@server/routers/auditLogs/actorNames";
 
 export const queryAccessAuditLogsQuery = z.strictObject({
     // iso string just validate its a parseable date
@@ -79,6 +83,7 @@ export const queryAccessAuditLogsQuery = z.strictObject({
         .pipe(z.int().positive())
         .optional(),
     actor: z.string().optional(),
+    actorId: z.string().optional(),
     location: z.string().optional(),
     host: z.string().optional(),
     path: z.string().optional(),
@@ -174,6 +179,7 @@ function getWhere(data: Q) {
               )
             : undefined,
         data.actor ? eq(requestAuditLog.actor, data.actor) : undefined,
+        data.actorId ? eq(requestAuditLog.actorId, data.actorId) : undefined,
         data.method ? eq(requestAuditLog.method, data.method) : undefined,
         data.reason ? eq(requestAuditLog.reason, data.reason) : undefined,
         data.host ? eq(requestAuditLog.host, data.host) : undefined,
@@ -337,6 +343,8 @@ async function queryUniqueFilterAttributes(
     const recent = logsDb
         .select({
             actor: requestAuditLog.actor,
+            actorType: requestAuditLog.actorType,
+            actorId: requestAuditLog.actorId,
             location: requestAuditLog.location,
             host: requestAuditLog.host,
             path: requestAuditLog.path,
@@ -361,7 +369,11 @@ async function queryUniqueFilterAttributes(
         uniqueSiteResources
     ] = await Promise.all([
         logsDb
-            .selectDistinct({ actor: recent.actor })
+            .selectDistinct({
+                actor: recent.actor,
+                actorType: recent.actorType,
+                actorId: recent.actorId
+            })
             .from(recent)
             .limit(DISTINCT_LIMIT + 1),
         logsDb
@@ -447,9 +459,7 @@ async function queryUniqueFilterAttributes(
     }
 
     return {
-        actors: uniqueActors
-            .map((row) => row.actor)
-            .filter((actor): actor is string => actor !== null),
+        ...(await getActorFilterAttributes(uniqueActors)),
         resources: sortNamedFilterOptions(resourcesWithNames),
         locations: uniqueLocations
             .map((row) => row.locations)
@@ -496,7 +506,9 @@ export async function queryRequestAuditLogs(
         const logsRaw = await baseQuery.limit(data.limit).offset(data.offset);
 
         // Enrich with resource details (handles cross-database scenario)
-        const log = await enrichWithResourceDetails(logsRaw);
+        const log = await withActorDisplayNames(
+            await enrichWithResourceDetails(logsRaw)
+        );
 
         const totalCountResult = await countRequestQuery(
             data,

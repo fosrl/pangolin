@@ -242,7 +242,7 @@ export class LogStreamingManager {
         while (this.isPolling && Date.now() < deadline) {
             await sleep(100);
         }
-        logger.info("LogStreamingManager: stopped");
+        logger.debug("LogStreamingManager: stopped");
     }
 
     // -------------------------------------------------------------------------

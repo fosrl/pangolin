@@ -21,10 +21,25 @@ import createHttpError from "http-errors";
 import logger from "@server/logger";
 import { fromError } from "zod-validation-error";
 import { ListRemoteExitNodeResourcesResponse } from "@server/routers/remoteExitNode/types";
+import { OpenAPITags, registry } from "@server/openApi";
 
 const paramsSchema = z.strictObject({
     orgId: z.string().min(1),
     remoteExitNodeId: z.string().min(1)
+});
+
+registry.registerPath({
+    method: "get",
+    path: "/org/{orgId}/remote-exit-node/{remoteExitNodeId}/resources",
+    description:
+        "List the destination CIDR ranges routed through a remote exit node.",
+    tags: [OpenAPITags.RemoteExitNode],
+    request: {
+        params: paramsSchema
+    },
+    responses: {
+        200: { description: "Successful response" }
+    }
 });
 
 export async function listRemoteExitNodeResources(

@@ -16,6 +16,7 @@ import {
     decompressAiSessionLogRow
 } from "./queryAiSessionLog";
 import { generateCSV } from "./generateCSV";
+import { withUserDisplayNames } from "@server/routers/auditLogs/actorNames";
 
 const MAX_EXPORT_LIMIT = 50_000;
 
@@ -78,7 +79,7 @@ export async function exportAiSessionLogs(
             decompressAiSessionLogRow
         );
 
-        const csvData = generateCSV(log);
+        const csvData = generateCSV(await withUserDisplayNames(log));
 
         res.setHeader("Content-Type", "text/csv; charset=utf-8");
         res.setHeader(

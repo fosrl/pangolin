@@ -34,6 +34,10 @@ import { QueryAccessAuditLogResponse } from "@server/routers/auditLogs/types";
 import response from "@server/lib/response";
 import logger from "@server/logger";
 import { getSevenDaysAgo } from "@app/lib/getSevenDaysAgo";
+import {
+    getActorFilterAttributes,
+    withActorDisplayNames
+} from "@server/routers/auditLogs/actorNames";
 
 export const queryAccessAuditLogsQuery = z.object({
     // iso string just validate its a parseable date
@@ -290,7 +294,9 @@ async function queryUniqueFilterAttributes(
     // Get unique actors
     const uniqueActors = await logsDb
         .selectDistinct({
-            actor: accessAuditLog.actor
+            actor: accessAuditLog.actor,
+            actorType: accessAuditLog.actorType,
+            actorId: accessAuditLog.actorId
         })
         .from(accessAuditLog)
         .where(baseConditions);
@@ -367,9 +373,7 @@ async function queryUniqueFilterAttributes(
     }
 
     return {
-        actors: uniqueActors
-            .map((row) => row.actor)
-            .filter((actor): actor is string => actor !== null),
+        ...(await getActorFilterAttributes(uniqueActors)),
         resources: sortNamedFilterOptions(resourcesWithNames),
         locations: uniqueLocations
             .map((row) => row.locations)
@@ -421,7 +425,9 @@ export async function queryAccessAuditLogs(
         const logsRaw = await baseQuery.limit(data.limit).offset(data.offset);
 
         // Enrich with resource details (handles cross-database scenario)
-        const log = await enrichWithResourceDetails(logsRaw);
+        const log = await withActorDisplayNames(
+            await enrichWithResourceDetails(logsRaw)
+        );
 
         const totalCountResult = await countAccessQuery(data);
         const totalCount = totalCountResult[0].count;

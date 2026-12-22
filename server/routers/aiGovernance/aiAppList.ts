@@ -10,26 +10,26 @@ import {
 } from "@server/db";
 import response from "@server/lib/response";
 import HttpCode from "@server/types/HttpCode";
-import createHttpError from "http-errors";
+import createHttpError, { type HttpError } from "http-errors";
 import logger from "@server/logger";
 import { fromError } from "zod-validation-error";
 import { OpenAPITags, registry } from "@server/openApi";
 import { and, asc, count, eq, inArray } from "drizzle-orm";
 import { pushPoliciesForRoles } from "@server/lib/olmPolicies";
-import {
-    AI_GUARDRAIL_ACTIONS,
-    aiAppSupportsRegulation
-} from "@app/lib/aiAppCatalog";
+import { aiAppSupportsRegulation } from "@app/lib/aiAppCatalog";
 import { checkRegulateListSettings } from "#dynamic/lib/aiGovernance/regulation";
+import { isLicensedOrSubscribed } from "#dynamic/lib/isLicencedOrSubscribed";
 import {
+    enforcePaidFields,
+    paidFeatureError,
+    paidField
+} from "@server/lib/billing/paidFields";
+import { TierFeature, tierMatrix } from "@server/lib/billing/tierMatrix";
+import {
+    AI_APP_IDS_NOTE,
     aiAppIdsSchema,
-    aiPiiDetectorsSchema,
-    aiRegexRuleSchema,
     getRoleIdsUsingAiAppList,
-    MAX_AI_REGEX_RULES,
-    parseListApps,
-    parseListPii,
-    parseListRules
+    parseListApps
 } from "@server/lib/aiGovernance/lists";
 import {
     AI_APP_LIST_MODES,
@@ -51,18 +51,26 @@ const listParamsSchema = z.strictObject({
     listId: z.coerce.number<string>().int().positive()
 });
 
-// Settings shared by create and update. Guardrails and routing only apply to
-// regulate lists and are ignored on block lists.
+const aiGovernancePaid = {
+    feature: TierFeature.AiGovernance,
+    label: "AI governance"
+} as const;
+
+// Settings shared by create and update. Routing only applies to regulate
+// lists and is ignored on block lists. Guardrails are not on lists: regulated
+// apps get the guardrails of the roles that use the list (aiGuardrails).
 const settingsSchema = {
     name: z.string().trim().min(1).max(255),
     description: z.string().trim().max(1000).nullable().optional(),
-    apps: aiAppIdsSchema,
-    secretsEnabled: z.boolean().optional(),
-    secretsAction: z.enum(AI_GUARDRAIL_ACTIONS).optional(),
-    piiDetectors: aiPiiDetectorsSchema.optional(),
-    regexRules: z.array(aiRegexRuleSchema).max(MAX_AI_REGEX_RULES).optional(),
-    routing: z.enum(AI_APP_LIST_ROUTINGS).optional(),
-    gatewaySiteResourceId: z.number().int().positive().nullable().optional()
+    apps: aiAppIdsSchema.describe(AI_APP_IDS_NOTE),
+    routing: paidField(z.enum(AI_APP_LIST_ROUTINGS).optional(), {
+        ...aiGovernancePaid,
+        off: ["device"]
+    }),
+    gatewaySiteResourceId: paidField(
+        z.number().int().positive().nullable().optional(),
+        { ...aiGovernancePaid, off: [null] }
+    )
 };
 
 const createBodySchema = z.strictObject({
@@ -80,7 +88,7 @@ function badRequest(error: z.ZodError) {
 }
 
 /**
- * The stored values for a list's settings, or an error message. Block lists
+ * The stored values for a list's settings, or an error. Block lists
  * are free; a regulate list needs the org to be able to regulate apps (see
  * #dynamic/lib/aiGovernance/regulation, which also checks the gateway).
  */
@@ -90,15 +98,12 @@ async function toColumns(
     settings: Settings
 ): Promise<
     | Omit<AiAppList, "aiAppListId" | "orgId" | "mode" | "updatedAt">
-    | { error: string }
+    | { error: HttpError }
 > {
     const regulate = mode === "regulate";
     const routing = regulate ? (settings.routing ?? "device") : "device";
     const gatewaySiteResourceId =
         routing === "gateway" ? (settings.gatewaySiteResourceId ?? null) : null;
-    const secretsEnabled = regulate
-        ? (settings.secretsEnabled ?? false)
-        : false;
 
     if (regulate) {
         const blockOnly = settings.apps.filter(
@@ -106,24 +111,30 @@ async function toColumns(
         );
         if (blockOnly.length > 0) {
             return {
-                error: `These apps can only be blocked: ${blockOnly.join(", ")}`
+                error: createHttpError(
+                    HttpCode.BAD_REQUEST,
+                    `These apps can only be blocked: ${blockOnly.join(", ")}`
+                )
             };
         }
         // A regulate list with nothing set up uses no paid feature, so an
         // unlicensed org can create one and see what it can configure.
-        const unconfigured =
-            settings.apps.length === 0 &&
-            !secretsEnabled &&
-            routing === "device" &&
-            (settings.piiDetectors ?? []).length === 0 &&
-            (settings.regexRules ?? []).length === 0;
+        const unconfigured = settings.apps.length === 0 && routing === "device";
         if (!unconfigured) {
+            const licensed = await isLicensedOrSubscribed(
+                orgId,
+                tierMatrix[TierFeature.AiGovernance]
+            );
+            if (!licensed) {
+                return { error: paidFeatureError("Regulating AI apps") };
+            }
             const error = await checkRegulateListSettings(orgId, {
-                secretsEnabled,
                 routing,
                 gatewaySiteResourceId
             });
-            if (error) return { error };
+            if (error) {
+                return { error: createHttpError(HttpCode.BAD_REQUEST, error) };
+            }
         }
     }
 
@@ -131,12 +142,6 @@ async function toColumns(
         name: settings.name,
         description: settings.description ?? null,
         apps: JSON.stringify(settings.apps),
-        secretsEnabled,
-        secretsAction: settings.secretsAction ?? "block",
-        piiDetectors: JSON.stringify(
-            regulate ? (settings.piiDetectors ?? []) : []
-        ),
-        regexRules: JSON.stringify(regulate ? (settings.regexRules ?? []) : []),
         routing,
         gatewaySiteResourceId
     };
@@ -178,9 +183,6 @@ function toSummary(
         description: list.description,
         mode: list.mode === "regulate" ? "regulate" : "block",
         apps: parseListApps(list.apps),
-        secretsEnabled: list.secretsEnabled,
-        piiDetectorCount: parseListPii(list.piiDetectors).length,
-        regexRuleCount: parseListRules(list.regexRules).length,
         routing: list.routing === "gateway" ? "gateway" : "device",
         gatewaySiteResourceId: list.gatewaySiteResourceId,
         gatewayName:
@@ -197,17 +199,7 @@ async function toDetail(list: AiAppList): Promise<AiAppListDetail> {
         getGatewayNames([list.gatewaySiteResourceId]),
         getRoleCounts([list.aiAppListId])
     ]);
-    const {
-        piiDetectorCount: _pii,
-        regexRuleCount: _count,
-        ...summary
-    } = toSummary(list, gatewayNames, roleCounts);
-    return {
-        ...summary,
-        secretsAction: list.secretsAction,
-        piiDetectors: parseListPii(list.piiDetectors),
-        regexRules: parseListRules(list.regexRules)
-    };
+    return toSummary(list, gatewayNames, roleCounts);
 }
 
 async function findList(
@@ -228,7 +220,7 @@ registry.registerPath({
     method: "get",
     path: "/org/{orgId}/ai-app-lists",
     description:
-        "List the AI Governances (block and regulate) of an organization.",
+        "List the AI app lists (block and regulate) of an organization.",
     tags: [OpenAPITags.Org],
     request: { params: orgParamsSchema },
     responses: { 200: { description: "Successful response" } }
@@ -275,7 +267,7 @@ export async function listAiAppLists(
             },
             success: true,
             error: false,
-            message: "AI Governances retrieved successfully",
+            message: "AI app lists retrieved successfully",
             status: HttpCode.OK
         });
     } catch (error) {
@@ -289,7 +281,7 @@ export async function listAiAppLists(
 registry.registerPath({
     method: "get",
     path: "/org/{orgId}/ai-app-list/{listId}",
-    description: "Get an AI Governance, including its guardrail rules.",
+    description: "Get an AI app list.",
     tags: [OpenAPITags.Org],
     request: { params: listParamsSchema },
     responses: { 200: { description: "Successful response" } }
@@ -310,7 +302,7 @@ export async function getAiAppList(
         const list = await findList(orgId, listId);
         if (!list) {
             return next(
-                createHttpError(HttpCode.NOT_FOUND, "AI Governance not found")
+                createHttpError(HttpCode.NOT_FOUND, "AI app list not found")
             );
         }
 
@@ -318,7 +310,7 @@ export async function getAiAppList(
             data: await toDetail(list),
             success: true,
             error: false,
-            message: "AI Governance retrieved successfully",
+            message: "AI app list retrieved successfully",
             status: HttpCode.OK
         });
     } catch (error) {
@@ -333,7 +325,7 @@ registry.registerPath({
     method: "put",
     path: "/org/{orgId}/ai-app-list",
     description:
-        "Create an AI Governance. mode (block or regulate) can't be changed later. Guardrails and routing only apply to regulate lists. Regulate lists need a license or subscription, and some apps can only be blocked.",
+        "Create an AI app list. mode (block or regulate) can't be changed later. Routing only applies to regulate lists, whose apps get the guardrails of the roles using the list. Regulating apps is a paid feature; blocking is free. A list has no effect until a role uses it: to govern a role's apps, use the role AI governance endpoint, which creates and manages the role's lists for you.",
     tags: [OpenAPITags.Org],
     request: {
         params: orgParamsSchema,
@@ -361,9 +353,16 @@ export async function createAiAppList(
         const { orgId } = parsedParams.data;
         const { mode, ...settings } = parsedBody.data;
 
+        const paidError = await enforcePaidFields(
+            orgId,
+            { ...parsedBody.data },
+            createBodySchema
+        );
+        if (paidError) return next(paidError);
+
         const columns = await toColumns(orgId, mode, settings);
         if ("error" in columns) {
-            return next(createHttpError(HttpCode.BAD_REQUEST, columns.error));
+            return next(columns.error);
         }
 
         const [list] = await db
@@ -382,7 +381,7 @@ export async function createAiAppList(
             data: await toDetail(list),
             success: true,
             error: false,
-            message: "AI Governance created successfully",
+            message: "AI app list created successfully",
             status: HttpCode.CREATED
         });
     } catch (error) {
@@ -397,7 +396,7 @@ registry.registerPath({
     method: "post",
     path: "/org/{orgId}/ai-app-list/{listId}",
     description:
-        "Update an AI Governance. Its mode can't be changed. Guardrails and routing are ignored on block lists.",
+        "Update an AI app list. Its mode can't be changed. Routing is ignored on block lists.",
     tags: [OpenAPITags.Org],
     request: {
         params: listParamsSchema,
@@ -427,13 +426,21 @@ export async function updateAiAppList(
         const existing = await findList(orgId, listId);
         if (!existing) {
             return next(
-                createHttpError(HttpCode.NOT_FOUND, "AI Governance not found")
+                createHttpError(HttpCode.NOT_FOUND, "AI app list not found")
             );
         }
 
+        const paidError = await enforcePaidFields(
+            orgId,
+            { ...parsedBody.data },
+            updateBodySchema,
+            existing
+        );
+        if (paidError) return next(paidError);
+
         const columns = await toColumns(orgId, existing.mode, parsedBody.data);
         if ("error" in columns) {
-            return next(createHttpError(HttpCode.BAD_REQUEST, columns.error));
+            return next(columns.error);
         }
 
         const [list] = await db
@@ -448,7 +455,7 @@ export async function updateAiAppList(
             .returning();
         if (!list) {
             return next(
-                createHttpError(HttpCode.NOT_FOUND, "AI Governance not found")
+                createHttpError(HttpCode.NOT_FOUND, "AI app list not found")
             );
         }
 
@@ -463,7 +470,7 @@ export async function updateAiAppList(
             data: await toDetail(list),
             success: true,
             error: false,
-            message: "AI Governance updated successfully",
+            message: "AI app list updated successfully",
             status: HttpCode.OK
         });
     } catch (error) {
@@ -477,7 +484,7 @@ export async function updateAiAppList(
 registry.registerPath({
     method: "delete",
     path: "/org/{orgId}/ai-app-list/{listId}",
-    description: "Delete an AI Governance.",
+    description: "Delete an AI app list.",
     tags: [OpenAPITags.Org],
     request: { params: listParamsSchema },
     responses: { 200: { description: "Successful response" } }
@@ -510,7 +517,7 @@ export async function deleteAiAppList(
 
         if (deleted.length === 0) {
             return next(
-                createHttpError(HttpCode.NOT_FOUND, "AI Governance not found")
+                createHttpError(HttpCode.NOT_FOUND, "AI app list not found")
             );
         }
 
@@ -520,7 +527,7 @@ export async function deleteAiAppList(
             data: null,
             success: true,
             error: false,
-            message: "AI Governance deleted successfully",
+            message: "AI app list deleted successfully",
             status: HttpCode.OK
         });
     } catch (error) {

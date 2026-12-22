@@ -29,6 +29,7 @@ import { fromError } from "zod-validation-error";
 import { sendToClientsBatch } from "#private/routers/ws";
 import { canCompress } from "@server/lib/clientVersionChecks";
 import { SetRemoteExitNodeResourcesResponse } from "@server/routers/remoteExitNode";
+import { OpenAPITags, registry } from "@server/openApi";
 
 const paramsSchema = z.strictObject({
     orgId: z.string().min(1),
@@ -45,6 +46,27 @@ const bodySchema = z.strictObject({
 });
 
 export type SetRemoteExitNodeResourcesBody = z.infer<typeof bodySchema>;
+
+registry.registerPath({
+    method: "post",
+    path: "/org/{orgId}/remote-exit-node/{remoteExitNodeId}/resources",
+    description:
+        "Replace the destination CIDR ranges routed through a remote exit node.",
+    tags: [OpenAPITags.RemoteExitNode],
+    request: {
+        params: paramsSchema,
+        body: {
+            content: {
+                "application/json": {
+                    schema: bodySchema
+                }
+            }
+        }
+    },
+    responses: {
+        200: { description: "Successful response" }
+    }
+});
 
 export async function setRemoteExitNodeResources(
     req: Request,

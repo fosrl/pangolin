@@ -42,6 +42,20 @@ registry.registerPath({
     )
 });
 
+registry.registerPath({
+    method: "get",
+    path: "/private-resource/{siteResourceId}/blueprint",
+    description:
+        "Generate a blueprint YAML snippet that recreates this site resource.",
+    tags: [OpenAPITags.PrivateResource, OpenAPITags.Blueprint],
+    request: {
+        params: exportSiteResourceBlueprintSchema
+    },
+    responses: createApiSuccessResponses(
+        ExportSiteResourceBlueprintResponseDataSchema
+    )
+});
+
 export async function exportSiteResourceBlueprint(
     req: Request,
     res: Response,

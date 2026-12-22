@@ -10,10 +10,17 @@ import { isValidHttpMethodList } from "@server/lib/validators";
 import { routePathSchema, wildcardSubdomainSchema } from "@server/lib/schemas";
 import config from "@server/lib/config";
 import {
-    aiBudgetEnforcementSchema,
     aiBudgetPeriodSchema,
     aiBudgetUnitSchema
 } from "@server/routers/aiBudget/validation";
+import {
+    AI_GUARDRAIL_ACTIONS,
+    AI_PII_TYPES,
+    AI_REDACTION_STRATEGIES,
+    AI_REGEX_FLAGS,
+    aiRegexPatternError
+} from "@app/lib/aiAppCatalog";
+import { MAX_AI_REGEX_RULES } from "@server/lib/aiGovernance/guardrails";
 
 const maxmindDbPath = config.getRawConfig().server.maxmind_db_path;
 const maxmindAsnPath = config.getRawConfig().server.maxmind_asn_path;
@@ -297,7 +304,6 @@ export const AiBudgetSchema = z.object({
     amount: z.number().positive(),
     unit: aiBudgetUnitSchema,
     period: aiBudgetPeriodSchema.optional().default("monthly"),
-    enforcement: aiBudgetEnforcementSchema.optional().default("hard"),
     enabled: z.boolean().optional().default(true)
 });
 
@@ -319,6 +325,78 @@ export const AiBudgetListSchema = aiBudgetArraySchema.optional();
 export const AiBudgetListSchemaWithDefault = aiBudgetArraySchema
     .optional()
     .default([]);
+
+const regexPatternSchema = z
+    .string()
+    .min(1)
+    .max(1000)
+    .superRefine((pattern, ctx) => {
+        const error = aiRegexPatternError(pattern);
+        if (error) ctx.addIssue({ code: "custom", message: error });
+    });
+
+// The resource's AI guardrails (one aiGuardrails row). Declarative like
+// 'ai-budget': leaving it out removes the resource's guardrails.
+export const AiGuardrailsSchema = z.strictObject({
+    enabled: z.boolean().optional().default(true),
+    secrets: z
+        .strictObject({
+            enabled: z.boolean().optional().default(true),
+            action: z.enum(AI_GUARDRAIL_ACTIONS).optional().default("block")
+        })
+        .optional(),
+    pii: z
+        .array(
+            z.strictObject({
+                type: z.enum(AI_PII_TYPES),
+                action: z.enum(AI_GUARDRAIL_ACTIONS),
+                pattern: regexPatternSchema.optional(),
+                "allowed-values": z
+                    .array(z.string().max(1000))
+                    .max(500)
+                    .optional()
+            })
+        )
+        .max(AI_PII_TYPES.length)
+        .refine(
+            (detectors) =>
+                new Set(detectors.map((d) => d.type)).size === detectors.length,
+            { message: "'pii' must not list a type twice" }
+        )
+        .optional()
+        .default([]),
+    regex: z
+        .array(
+            z.strictObject({
+                name: z.string().trim().min(1).max(255),
+                pattern: regexPatternSchema,
+                flags: z.enum(AI_REGEX_FLAGS).optional().default(""),
+                action: z
+                    .enum(AI_GUARDRAIL_ACTIONS)
+                    .optional()
+                    .default("block"),
+                "redaction-strategy": z
+                    .enum(AI_REDACTION_STRATEGIES)
+                    .optional()
+                    .default("replace"),
+                "entity-type": z
+                    .string()
+                    .trim()
+                    .max(64)
+                    .regex(/^[A-Za-z0-9_]*$/)
+                    .optional()
+                    .default(""),
+                "allowed-values": z
+                    .array(z.string().max(1000))
+                    .max(500)
+                    .optional()
+                    .default([])
+            })
+        )
+        .max(MAX_AI_REGEX_RULES)
+        .optional()
+        .default([])
+});
 
 export const AuthDaemonSchema = z
     .object({
@@ -397,7 +475,8 @@ export const PublicResourceSchema = z
         labels: z.array(z.string().min(1)).optional(),
         "ai-providers": z.array(AiProviderAttachmentSchema).optional(),
         "ai-translation": z.boolean().optional(),
-        "ai-budget": AiBudgetListSchema
+        "ai-budget": AiBudgetListSchema,
+        "ai-guardrails": AiGuardrailsSchema.optional()
     })
     .refine(
         (resource) => {
@@ -818,7 +897,8 @@ export const PrivateResourceSchema = z
             .optional()
             .default([]),
         "ai-translation": z.boolean().optional(),
-        "ai-budget": AiBudgetListSchemaWithDefault
+        "ai-budget": AiBudgetListSchemaWithDefault,
+        "ai-guardrails": AiGuardrailsSchema.optional()
     })
     .refine(
         (data) => {
@@ -1216,3 +1296,4 @@ export type Resource = z.infer<typeof PublicResourceSchema>;
 export type Config = z.infer<typeof ConfigSchema>;
 export type BlueprintResourcePolicy = z.infer<typeof ResourcePolicySchema>;
 export type BlueprintAiBudget = z.infer<typeof AiBudgetSchema>;
+export type BlueprintAiGuardrails = z.infer<typeof AiGuardrailsSchema>;

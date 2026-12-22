@@ -42,6 +42,20 @@ registry.registerPath({
     )
 });
 
+registry.registerPath({
+    method: "get",
+    path: "/public-resource/{resourceId}/blueprint",
+    description:
+        "Generate a blueprint YAML snippet that recreates this resource.",
+    tags: [OpenAPITags.PublicResource, OpenAPITags.Blueprint],
+    request: {
+        params: exportResourceBlueprintSchema
+    },
+    responses: createApiSuccessResponses(
+        ExportResourceBlueprintResponseDataSchema
+    )
+});
+
 export async function exportResourceBlueprint(
     req: Request,
     res: Response,

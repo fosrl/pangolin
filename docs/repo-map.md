@@ -40,7 +40,8 @@ server/
   index.ts                 Entry. Boots config, migrations, and all servers below
   apiServer.ts             External API (dashboard + user API). Routes: #dynamic/routers/external
   internalServer.ts        Internal API (Next server-side fetches, badger). Routes: #dynamic/routers/internal
-  integrationApiServer.ts  Integration API (API keys, OpenAPI docs). Routes: #dynamic/routers/integration
+  integrationApiServer.ts  Integration API (API keys, OpenAPI docs). Mounted on apiServer at /api/v1/integration,
+                           and on its own port at /v1 with flags.enable_integration_api. Routes: #dynamic/routers/integration
   aiGatewayServer.ts       AI gateway
   nextServer.ts            Serves the Next app
   openApi.ts               OpenAPITags enum + registry
@@ -73,6 +74,9 @@ server/
     rebuildClientAssociations.ts   Recomputes client <-> site resource access
     aiTranslation/         AI gateway API-format translation: IR (ir.ts), translate.ts, protocols/<format>.ts
     aiProviderCloudAuth.ts AWS SigV4 + Google service-account auth for AI providers
+    aiGovernance/          AI app governance on devices: lists.ts, roleApps.ts (role app states <-> lists),
+                           guardrails.ts (guardrail schemas), resolve.ts + policy.ts (olm policy push)
+                           gatewayGuardrails.ts (guardrails in the AI gateway; the code is in private/lib/aiGovernance/)
   db/
     index.ts               GENERATED: re-exports ./pg or ./sqlite + `driver`
     pg/schema/{schema,privateSchema}.ts       Postgres tables
@@ -96,7 +100,8 @@ Each folder has `index.ts` (re-exports), one file per operation
 Main ones: `org`, `site`, `resource` (public resources), `siteResource` (private
 resources), `target` (public resource targets), `policy` (resource policies),
 `client`, `user`, `role`, `domain`, `idp`, `apiKeys`, `accessToken`,
-`blueprints`, `labels`, `redirect`, `aiProvider`, `aiBudget`, `virtualApiKey`,
+`blueprints`, `labels`, `redirect`, `aiProvider`, `aiBudget`, `aiGuardrail`,
+`aiGovernance` (app lists, role AI settings, overview), `virtualApiKey`,
 `auditLogs`, `certificates`.
 
 ## src/ (dashboard)
@@ -110,6 +115,7 @@ src/
       general/                   Org settings: layout.tsx (tabs) + page.tsx, security/, logs/, auth-page/
       resources/public/          Public resources: page.tsx (list), create/, [niceId]/<tab>/
       resources/private/         Private (site) resources: page.tsx, create/, [niceId]/<tab>/
+      ai-governance/             Read-only overview of AI budgets, guardrails and role app settings per scope
       sites/, clients/, access/, domains/, api-keys/, blueprints/, ai-providers/, ...
       (private)/                 Route group for enterprise-only pages (billing, idp, license, policies, remote-exit-nodes)
     admin/                       Server admin pages

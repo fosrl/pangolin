@@ -42,6 +42,17 @@ registry.registerPath({
     responses: createApiSuccessResponses(NullDataSchema)
 });
 
+registry.registerPath({
+    method: "delete",
+    path: "/public-resource-policy/{resourcePolicyId}",
+    description: "Delete a resource policy.",
+    tags: [OpenAPITags.PublicResourcePolicy],
+    request: {
+        params: deleteResourcePolicySchema
+    },
+    responses: createApiSuccessResponses(NullDataSchema)
+});
+
 export async function deleteResourcePolicy(
     req: Request,
     res: Response,

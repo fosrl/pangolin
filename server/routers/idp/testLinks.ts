@@ -30,6 +30,7 @@ import { NextFunction, Request, Response } from "express";
 import createHttpError from "http-errors";
 import { z } from "zod";
 import { fromError } from "zod-validation-error";
+import { OpenAPITags, registry } from "@server/openApi";
 
 /**
  * Shareable test links. Admin routes exist for global IdPs (`/idp/:idpId/...`,
@@ -105,6 +106,27 @@ async function idpExists(idpId: number): Promise<boolean> {
     return !!row;
 }
 
+registry.registerPath({
+    method: "put",
+    path: "/idp/{idpId}/oidc/test-links",
+    description:
+        "Create a one-time test sign-in link for an OIDC identity provider. Send the link to someone; when they sign in, the result (claims, and the org and roles they'd get) is recorded without signing them in. Read it with the test-link or latest-result routes. Requires a root API key.",
+    tags: [OpenAPITags.GlobalIdp],
+    request: {
+        params: z.object({ idpId: z.string() }),
+        body: {
+            content: {
+                "application/json": {
+                    schema: createBodySchema
+                }
+            }
+        }
+    },
+    responses: {
+        201: { description: "Successful response" }
+    }
+});
+
 export async function createIdpTestLink(
     req: Request,
     res: Response,
@@ -117,11 +139,6 @@ export async function createIdpTestLink(
         if (!body.success) return badParams(next, body.error);
 
         const { idpId, orgId } = params.data;
-        if (!req.user) {
-            return next(
-                createHttpError(HttpCode.UNAUTHORIZED, "User not found")
-            );
-        }
         if (!(await idpExists(idpId))) {
             return next(
                 createHttpError(
@@ -134,7 +151,8 @@ export async function createIdpTestLink(
         const { linkId, token, expiresAt } = await createTestLink({
             idpId,
             orgId: orgId ?? null,
-            createdBy: req.user.userId,
+            // null when an API key created it
+            createdBy: req.user?.userId ?? null,
             label: body.data.label || null
         });
 
@@ -154,6 +172,20 @@ export async function createIdpTestLink(
         );
     }
 }
+
+registry.registerPath({
+    method: "get",
+    path: "/idp/{idpId}/oidc/test-links",
+    description:
+        "List an identity provider's test sign-in links and their status. Requires a root API key.",
+    tags: [OpenAPITags.GlobalIdp],
+    request: {
+        params: z.object({ idpId: z.string() })
+    },
+    responses: {
+        200: { description: "Successful response" }
+    }
+});
 
 export async function listIdpTestLinks(
     req: Request,
@@ -181,6 +213,20 @@ export async function listIdpTestLinks(
         );
     }
 }
+
+registry.registerPath({
+    method: "get",
+    path: "/idp/{idpId}/oidc/test-links/{linkId}",
+    description:
+        "Get a test sign-in link and, once someone has used it, its result. Requires a root API key.",
+    tags: [OpenAPITags.GlobalIdp],
+    request: {
+        params: z.object({ idpId: z.string(), linkId: z.string() })
+    },
+    responses: {
+        200: { description: "Successful response" }
+    }
+});
 
 export async function getIdpTestLink(
     req: Request,
@@ -225,6 +271,20 @@ export async function getIdpTestLink(
 export type GetLatestIdpTestResultResponse = GetIdpTestLinkResponse | null;
 
 /** The result of the most recently completed link, to prefill the mapping playground. */
+registry.registerPath({
+    method: "get",
+    path: "/idp/{idpId}/oidc/test-results/latest",
+    description:
+        "Get the most recent completed test sign-in of an identity provider. Requires a root API key.",
+    tags: [OpenAPITags.GlobalIdp],
+    request: {
+        params: z.object({ idpId: z.string() })
+    },
+    responses: {
+        200: { description: "Successful response" }
+    }
+});
+
 export async function getLatestIdpTestResult(
     req: Request,
     res: Response,
@@ -259,6 +319,19 @@ export async function getLatestIdpTestResult(
         );
     }
 }
+
+registry.registerPath({
+    method: "delete",
+    path: "/idp/{idpId}/oidc/test-links/{linkId}",
+    description: "Delete a test sign-in link. Requires a root API key.",
+    tags: [OpenAPITags.GlobalIdp],
+    request: {
+        params: z.object({ idpId: z.string(), linkId: z.string() })
+    },
+    responses: {
+        200: { description: "Successful response" }
+    }
+});
 
 export async function deleteIdpTestLink(
     req: Request,

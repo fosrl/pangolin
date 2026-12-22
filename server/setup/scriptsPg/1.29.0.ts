@@ -15,7 +15,10 @@ export default async function migration() {
                 "orgId" varchar(255) NOT NULL,
                 "clientId" integer,
                 "userId" varchar(255),
-                "appId" varchar(64) NOT NULL,
+                "appId" varchar(64),
+                "resourceId" integer,
+                "siteResourceId" integer,
+                "virtualApiKeyId" varchar(255),
                 "action" varchar(16) NOT NULL,
                 "rules" text,
                 "host" varchar(255),
@@ -32,13 +35,35 @@ export default async function migration() {
                 "description" varchar(1000),
                 "mode" varchar(16) NOT NULL,
                 "apps" text DEFAULT '[]' NOT NULL,
+                "routing" varchar(16) DEFAULT 'device' NOT NULL,
+                "gatewaySiteResourceId" integer,
+                "updatedAt" bigint NOT NULL
+            );
+        `);
+
+        await db.execute(sql`
+            CREATE TABLE "aiGuardrails" (
+                "guardrailId" serial PRIMARY KEY NOT NULL,
+                "orgId" varchar NOT NULL,
+                "providerId" integer,
+                "modelId" integer,
+                "resourceId" integer,
+                "siteResourceId" integer,
+                "roleId" integer,
+                "virtualApiKeyId" varchar,
                 "secretsEnabled" boolean DEFAULT false NOT NULL,
                 "secretsAction" varchar(16) DEFAULT 'block' NOT NULL,
                 "piiDetectors" text DEFAULT '[]' NOT NULL,
                 "regexRules" text DEFAULT '[]' NOT NULL,
-                "routing" varchar(16) DEFAULT 'device' NOT NULL,
-                "gatewaySiteResourceId" integer,
-                "updatedAt" bigint NOT NULL
+                "enabled" boolean DEFAULT true NOT NULL,
+                "createdAt" bigint NOT NULL,
+                "updatedAt" bigint NOT NULL,
+                CONSTRAINT "ai_guardrail_provider_uniq" UNIQUE("providerId"),
+                CONSTRAINT "ai_guardrail_model_uniq" UNIQUE("modelId"),
+                CONSTRAINT "ai_guardrail_resource_uniq" UNIQUE("resourceId"),
+                CONSTRAINT "ai_guardrail_site_resource_uniq" UNIQUE("siteResourceId"),
+                CONSTRAINT "ai_guardrail_role_uniq" UNIQUE("roleId"),
+                CONSTRAINT "ai_guardrail_virtual_api_key_uniq" UNIQUE("virtualApiKeyId")
             );
         `);
 
@@ -154,6 +179,27 @@ export default async function migration() {
             sql`ALTER TABLE "aiAppLists" ADD CONSTRAINT "aiAppLists_gatewaySiteResourceId_siteResources_siteResourceId_fk" FOREIGN KEY ("gatewaySiteResourceId") REFERENCES "public"."siteResources"("siteResourceId") ON DELETE set null ON UPDATE no action;`
         );
         await db.execute(
+            sql`ALTER TABLE "aiGuardrails" ADD CONSTRAINT "aiGuardrails_orgId_orgs_orgId_fk" FOREIGN KEY ("orgId") REFERENCES "public"."orgs"("orgId") ON DELETE cascade ON UPDATE no action;`
+        );
+        await db.execute(
+            sql`ALTER TABLE "aiGuardrails" ADD CONSTRAINT "aiGuardrails_providerId_aiProviders_providerId_fk" FOREIGN KEY ("providerId") REFERENCES "public"."aiProviders"("providerId") ON DELETE cascade ON UPDATE no action;`
+        );
+        await db.execute(
+            sql`ALTER TABLE "aiGuardrails" ADD CONSTRAINT "aiGuardrails_modelId_aiModels_modelId_fk" FOREIGN KEY ("modelId") REFERENCES "public"."aiModels"("modelId") ON DELETE cascade ON UPDATE no action;`
+        );
+        await db.execute(
+            sql`ALTER TABLE "aiGuardrails" ADD CONSTRAINT "aiGuardrails_resourceId_resources_resourceId_fk" FOREIGN KEY ("resourceId") REFERENCES "public"."resources"("resourceId") ON DELETE cascade ON UPDATE no action;`
+        );
+        await db.execute(
+            sql`ALTER TABLE "aiGuardrails" ADD CONSTRAINT "aiGuardrails_siteResourceId_siteResources_siteResourceId_fk" FOREIGN KEY ("siteResourceId") REFERENCES "public"."siteResources"("siteResourceId") ON DELETE cascade ON UPDATE no action;`
+        );
+        await db.execute(
+            sql`ALTER TABLE "aiGuardrails" ADD CONSTRAINT "aiGuardrails_roleId_roles_roleId_fk" FOREIGN KEY ("roleId") REFERENCES "public"."roles"("roleId") ON DELETE cascade ON UPDATE no action;`
+        );
+        await db.execute(
+            sql`ALTER TABLE "aiGuardrails" ADD CONSTRAINT "aiGuardrails_virtualApiKeyId_virtualApiKeys_virtualApiKeyId_fk" FOREIGN KEY ("virtualApiKeyId") REFERENCES "public"."virtualApiKeys"("virtualApiKeyId") ON DELETE cascade ON UPDATE no action;`
+        );
+        await db.execute(
             sql`ALTER TABLE "roleAiAppLists" ADD CONSTRAINT "roleAiAppLists_roleId_roles_roleId_fk" FOREIGN KEY ("roleId") REFERENCES "public"."roles"("roleId") ON DELETE cascade ON UPDATE no action;`
         );
         await db.execute(
@@ -183,6 +229,9 @@ export default async function migration() {
         );
         await db.execute(
             sql`CREATE INDEX "idx_aiAppLists_gateway" ON "aiAppLists" USING btree ("gatewaySiteResourceId");`
+        );
+        await db.execute(
+            sql`CREATE INDEX "idx_aiGuardrails_orgId" ON "aiGuardrails" USING btree ("orgId");`
         );
         await db.execute(
             sql`CREATE INDEX "idx_roleAiAppLists_list" ON "roleAiAppLists" USING btree ("aiAppListId");`

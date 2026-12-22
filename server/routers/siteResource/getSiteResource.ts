@@ -104,6 +104,36 @@ registry.registerPath({
     responses: createApiSuccessResponses(SiteResourceSchema)
 });
 
+registry.registerPath({
+    method: "get",
+    path: "/org/{orgId}/site-resource/{niceId}",
+    description:
+        "Get a private resource by its nice ID (the readable ID in dashboard URLs, unique within the organization).",
+    tags: [OpenAPITags.PrivateResourceLegacy],
+    request: {
+        params: z.object({
+            orgId: z.string(),
+            niceId: z.string()
+        })
+    },
+    responses: createApiSuccessResponses(SiteResourceSchema)
+});
+
+registry.registerPath({
+    method: "get",
+    path: "/org/{orgId}/private-resource/{niceId}",
+    description:
+        "Get a private resource by its nice ID (the readable ID in dashboard URLs, unique within the organization).",
+    tags: [OpenAPITags.PrivateResource],
+    request: {
+        params: z.object({
+            orgId: z.string(),
+            niceId: z.string()
+        })
+    },
+    responses: createApiSuccessResponses(SiteResourceSchema)
+});
+
 export async function getSiteResource(
     req: Request,
     res: Response,

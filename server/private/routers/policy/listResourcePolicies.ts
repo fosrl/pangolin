@@ -92,6 +92,20 @@ registry.registerPath({
     responses: createApiSuccessResponses(ListResourcePoliciesResponseDataSchema)
 });
 
+registry.registerPath({
+    method: "get",
+    path: "/org/{orgId}/public-resource-policies",
+    description: "List resource policies for an organization.",
+    tags: [OpenAPITags.PublicResourcePolicy],
+    request: {
+        params: z.object({
+            orgId: z.string()
+        }),
+        query: listResourcePoliciesSchema
+    },
+    responses: createApiSuccessResponses(ListResourcePoliciesResponseDataSchema)
+});
+
 export async function listResourcePolicies(
     req: Request,
     res: Response,
