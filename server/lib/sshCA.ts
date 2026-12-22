@@ -45,6 +45,17 @@ function encodeUInt64(value: bigint): Buffer {
 }
 
 /**
+ * Thrown when a public key is malformed, so callers can answer with a 400
+ * rather than a 500.
+ */
+export class InvalidPublicKeyError extends Error {
+    constructor(message: string) {
+        super(message);
+        this.name = "InvalidPublicKeyError";
+    }
+}
+
+/**
  * Decode a string from SSH wire format at the given offset
  * Returns the string buffer and the new offset
  */
@@ -52,26 +63,50 @@ function decodeString(
     data: Buffer,
     offset: number
 ): { value: Buffer; newOffset: number } {
+    if (offset + 4 > data.length) {
+        throw new InvalidPublicKeyError("Truncated SSH string length");
+    }
     const len = data.readUInt32BE(offset);
-    const value = data.subarray(offset + 4, offset + 4 + len);
-    return { value, newOffset: offset + 4 + len };
+    const end = offset + 4 + len;
+    if (end > data.length) {
+        throw new InvalidPublicKeyError("SSH string runs past end of data");
+    }
+    return { value: data.subarray(offset + 4, end), newOffset: end };
 }
 
 // ============================================================================
 // SSH Public Key Parsing/Encoding
 // ============================================================================
 
+const ECDSA_KEY_TYPES: Record<string, { curve: string; pointLength: number }> =
+    {
+        "ecdsa-sha2-nistp256": { curve: "nistp256", pointLength: 65 },
+        "ecdsa-sha2-nistp384": { curve: "nistp384", pointLength: 97 },
+        "ecdsa-sha2-nistp521": { curve: "nistp521", pointLength: 133 }
+    };
+
+/** A positive SSH mpint: non-empty, with the sign bit clear. */
+function isPositiveMpint(value: Buffer): boolean {
+    return value.length > 0 && (value[0] & 0x80) === 0;
+}
+
 /**
  * Parse an OpenSSH public key line (e.g., "ssh-ed25519 AAAA... comment")
+ *
+ * The blob must hold exactly the fields of its key type. signPublicKey()
+ * places the key fields in the certificate body ahead of the fields the CA
+ * sets, so any extra bytes would be read as certificate fields and signed.
+ * keyFields is re-encoded from the validated fields only.
  */
 function parseOpenSSHPublicKey(pubKeyLine: string): {
     keyType: string;
     keyData: Buffer;
+    keyFields: Buffer;
     comment: string;
 } {
     const parts = pubKeyLine.trim().split(/\s+/);
     if (parts.length < 2) {
-        throw new Error("Invalid public key format");
+        throw new InvalidPublicKeyError("Invalid public key format");
     }
 
     const keyType = parts[0];
@@ -79,14 +114,59 @@ function parseOpenSSHPublicKey(pubKeyLine: string): {
     const comment = parts.slice(2).join(" ") || "";
 
     // Verify the key type in the blob matches
-    const { value: blobKeyType } = decodeString(keyData, 0);
+    const { value: blobKeyType, newOffset } = decodeString(keyData, 0);
     if (blobKeyType.toString("utf8") !== keyType) {
-        throw new Error(
+        throw new InvalidPublicKeyError(
             `Key type mismatch: ${blobKeyType.toString("utf8")} vs ${keyType}`
         );
     }
 
-    return { keyType, keyData, comment };
+    let offset = newOffset;
+    const fields: Buffer[] = [];
+    const nextField = (): Buffer => {
+        const { value, newOffset } = decodeString(keyData, offset);
+        offset = newOffset;
+        fields.push(value);
+        return value;
+    };
+
+    if (keyType === "ssh-ed25519") {
+        if (nextField().length !== 32) {
+            throw new InvalidPublicKeyError(
+                "Invalid Ed25519 public key length"
+            );
+        }
+    } else if (keyType === "ssh-rsa") {
+        const e = nextField();
+        const n = nextField();
+        if (!isPositiveMpint(e) || !isPositiveMpint(n)) {
+            throw new InvalidPublicKeyError("Invalid RSA public key");
+        }
+    } else if (keyType in ECDSA_KEY_TYPES) {
+        const { curve, pointLength } = ECDSA_KEY_TYPES[keyType];
+        const curveName = nextField();
+        const point = nextField();
+        if (curveName.toString("utf8") !== curve) {
+            throw new InvalidPublicKeyError(
+                `ECDSA curve mismatch: ${curveName.toString("utf8")} vs ${curve}`
+            );
+        }
+        if (point.length !== pointLength || point[0] !== 0x04) {
+            throw new InvalidPublicKeyError("Invalid ECDSA public key point");
+        }
+    } else {
+        throw new InvalidPublicKeyError(`Unsupported key type: ${keyType}`);
+    }
+
+    if (offset !== keyData.length) {
+        throw new InvalidPublicKeyError(
+            "Unexpected trailing data after public key"
+        );
+    }
+
+    const keyFields = Buffer.concat(fields.map((field) => encodeString(field)));
+
+    return { keyType, keyData, keyFields, comment };
 }
 
 /**
@@ -330,8 +410,8 @@ export function signPublicKey(
     userPublicKeyLine: string,
     options: CertificateOptions
 ): SignedCertificate {
-    // Parse the user's public key
-    const { keyType, keyData } = parseOpenSSHPublicKey(userPublicKeyLine);
+    // Parse and validate the user's public key
+    const { keyType, keyFields } = parseOpenSSHPublicKey(userPublicKeyLine);
 
     // Determine certificate type string
     let certTypeString: string;
@@ -377,24 +457,11 @@ export function signPublicKey(
     // Generate nonce (random bytes)
     const nonce = crypto.randomBytes(32);
 
-    // Extract the public key portion from the user's key blob
-    // For Ed25519: skip the key type string, get the public key (already encoded)
-    let userKeyPortion: Buffer;
-    if (keyType === "ssh-ed25519") {
-        // Skip the key type string, take the rest (which is encodeString(32-byte-key))
-        const { newOffset } = decodeString(keyData, 0);
-        userKeyPortion = keyData.subarray(newOffset);
-    } else {
-        // For other key types, extract everything after the key type
-        const { newOffset } = decodeString(keyData, 0);
-        userKeyPortion = keyData.subarray(newOffset);
-    }
-
     // Build the certificate body (to be signed)
     const certBody = Buffer.concat([
         encodeString(certTypeString),
         encodeString(nonce),
-        userKeyPortion,
+        keyFields,
         encodeUInt64(serial),
         encodeUInt32(certType),
         encodeString(options.keyId),
