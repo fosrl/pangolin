@@ -295,9 +295,6 @@ export function RoleApprovalFields() {
     return (
         <>
             <SettingsFormCell span="full">
-                <PaidFeaturesAlert tiers={tierMatrix.deviceApprovals} />
-            </SettingsFormCell>
-            <SettingsFormCell span="full">
                 <FormField
                     control={form.control}
                     name="requireDeviceApproval"

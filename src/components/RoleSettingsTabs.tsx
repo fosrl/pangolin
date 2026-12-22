@@ -261,10 +261,12 @@ export function RoleApprovalSettings({
                     }
                     footer={<SaveButton formId={formId} loading={loading} />}
                 >
-                    <RoleApprovalFields />
+                    {/* One banner for both settings: every tier with AI
+                        governance also has device approvals. */}
                     <SettingsFormCell span="full">
                         <PaidFeaturesAlert tiers={tierMatrix.aiGovernance} />
                     </SettingsFormCell>
+                    <RoleApprovalFields />
                     <SettingsFormCell span="full">
                         <FormField
                             control={form.control}
