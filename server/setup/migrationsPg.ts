@@ -6,6 +6,7 @@ import { versionMigrations } from "../db/pg";
 import { __DIRNAME, APP_VERSION } from "@server/lib/consts";
 import path from "path";
 import { build } from "@server/build";
+import { exitAfterMigrationFailure } from "./migrationFailure";
 import m1 from "./scriptsPg/1.6.0";
 import m2 from "./scriptsPg/1.7.0";
 import m3 from "./scriptsPg/1.8.0";
@@ -135,7 +136,10 @@ export async function runMigrations() {
                 });
                 console.log("Migrations completed successfully.");
             } catch (error) {
-                console.error("Error running migrations:", error);
+                // Don't record the version: the schema was not created, and
+                // the next start must try again instead of skipping setup.
+                console.error("Error creating the database schema:", error);
+                throw error;
             }
 
             await db
@@ -148,9 +152,8 @@ export async function runMigrations() {
         }
     } catch (e) {
         console.error("Error running migrations:", e);
-        await new Promise((resolve) =>
-            setTimeout(resolve, 1000 * 60 * 60 * 24 * 1)
-        );
+        // Exits non-zero so the server is not started on this database.
+        await exitAfterMigrationFailure(e);
     }
 }
 
