@@ -12,6 +12,7 @@
  */
 
 import { accessAuditLog, logsDb, db, orgs } from "@server/db";
+import { deleteInBatches } from "@server/lib/batchedDelete";
 import { getCountryCodeForIp } from "@server/lib/geoip";
 import logger from "@server/logger";
 import { and, eq, lt } from "drizzle-orm";
@@ -52,14 +53,15 @@ export async function cleanUpOldLogs(orgId: string, retentionDays: number) {
     const cutoffTimestamp = calculateCutoffTimestamp(retentionDays);
 
     try {
-        await logsDb
-            .delete(accessAuditLog)
-            .where(
-                and(
-                    lt(accessAuditLog.timestamp, cutoffTimestamp),
-                    eq(accessAuditLog.orgId, orgId)
-                )
-            );
+        await deleteInBatches(
+            logsDb,
+            accessAuditLog,
+            accessAuditLog.id,
+            and(
+                lt(accessAuditLog.timestamp, cutoffTimestamp),
+                eq(accessAuditLog.orgId, orgId)
+            )
+        );
 
         logger.debug(
             `Cleaned up access audit logs older than ${retentionDays} days`

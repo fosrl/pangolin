@@ -12,6 +12,7 @@
  */
 
 import { logsDb, db, orgs, aiSessionLog, type AiProvider } from "@server/db";
+import { deleteInBatches } from "@server/lib/batchedDelete";
 import type { InferInsertModel } from "drizzle-orm";
 import logger from "@server/logger";
 import { and, eq, lt } from "drizzle-orm";
@@ -155,14 +156,15 @@ export async function cleanUpOldLogs(orgId: string, retentionDays: number) {
     const cutoffTimestamp = calculateCutoffTimestamp(retentionDays);
 
     try {
-        await logsDb
-            .delete(aiSessionLog)
-            .where(
-                and(
-                    lt(aiSessionLog.createdAt, cutoffTimestamp),
-                    eq(aiSessionLog.orgId, orgId)
-                )
-            );
+        await deleteInBatches(
+            logsDb,
+            aiSessionLog,
+            aiSessionLog.id,
+            and(
+                lt(aiSessionLog.createdAt, cutoffTimestamp),
+                eq(aiSessionLog.orgId, orgId)
+            )
+        );
     } catch (error) {
         logger.error("Error cleaning up old AI session logs:", error);
     }
@@ -266,9 +268,7 @@ export function logAiSession(data: {
                     ? compressText(sanitizeString(normalizedRequestText.value))
                     : undefined,
                 normalizedResponse: normalizedResponseText
-                    ? compressText(
-                          sanitizeString(normalizedResponseText.value)
-                      )
+                    ? compressText(sanitizeString(normalizedResponseText.value))
                     : undefined,
                 truncated:
                     requestBodyText.truncated ||
