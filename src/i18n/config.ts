@@ -16,6 +16,7 @@ export const locales = [
     "cs-CZ",
     "ru-RU",
     "nb-NO",
-    "zh-TW"
+    "zh-TW",
+    "ja-JP"
 ] as const;
 export const defaultLocale: Locale = "en-US";
