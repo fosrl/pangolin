@@ -73,13 +73,11 @@ export function OidcIdpProviderTypeSelect({ value, onTypeChange }: Props) {
             <div className="mb-2">
                 <span className="text-sm font-medium">{t("idpType")}</span>
             </div>
-            <div className="overflow-y-auto h-82">
-                <StrategySelect
-                    value={value}
-                    options={options}
-                    onChange={onTypeChange}
-                />
-            </div>
+            <StrategySelect
+                value={value}
+                options={options}
+                onChange={onTypeChange}
+            />
         </div>
     );
 }

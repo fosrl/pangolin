@@ -17,6 +17,7 @@ export type AiCapabilityErrorKind =
     | "not_found"
     | "permission"
     | "rate_limit"
+    | "guardrail"
     | "internal";
 
 const AUTH_MESSAGE = "Invalid API key provided.";
@@ -58,6 +59,13 @@ const KIND_FIELDS: Record<AiCapabilityErrorKind, KindFields> = {
         openaiCode: "rate_limit_exceeded",
         anthropicType: "rate_limit_error",
         googleStatus: "RESOURCE_EXHAUSTED"
+    },
+    // The same type olm answers with when a device's guardrails block.
+    guardrail: {
+        openaiType: "guardrail_intervention",
+        openaiCode: "guardrail_intervention",
+        anthropicType: "guardrail_intervention",
+        googleStatus: "INVALID_ARGUMENT"
     },
     internal: {
         openaiType: "api_error",

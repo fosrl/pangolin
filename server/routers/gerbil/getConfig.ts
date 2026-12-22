@@ -34,6 +34,8 @@ export type GetConfigResponse = {
     peers: {
         publicKey: string | null;
         allowedIps: string[];
+        // Per-peer tc rate (e.g. "10mbit"); absent means gerbil's default.
+        bandwidthLimit?: string;
     }[];
     // Endpoints of the other gerbil exit nodes. Gerbil accepts PROXY protocol
     // headers from these when they forward SNI connections to it.
@@ -157,22 +159,21 @@ export async function generateGerbilConfig(exitNode: ExitNode) {
             )
         );
 
-    let peers: {
-        publicKey: string | null;
-        allowedIps: string[];
-    }[] = [];
+    let peers: GetConfigResponse["peers"] = [];
 
     const sitePeers = await Promise.all(
         sitesRes.map(async (site) => {
             if (site.type === "wireguard") {
                 return {
                     publicKey: site.pubKey,
-                    allowedIps: await getAllowedIps(site.siteId)
+                    allowedIps: await getAllowedIps(site.siteId),
+                    bandwidthLimit: site.bandwidthLimit ?? undefined
                 };
             } else if (site.type === "newt") {
                 return {
                     publicKey: site.pubKey,
-                    allowedIps: [site.exitNodeSubnet!]
+                    allowedIps: [site.exitNodeSubnet!],
+                    bandwidthLimit: site.bandwidthLimit ?? undefined
                 };
             }
             return {

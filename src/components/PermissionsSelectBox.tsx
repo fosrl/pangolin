@@ -136,6 +136,7 @@ function getActionsCategories(root: boolean) {
             [t("actionCreateAiAppList")]: "createAiAppList",
             [t("actionUpdateAiAppList")]: "updateAiAppList",
             [t("actionDeleteAiAppList")]: "deleteAiAppList",
+            [t("actionGetAiGovernanceOverview")]: "getAiGovernanceOverview",
             [t("actionListAllowedRoleResources")]: "listRoleResources",
             [t("actionAddUserRole")]: "addUserRole",
             [t("actionRemoveUserRole")]: "removeUserRole",
@@ -259,6 +260,14 @@ function getActionsCategories(root: boolean) {
             [t("actionGetAiBudget")]: "getAiBudget",
             [t("actionListAiBudgets")]: "listAiBudgets",
             [t("actionUpdateAiBudget")]: "updateAiBudget"
+        },
+
+        "AI Guardrail": {
+            [t("actionCreateAiGuardrail")]: "createAiGuardrail",
+            [t("actionDeleteAiGuardrail")]: "deleteAiGuardrail",
+            [t("actionGetAiGuardrail")]: "getAiGuardrail",
+            [t("actionListAiGuardrails")]: "listAiGuardrails",
+            [t("actionUpdateAiGuardrail")]: "updateAiGuardrail"
         },
 
         "Virtual API Key": {

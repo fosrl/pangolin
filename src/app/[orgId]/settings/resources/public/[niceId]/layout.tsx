@@ -118,8 +118,8 @@ export default async function ResourceLayout(props: ResourceLayoutProps) {
 
     if (resource.mode === "inference") {
         navItems.push({
-            title: t("resourceBudgetSettings"),
-            href: `/{orgId}/settings/resources/public/{niceId}/budget`
+            title: t("aiGuardrailsTab"),
+            href: `/{orgId}/settings/resources/public/{niceId}/guardrails`
         });
     }
 

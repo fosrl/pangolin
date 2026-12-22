@@ -17,6 +17,7 @@ import * as logs from "./auditLogs";
 import * as siteResource from "./siteResource";
 import * as aiProvider from "./aiProvider";
 import * as aiBudget from "./aiBudget";
+import * as aiGuardrail from "./aiGuardrail";
 import * as virtualApiKey from "./virtualApiKey";
 import * as redirect from "./redirect";
 import * as labels from "./labels";
@@ -46,6 +47,7 @@ import {
     verifyApiKeyAiProviderAccess,
     verifyApiKeyAiModelAccess,
     verifyApiKeyAiBudgetAccess,
+    verifyApiKeyAiGuardrailAccess,
     verifyApiKeyVirtualApiKeyAccess,
     verifyApiKeyRedirectAccess,
     verifyCertificateAccess,
@@ -840,7 +842,15 @@ authenticated.post(
 );
 
 // AI app governance: app lists and per-role settings. Blocking apps is free;
-// regulate lists check the org's license when they are saved.
+// regulate lists check the org's license when they are saved. The role page
+// manages the lists through /role/:roleId/ai-governance.
+
+authenticated.get(
+    "/org/:orgId/ai-governance/overview",
+    verifyApiKeyOrgAccess,
+    verifyApiKeyHasAction(ActionsEnum.getAiGovernanceOverview),
+    aiGovernance.getAiGovernanceOverview
+);
 
 authenticated.get(
     "/org/:orgId/ai-app-lists",
@@ -2015,6 +2025,92 @@ authenticated.get(
     verifyApiKeyVirtualApiKeyAccess,
     verifyApiKeyHasAction(ActionsEnum.listAiBudgets),
     aiBudget.listAiBudgetsForVirtualApiKey
+);
+
+authenticated.put(
+    "/org/:orgId/ai-guardrail",
+    verifyApiKeyOrgAccess,
+    verifyApiKeyHasAction(ActionsEnum.createAiGuardrail),
+    logActionAudit(ActionsEnum.createAiGuardrail),
+    aiGuardrail.createAiGuardrail
+);
+
+authenticated.get(
+    "/org/:orgId/ai-guardrails",
+    verifyApiKeyOrgAccess,
+    verifyApiKeyHasAction(ActionsEnum.listAiGuardrails),
+    aiGuardrail.listAiGuardrails
+);
+
+authenticated.get(
+    "/ai-guardrail/:guardrailId",
+    verifyApiKeyAiGuardrailAccess,
+    verifyApiKeyHasAction(ActionsEnum.getAiGuardrail),
+    aiGuardrail.getAiGuardrail
+);
+
+authenticated.post(
+    "/ai-guardrail/:guardrailId",
+    verifyApiKeyAiGuardrailAccess,
+    verifyApiKeyHasAction(ActionsEnum.updateAiGuardrail),
+    logActionAudit(ActionsEnum.updateAiGuardrail),
+    aiGuardrail.updateAiGuardrail
+);
+
+authenticated.delete(
+    "/ai-guardrail/:guardrailId",
+    verifyApiKeyAiGuardrailAccess,
+    verifyApiKeyHasAction(ActionsEnum.deleteAiGuardrail),
+    logActionAudit(ActionsEnum.deleteAiGuardrail),
+    aiGuardrail.deleteAiGuardrail
+);
+
+authenticated.get(
+    "/ai-provider/:providerId/ai-guardrails",
+    verifyApiKeyAiProviderAccess,
+    verifyApiKeyHasAction(ActionsEnum.listAiGuardrails),
+    aiGuardrail.listAiGuardrailsForProvider
+);
+
+authenticated.get(
+    "/ai-model/:modelId/ai-guardrails",
+    verifyApiKeyAiModelAccess,
+    verifyApiKeyHasAction(ActionsEnum.listAiGuardrails),
+    aiGuardrail.listAiGuardrailsForModel
+);
+
+authenticated.get(
+    [
+        "/resource/:resourceId/ai-guardrails",
+        "/public-resource/:resourceId/ai-guardrails"
+    ],
+    verifyApiKeyResourceAccess,
+    verifyApiKeyHasAction(ActionsEnum.listAiGuardrails),
+    aiGuardrail.listAiGuardrailsForResource
+);
+
+authenticated.get(
+    [
+        "/site-resource/:siteResourceId/ai-guardrails",
+        "/private-resource/:siteResourceId/ai-guardrails"
+    ],
+    verifyApiKeySiteResourceAccess,
+    verifyApiKeyHasAction(ActionsEnum.listAiGuardrails),
+    aiGuardrail.listAiGuardrailsForSiteResource
+);
+
+authenticated.get(
+    "/role/:roleId/ai-guardrails",
+    verifyApiKeyRoleAccess,
+    verifyApiKeyHasAction(ActionsEnum.listAiGuardrails),
+    aiGuardrail.listAiGuardrailsForRole
+);
+
+authenticated.get(
+    "/virtual-api-key/:virtualApiKeyId/ai-guardrails",
+    verifyApiKeyVirtualApiKeyAccess,
+    verifyApiKeyHasAction(ActionsEnum.listAiGuardrails),
+    aiGuardrail.listAiGuardrailsForVirtualApiKey
 );
 
 authenticated.put(

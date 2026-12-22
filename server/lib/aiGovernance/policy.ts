@@ -55,17 +55,24 @@ export type AiPolicyApp = {
 /** What the regulation side decided for a regulated app. */
 export type RegulatedApp = Omit<AiPolicyApp, "id" | "name" | "matchers">;
 
-/** The fields of an AI Governance the policy depends on. */
+/** The fields of an AI app list the policy depends on. */
 export type PolicyList = {
     aiAppListId: number;
     mode: string;
     apps: string;
+    routing: string;
+    gatewaySiteResourceId: number | null;
+};
+
+/**
+ * The fields of an aiGuardrails row the policy depends on. A device gets the
+ * merged guardrails of its user's roles on every app those roles regulate.
+ */
+export type PolicyGuardrail = {
     secretsEnabled: boolean;
     secretsAction: AiGuardrailAction;
     piiDetectors: string;
     regexRules: string;
-    routing: string;
-    gatewaySiteResourceId: number | null;
 };
 
 /** One list selected by one role with AI governance enabled. */
@@ -128,14 +135,43 @@ export function collectLists(rows: RoleListRow[]): CollectedLists {
     };
 }
 
-function hostsOf(app: AiAppDefinition): string[] {
+function hostsOf(app: Pick<AiAppDefinition, "matchers">): string[] {
     return app.matchers.flatMap((m) => m.hosts);
+}
+
+function hostCovers(pattern: string, host: string): boolean {
+    return pattern.startsWith("*.")
+        ? host.endsWith(pattern.slice(1))
+        : host === pattern;
+}
+
+/**
+ * The app without the hosts in `blockedHosts`. Olm gives a request to the
+ * first app that matches it, so without this an app that also uses a blocked
+ * app's host (OpenCode on api.deepseek.com) would get around the block.
+ */
+function withoutHosts(
+    app: AiAppDefinition,
+    blockedHosts: string[]
+): AiAppDefinition {
+    if (blockedHosts.length === 0) return app;
+    const matchers = app.matchers
+        .map((m) => ({
+            ...m,
+            hosts: m.hosts.filter(
+                (host) => !blockedHosts.some((b) => hostCovers(b, host))
+            )
+        }))
+        .filter((m) => m.hosts.length > 0);
+    return { ...app, matchers };
 }
 
 /**
  * The apps of an olm's policy, in catalog order. Blocked apps beat regulated
  * ones. Apps on no list are left out, except that apps sharing a host with a
  * governed app are sent as "allow" so olm can tell their requests apart.
+ * Blocking an app that is recognised by its hosts alone blocks those hosts for
+ * every app.
  *
  * @param regulated What regulation decided for each regulated app. Empty
  * when the org can't regulate apps.
@@ -154,8 +190,16 @@ export function assemblePolicyApps(
     }
     if (governedHosts.size === 0) return [];
 
+    const blockedHosts = AI_APP_CATALOG.filter(
+        (app) => blocked.has(app.id) && app.inspectPaths.length === 0
+    ).flatMap(hostsOf);
+
     const apps: AiPolicyApp[] = [];
-    for (const app of AI_APP_CATALOG) {
+    for (const definition of AI_APP_CATALOG) {
+        const app = blocked.has(definition.id)
+            ? definition
+            : withoutHosts(definition, blockedHosts);
+        if (app.matchers.length === 0) continue;
         const base = { id: app.id, name: app.name, matchers: app.matchers };
         if (blocked.has(app.id)) {
             apps.push({ ...base, action: "block" });

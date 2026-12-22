@@ -15,7 +15,11 @@ export type AiAppCategory = "desktop" | "agent" | "browser";
  * case-insensitively.
  */
 export type AiAppMatcher = {
-    /** Exact host names, or "*.example.com" for any subdomain. */
+    /**
+     * Exact host names, "*.example.com" for any subdomain, or one "*"
+     * elsewhere for part of a single label ("bedrock-runtime.*.amazonaws.com";
+     * olm versions without support for it ignore those).
+     */
     hosts: string[];
     /** Only requests whose path starts with one of these. */
     pathPrefixes?: string[];
@@ -30,6 +34,10 @@ export type AiAppMatcher = {
  * A provider API endpoint whose requests can be sent to a Pangolin AI gateway
  * (inference) resource instead of the provider. The gateway serves the same
  * API at gatewayPath with the org's own provider keys.
+ *
+ * path may have one "*", which matches part of a single path segment; in
+ * gatewayPath it stands for what matched. olm versions without support for it
+ * never match such a route, so the app stays guarded on the device.
  */
 export type AiAppUpstreamRoute = {
     host: string;
@@ -59,6 +67,7 @@ export type AiAppDefinition = {
 
 const ANTHROPIC_API = "api.anthropic.com";
 const OPENAI_API = "api.openai.com";
+const GEMINI_API = "generativelanguage.googleapis.com";
 
 const anthropicRoutes = (host: string): AiAppUpstreamRoute[] => [
     { host, path: "/v1/messages", gatewayPath: "/v1/messages" }
@@ -77,10 +86,80 @@ const openAiRoutes = (host: string, prefix = ""): AiAppUpstreamRoute[] => [
     }
 ];
 
+// Gemini has the model name in the path.
+const geminiRoutes = (host: string): AiAppUpstreamRoute[] =>
+    ["generateContent", "streamGenerateContent"].map((method) => ({
+        host,
+        path: `/v1beta/models/*:${method}`,
+        gatewayPath: `/v1beta/models/*:${method}`
+    }));
+
+/** An OpenAI-compatible API whose base URL is https://<host><basePath>. */
+const compatibleRoutes = (
+    host: string,
+    basePath: string
+): AiAppUpstreamRoute[] =>
+    ["/chat/completions", "/responses"].map((endpoint) => ({
+        host,
+        path: `${basePath}${endpoint}`,
+        gatewayPath: `/v1${endpoint}`
+    }));
+
+// Providers OpenCode can use besides the ones it has routes of its own for.
+// Hosts and base paths are from OpenCode's provider list (models.dev).
+const OPENCODE_COMPATIBLE_APIS: readonly [host: string, basePath: string][] = [
+    ["api.groq.com", "/openai/v1"],
+    ["api.mistral.ai", "/v1"],
+    ["api.x.ai", "/v1"],
+    ["api.deepseek.com", ""],
+    ["api.deepseek.com", "/v1"],
+    ["api.moonshot.ai", "/v1"],
+    ["api.moonshot.cn", "/v1"],
+    ["api.kimi.com", "/coding/v1"],
+    ["api.kimi.ai", "/coding/v1"],
+    ["api.cerebras.ai", "/v1"],
+    ["api.together.xyz", "/v1"],
+    ["api.deepinfra.com", "/v1/openai"],
+    ["api.fireworks.ai", "/inference/v1"],
+    ["api.perplexity.ai", ""],
+    ["api.perplexity.ai", "/v1"],
+    ["integrate.api.nvidia.com", "/v1"],
+    ["router.huggingface.co", "/v1"],
+    ["dashscope-intl.aliyuncs.com", "/compatible-mode/v1"],
+    ["dashscope.aliyuncs.com", "/compatible-mode/v1"],
+    ["api.z.ai", "/api/paas/v4"],
+    ["api.z.ai", "/api/coding/paas/v4"],
+    ["open.bigmodel.cn", "/api/paas/v4"],
+    ["open.bigmodel.cn", "/api/coding/paas/v4"]
+];
+// These serve the Anthropic Messages API.
+const OPENCODE_ANTHROPIC_COMPATIBLE_HOSTS = [
+    "api.minimax.io",
+    "api.minimax.cn"
+];
+// Blocked and guarded, but not routed: the URL or body names something in the
+// user's own cloud account (deployment, project), or the API isn't one the
+// gateway serves (Vercel's).
+const OPENCODE_DEVICE_ONLY_HOSTS = [
+    "*.openai.azure.com",
+    "*.cognitiveservices.azure.com",
+    "*.services.ai.azure.com",
+    "bedrock-runtime.*.amazonaws.com",
+    "aiplatform.googleapis.com",
+    "*-aiplatform.googleapis.com",
+    "aiplatform.*.rep.googleapis.com",
+    "ai-gateway.vercel.sh"
+];
+
 // Model endpoints, by provider.
 const ANTHROPIC_MESSAGES = "^/v1/messages(/|$)";
 const OPENAI_INFERENCE = "/(chat/completions|responses|completions)$";
 const CODEX_BACKEND = "^/backend-api/codex/responses$";
+const NESTED_ANTHROPIC_MESSAGES = "/v1/messages$";
+const BEDROCK_INFERENCE =
+    "^/model/.+/(converse|converse-stream|invoke|invoke-with-response-stream)$";
+const VERTEX_RAW_PREDICT = ":(stream)?rawpredict$";
+const VERCEL_INFERENCE = "/language-model$";
 const GEMINI_GENERATE = ":(stream)?generatecontent$";
 // claude.ai's chat API. Messages are sent with the ConversationService
 // PerformAction RPC (Connect, JSON bodies); the older REST completion
@@ -155,7 +234,14 @@ export const AI_APP_CATALOG: readonly AiAppDefinition[] = [
         id: "opencode",
         name: "OpenCode",
         category: "agent",
-        inspectPaths: [ANTHROPIC_MESSAGES, OPENAI_INFERENCE, GEMINI_GENERATE],
+        inspectPaths: [
+            NESTED_ANTHROPIC_MESSAGES,
+            OPENAI_INFERENCE,
+            GEMINI_GENERATE,
+            BEDROCK_INFERENCE,
+            VERTEX_RAW_PREDICT,
+            VERCEL_INFERENCE
+        ],
         matchers: [
             {
                 hosts: [
@@ -163,7 +249,10 @@ export const AI_APP_CATALOG: readonly AiAppDefinition[] = [
                     OPENAI_API,
                     "openrouter.ai",
                     "opencode.ai",
-                    "generativelanguage.googleapis.com"
+                    GEMINI_API,
+                    ...new Set(OPENCODE_COMPATIBLE_APIS.map(([host]) => host)),
+                    ...OPENCODE_ANTHROPIC_COMPATIBLE_HOSTS,
+                    ...OPENCODE_DEVICE_ONLY_HOSTS
                 ],
                 userAgent: "opencode"
             },
@@ -175,7 +264,16 @@ export const AI_APP_CATALOG: readonly AiAppDefinition[] = [
         upstreamRoutes: [
             ...anthropicRoutes(ANTHROPIC_API),
             ...openAiRoutes(OPENAI_API),
-            ...openAiRoutes("openrouter.ai", "/api")
+            ...openAiRoutes("openrouter.ai", "/api"),
+            ...geminiRoutes(GEMINI_API),
+            ...OPENCODE_COMPATIBLE_APIS.flatMap(([host, basePath]) =>
+                compatibleRoutes(host, basePath)
+            ),
+            ...OPENCODE_ANTHROPIC_COMPATIBLE_HOSTS.map((host) => ({
+                host,
+                path: "/anthropic/v1/messages",
+                gatewayPath: "/v1/messages"
+            }))
         ]
     },
     {
@@ -254,14 +352,15 @@ export const AI_APP_CATALOG: readonly AiAppDefinition[] = [
         ]
     },
     {
+        // Formerly Cursor. The id stays "cursor" so saved lists keep it.
         id: "cursor",
-        name: "Cursor",
+        name: "Grok Build",
         category: "desktop",
         inspectPaths: [
             // Chat, agent and tab completion RPCs on api2.cursor.sh and friends.
             "^/(aiserver|agent)\\.v1\\.[a-z]+service/(stream|run)"
         ],
-        // Cursor's backend is only used by the editor.
+        // Grok Build's backend is only used by the editor.
         matchers: [{ hosts: ["cursor.sh", "*.cursor.sh"] }]
     },
 

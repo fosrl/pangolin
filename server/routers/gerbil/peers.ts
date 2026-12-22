@@ -9,6 +9,10 @@ export async function addPeer(
     peer: {
         publicKey: string;
         allowedIps: string[];
+        // The site's bandwidthLimit, or null for clients and sites without
+        // one. Required so a re-add never drops a site's limit back to
+        // gerbil's default.
+        bandwidthLimit: string | null;
     }
 ) {
     logger.info(
@@ -27,7 +31,12 @@ export async function addPeer(
         remoteType: "remoteExitNode/peers/add",
         localPath: "/peer",
         method: "POST",
-        data: peer
+        data: {
+            publicKey: peer.publicKey,
+            allowedIps: peer.allowedIps,
+            // Gerbil uses its --bandwidth-limit default when this is absent.
+            bandwidthLimit: peer.bandwidthLimit ?? undefined
+        }
     });
 }
 

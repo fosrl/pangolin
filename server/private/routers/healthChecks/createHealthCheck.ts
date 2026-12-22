@@ -15,7 +15,7 @@ import { Request, Response, NextFunction } from "express";
 import { z } from "zod";
 import { createApiResponseSchema } from "@server/lib/openapi/createApiResponseSchema";
 import { db, targetHealthCheck, newts, sites } from "@server/db";
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import response from "@server/lib/response";
 import HttpCode from "@server/types/HttpCode";
 import createHttpError from "http-errors";
@@ -149,6 +149,21 @@ export async function createHealthCheck(
             hcUnhealthyThreshold
         } = parsedBody.data;
 
+        const [site] = await db
+            .select()
+            .from(sites)
+            .where(and(eq(sites.siteId, siteId), eq(sites.orgId, orgId)))
+            .limit(1);
+
+        if (!site) {
+            return next(
+                createHttpError(
+                    HttpCode.NOT_FOUND,
+                    `Site with ID ${siteId} not found`
+                )
+            );
+        }
+
         const [record] = await db
             .insert(targetHealthCheck)
             .values({
@@ -186,27 +201,19 @@ export async function createHealthCheck(
         );
 
         // Push health check to newt if the site is a newt site
-        if (siteId) {
-            const [site] = await db
+        if (site.type === "newt") {
+            const [newt] = await db
                 .select()
-                .from(sites)
-                .where(eq(sites.siteId, siteId))
+                .from(newts)
+                .where(eq(newts.siteId, site.siteId))
                 .limit(1);
 
-            if (site && site.type === "newt") {
-                const [newt] = await db
-                    .select()
-                    .from(newts)
-                    .where(eq(newts.siteId, site.siteId))
-                    .limit(1);
-
-                if (newt) {
-                    await addStandaloneHealthCheck(
-                        newt.newtId,
-                        record,
-                        newt.version
-                    );
-                }
+            if (newt) {
+                await addStandaloneHealthCheck(
+                    newt.newtId,
+                    record,
+                    newt.version
+                );
             }
         }
 

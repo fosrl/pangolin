@@ -160,6 +160,9 @@ export const sites = pgTable(
         requireFixedExitNode: boolean("requireFixedExitNode")
             .notNull()
             .default(false),
+        // Per-site traffic shaping rate on the exit node as a tc rate (e.g.
+        // "10mbit"). Null uses gerbil's --bandwidth-limit default.
+        bandwidthLimit: varchar("bandwidthLimit"),
         status: varchar("status")
             .$type<"pending" | "approved">()
             .default("approved")
@@ -955,9 +958,11 @@ export const roleDnsBlocking = pgTable("roleDnsBlocking", {
     categories: text("categories").notNull().default("[]") // JSON array of category ids
 });
 
-// AI app governance. A list either blocks its apps or regulates them with
-// guardrails, and can send regulated API traffic through an inference
-// (AI gateway) site resource instead of straight to the provider.
+// AI app governance. A list either blocks its apps or regulates them (the
+// guardrails come from the role's aiGuardrails row), and can send regulated
+// API traffic through an inference (AI gateway) site resource instead of
+// straight to the provider. The role page manages one block list and up to two
+// regulate lists (device and gateway) per role.
 export const aiAppLists = pgTable(
     "aiAppLists",
     {
@@ -972,14 +977,6 @@ export const aiAppLists = pgTable(
             .$type<"block" | "regulate">()
             .notNull(),
         apps: text("apps").notNull().default("[]"), // JSON array of catalog app ids
-        secretsEnabled: boolean("secretsEnabled").notNull().default(false),
-        secretsAction: varchar("secretsAction", { length: 16 })
-            .$type<"block" | "redact" | "detect">()
-            .notNull()
-            .default("block"),
-        // JSON array of AiPiiDetector: the built-in PII detectors turned on
-        piiDetectors: text("piiDetectors").notNull().default("[]"),
-        regexRules: text("regexRules").notNull().default("[]"), // JSON array of AiRegexRule
         routing: varchar("routing", { length: 16 })
             .$type<"device" | "gateway">()
             .notNull()
@@ -2328,6 +2325,62 @@ export const aiBudgets = pgTable(
     ]
 );
 
+// Guardrails (secrets detection, PII detectors, custom regex rules) for one
+// scope, set up like aiBudgets: org-wide when no scope column is set, else
+// exactly one of them. At most one row per scope. Devices enforce the merged
+// guardrails of their user's roles; the other scopes are for the AI gateway.
+export const aiGuardrails = pgTable(
+    "aiGuardrails",
+    {
+        guardrailId: serial("guardrailId").primaryKey(),
+        orgId: varchar("orgId")
+            .notNull()
+            .references(() => orgs.orgId, { onDelete: "cascade" }),
+        providerId: integer("providerId").references(
+            () => aiProviders.providerId,
+            { onDelete: "cascade" }
+        ),
+        modelId: integer("modelId").references(() => aiModels.modelId, {
+            onDelete: "cascade"
+        }),
+        resourceId: integer("resourceId").references(
+            () => resources.resourceId,
+            { onDelete: "cascade" }
+        ),
+        siteResourceId: integer("siteResourceId").references(
+            () => siteResources.siteResourceId,
+            { onDelete: "cascade" }
+        ),
+        roleId: integer("roleId").references(() => roles.roleId, {
+            onDelete: "cascade"
+        }),
+        virtualApiKeyId: varchar("virtualApiKeyId").references(
+            () => virtualApiKeys.virtualApiKeyId,
+            { onDelete: "cascade" }
+        ),
+        secretsEnabled: boolean("secretsEnabled").notNull().default(false),
+        secretsAction: varchar("secretsAction", { length: 16 })
+            .$type<"block" | "redact" | "detect">()
+            .notNull()
+            .default("block"),
+        // JSON array of AiPiiDetector: the built-in PII detectors turned on
+        piiDetectors: text("piiDetectors").notNull().default("[]"),
+        regexRules: text("regexRules").notNull().default("[]"), // JSON array of AiRegexRule
+        enabled: boolean("enabled").notNull().default(true),
+        createdAt: bigint("createdAt", { mode: "number" }).notNull(),
+        updatedAt: bigint("updatedAt", { mode: "number" }).notNull()
+    },
+    (t) => [
+        index("idx_aiGuardrails_orgId").on(t.orgId),
+        unique("ai_guardrail_provider_uniq").on(t.providerId),
+        unique("ai_guardrail_model_uniq").on(t.modelId),
+        unique("ai_guardrail_resource_uniq").on(t.resourceId),
+        unique("ai_guardrail_site_resource_uniq").on(t.siteResourceId),
+        unique("ai_guardrail_role_uniq").on(t.roleId),
+        unique("ai_guardrail_virtual_api_key_uniq").on(t.virtualApiKeyId)
+    ]
+);
+
 export const aiUsageRecords = pgTable(
     "aiUsageRecords",
     {
@@ -2594,6 +2647,7 @@ export type Redirect = InferSelectModel<typeof redirects>;
 export type AiProvider = InferSelectModel<typeof aiProviders>;
 export type AiModel = InferSelectModel<typeof aiModels>;
 export type AiBudget = InferSelectModel<typeof aiBudgets>;
+export type AiGuardrail = InferSelectModel<typeof aiGuardrails>;
 export type AiUsageRecord = InferSelectModel<typeof aiUsageRecords>;
 export type AiBudgetBreachEvent = InferSelectModel<typeof aiBudgetBreachEvents>;
 export type ResourceAiProvider = InferSelectModel<typeof resourceAiProviders>;

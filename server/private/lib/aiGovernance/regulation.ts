@@ -23,6 +23,7 @@ import { isLicensedOrSubscribed } from "#private/lib/isLicencedOrSubscribed";
 import { tierMatrix, TierFeature } from "@server/lib/billing/tierMatrix";
 import type {
     CollectedLists,
+    PolicyGuardrail,
     RegulatedApp
 } from "@server/lib/aiGovernance/policy";
 import { buildRegulatedApps, type ApprovalDecision } from "./regulate";
@@ -108,11 +109,14 @@ async function getApprovalDecisions(
 /**
  * What each app on the olm's regulate lists gets: guardrails, gateway routing
  * and approval state. Empty when the org may not regulate apps.
+ *
+ * @param guardrails The guardrails of the olm user's roles.
  */
 export async function resolveRegulatedApps(
     olm: Olm,
     orgId: string,
-    collected: CollectedLists
+    collected: CollectedLists,
+    guardrails: PolicyGuardrail[]
 ): Promise<Map<string, RegulatedApp>> {
     if (collected.regulated.size === 0 || !olm.clientId) return new Map();
 
@@ -134,21 +138,25 @@ export async function resolveRegulatedApps(
             : Promise.resolve(new Map<string, ApprovalDecision>())
     ]);
 
-    return buildRegulatedApps(collected, gateways, decisions, !!olm.userId, {
-        secretsDetection
-    });
+    return buildRegulatedApps(
+        collected,
+        guardrails,
+        gateways,
+        decisions,
+        !!olm.userId,
+        { secretsDetection }
+    );
 }
 
 export type RegulateListSettings = {
-    secretsEnabled: boolean;
     routing: "device" | "gateway";
     gatewaySiteResourceId: number | null;
 };
 
 /**
- * Why a regulate list can't be saved with these settings, or null. Checks
- * the org's license for regulation and secrets detection, and that a gateway
- * is an inference site resource of the same org.
+ * Why apps can't be regulated with these settings, or null. Checks the org's
+ * license for regulation, and that a gateway is an inference site resource of
+ * the same org.
  */
 export async function checkRegulateListSettings(
     orgId: string,
@@ -160,16 +168,6 @@ export async function checkRegulateListSettings(
     );
     if (!licensed) {
         return "Regulating AI apps requires a license or subscription";
-    }
-
-    if (settings.secretsEnabled) {
-        const secretsLicensed = await isLicensedOrSubscribed(
-            orgId,
-            tierMatrix[TierFeature.AiSecretsDetection]
-        );
-        if (!secretsLicensed) {
-            return "Secrets detection requires a license or subscription";
-        }
     }
 
     if (settings.routing === "gateway") {
@@ -194,5 +192,56 @@ export async function checkRegulateListSettings(
         }
     }
 
+    return null;
+}
+
+export type AiGuardrailSettings = {
+    secretsEnabled: boolean;
+};
+
+/**
+ * Why a guardrail can't be saved with these settings, or null. Guardrails
+ * need the org's license for AI governance, and secrets detection its own.
+ */
+export async function checkAiGuardrailSettings(
+    orgId: string,
+    settings: AiGuardrailSettings
+): Promise<string | null> {
+    const licensed = await isLicensedOrSubscribed(
+        orgId,
+        tierMatrix[TierFeature.AiGovernance]
+    );
+    if (!licensed) {
+        return "AI guardrails require a license or subscription";
+    }
+
+    if (settings.secretsEnabled) {
+        const secretsLicensed = await isLicensedOrSubscribed(
+            orgId,
+            tierMatrix[TierFeature.AiSecretsDetection]
+        );
+        if (!secretsLicensed) {
+            return "Secrets detection requires a license or subscription";
+        }
+    }
+
+    return null;
+}
+
+/**
+ * Why a role can't require approval for its AI apps, or null. Approval needs
+ * the org's license for AI governance. Turning it off is always allowed, so
+ * only call this when it's being turned on.
+ */
+export async function checkAiAppApprovalSettings(
+    orgId: string
+): Promise<string | null> {
+    const licensed = await isLicensedOrSubscribed(
+        orgId,
+        tierMatrix[TierFeature.AiGovernance]
+    );
+    if (!licensed) {
+        return "Requiring approval for AI apps requires a license or subscription";
+    }
     return null;
 }

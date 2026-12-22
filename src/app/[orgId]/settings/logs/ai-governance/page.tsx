@@ -8,32 +8,38 @@ import { PaidFeaturesAlert } from "@app/components/PaidFeaturesAlert";
 import SettingsSectionTitle from "@app/components/SettingsSectionTitle";
 import { Timestamp } from "@app/components/Timestamp";
 import { Badge } from "@app/components/ui/badge";
+import { Button } from "@app/components/ui/button";
 import { useEnvContext } from "@app/hooks/useEnvContext";
 import { useOrgContext } from "@app/hooks/useOrgContext";
 import { usePaidStatus } from "@app/hooks/usePaidStatus";
 import { useStoredPageSize } from "@app/hooks/useStoredPageSize";
 import { toast } from "@app/hooks/useToast";
 import { AI_APP_CATALOG, getAiApp } from "@app/lib/aiAppCatalog";
+import { getPrivateResourceSettingsHref } from "@app/lib/launcherResourceAdminHref";
 import { createApiClient } from "@app/lib/api";
 import { getSevenDaysAgo } from "@app/lib/getSevenDaysAgo";
 import { logQueries } from "@app/lib/queries";
 import { tierMatrix } from "@server/lib/billing/tierMatrix";
 import {
     AI_GOVERNANCE_LOG_ACTIONS,
+    AI_GOVERNANCE_LOG_NO_APP,
     type AiGovernanceLogAction,
     type AiGovernanceLogRow
 } from "@server/routers/aiGovernance/types";
 import { useQuery } from "@tanstack/react-query";
 import type { ColumnDef } from "@tanstack/react-table";
 import axios from "axios";
-import { Laptop, User } from "lucide-react";
+import { ArrowUpRight, Key, Laptop, User } from "lucide-react";
 import { useTranslations } from "next-intl";
+import Link from "next/link";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
 import { useMemo, useState, useTransition } from "react";
 
 type Filters = {
     action?: string;
     appId?: string;
+    actor?: string;
+    resource?: string;
 };
 
 function toIso(value: DateTimeValue, upToNow: boolean): string | undefined {
@@ -68,7 +74,9 @@ export default function AiGovernanceLogsPage() {
 
     const [filters, setFilters] = useState<Filters>({
         action: searchParams.get("action") || undefined,
-        appId: searchParams.get("appId") || undefined
+        appId: searchParams.get("appId") || undefined,
+        actor: searchParams.get("actor") || undefined,
+        resource: searchParams.get("resource") || undefined
     });
 
     const [currentPage, setCurrentPage] = useState(0);
@@ -89,7 +97,9 @@ export default function AiGovernanceLogsPage() {
             page: currentPage,
             pageSize,
             appId: filters.appId,
-            action: filters.action
+            action: filters.action,
+            actor: filters.actor,
+            resource: filters.resource
         }),
         [dateRange, currentPage, pageSize, filters]
     );
@@ -103,6 +113,10 @@ export default function AiGovernanceLogsPage() {
     });
 
     const rows = data?.log ?? [];
+    const filterAttributes = data?.filterAttributes ?? {
+        actors: [],
+        resources: []
+    };
     const totalCount = data?.pagination?.total ?? 0;
 
     const handleFilterChange = (
@@ -191,10 +205,16 @@ export default function AiGovernanceLogsPage() {
             header: () => (
                 <div className="flex items-center gap-2 px-2">
                     <ColumnFilterButton
-                        options={AI_APP_CATALOG.map((app) => ({
-                            value: app.id,
-                            label: app.name
-                        }))}
+                        options={[
+                            {
+                                value: AI_GOVERNANCE_LOG_NO_APP,
+                                label: t("aiGovernanceFilterNone")
+                            },
+                            ...AI_APP_CATALOG.map((app) => ({
+                                value: app.id,
+                                label: app.name
+                            }))
+                        ]}
                         label={t("aiGovernanceLogApp")}
                         selectedValue={filters.appId}
                         onValueChange={(value) =>
@@ -205,11 +225,15 @@ export default function AiGovernanceLogsPage() {
                     />
                 </div>
             ),
-            cell: ({ row }) => (
-                <span className="whitespace-nowrap">
-                    {getAiApp(row.original.appId)?.name ?? row.original.appId}
-                </span>
-            )
+            cell: ({ row }) =>
+                row.original.appId ? (
+                    <span className="whitespace-nowrap">
+                        {getAiApp(row.original.appId)?.name ??
+                            row.original.appId}
+                    </span>
+                ) : (
+                    <span className="text-xs text-muted-foreground">-</span>
+                )
         },
         {
             accessorKey: "action",
@@ -251,6 +275,49 @@ export default function AiGovernanceLogsPage() {
                 )
         },
         {
+            accessorKey: "resourceName",
+            header: () => (
+                <div className="flex items-center gap-2 px-2">
+                    <ColumnFilterButton
+                        options={filterAttributes.resources}
+                        label={t("resource")}
+                        selectedValue={filters.resource}
+                        onValueChange={(value) =>
+                            handleFilterChange("resource", value)
+                        }
+                        searchPlaceholder={t("searchPlaceholder")}
+                        emptyMessage={t("emptySearchOptions")}
+                    />
+                </div>
+            ),
+            cell: ({ row }) => {
+                const { resourceName, resourceNiceId, resourceType } =
+                    row.original;
+                if (!resourceName || !resourceNiceId) {
+                    return (
+                        <span className="text-xs text-muted-foreground">-</span>
+                    );
+                }
+                return (
+                    <Link
+                        href={
+                            resourceType === "private"
+                                ? getPrivateResourceSettingsHref(
+                                      orgId as string,
+                                      resourceNiceId
+                                  )
+                                : `/${orgId}/settings/resources/public/${resourceNiceId}`
+                        }
+                    >
+                        <Button variant="outline" size="sm">
+                            {resourceName}
+                            <ArrowUpRight className="ml-2 h-3 w-3" />
+                        </Button>
+                    </Link>
+                );
+            }
+        },
+        {
             accessorKey: "host",
             header: () => (
                 <span className="px-2">{t("aiGovernanceLogHost")}</span>
@@ -275,20 +342,64 @@ export default function AiGovernanceLogsPage() {
                 )
         },
         {
-            accessorKey: "userDisplayName",
-            header: () => <span className="px-2">{t("dnsLogsUser")}</span>,
+            accessorKey: "actor",
+            header: () => (
+                <div className="flex items-center gap-2 px-2">
+                    <ColumnFilterButton
+                        options={filterAttributes.actors.map((actor) => ({
+                            value: actor.value,
+                            label: actor.label
+                        }))}
+                        label={t("actor")}
+                        selectedValue={filters.actor}
+                        onValueChange={(value) =>
+                            handleFilterChange("actor", value)
+                        }
+                        searchPlaceholder={t("searchPlaceholder")}
+                        emptyMessage={t("emptySearchOptions")}
+                    />
+                </div>
+            ),
             cell: ({ row }) => {
-                const { userDisplayName, userId } = row.original;
-                if (!userDisplayName && !userId) {
+                const {
+                    actor,
+                    actorType,
+                    userDisplayName,
+                    userEmail,
+                    userName,
+                    userId
+                } = row.original;
+                if (!actor) {
                     return (
                         <span className="text-xs text-muted-foreground">-</span>
                     );
                 }
+                const ActorIcon =
+                    actorType === "user"
+                        ? User
+                        : actorType === "client"
+                          ? Laptop
+                          : Key;
+                // The user a manual key is associated with
+                const keyUser =
+                    actorType === "virtualApiKey"
+                        ? userDisplayName || userEmail || userName || userId
+                        : null;
+                // users show by display name, as on the other log pages
+                const label =
+                    actorType === "user" ? userDisplayName || actor : actor;
                 return (
-                    <span className="flex items-center gap-1 whitespace-nowrap">
-                        <User className="h-4 w-4" />
-                        {userDisplayName ?? userId}
-                    </span>
+                    <div className="flex flex-col whitespace-nowrap">
+                        <span className="flex items-center gap-1">
+                            <ActorIcon className="h-4 w-4" />
+                            {label}
+                        </span>
+                        {keyUser && (
+                            <span className="text-xs text-muted-foreground">
+                                {keyUser}
+                            </span>
+                        )}
+                    </div>
                 );
             }
         },
