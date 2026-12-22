@@ -71,19 +71,20 @@ export const MCP_PROMPTS: McpPrompt[] = [
         name: "set_up_sso",
         title: "Set up single sign-on",
         description:
-            "Connect Google Workspace, Microsoft Entra ID, Okta or another OIDC provider.",
+            "Connect Google Workspace, Microsoft Entra ID, Okta, JumpCloud or another OIDC provider.",
         arguments: [
             orgArg,
             {
                 name: "provider",
-                description: "google, azure, okta or another OIDC provider.",
+                description:
+                    "google, azure, okta, jumpcloud or another OIDC provider.",
                 required: true
             }
         ],
         render: (a) =>
             `Set up sign-in with ${a.provider} for Pangolin${inOrg(a)}.
 1. get_context to see whether this server uses organization or global identity providers, and read the setup guide with search_docs / read_docs_page.
-2. Walk me through creating the OAuth app at the provider, then create the IdP with the matching tool (create_google_idp, create_azure_idp, create_okta_idp or create_oidc_idp).
+2. Walk me through creating the OAuth app at the provider, then create the IdP with the matching tool (create_google_idp, create_azure_idp, create_okta_idp, create_jumpcloud_idp or create_oidc_idp).
 3. Give me the redirect URL to register.
 4. Ask how users should get in (added by hand, auto-provisioned at first sign-in with a role mapping, or directory sync) and set it up.
 5. Tell me how to test it with a test link before rolling out.`

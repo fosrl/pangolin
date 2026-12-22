@@ -579,6 +579,51 @@ describe("MCP tools send what the routes accept", () => {
             "https://acme.okta.com/oauth2/default/v1/token"
         );
 
+        const jumpcloud = await run("create_jumpcloud_idp", {
+            name: "JumpCloud",
+            region: "eu",
+            clientId: "cid",
+            clientSecret: "secret",
+            directoryApi: { clientId: "sa_123", clientSecret: "sasecret" },
+            directorySyncEnabled: true
+        });
+        assertCallsValid(jumpcloud.calls);
+        const jumpcloudBody = jumpcloud.calls[0].request.body as any;
+        assert.equal(jumpcloudBody.variant, "jumpcloud");
+        assert.equal(
+            jumpcloudBody.authUrl,
+            "https://oauth.id.eu.jumpcloud.com/oauth2/auth"
+        );
+        assert.equal(
+            jumpcloudBody.tokenUrl,
+            "https://oauth.id.eu.jumpcloud.com/oauth2/token"
+        );
+        assert.equal(jumpcloudBody.apiIntegrationEnabled, true);
+        assert.deepEqual(jumpcloudBody.apiConfig, {
+            clientId: "sa_123",
+            clientSecret: "sasecret"
+        });
+
+        // the US data center when no region is given
+        const jumpcloudUs = await run("create_jumpcloud_idp", {
+            name: "JumpCloud",
+            clientId: "cid"
+        });
+        assertCallsValid(jumpcloudUs.calls);
+        assert.equal(
+            (jumpcloudUs.calls[0].request.body as any).authUrl,
+            "https://oauth.id.jumpcloud.com/oauth2/auth"
+        );
+
+        // a service account without its secret is refused before any call
+        assert.equal(
+            byName.get("create_jumpcloud_idp")!.schema.safeParse({
+                name: "JumpCloud",
+                directoryApi: { clientId: "sa_123" }
+            }).success,
+            false
+        );
+
         const oidc = await run("create_oidc_idp", {
             name: "Authentik",
             authUrl: "https://auth.example.com/authorize",

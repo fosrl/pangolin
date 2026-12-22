@@ -1,6 +1,10 @@
 import { z } from "zod";
 import { idpAPIConfigSchemas } from "@app/lib/idpApiConfig";
 import { azureUrls, oktaUrls } from "@app/lib/idpProviderUrls";
+import {
+    JUMPCLOUD_REGIONS,
+    jumpcloudUrls
+} from "@server/lib/idp/jumpcloudRegions";
 import { ApiError } from "../apiCaller";
 import type { OperationCatalog, OperationKey } from "../operations";
 import {
@@ -17,6 +21,8 @@ const DOCS = {
     overview: "https://docs.pangolin.net/manage/identity-providers/add-an-idp",
     google: "https://docs.pangolin.net/manage/identity-providers/google",
     azure: "https://docs.pangolin.net/manage/identity-providers/azure",
+    okta: "https://docs.pangolin.net/manage/identity-providers/okta",
+    jumpcloud: "https://docs.pangolin.net/manage/identity-providers/jumpcloud",
     oidc: "https://docs.pangolin.net/manage/identity-providers/openid-connect",
     autoProvisioning:
         "https://docs.pangolin.net/manage/identity-providers/auto-provisioning",
@@ -289,7 +295,7 @@ const createAzureIdp = defineTool({
 const createOktaIdp = defineTool({
     name: "create_okta_idp",
     title: "Add Okta sign-in",
-    description: `Let users sign in with Okta. Create an OIDC Web Application in Okta, and pass your Okta domain (e.g. "acme.okta.com"), the client ID and secret; leave authServerId empty for the org authorization server or give a custom one ("default"). directoryApi connects an Okta API service app (private key JWT) for group lookup and directory sync. Returns the redirect URL to add as a sign-in redirect URI. ${SCOPE_TEXT} Docs: ${DOCS.oidc}`,
+    description: `Let users sign in with Okta. Create an OIDC Web Application in Okta, and pass your Okta domain (e.g. "acme.okta.com"), the client ID and secret; leave authServerId empty for the org authorization server or give a custom one ("default"). directoryApi connects an Okta API service app (private key JWT) for group lookup and directory sync. Returns the redirect URL to add as a sign-in redirect URI. ${SCOPE_TEXT} Docs: ${DOCS.okta}`,
     kind: "write",
     ...createOps,
     input: (c) =>
@@ -312,7 +318,11 @@ const createOktaIdp = defineTool({
                 .describe(
                     "Okta API service app for group lookup and directory sync: its client ID, PEM private key and key ID."
                 ),
-            directorySyncEnabled: c.field(GLOBAL_CREATE, "directorySyncEnabled")
+            directorySyncEnabled: c
+                .field(GLOBAL_CREATE, "directorySyncEnabled")
+                .describe(
+                    `Create, update and remove users from the Okta directory in the background (needs directoryApi). Docs: ${DOCS.directorySync}`
+                )
         }),
     run: async (input, ctx) =>
         createIdp(ctx, input as CommonInput, {
@@ -329,10 +339,49 @@ const createOktaIdp = defineTool({
         })
 });
 
+const createJumpcloudIdp = defineTool({
+    name: "create_jumpcloud_idp",
+    title: "Add JumpCloud sign-in",
+    description: `Let users sign in with JumpCloud. In the JumpCloud Admin Portal, create a Custom OIDC SSO application (Client Authentication Type "Client Secret Basic", Subject Claim "JumpCloud User ID", the Email and Profile standard scopes checked), then pass its client ID and secret and the region of your JumpCloud organization (us, eu or in). The endpoints, scopes and the permanent user ID (sub) are set for you, and the JumpCloud logout endpoint is used when sign-out of the identity provider is on. directoryApi connects a JumpCloud service account (Settings > Service Accounts, Read Only role) for group lookup and directory sync; it's separate from the SSO application. Returns the redirect URL to add under the application's Redirect URIs. ${SCOPE_TEXT} Docs: ${DOCS.jumpcloud}`,
+    kind: "write",
+    ...createOps,
+    input: (c) =>
+        z.object({
+            ...commonInput(c),
+            region: z
+                .enum(JUMPCLOUD_REGIONS)
+                .optional()
+                .describe(
+                    'The JumpCloud data center your organization is in: "us" (default), "eu" or "in". It sets the OAuth endpoints.'
+                ),
+            directoryApi: idpAPIConfigSchemas.jumpcloud
+                .optional()
+                .describe(
+                    "JumpCloud service account for group lookup and directory sync: its client ID (starts with sa_) and client secret, not the SSO application's. orgId only for a service account in a multi-tenant portal."
+                ),
+            directorySyncEnabled: c
+                .field(GLOBAL_CREATE, "directorySyncEnabled")
+                .describe(
+                    `Create, update and remove users from the JumpCloud directory in the background (needs directoryApi). Docs: ${DOCS.directorySync}`
+                )
+        }),
+    run: async (input, ctx) => {
+        const { authUrl, tokenUrl } = jumpcloudUrls(input.region ?? "us");
+        return createIdp(ctx, input as CommonInput, {
+            variant: "jumpcloud",
+            authUrl,
+            tokenUrl,
+            apiIntegrationEnabled: input.directoryApi ? true : undefined,
+            apiConfig: input.directoryApi,
+            directorySyncEnabled: input.directorySyncEnabled
+        });
+    }
+});
+
 const createOidcIdp = defineTool({
     name: "create_oidc_idp",
     title: "Add a generic OpenID Connect provider",
-    description: `Let users sign in with any OpenID Connect provider (Authentik, Keycloak, Zitadel, Pocket ID, JumpCloud...). Pass the provider's authorization and token endpoints, client ID and secret. identifierPath picks the claim that identifies a user (default "sub"; use one that never changes, not email). For Google, Microsoft Entra ID or Okta use their own tools instead. ${SCOPE_TEXT} Docs: ${DOCS.oidc}`,
+    description: `Let users sign in with any OpenID Connect provider (Authentik, Keycloak, Zitadel, Pocket ID...). Pass the provider's authorization and token endpoints, client ID and secret. identifierPath picks the claim that identifies a user (default "sub"; use one that never changes, not email). For Google, Microsoft Entra ID, Okta or JumpCloud use their own tools instead. ${SCOPE_TEXT} Docs: ${DOCS.oidc}`,
     kind: "write",
     ...createOps,
     input: (c) =>
@@ -393,7 +442,7 @@ const idpRef = {
 const listIdps = defineTool({
     name: "list_identity_providers",
     title: "List identity providers",
-    description: `List identity providers: the organization's own (pass orgId; Cloud and Enterprise in org mode) or the server's global ones (root API key or server admin access). Shows each IdP's type (google, azure, okta, oidc). Docs: ${DOCS.overview}`,
+    description: `List identity providers: the organization's own (pass orgId; Cloud and Enterprise in org mode) or the server's global ones (root API key or server admin access). Shows each IdP's type (google, azure, okta, jumpcloud, oidc). Docs: ${DOCS.overview}`,
     kind: "read",
     operations: [GLOBAL_LIST],
     optionalOperations: [ORG_LIST],
@@ -488,7 +537,7 @@ const deleteIdp = defineTool({
 const syncIdp = defineTool({
     name: "sync_identity_provider",
     title: "Run directory sync",
-    description: `Run an identity provider's directory sync now instead of waiting for the next run. With dryRun=true (recommended first) it only reports which users would be created, updated or removed. Needs the API integration (Google, Entra ID, Okta). Docs: ${DOCS.directorySync}`,
+    description: `Run an identity provider's directory sync now instead of waiting for the next run. With dryRun=true (recommended first) it only reports which users would be created, updated or removed. Needs the API integration (Google, Entra ID, Okta, JumpCloud). Docs: ${DOCS.directorySync}`,
     kind: "write",
     operations: [GLOBAL_SYNC],
     optionalOperations: [ORG_SYNC],
@@ -611,7 +660,7 @@ const lookupDirectoryUser = defineTool({
     name: "lookup_idp_directory_user",
     title: "Look up user in IdP directory",
     description:
-        "Find a person in an organization identity provider's directory by email, through its API integration (Google, Entra ID, Okta). Returns their permanent user ID, which create_idp_user needs to add them before their first sign-in. Reads only.",
+        "Find a person in an organization identity provider's directory by email, through its API integration (Google, Entra ID, Okta, JumpCloud). Returns their permanent user ID, which create_idp_user needs to add them before their first sign-in. Reads only.",
     kind: "read",
     operations: [ORG_DIRECTORY_USER],
     input: () =>
@@ -718,6 +767,7 @@ export const identityProviderTools: AnyTool[] = [
     createGoogleIdp,
     createAzureIdp,
     createOktaIdp,
+    createJumpcloudIdp,
     createOidcIdp,
     updateIdp,
     deleteIdp,

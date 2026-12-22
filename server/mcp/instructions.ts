@@ -20,13 +20,13 @@ export function buildInstructions(options: {
 - Private resource: something on a site's network (a host, an IP range, a private web app, SSH, an exit node, an AI API) reachable only from connected Pangolin clients whose user, role or machine has access. No public exposure.
 - How users reach a private resource: at its destination (the host's IP or hostname, or an address in the CIDR range) or at its alias hostname, from a connected Pangolin client. aliasAddress in results is internal (what an alias resolves to inside the tunnel): never give it to users or tell them to connect to it.
 - Client: a device that connects to private resources: user devices (the Pangolin apps) and machine clients (servers/automation with an ID and secret).
-- Users and roles: access to resources is granted to roles (and individual users). Users are internal (Pangolin accounts, invited by email) or come from an identity provider (Google, Microsoft Entra ID, Okta or any OIDC provider), added manually, at first sign-in (auto provisioning) or by directory sync.
+- Users and roles: access to resources is granted to roles (and individual users). Users are internal (Pangolin accounts, invited by email) or come from an identity provider (Google, Microsoft Entra ID, Okta, JumpCloud or any OIDC provider), added manually, at first sign-in (auto provisioning) or by directory sync.
 - Logs and analytics: HTTP requests, authentication attempts, admin actions, network connections, SSH sessions, DNS queries and AI gateway usage.
 
 # Choosing tools
 - "Expose my app at app.example.com" -> create_http_resource. "Let my team reach the database/server/network" -> create_private_*_resource and grant_private_resource_access. Prefer private resources when only your own users need access.
 - Several resources or repeatable config -> apply_blueprint (export_blueprint shows the format from existing config).
-- Identity providers: use the tool for the provider (create_google_idp, create_azure_idp, create_okta_idp, create_oidc_idp). Each needs an OAuth app at the provider; give the user the returned redirect URL to register.
+- Identity providers: use the tool for the provider (create_google_idp, create_azure_idp, create_okta_idp, create_jumpcloud_idp, create_oidc_idp). Each needs an OAuth app at the provider; give the user the returned redirect URL to register.
 - Troubleshooting: get_org_overview, then the resource/site, then the logs (query_request_logs, query_access_logs...). "Was it down?" -> get_uptime_history. SSO users with the wrong roles -> get_user_login_claims, or create_idp_test_link to test an identity provider. TLS errors -> get_certificate_status.
 - IDs from dashboard URLs are nice IDs: the get tools accept orgId with niceId.${
         options.genericApiTools

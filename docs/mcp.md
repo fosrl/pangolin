@@ -168,8 +168,8 @@ won't reach the route.
 Tools are named and described for what a user wants to do, not for one route
 each. `create_http_resource` creates the resource, its targets and its access
 in one call. `create_google_idp` / `create_azure_idp` / `create_okta_idp` /
-`create_oidc_idp` each take only what that provider needs. Private resources
-have one create tool per mode.
+`create_jumpcloud_idp` / `create_oidc_idp` each take only what that provider
+needs. Private resources have one create tool per mode.
 
 Everything else is reachable through `search_api_operations`,
 `describe_api_operation` and `call_api_operation`. `call_api_operation` checks the
