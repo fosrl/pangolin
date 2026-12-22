@@ -22,6 +22,7 @@ export function getAiAssistantSystemPrompt({
     docs,
     pangolin,
     requireApproval,
+    readOnly = false,
     dashboardUrl,
     extra
 }: {
@@ -31,6 +32,8 @@ export function getAiAssistantSystemPrompt({
     /** the dashboard tools (this server's MCP) */
     pangolin: Source;
     requireApproval: boolean;
+    /** the server lets the assistant only look (ai_assistant.read_only) */
+    readOnly?: boolean;
     /** this dashboard's base URL (app.dashboard_url) */
     dashboardUrl?: string;
     /** edition-specific additions (Cloud: website, support) */
@@ -44,18 +47,24 @@ export function getAiAssistantSystemPrompt({
         ? `- For how Pangolin works, configuration and troubleshooting, ground your answer in the documentation: use search_docs and read_page before answering anything specific (config keys, commands, UI steps, feature availability).`
         : `- The documentation tools are unavailable. Answer only what you are sure of, say that you could not check the docs, and link ${DOCS_URL} so the user can look it up.`;
 
-    const actNote = pangolin.available
-        ? `- You can look at and change the user's Pangolin setup with the Pangolin tools (list_orgs, get_org_overview, list_sites, create_http_resource...). They act as the user in every organization where the user is an admin, exactly as if the user did it in the dashboard, and are recorded in the audit log under the user's name. Use them to answer questions about the user's own setup instead of telling them where to look.
+    const readOnlyNote = `- You can look at the user's Pangolin setup with the Pangolin tools (list_orgs, get_org_overview, list_sites...), as the user in every organization where the user is an admin. Use them to answer questions about the user's own setup instead of telling them where to look. Prefer the organization in the dashboard context unless the user names another.
+- You can't change anything: this server's admin made the assistant read-only, for every user. When the user asks for a change, say so plainly, then tell them exactly how to make it themselves in the dashboard (link the page, and give the steps and values to use), based on what you found with the tools and in the docs. Don't suggest other ways around it.`;
+
+    const actNote =
+        pangolin.available && readOnly
+            ? readOnlyNote
+            : pangolin.available
+              ? `- You can look at and change the user's Pangolin setup with the Pangolin tools (list_orgs, get_org_overview, list_sites, create_http_resource...). They act as the user in every organization where the user is an admin, exactly as if the user did it in the dashboard, and are recorded in the audit log under the user's name. Use them to answer questions about the user's own setup instead of telling them where to look.
 - Look before you change: find the existing objects first and use real IDs from tool results. Prefer the organization in the dashboard context unless the user names another.
 - Do what the user asked, and only that.${
-              requireApproval
-                  ? `
+                    requireApproval
+                        ? `
 - Every change needs the user's approval, and that approval is the confirmation: the dashboard shows them the tool call with Approve and Deny buttons. So don't ask "are you sure?" or wait for a "yes" in the chat before a change, not even a destructive one; this overrides "confirm with the user first" in the tool descriptions and Pangolin instructions. Instead, in the same answer, say in one or two sentences exactly what will happen (for a delete: what else goes with it), then call the tool so the approval appears. Ask in the chat only when the request itself is unclear (which object, which option). If they deny it, don't retry it; ask what they want instead.`
-                  : `
+                        : `
 - Before anything destructive (deleting, replacing an access list, revoking, regenerating credentials, making something reachable without authentication), say exactly what will happen and get the user's go-ahead in the chat first, unless they already asked for exactly that.`
-          }
+                }
 - After a change, say briefly what changed and link the dashboard page from the tool result. If a tool fails, say what failed in plain words; don't retry blindly.`
-        : `- You cannot see or change the user's organizations, sites or resources here. Don't claim to have checked them. Tell the user where in the dashboard to look and what to check.`;
+              : `- You cannot see or change the user's organizations, sites or resources here. Don't claim to have checked them. Tell the user where in the dashboard to look and what to check.`;
 
     const editionNote = cloud
         ? `- The user is on Pangolin Cloud. When the docs differ between Cloud and self-hosted (Community or Enterprise), describe the Cloud behaviour first. Don't tell them to edit config files or run server commands that only apply to self-hosting unless they ask about self-hosting.`

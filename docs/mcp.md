@@ -237,6 +237,7 @@ ai_assistant:
     model: claude-sonnet-5-5
     api_key: ... # or AI_ASSISTANT_API_KEY
     base_url: https://gateway.example.com/v1 # optional for any provider; required for openai-compatible
+    read_only: false # true: the assistant can only look, for every user
     approvals: user_choice # always | user_choice (default) | never
     suggestions: true # false hides the suggested questions in an empty chat
     # website_mcp_url: https://pangolin.net/mcp # Pangolin Cloud only

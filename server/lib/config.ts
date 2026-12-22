@@ -74,6 +74,10 @@ export class Config {
             : "false";
         process.env.AI_ASSISTANT_APPROVALS =
             parsedConfig.ai_assistant?.approvals ?? "always";
+        process.env.AI_ASSISTANT_READ_ONLY = parsedConfig.ai_assistant
+            ?.read_only
+            ? "true"
+            : "false";
         process.env.AI_ASSISTANT_SUGGESTIONS =
             parsedConfig.ai_assistant?.suggestions === false ? "false" : "true";
         process.env.DISABLE_SIGNUP_WITHOUT_INVITE = parsedConfig.flags

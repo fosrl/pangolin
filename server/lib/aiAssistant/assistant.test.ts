@@ -130,6 +130,29 @@ describe("dashboard assistant tools", { timeout: 60_000 }, () => {
         }
     });
 
+    test("a read-only assistant (ai_assistant.read_only) can only look", async () => {
+        const { token, revoke } = issueAssistantToken(adminId, {
+            readOnly: true
+        });
+        const conn = await connectMcp(mcpUrl, {
+            headers: {
+                authorization: `Bearer ${token}`,
+                ...mcpLoopbackHeaders()
+            }
+        });
+        try {
+            const ctx = JSON.parse(text(await run(conn.tools.get_context, {})));
+            assert.deepEqual(ctx.signedInUser.orgIds, [orgId]);
+            assert.ok(conn.tools.list_sites, "read tools offered");
+            for (const name of ["create_role", "delete_site"]) {
+                assert.equal(conn.tools[name], undefined, name);
+            }
+        } finally {
+            revoke();
+            await conn.close();
+        }
+    });
+
     test("delete a site together with its resources", async () => {
         // deleteResources checks two more actions, which a token (unlike a
         // signed-in session) has to pass through its key's permissions
@@ -289,6 +312,17 @@ describe("approvals and prompt", () => {
         );
         assert.match(noApproval, /never a full URL/);
         assert.match(noApproval, /go-ahead in the chat first/);
+
+        const readOnly = getAiAssistantSystemPrompt({
+            cloud: false,
+            docs: { available: true },
+            pangolin: { available: true },
+            requireApproval: false,
+            readOnly: true
+        });
+        assert.match(readOnly, /made the assistant read-only/);
+        assert.doesNotMatch(readOnly, /Approve and Deny/);
+        assert.doesNotMatch(readOnly, /change the user's Pangolin setup/);
 
         const docsOnly = getAiAssistantSystemPrompt({
             cloud: true,

@@ -50,7 +50,8 @@ function fullEnv(): Env {
             disableLoginOrgNames: false,
             aiAssistantEnabled: false,
             aiAssistantApprovals: "always",
-            aiAssistantSuggestions: true
+            aiAssistantSuggestions: true,
+            aiAssistantReadOnly: false
         },
         branding: {
             appName: "Pangolin",

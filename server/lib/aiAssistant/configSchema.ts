@@ -37,6 +37,8 @@ export const aiAssistantConfigSchema = z.object({
         .default("user_choice"),
     // suggested questions in an empty chat, picked for the page the user is on
     suggestions: z.boolean().optional().default(true),
+    // look only: the assistant can't change anything, for every user
+    read_only: z.boolean().optional().default(false),
     // search docs.pangolin.net from the assistant
     docs_tools: z.boolean().optional().default(true),
     docs_mcp_url: z.url().optional().default("https://docs.pangolin.net/mcp"),

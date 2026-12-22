@@ -44,6 +44,8 @@ export type Env = {
         aiAssistantApprovals: "always" | "user_choice" | "never";
         /** ai_assistant.suggestions: suggested questions in an empty chat */
         aiAssistantSuggestions: boolean;
+        /** ai_assistant.read_only: the assistant can only look, for everyone */
+        aiAssistantReadOnly: boolean;
     };
     branding: {
         appName?: string;

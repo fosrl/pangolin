@@ -8,9 +8,9 @@ import type { McpOAuthPrincipal } from "./provider";
  * revoked when the request ends. They live only in this process's memory:
  * the assistant calls the MCP endpoint over loopback on the same process,
  * with the loopback header, and they're refused without it, so they never
- * work from outside. They act like an OAuth grant with full access: the user
- * in every org where they're admin, plus server admin access for server
- * admins.
+ * work from outside. They act like an OAuth grant: the user in every org
+ * where they're admin, plus server admin access for server admins, and
+ * read-only when the server sets ai_assistant.read_only.
  */
 
 export const ASSISTANT_TOKEN_PREFIX = "pmcp_ds_"; // also in tokens.ts
@@ -19,13 +19,19 @@ const MAX_LIFETIME_SECONDS = 15 * 60;
 export const ASSISTANT_CLIENT_ID = "pangolin-dashboard-assistant";
 export const ASSISTANT_CLIENT_NAME = "Pangolin AI assistant";
 
-const tokens = new Map<string, { userId: string; expiresAt: number }>();
+const tokens = new Map<
+    string,
+    { userId: string; readOnly: boolean; expiresAt: number }
+>();
 
 export function isAssistantToken(token: string): boolean {
     return token.startsWith(ASSISTANT_TOKEN_PREFIX);
 }
 
-export function issueAssistantToken(userId: string): {
+export function issueAssistantToken(
+    userId: string,
+    { readOnly = false }: { readOnly?: boolean } = {}
+): {
     token: string;
     revoke: () => void;
 } {
@@ -34,6 +40,7 @@ export function issueAssistantToken(userId: string): {
     const hash = hashToken(token);
     tokens.set(hash, {
         userId,
+        readOnly,
         expiresAt: nowSeconds() + MAX_LIFETIME_SECONDS
     });
     return { token, revoke: () => void tokens.delete(hash) };
@@ -55,7 +62,8 @@ export function verifyAssistantToken(
         clientId: ASSISTANT_CLIENT_ID,
         clientName: ASSISTANT_CLIENT_NAME,
         userId: entry.userId,
-        readOnly: false,
+        // only tools that read, and only GET calls (ai_assistant.read_only)
+        readOnly: entry.readOnly,
         // the user is in the dashboard as themselves: a server admin gets
         // server admin access (still checked live, like an OAuth grant)
         serverAdmin: true

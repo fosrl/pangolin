@@ -19,10 +19,7 @@ import {
     lastAssistantMessageIsCompleteWithToolCalls,
     type UIMessage
 } from "ai";
-import {
-    SUGGESTIONS,
-    suggestionSection
-} from "@app/lib/aiAssistantSuggestions";
+import { suggestionsFor } from "@app/lib/aiAssistantSuggestions";
 import {
     deleteChat,
     listChats,
@@ -337,8 +334,11 @@ function AskAi({
     // with the org the user is in when they ask
     const threadId = useRef(saved?.threadId ?? newThreadId());
 
-    // only where the server leaves approvals to users
-    const approvalMode = env.flags.aiAssistantApprovals;
+    // only where the server leaves approvals to users; a read-only assistant
+    // makes no changes, so there's nothing to allow
+    const approvalMode = env.flags.aiAssistantReadOnly
+        ? "always"
+        : env.flags.aiAssistantApprovals;
     const [autoApprove, setAutoApproveState] = useState(
         () => approvalMode === "user_choice" && loadAutoApprove(userId)
     );
@@ -1163,7 +1163,9 @@ function MessageList({ chat, className }: { chat: Chat; className?: string }) {
     const { env } = useEnvContext();
     const pathname = usePathname();
     const suggestions = env.flags.aiAssistantSuggestions
-        ? SUGGESTIONS[suggestionSection(pathname)].map((key) => t(key))
+        ? suggestionsFor(pathname, {
+              readOnly: env.flags.aiAssistantReadOnly
+          }).map((key) => t(key))
         : [];
 
     return (
@@ -1181,7 +1183,11 @@ function MessageList({ chat, className }: { chat: Chat; className?: string }) {
             {empty ? (
                 <div className="flex flex-1 flex-col justify-end gap-2 px-3">
                     <p className="mb-1 px-1 text-sm text-muted-foreground">
-                        {t("askAiEmptyDescription")}
+                        {t(
+                            env.flags.aiAssistantReadOnly
+                                ? "askAiEmptyDescriptionReadOnly"
+                                : "askAiEmptyDescription"
+                        )}
                     </p>
                     {suggestions.map((q) => (
                         <button

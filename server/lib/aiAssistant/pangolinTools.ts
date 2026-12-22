@@ -10,14 +10,18 @@ import { connectMcp, type McpConnection } from "./mcpClient";
  * the signed-in user (an org admin) with a token that lasts one chat request.
  * Every call goes through the integration API like any MCP client's, so
  * permissions, paid-feature checks, follow-up work and audit logs (under the
- * user's name) are the same. Null when MCP is off on this server.
+ * user's name) are the same. Null when MCP is off on this server. With
+ * readOnly (ai_assistant.read_only), the connection is read-only like an
+ * OAuth grant: only tools that read are offered, and the integration API
+ * refuses anything but GET.
  */
 export async function connectPangolinTools(
-    userId: string
+    userId: string,
+    { readOnly = false }: { readOnly?: boolean } = {}
 ): Promise<(McpConnection & { available: boolean }) | null> {
     const url = loopbackMcpUrl();
     if (!url) return null;
-    const { token, revoke } = issueAssistantToken(userId);
+    const { token, revoke } = issueAssistantToken(userId, { readOnly });
     const connection = await connectMcp(url, {
         clientName: "pangolin-dashboard-assistant",
         headers: {

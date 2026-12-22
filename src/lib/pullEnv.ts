@@ -88,7 +88,8 @@ export function pullEnv(): Env {
                 process.env.AI_ASSISTANT_APPROVALS
             ),
             aiAssistantSuggestions:
-                process.env.AI_ASSISTANT_SUGGESTIONS !== "false"
+                process.env.AI_ASSISTANT_SUGGESTIONS !== "false",
+            aiAssistantReadOnly: process.env.AI_ASSISTANT_READ_ONLY === "true"
         },
 
         branding: {

@@ -235,7 +235,7 @@ export async function aiAssistantChat(
         close: async () => {}
     };
     const [pangolin, docs, extras] = await Promise.all([
-        connectPangolinTools(user.userId),
+        connectPangolinTools(user.userId, { readOnly: cfg.read_only }),
         cfg.docs_tools
             ? connectMcp(cfg.docs_mcp_url, { excluded: DOCS_EXCLUDED_TOOLS })
             : Promise.resolve(empty),
@@ -261,10 +261,10 @@ export async function aiAssistantChat(
 
     // the server's setting, or (where the server leaves it to users) the
     // user's own choice to allow all changes
-    const requireApproval = needsApproval(
-        cfg.approvals,
-        parsed.data.autoApprove === true
-    );
+    // (nothing to approve when the assistant is read-only)
+    const requireApproval =
+        !cfg.read_only &&
+        needsApproval(cfg.approvals, parsed.data.autoApprove === true);
 
     let closed = false;
     const close = async () => {
@@ -312,6 +312,7 @@ export async function aiAssistantChat(
                         instructions: pangolin?.instructions
                     },
                     requireApproval,
+                    readOnly: cfg.read_only,
                     dashboardUrl: config
                         .getRawConfig()
                         .app.dashboard_url?.replace(/\/+$/, ""),

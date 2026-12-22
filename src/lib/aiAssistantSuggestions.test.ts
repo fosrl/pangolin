@@ -2,7 +2,12 @@ import { describe, test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
-import { SUGGESTIONS, suggestionSection } from "./aiAssistantSuggestions";
+import {
+    CHANGE_SUGGESTIONS,
+    SUGGESTIONS,
+    suggestionSection,
+    suggestionsFor
+} from "./aiAssistantSuggestions";
 
 describe("assistant suggestions", () => {
     test("each page gets suggestions for its section", () => {
@@ -23,6 +28,37 @@ describe("assistant suggestions", () => {
         ];
         for (const [p, section] of cases) {
             assert.equal(suggestionSection(p), section, p);
+        }
+    });
+
+    test("a read-only assistant only suggests looking things up", () => {
+        const all = new Set(Object.values(SUGGESTIONS).flat());
+        for (const key of CHANGE_SUGGESTIONS) {
+            assert.ok(all.has(key), `${key} is not a suggestion`);
+        }
+        const pages = [
+            "/acme",
+            "/acme/settings/sites",
+            "/acme/settings/resources/public",
+            "/acme/settings/resources/private",
+            "/acme/settings/clients",
+            "/acme/settings/access/users",
+            "/acme/settings/logs/request",
+            "/acme/settings/domains",
+            "/acme/settings/alerting",
+            "/admin/users"
+        ];
+        for (const page of pages) {
+            const readOnly = suggestionsFor(page, { readOnly: true });
+            assert.ok(readOnly.length > 0, `nothing left on ${page}`);
+            assert.ok(
+                readOnly.every((k) => !CHANGE_SUGGESTIONS.has(k)),
+                page
+            );
+            assert.deepEqual(
+                suggestionsFor(page),
+                SUGGESTIONS[suggestionSection(page)]
+            );
         }
     });
 

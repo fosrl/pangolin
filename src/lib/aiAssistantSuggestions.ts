@@ -59,6 +59,33 @@ export const SUGGESTIONS: Record<SuggestionSection, readonly string[]> = {
     admin: ["askAiSuggestAdmin1", "askAiSuggestAdmin2", "askAiSuggestAdmin3"]
 };
 
+/** suggestions that ask the assistant to change something */
+export const CHANGE_SUGGESTIONS: ReadonlySet<string> = new Set([
+    "askAiSuggestGeneral3",
+    "askAiSuggestSites2",
+    "askAiSuggestPublic2",
+    "askAiSuggestPublic3",
+    "askAiSuggestPrivate1",
+    "askAiSuggestPrivate3",
+    "askAiSuggestClients3",
+    "askAiSuggestAccess3",
+    "askAiSuggestDomains3",
+    "askAiSuggestMonitoring2",
+    "askAiSuggestMonitoring3"
+]);
+
+/**
+ * The suggestions to show on a dashboard path. A read-only assistant
+ * (ai_assistant.read_only) only gets the ones that look something up.
+ */
+export function suggestionsFor(
+    pathname: string,
+    { readOnly = false }: { readOnly?: boolean } = {}
+): readonly string[] {
+    const keys = SUGGESTIONS[suggestionSection(pathname)];
+    return readOnly ? keys.filter((k) => !CHANGE_SUGGESTIONS.has(k)) : keys;
+}
+
 /** which suggestions fit a dashboard path, e.g. /acme/settings/sites/s1 */
 export function suggestionSection(pathname: string): SuggestionSection {
     const segments = pathname.split("?")[0].split("/").filter(Boolean);

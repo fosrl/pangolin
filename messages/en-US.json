@@ -3698,6 +3698,7 @@
     "askAiAssistantName": "Pangolin AI",
     "askAiDisclaimer": "Pangolin AI can make mistakes, and it can make changes in the organizations you administer, as you. Check what it did.",
     "askAiEmptyDescription": "Ask about Pangolin or your setup, or ask it to make a change. It searches the docs and can look at and change your organizations as you.",
+    "askAiEmptyDescriptionReadOnly": "Ask about Pangolin or your setup. It searches the docs and can look at your organizations as you, but can't change anything.",
     "askAiSuggestGeneral1": "Give me an overview of this organization",
     "askAiSuggestGeneral2": "Is anything offline or failing right now?",
     "askAiSuggestGeneral3": "Help me put a web app behind a login",
