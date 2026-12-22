@@ -4,7 +4,7 @@ import {
     OIDC_CLIENT_NOT_CONFIGURED_MESSAGE
 } from "@server/lib/idp/oidcClientDefaults";
 import { z } from "zod";
-import { db } from "@server/db";
+import { db, resources, targets } from "@server/db";
 import response from "@server/lib/response";
 import HttpCode from "@server/types/HttpCode";
 import createHttpError from "http-errors";
@@ -21,6 +21,13 @@ import {
 import { build } from "@server/build";
 import { isSubscribed } from "#dynamic/lib/isSubscribed";
 import { tierMatrix } from "@server/lib/billing/tierMatrix";
+import config from "@server/lib/config";
+import {
+    ENTRA_DEVICE_LIST_SCOPE,
+    isValidEntraDeviceName,
+    rdpEntraRequestSchema,
+    rdpEntraScope
+} from "@server/lib/idp/entraRdp";
 
 const paramsSchema = z
     .object({
@@ -29,7 +36,9 @@ const paramsSchema = z
     .strict();
 
 const bodySchema = z.strictObject({
-    redirectUrl: z.string()
+    redirectUrl: z.string(),
+    // Microsoft Entra ID sign-in for browser RDP, started from its popup
+    rdp: rdpEntraRequestSchema.optional()
 });
 
 const querySchema = z.object({
@@ -68,7 +77,7 @@ export async function generateOidcUrl(
             );
         }
 
-        const { redirectUrl: postAuthRedirectUrl } = parsedBody.data;
+        const { redirectUrl: postAuthRedirectUrl, rdp } = parsedBody.data;
 
         const parsedQuery = querySchema.safeParse(req.query);
         if (!parsedQuery.success) {
@@ -80,7 +89,57 @@ export async function generateOidcUrl(
             );
         }
 
-        const { orgId } = parsedQuery.data;
+        let { orgId } = parsedQuery.data;
+
+        if (rdp) {
+            if (
+                rdp.purpose === "token" &&
+                !isValidEntraDeviceName(rdp.deviceName)
+            ) {
+                return next(
+                    createHttpError(
+                        HttpCode.BAD_REQUEST,
+                        "Invalid Entra device name"
+                    )
+                );
+            }
+
+            // Only a browser RDP page served by this instance may receive tokens;
+            // otherwise any site could trick a user into minting one for it.
+            const originUrl = new URL(rdp.origin);
+            rdp.origin = originUrl.origin;
+            const [rdpResource] = await db
+                .select({ orgId: resources.orgId })
+                .from(resources)
+                .innerJoin(
+                    targets,
+                    eq(targets.resourceId, resources.resourceId)
+                )
+                .where(
+                    and(
+                        eq(resources.fullDomain, originUrl.hostname),
+                        eq(targets.mode, "rdp")
+                    )
+                )
+                .limit(1);
+
+            if (rdpResource) {
+                orgId = rdpResource.orgId;
+            } else if (
+                // The dashboard may only list devices, for the resource settings.
+                rdp.purpose !== "devices" ||
+                rdp.origin !==
+                    new URL(config.getRawConfig().app.dashboard_url!).origin ||
+                !orgId
+            ) {
+                return next(
+                    createHttpError(
+                        HttpCode.BAD_REQUEST,
+                        "Origin is not a browser RDP resource"
+                    )
+                );
+            }
+        }
 
         const [existingIdp] = await db
             .select()
@@ -129,6 +188,15 @@ export async function generateOidcUrl(
             }
         }
 
+        if (rdp && existingIdp.idpOidcConfig.variant !== "azure") {
+            return next(
+                createHttpError(
+                    HttpCode.BAD_REQUEST,
+                    "IdP is not a Microsoft Entra ID provider"
+                )
+            );
+        }
+
         if (!isOidcClientConfigured(existingIdp.idpOidcConfig)) {
             return next(
                 createHttpError(
@@ -138,11 +206,21 @@ export async function generateOidcUrl(
             );
         }
 
-        const redirectUrl = await generateOidcRedirectUrl(idpId, orgId);
+        // the RDP popup runs on the dashboard, not on the org's login page
+        const redirectUrl = await generateOidcRedirectUrl(
+            idpId,
+            rdp ? undefined : orgId
+        );
         const { url, stateJwt } = buildOidcAuthorizationUrl({
             existingIdp,
             redirectUrl,
-            postAuthRedirectUrl
+            postAuthRedirectUrl,
+            rdp,
+            scopes: rdp && [
+                rdp.purpose === "token"
+                    ? rdpEntraScope(rdp.deviceName)
+                    : ENTRA_DEVICE_LIST_SCOPE
+            ]
         });
 
         res.cookie(OIDC_STATE_COOKIE_NAME, stateJwt, {

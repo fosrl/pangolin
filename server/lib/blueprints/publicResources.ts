@@ -484,6 +484,10 @@ export async function updatePublicResources(
                                 resourceData["auth-daemon"]?.mode || "native",
                             authDaemonPort:
                                 resourceData["auth-daemon"]?.port || 22123,
+                            rdpEntraDeviceId:
+                                resourceData["rdp-entra-device-id"] ?? null,
+                            rdpSignInMethods:
+                                resourceData["rdp-sign-in-methods"] ?? null,
                             maintenanceModeEnabled:
                                 resourceData.maintenance?.enabled,
                             maintenanceModeType: resourceData.maintenance?.type,
@@ -726,6 +730,10 @@ export async function updatePublicResources(
                                 resourceData["auth-daemon"]?.mode || "native",
                             authDaemonPort:
                                 resourceData["auth-daemon"]?.port || 22123,
+                            rdpEntraDeviceId:
+                                resourceData["rdp-entra-device-id"] ?? null,
+                            rdpSignInMethods:
+                                resourceData["rdp-sign-in-methods"] ?? null,
                             resourcePolicyId: null,
                             defaultResourcePolicyId: inlinePolicyId,
                             status: resourceStatusFromSite
@@ -1437,6 +1445,10 @@ export async function updatePublicResources(
                     authDaemonMode:
                         resourceData["auth-daemon"]?.mode || "native",
                     authDaemonPort: resourceData["auth-daemon"]?.port || 22123,
+                    rdpEntraDeviceId:
+                        resourceData["rdp-entra-device-id"] ?? null,
+                    rdpSignInMethods:
+                        resourceData["rdp-sign-in-methods"] ?? null,
                     maintenanceModeEnabled: resourceData.maintenance?.enabled,
                     maintenanceModeType: resourceData.maintenance?.type,
                     maintenanceTitle: resourceData.maintenance?.title,

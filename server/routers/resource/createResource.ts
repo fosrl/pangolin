@@ -123,6 +123,19 @@ const createHttpResourceSchema = z
         pamMode: z.enum(["passthrough", "push"]).optional(),
         authDaemonPort: z.int().positive().optional(),
         authDaemonMode: z.enum(["site", "remote", "native"]).optional(),
+        // RDP settings
+        rdpEntraDeviceId: z
+            .guid()
+            .optional()
+            .describe(
+                "For rdp-mode resources: Microsoft Entra device ID of the host, used for sign-in with Microsoft Entra ID."
+            ),
+        rdpSignInMethods: z
+            .enum(["both", "entra", "password"])
+            .optional()
+            .describe(
+                "For rdp-mode resources: sign-in methods offered on the browser RDP page. Both are offered when omitted."
+            ),
         // Inference settings
         aiProviders: z
             .array(resourceAiProviderAttachmentSchema)
@@ -379,7 +392,9 @@ async function createHttpResource(
         pamMode,
         requestLogging,
         aiProviders: aiProviderInputs,
-        allowAiTranslation
+        allowAiTranslation,
+        rdpEntraDeviceId,
+        rdpSignInMethods
     } = parsedBody.data;
     const subdomain = parsedBody.data.subdomain;
     const stickySession = parsedBody.data.stickySession;
@@ -605,6 +620,8 @@ async function createHttpResource(
                 pamMode: pamMode,
                 authDaemonMode: authDaemonMode,
                 authDaemonPort: authDaemonPort,
+                rdpEntraDeviceId: rdpEntraDeviceId,
+                rdpSignInMethods: rdpSignInMethods,
                 ssl: true,
                 stickySession: stickySession,
                 postAuthPath: postAuthPath,
