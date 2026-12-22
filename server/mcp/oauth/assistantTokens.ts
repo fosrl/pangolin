@@ -10,7 +10,7 @@ import type { McpOAuthPrincipal } from "./provider";
  * with the loopback header, and they're refused without it, so they never
  * work from outside. They act like an OAuth grant: the user in every org
  * where they're admin, plus server admin access for server admins, and
- * read-only when the server sets ai_assistant.read_only.
+ * read-only when the server sets ai_agent.read_only.
  */
 
 export const ASSISTANT_TOKEN_PREFIX = "pmcp_ds_"; // also in tokens.ts
@@ -75,7 +75,7 @@ export function verifyAssistantToken(
         clientId: ASSISTANT_CLIENT_ID,
         clientName: ASSISTANT_CLIENT_NAME,
         userId: entry.userId,
-        // only tools that read, and only GET calls (ai_assistant.read_only)
+        // only tools that read, and only GET calls (ai_agent.read_only)
         readOnly: entry.readOnly,
         // the user is in the dashboard as themselves: a server admin gets
         // server admin access (still checked live, like an OAuth grant)

@@ -130,7 +130,7 @@ describe("dashboard assistant tools", { timeout: 60_000 }, () => {
         }
     });
 
-    test("a read-only assistant (ai_assistant.read_only) can only look", async () => {
+    test("a read-only assistant (ai_agent.read_only) can only look", async () => {
         const { token, revoke } = issueAssistantToken(adminId, {
             readOnly: true
         });

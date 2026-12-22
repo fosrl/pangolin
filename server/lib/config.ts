@@ -72,17 +72,16 @@ export class Config {
         process.env.MCP_ENABLED =
             parsedConfig.mcp?.enabled === false ? "false" : "true";
         // the "Ask Pangolin AI" panel, on every build
-        process.env.AI_ASSISTANT_ENABLED = parsedConfig.ai_assistant?.enabled
+        process.env.AI_ASSISTANT_ENABLED = parsedConfig.ai_agent?.enabled
             ? "true"
             : "false";
         process.env.AI_ASSISTANT_APPROVALS =
-            parsedConfig.ai_assistant?.approvals ?? "always";
-        process.env.AI_ASSISTANT_READ_ONLY = parsedConfig.ai_assistant
-            ?.read_only
+            parsedConfig.ai_agent?.approvals ?? "always";
+        process.env.AI_ASSISTANT_READ_ONLY = parsedConfig.ai_agent?.read_only
             ? "true"
             : "false";
         process.env.AI_ASSISTANT_SUGGESTIONS =
-            parsedConfig.ai_assistant?.suggestions === false ? "false" : "true";
+            parsedConfig.ai_agent?.suggestions === false ? "false" : "true";
         process.env.DISABLE_SIGNUP_WITHOUT_INVITE = parsedConfig.flags
             ?.disable_signup_without_invite
             ? "true"

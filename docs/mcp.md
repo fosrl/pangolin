@@ -241,14 +241,14 @@ yourself instead of taking from `catalog.field()` loses the mark.
 
 "Ask Pangolin AI" in the dashboard sidebar uses these same tools. On every
 edition, it's for org admins only, the same rule as MCP OAuth. It's off
-unless the `ai_assistant` section is set in `config.yml`, on every edition
+unless the `ai_agent` section is set in `config.yml`, on every edition
 and on Pangolin Cloud.
 
 ```yaml
-ai_assistant:
+ai_agent:
     provider: anthropic # anthropic | openai | google | openai-compatible
     model: claude-sonnet-5-5
-    api_key: ... # or AI_ASSISTANT_API_KEY
+    api_key: ... # or AI_AGENT_API_KEY
     base_url: https://gateway.example.com/v1 # optional for any provider; required for openai-compatible
     read_only: false # true: the assistant can only look, for every user
     approvals: user_choice # always | user_choice (default) | never

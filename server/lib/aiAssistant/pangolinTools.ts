@@ -11,7 +11,7 @@ import { connectMcp, type McpConnection } from "./mcpClient";
  * Every call goes through the integration API like any MCP client's, so
  * permissions, paid-feature checks, follow-up work and audit logs (under the
  * user's name) are the same. Null when MCP is off on this server. With
- * readOnly (ai_assistant.read_only), the connection is read-only like an
+ * readOnly (ai_agent.read_only), the connection is read-only like an
  * OAuth grant: only tools that read are offered, and the integration API
  * refuses anything but GET.
  */

@@ -132,7 +132,7 @@ type AskAiContextValue = {
         approved: boolean,
         allowAll?: boolean
     ) => void;
-    /** the server's ai_assistant.approvals setting */
+    /** the server's ai_agent.approvals setting */
     approvalMode: "always" | "user_choice" | "never";
     /** the user chose to allow all changes (user_choice only) */
     autoApprove: boolean;
@@ -1193,7 +1193,7 @@ function MessageList({ chat, className }: { chat: Chat; className?: string }) {
     }, [empty]);
 
     // questions that fit the page the user is on, unless the server turns
-    // them off (ai_assistant.suggestions)
+    // them off (ai_agent.suggestions)
     const { env } = useEnvContext();
     const pathname = usePathname();
     const suggestions = env.flags.aiAssistantSuggestions

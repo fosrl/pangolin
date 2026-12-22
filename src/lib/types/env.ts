@@ -42,11 +42,11 @@ export type Env = {
         aiAssistantEnabled: boolean;
         /** mcp.enabled: AI agents can connect (Connected agents in profile) */
         mcpEnabled: boolean;
-        /** ai_assistant.approvals: who decides whether changes need approval */
+        /** ai_agent.approvals: who decides whether changes need approval */
         aiAssistantApprovals: "always" | "user_choice" | "never";
-        /** ai_assistant.suggestions: suggested questions in an empty chat */
+        /** ai_agent.suggestions: suggested questions in an empty chat */
         aiAssistantSuggestions: boolean;
-        /** ai_assistant.read_only: the assistant can only look, for everyone */
+        /** ai_agent.read_only: the assistant can only look, for everyone */
         aiAssistantReadOnly: boolean;
     };
     branding: {

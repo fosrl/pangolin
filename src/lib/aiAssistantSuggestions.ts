@@ -76,7 +76,7 @@ export const CHANGE_SUGGESTIONS: ReadonlySet<string> = new Set([
 
 /**
  * The suggestions to show on a dashboard path. A read-only assistant
- * (ai_assistant.read_only) only gets the ones that look something up.
+ * (ai_agent.read_only) only gets the ones that look something up.
  */
 export function suggestionsFor(
     pathname: string,

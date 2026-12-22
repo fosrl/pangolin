@@ -32,7 +32,7 @@ export function getAiAssistantSystemPrompt({
     /** the dashboard tools (this server's MCP) */
     pangolin: Source;
     requireApproval: boolean;
-    /** the server lets the assistant only look (ai_assistant.read_only) */
+    /** the server lets the assistant only look (ai_agent.read_only) */
     readOnly?: boolean;
     /** this dashboard's base URL (app.dashboard_url) */
     dashboardUrl?: string;

@@ -2,7 +2,7 @@ import { z } from "zod";
 import { getEnvOrYaml } from "@server/lib/getEnvOrYaml";
 
 /**
- * The `ai_assistant` section of config.yml: the "Ask Pangolin AI" chat panel
+ * The `ai_agent` section of config.yml: the "Ask Pangolin AI" chat panel
  * in the dashboard sidebar, on every edition and on Pangolin Cloud. Left out
  * (or enabled: false), the assistant is off.
  */
@@ -18,10 +18,7 @@ export const aiAssistantConfigSchema = z.object({
     enabled: z.boolean().optional().default(true),
     provider: z.enum(["anthropic", "openai", "google", "openai-compatible"]),
     model: z.string().min(1),
-    api_key: z
-        .string()
-        .optional()
-        .transform(getEnvOrYaml("AI_ASSISTANT_API_KEY")),
+    api_key: z.string().optional().transform(getEnvOrYaml("AI_AGENT_API_KEY")),
     // the provider's API endpoint, for an AI gateway or a proxy in front of
     // it (any provider). Required for openai-compatible (OpenRouter, vLLM,
     // a Pangolin AI Gateway resource...).
@@ -57,7 +54,7 @@ export function refineAiAssistantConfig<
         (data) => data.provider !== "openai-compatible" || !!data.base_url,
         {
             message:
-                "ai_assistant.base_url is required when provider is openai-compatible",
+                "ai_agent.base_url is required when provider is openai-compatible",
             path: ["base_url"]
         }
     );

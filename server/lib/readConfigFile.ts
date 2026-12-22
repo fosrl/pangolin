@@ -641,9 +641,7 @@ export const configSchema = z
         // "Ask Pangolin AI" chat panel in the dashboard sidebar, for org
         // admins: answers from the docs and makes changes through the MCP
         // tools. Off unless this section is set, on every build.
-        ai_assistant: refineAiAssistantConfig(
-            aiAssistantConfigSchema
-        ).optional()
+        ai_agent: refineAiAssistantConfig(aiAssistantConfigSchema).optional()
     })
     .refine(
         (data) => {

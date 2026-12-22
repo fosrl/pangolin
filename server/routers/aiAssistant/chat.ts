@@ -56,7 +56,7 @@ const bodySchema = z.object({
     orgId: z.string().max(64).optional(),
     threadId: z.string().max(64).optional(),
     // the user chose to allow all changes without asking (only honoured
-    // with ai_assistant.approvals: user_choice)
+    // with ai_agent.approvals: user_choice)
     autoApprove: z.boolean().optional()
 });
 
