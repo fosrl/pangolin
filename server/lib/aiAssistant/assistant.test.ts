@@ -10,7 +10,12 @@ import { errorHandlerMiddleware } from "@server/middlewares";
 import { createMcpRouter } from "@server/mcp";
 import { issueAssistantToken } from "@server/mcp/oauth/assistantTokens";
 import { mcpLoopbackHeaders } from "@server/mcp/oauth/tokens";
-import { createTestOrg, deleteTestOrg, testId } from "@test/db";
+import {
+    createTestAdminRole,
+    createTestOrg,
+    deleteTestOrg,
+    testId
+} from "@test/db";
 import { connectMcp } from "./mcpClient";
 import { isPangolinTool, toolChanges } from "./pangolinTools";
 import { getAiAssistantSystemPrompt } from "./prompt";
@@ -62,10 +67,7 @@ before(async () => {
         { userId: adminId, orgId },
         { userId: memberId, orgId }
     ]);
-    const [admin] = await db
-        .insert(roles)
-        .values({ orgId, name: "Admin", isAdmin: true })
-        .returning({ roleId: roles.roleId });
+    const admin = { roleId: await createTestAdminRole(orgId) };
     const [member] = await db
         .insert(roles)
         .values({ orgId, name: "Member", isAdmin: false })

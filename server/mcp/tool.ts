@@ -20,8 +20,9 @@ export type McpKeyInfo = {
     /** the integration API actions the key may perform */
     actions: string[];
     /**
-     * Set when the agent signed in with OAuth: it acts as this user, as an
-     * admin of every org in orgIds, so it may perform every action there.
+     * Set when the agent signed in with OAuth: it acts as this user, in the
+     * orgs in orgIds (where they're admin), with the actions their roles and
+     * direct grants give them there, checked like the dashboard does.
      */
     user?: { userId: string; label: string; clientName: string | null };
 };

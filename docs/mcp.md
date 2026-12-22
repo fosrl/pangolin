@@ -126,8 +126,13 @@ Pangolin is its own OAuth 2.1 authorization server for the MCP endpoint
   integration access check gets the key's org link from
   `getApiKeyOrgRows()` (`server/lib/apiKeyOrgAccess.ts`), which for an OAuth
   token returns a link only when the user is admin of that org **right now**.
-  `verifyApiKeyHasAction` lets it through (admins hold every action);
-  `verifyApiKeyIsRoot` refuses it. Losing admin in every org makes the MCP
+  `verifyApiKeyHasAction` checks the action the way the dashboard checks the
+  user (`userHasOrgAction`: their roles' `roleActions` and their own
+  `userActions` in the org the route's access middleware resolved), so it
+  must come after that middleware. Server-level routes have no org: there it
+  passes only after `verifyApiKeyIsRoot` (server admins) or
+  `verifyApiKeyCanCreateOrg` let the request through
+  (`req.apiKeyServerLevel`). `verifyApiKeyIsRoot` refuses non-server-admins. Losing admin in every org makes the MCP
   endpoint answer 401 so the client signs in again. Audit logs record the
   user as the actor.
 

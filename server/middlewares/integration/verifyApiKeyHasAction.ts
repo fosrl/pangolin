@@ -2,24 +2,35 @@ import { Request, Response, NextFunction } from "express";
 import createHttpError from "http-errors";
 import HttpCode from "@server/types/HttpCode";
 import logger from "@server/logger";
-import { ActionsEnum } from "@server/auth/actions";
+import { ActionsEnum, userHasOrgAction } from "@server/auth/actions";
 import { db } from "@server/db";
 import { apiKeyActions } from "@server/db";
 import { and, eq } from "drizzle-orm";
 
 /**
- * Whether the request's API key may perform an action. An MCP OAuth token
- * acts as a user who is admin of every org it can reach (getApiKeyOrgRows
- * checks that), and admins hold every action; root-only routes still refuse
- * it (verifyApiKeyIsRoot). Use this in a handler that needs a second action
- * on the integration API (checkUserActionPermission needs a session user).
+ * Whether the request's API key may perform an action.
+ *
+ * An MCP OAuth token acts as its user, so it is checked exactly like the
+ * dashboard checks that user (userHasOrgAction: their roles' actions and
+ * their own in the org). The org is the one the route's access middleware
+ * resolved (req.apiKeyOrg), so that middleware must come first. Routes with
+ * no org are server-level: the dashboard has no actions there, so they pass
+ * only when a server-level check already let the request through
+ * (verifyApiKeyIsRoot, verifyApiKeyCanCreateOrg), and are refused otherwise.
+ *
+ * Use this in a handler that needs a second action on the integration API
+ * (checkUserActionPermission needs a session user).
  */
 export async function apiKeyHasAction(
     req: Request,
     action: ActionsEnum
 ): Promise<boolean> {
     if (!req.apiKey) return false;
-    if (req.mcpOAuth) return true;
+    if (req.mcpOAuth) {
+        const orgId = req.apiKeyOrg?.orgId;
+        if (!orgId) return !!req.apiKeyServerLevel;
+        return userHasOrgAction(req.mcpOAuth.userId, orgId, action);
+    }
     const [actionRes] = await db
         .select()
         .from(apiKeyActions)

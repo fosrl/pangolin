@@ -57,7 +57,7 @@ const getContext = defineTool({
                       scope: "organization admin in each of orgIds",
                       orgIds: ctx.key.orgIds,
                       allowedActions:
-                          "all, in those organizations; can also create organizations (create_org)",
+                          "what your roles (and actions given to you directly) allow in each organization, as in the dashboard; can also create organizations (create_org)",
                       serverAdmin: ctx.key.serverAdmin
                           ? "yes: root-only operations work too (global identity providers, every user and organization on the server), but changing what's inside an organization still needs org admin there"
                           : "no: root-only operations aren't available (a server admin can connect again and tick Server admin access)"

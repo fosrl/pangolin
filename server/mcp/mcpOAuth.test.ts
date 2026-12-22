@@ -19,7 +19,12 @@ import {
     users
 } from "@server/db";
 import { errorHandlerMiddleware } from "@server/middlewares";
-import { createTestOrg, deleteTestOrg, testId } from "@test/db";
+import {
+    createTestAdminRole,
+    createTestOrg,
+    deleteTestOrg,
+    testId
+} from "@test/db";
 import { createMcpRouter } from "./index";
 import { approveMcpAuthorizationRequest } from "./oauth/consent";
 import { clientsStore, mcpOAuthProvider } from "./oauth/provider";
@@ -100,10 +105,7 @@ before(async () => {
         { userId, orgId },
         { userId, orgId: otherOrgId }
     ]);
-    [{ roleId: adminRoleId }] = await db
-        .insert(roles)
-        .values({ orgId, name: "Admin", isAdmin: true })
-        .returning({ roleId: roles.roleId });
+    adminRoleId = await createTestAdminRole(orgId);
     const [member] = await db
         .insert(roles)
         .values({ orgId: otherOrgId, name: "Member", isAdmin: false })
@@ -201,14 +203,11 @@ describe("MCP endpoint with OAuth", { timeout: 60_000 }, () => {
         const token = await issueToken();
         const laterOrgId = await createTestOrg();
         try {
-            const [role] = await db
-                .insert(roles)
-                .values({ orgId: laterOrgId, name: "Admin", isAdmin: true })
-                .returning({ roleId: roles.roleId });
+            const roleId = await createTestAdminRole(laterOrgId);
             await db.insert(userOrgs).values({ userId, orgId: laterOrgId });
             await db
                 .insert(userOrgRoles)
-                .values({ userId, orgId: laterOrgId, roleId: role.roleId });
+                .values({ userId, orgId: laterOrgId, roleId });
 
             const client = await connect(token);
             const listed = JSON.parse(

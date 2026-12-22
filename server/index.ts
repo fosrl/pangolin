@@ -94,6 +94,7 @@ declare global {
             session: Session;
             userOrg?: UserOrg;
             apiKeyOrg?: ApiKeyOrg;
+            apiKeyServerLevel?: boolean;
             userOrgRoleIds?: number[];
             userOrgId?: string;
             userOrgIds?: string[];

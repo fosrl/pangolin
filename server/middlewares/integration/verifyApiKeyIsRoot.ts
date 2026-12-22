@@ -26,6 +26,7 @@ export async function verifyApiKeyIsRoot(
             );
         }
 
+        req.apiKeyServerLevel = true;
         return next();
     } catch (error) {
         logger.error(error);

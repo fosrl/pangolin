@@ -14,7 +14,11 @@ export function verifyApiKeyCanCreateOrg(
     res: Response,
     next: NextFunction
 ) {
-    if (req.apiKey?.isRoot || req.mcpOAuth) return next();
+    if (req.apiKey?.isRoot || req.mcpOAuth) {
+        // a server-level route (see apiKeyHasAction)
+        req.apiKeyServerLevel = true;
+        return next();
+    }
     return next(
         createHttpError(
             HttpCode.FORBIDDEN,
