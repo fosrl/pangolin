@@ -21,6 +21,7 @@ import {
     paginateModels,
     MODEL_PAGE_DEFAULT_LIMIT,
     MODEL_PAGE_MAX_LIMIT,
+    type AnthropicModelInfo,
     type CatalogModelMetadata,
     type ConfiguredModel,
     type ModelDiscoveryProvider
@@ -159,6 +160,25 @@ function buildDiscoveryProviders(
 }
 
 /**
+ * Anthropic and OpenAI clients both call `GET /v1/models`. Anthropic's SDKs
+ * (and Claude Code) always send `anthropic-version`; everything else gets
+ * OpenAI's list format.
+ */
+function wantsAnthropicFormat(req: Request): boolean {
+    return typeof req.headers["anthropic-version"] === "string";
+}
+
+function toOpenAiModel(model: AnthropicModelInfo) {
+    const created = Date.parse(model.created_at);
+    return {
+        id: model.id,
+        object: "model",
+        created: Number.isFinite(created) ? Math.floor(created / 1000) : 0,
+        owned_by: "pangolin"
+    };
+}
+
+/**
  * Serves Anthropic's model-discovery endpoints (`GET /v1/models` and
  * `GET /v1/models/{id}`) for an inference resource. The gateway answers these
  * itself rather than proxying: upstream providers either don't expose a model
@@ -216,8 +236,12 @@ export async function handleV1Models(
             );
         }
 
-        const capableAttachments = target.attachments.filter((a) =>
-            providerHasCapability(a.provider.capabilities, CAPABILITY)
+        // With translation on, every attached provider can serve this
+        // resource's clients, so all of their models are discoverable.
+        const capableAttachments = target.attachments.filter(
+            (a) =>
+                target.allowAiTranslation ||
+                providerHasCapability(a.provider.capabilities, CAPABILITY)
         );
         if (capableAttachments.length === 0) {
             return errorResponse(
@@ -252,7 +276,16 @@ export async function handleV1Models(
                     `Model "${requestedModel}" is not available on this resource`
                 );
             }
-            return res.status(HttpCode.OK).json(model);
+            return res
+                .status(HttpCode.OK)
+                .json(wantsAnthropicFormat(req) ? model : toOpenAiModel(model));
+        }
+
+        if (!wantsAnthropicFormat(req)) {
+            return res.status(HttpCode.OK).json({
+                object: "list",
+                data: models.map(toOpenAiModel)
+            });
         }
 
         const parsedQuery = querySchema.safeParse(req.query);

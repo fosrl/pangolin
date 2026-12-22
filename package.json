@@ -40,7 +40,9 @@
         "test": "tsx --test --test-concurrency=1 --test-force-exit --import ./test/setup.ts \"server/**/*.test.ts\" \"src/**/*.test.ts\"",
         "test:watch": "tsx --test --test-concurrency=1 --test-force-exit --import ./test/setup.ts --watch \"server/**/*.test.ts\" \"src/**/*.test.ts\"",
         "test:file": "tsx --test --test-concurrency=1 --test-force-exit --import ./test/setup.ts",
-        "test:integration": "tsx --test --test-concurrency=1 --test-force-exit --import ./test/setup.ts \"server/**/*.itest.ts\""
+        "test:integration": "tsx --test --test-concurrency=1 --test-force-exit --import ./test/setup.ts \"server/**/*.itest.ts\"",
+        "test:ai-gateway": "node test/ai-gateway/smoke.mjs",
+        "test:ai-gateway:sdk": "npm install --prefix test/ai-gateway --no-audit --no-fund --silent && node test/ai-gateway/ai-sdk.mjs"
     },
     "dependencies": {
         "@ai-sdk/anthropic": "4.0.63",

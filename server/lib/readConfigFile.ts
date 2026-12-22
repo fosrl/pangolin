@@ -464,6 +464,7 @@ export const configSchema = z
                 disable_user_create_org: z.boolean().optional(),
                 allow_raw_resources: z.boolean().optional(),
                 enable_integration_api: z.boolean().optional(),
+                disable_integration_api_docs: z.boolean().optional(),
                 enable_api_create_user_sessions: z
                     .boolean()
                     .optional()
@@ -486,6 +487,7 @@ export const configSchema = z
                 // org names/IDs from the unauthenticated user lookup API
                 disable_login_org_names: z.boolean().optional(),
                 enable_acme_cert_sync: z.boolean().optional().default(true),
+                disable_error_pages: z.boolean().optional().default(false),
                 disable_private_http_placeholder: z
                     .boolean()
                     .optional()
@@ -535,6 +537,28 @@ export const configSchema = z
                             .gt(0)
                             .optional()
                             .default(12)
+                    })
+                    .prefault({}),
+                gateway: z
+                    .object({
+                        default_max_tokens: z
+                            .number()
+                            .int()
+                            .positive()
+                            .optional()
+                            .default(4096),
+                        non_streaming_max_tokens_cap: z
+                            .number()
+                            .int()
+                            .positive()
+                            .optional()
+                            .default(32000),
+                        anthropic_betas: z
+                            .object({
+                                bedrock: z.array(z.string()).optional(),
+                                vertex: z.array(z.string()).optional()
+                            })
+                            .optional()
                     })
                     .prefault({})
             })

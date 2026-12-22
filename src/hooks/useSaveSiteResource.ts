@@ -66,9 +66,14 @@ export function useSaveSiteResource() {
                 tcpPortRangeString: merged.tcpPortRangeString ?? null,
                 udpPortRangeString: merged.udpPortRangeString ?? null,
                 disableIcmp: merged.disableIcmp ?? false,
+                jit: merged.jit ?? false,
                 authDaemonMode: merged.authDaemonMode ?? null,
                 authDaemonPort: merged.authDaemonPort ?? null,
-                pamMode: merged.pamMode ?? null
+                pamMode: merged.pamMode ?? null,
+                allowAiTranslation:
+                    merged.allowAiTranslation ??
+                    siteResource.allowAiTranslation ??
+                    false
             });
 
             toast({

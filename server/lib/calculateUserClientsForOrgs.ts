@@ -24,6 +24,7 @@ import { rebuildClientAssociationsFromClient } from "./rebuildClientAssociations
 import { OlmErrorCodes } from "@server/routers/olm/error";
 import { tierMatrix } from "./billing/tierMatrix";
 import { invalidateVerifySessionCache } from "@server/lib/verifySessionCache";
+import { notifyApprovalRequested } from "#dynamic/lib/approvals/notifyApprovalRequested";
 
 type ClientRow = typeof clients.$inferSelect;
 
@@ -389,6 +390,12 @@ export async function calculateUserClientsForOrgs(
                         type: "user_device"
                     })
                     .returning();
+                notifyApprovalRequested({
+                    type: "user_device",
+                    orgId: userOrg.orgId,
+                    userId,
+                    deviceName: newClient.name
+                });
             }
 
             queuedAssociationRebuilds.push(newClient);

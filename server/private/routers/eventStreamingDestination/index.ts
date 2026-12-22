@@ -15,3 +15,4 @@ export * from "./createEventStreamingDestination";
 export * from "./updateEventStreamingDestination";
 export * from "./deleteEventStreamingDestination";
 export * from "./listEventStreamingDestinations";
+export * from "./testEventStreamingDestination";

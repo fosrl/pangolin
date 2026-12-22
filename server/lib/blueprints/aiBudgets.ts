@@ -4,14 +4,7 @@ import { aiBudgets, Transaction } from "@server/db";
 export type BlueprintAiBudgetInput = {
     amount: number;
     unit: "usd" | "tokens";
-    period:
-        | "monthly"
-        | "yearly"
-        | "lifetime"
-        | "daily"
-        | "hourly"
-        | "weekly";
-    enforcement: "hard" | "soft";
+    period: "monthly" | "yearly" | "lifetime" | "daily" | "hourly" | "weekly";
     enabled: boolean;
 };
 
@@ -57,7 +50,6 @@ export async function syncAiBudgets(input: SyncAiBudgetsInput): Promise<void> {
                 .update(aiBudgets)
                 .set({
                     amount: budget.amount,
-                    enforcement: budget.enforcement,
                     enabled: budget.enabled,
                     updatedAt: now
                 })
@@ -71,7 +63,6 @@ export async function syncAiBudgets(input: SyncAiBudgetsInput): Promise<void> {
                 amount: budget.amount,
                 unit: budget.unit,
                 period: budget.period,
-                enforcement: budget.enforcement,
                 enabled: budget.enabled,
                 createdAt: now,
                 updatedAt: now

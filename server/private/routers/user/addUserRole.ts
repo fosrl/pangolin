@@ -14,7 +14,7 @@
 import { Request, Response, NextFunction } from "express";
 import { z } from "zod";
 import { clients, db, Client } from "@server/db";
-import { userOrgRoles, userOrgs, roles } from "@server/db";
+import { userOrgs, roles } from "@server/db";
 import { eq, and } from "drizzle-orm";
 import response from "@server/lib/response";
 import HttpCode from "@server/types/HttpCode";
@@ -29,7 +29,18 @@ import {
     isOrgRebuildRateLimited
 } from "@server/lib/rebuildClientAssociations";
 import { AddUserRoleResponse } from "@server/routers/user/types";
-import { pushBlocklistForUser } from "@server/lib/dnsBlocklist";
+import {
+    applyRoleRowChanges,
+    getUserOrgRoleRows
+} from "@server/lib/userOrgRoles";
+import {
+    adminRoleEditErrorMessage,
+    getRoleManagement,
+    isAdminRoleEditError,
+    planAdminRoleEdit
+} from "@server/lib/userOrgRoleSources";
+import { callerIsOrgAdmin } from "@server/lib/callerIsOrgAdmin";
+import { pushPoliciesForUser } from "@server/lib/dnsBlocklist";
 
 const addUserRoleParamsSchema = z.strictObject({
     userId: z.string(),
@@ -87,6 +98,15 @@ export async function addUserRole(
             );
         }
 
+        if (role.isAdmin && !(await callerIsOrgAdmin(req, role.orgId))) {
+            return next(
+                createHttpError(
+                    HttpCode.FORBIDDEN,
+                    "Only an administrator can assign an administrator role"
+                )
+            );
+        }
+
         const existingUser = await db
             .select()
             .from(userOrgs)
@@ -128,26 +148,24 @@ export async function addUserRole(
             );
         }
 
-        let newUserRole: {
-            userId: string;
-            orgId: string;
-            roleId: number;
-        } | null = null;
+        const currentRoles = await getUserOrgRoleRows(userId, role.orgId);
+        const plan = planAdminRoleEdit(
+            currentRoles,
+            [...currentRoles.map((r) => r.roleId), roleId],
+            getRoleManagement(existingUser[0])
+        );
+        if (isAdminRoleEditError(plan)) {
+            return next(
+                createHttpError(
+                    HttpCode.BAD_REQUEST,
+                    adminRoleEditErrorMessage(plan)
+                )
+            );
+        }
+
         let orgClientsToRebuild: Client[] = [];
         await db.transaction(async (trx) => {
-            const inserted = await trx
-                .insert(userOrgRoles)
-                .values({
-                    userId,
-                    orgId: role.orgId,
-                    roleId
-                })
-                .onConflictDoNothing()
-                .returning();
-
-            if (inserted.length > 0) {
-                newUserRole = inserted[0];
-            }
+            await applyRoleRowChanges(trx, userId, role.orgId, plan);
 
             const orgClients = await trx
                 .select()
@@ -171,10 +189,17 @@ export async function addUserRole(
         }
 
         // The user's devices pick up the new blocklist right away.
-        pushBlocklistForUser(role.orgId, userId);
+        pushPoliciesForUser(role.orgId, userId);
 
         return response<AddUserRoleResponse>(res, {
-            data: newUserRole ?? { userId, orgId: role.orgId, roleId },
+            data: {
+                userId,
+                orgId: role.orgId,
+                roleId,
+                manuallyAssigned:
+                    currentRoles.find((r) => r.roleId === roleId)
+                        ?.manuallyAssigned ?? plan.insertAsManual
+            },
             success: true,
             error: false,
             message: "Role added to user successfully",

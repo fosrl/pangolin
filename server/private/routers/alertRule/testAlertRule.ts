@@ -25,7 +25,8 @@ import type { TriggerSiteAlertResponse } from "../alertEvents";
 import {
     HC_EVENT_TYPES,
     SITE_EVENT_TYPES,
-    RESOURCE_EVENT_TYPES
+    RESOURCE_EVENT_TYPES,
+    AI_BUDGET_EVENT_TYPES
 } from "./createAlertRule";
 
 const paramsSchema = z.strictObject({
@@ -42,7 +43,8 @@ const bodySchema = z.object({
     eventType: z.enum([
         ...HC_EVENT_TYPES,
         ...SITE_EVENT_TYPES,
-        ...RESOURCE_EVENT_TYPES
+        ...RESOURCE_EVENT_TYPES,
+        ...AI_BUDGET_EVENT_TYPES
     ]),
     // Email recipients (flat)
     userIds: z.array(z.string().nonempty()).optional().default([]),
@@ -165,6 +167,17 @@ export async function testAlertRule(
                 data = {
                     status: "unhealthy",
                     healthCheckName: "Test Health Check Alert"
+                };
+                break;
+            case "ai_budget_exceeded":
+                data = {
+                    status: "exceeded",
+                    budgetScope: "Organization",
+                    amount: 100,
+                    unit: "usd",
+                    period: "monthly",
+                    usageAmount: 100.42,
+                    enforcement: "hard"
                 };
                 break;
 

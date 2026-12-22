@@ -35,3 +35,7 @@ export type EmailIdentityKeysResponse = {
     sent: number;
     skipped: number;
 };
+
+export type RotateMyVirtualApiKeyResponse = {
+    virtualApiKey: VirtualApiKeyWithResources;
+};

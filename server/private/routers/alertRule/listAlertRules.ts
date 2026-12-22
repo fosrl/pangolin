@@ -38,7 +38,10 @@ import {
     getAlertRuleIdsForLabels,
     getAlertSourceLabelIds
 } from "#private/lib/alerts/sourceLabels";
-import { ListAlertRulesResponseDataSchema } from "@server/routers/alertRule/types";
+import {
+    AlertEventTypeSchema,
+    ListAlertRulesResponseDataSchema
+} from "@server/routers/alertRule/types";
 
 const paramsSchema = z.strictObject({
     orgId: z.string().nonempty()
@@ -73,6 +76,7 @@ const querySchema = z.strictObject({
         .optional()
         .transform((v) => (v !== undefined ? Number(v) : undefined))
         .pipe(z.number().int().positive().optional()),
+    eventType: AlertEventTypeSchema.optional(),
     sort_by: z.enum(["name", "last_triggered_at"]).optional(),
     order: z.enum(["asc", "desc"]).optional().default("asc"),
     enabled: z.enum(["true", "false"]).optional()
@@ -142,6 +146,7 @@ export async function listAlertRules(
             siteId,
             resourceId,
             healthCheckId,
+            eventType: eventTypeFilter,
             sort_by,
             order,
             enabled: enabledFilter
@@ -282,6 +287,9 @@ export async function listAlertRules(
             siteScopeClause,
             resourceScopeClause,
             healthCheckScopeClause,
+            eventTypeFilter !== undefined
+                ? eq(alertRules.eventType, eventTypeFilter)
+                : undefined,
             enabledFilter !== undefined
                 ? eq(alertRules.enabled, enabledFilter === "true")
                 : undefined

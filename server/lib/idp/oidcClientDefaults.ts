@@ -1,23 +1,29 @@
 import config from "@server/lib/config";
 import { decrypt } from "@server/lib/crypto";
 import type { IdpOidcConfig } from "@server/db";
+import { jumpcloudUrls } from "./jumpcloudRegions";
 
-export type OidcIdpVariant = "oidc" | "google" | "azure";
+export type OidcIdpVariant = "oidc" | "google" | "azure" | "jumpcloud" | "okta";
 
 /**
  * OIDC config for a new IdP whose client isn't set yet (created from just a
  * name and type, then configured on its OAuth tab). Google's endpoints are
- * fixed; Azure's need the tenant ID and generic OIDC's are entered later.
+ * fixed; JumpCloud's start on the US region; Azure's need the tenant ID and
+ * generic OIDC's are entered later.
  */
 export function oidcClientDefaults(variant: OidcIdpVariant) {
+    let authUrl = "";
+    let tokenUrl = "";
+    if (variant === "google") {
+        authUrl = "https://accounts.google.com/o/oauth2/v2/auth";
+        tokenUrl = "https://oauth2.googleapis.com/token";
+    } else if (variant === "jumpcloud") {
+        ({ authUrl, tokenUrl } = jumpcloudUrls("us"));
+    }
     return {
-        authUrl:
-            variant === "google"
-                ? "https://accounts.google.com/o/oauth2/v2/auth"
-                : "",
-        tokenUrl:
-            variant === "google" ? "https://oauth2.googleapis.com/token" : "",
-        // immutable user IDs, stored as the username (`sub` is pairwise per app in Entra)
+        authUrl,
+        tokenUrl,
+        // immutable user IDs, stored as the username, only azure uses `oid` the reste is `sub`
         identifierPath: variant === "azure" ? "oid" : "sub",
         emailPath: "email",
         namePath: "name",

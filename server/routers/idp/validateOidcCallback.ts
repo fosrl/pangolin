@@ -13,7 +13,6 @@ import {
     idp,
     idpOidcConfig,
     orgs,
-    userOrgRoles,
     userOrgs,
     users
 } from "@server/db";
@@ -37,6 +36,7 @@ import {
     type DesiredMembership
 } from "@server/lib/idp/evaluateIdpLogin";
 import { previewIdpLogin } from "@server/lib/idp/previewIdpLogin";
+import { storeSessionIdToken } from "@server/lib/idp/rpLogout";
 import { createRoles } from "@server/lib/idp/resolveOrgMembership";
 import { changedClaimKeys, saveLoginClaims } from "@server/lib/idp/loginClaims";
 import {
@@ -46,6 +46,12 @@ import {
 } from "@server/lib/idp/testLinks";
 import response from "@server/lib/response";
 import { assignUserToOrg, removeUserFromOrg } from "@server/lib/userOrg";
+import {
+    applyRoleRowChanges,
+    changesRoles,
+    getUserOrgRoleRows
+} from "@server/lib/userOrgRoles";
+import { planSyncedRoles } from "@server/lib/userOrgRoleSources";
 import logger from "@server/logger";
 import HttpCode from "@server/types/HttpCode";
 import { UserType } from "@server/types/UserTypes";
@@ -57,8 +63,8 @@ import jsonwebtoken from "jsonwebtoken";
 import { z } from "zod";
 import { fromError } from "zod-validation-error";
 import { isEmailBanned } from "@server/lib/bannedEmails";
-import { pushBlocklistForUser } from "@server/lib/dnsBlocklist";
 import { rebuildClientAssociationsFromClient } from "@server/lib/rebuildClientAssociations";
+import { pushPoliciesForUser } from "@server/lib/dnsBlocklist";
 
 const ensureTrailingSlash = (url: string): string => {
     return url;
@@ -600,25 +606,23 @@ export async function validateOidcCallback(
                     }
                 }
 
-                // Sync roles 1:1 with IdP policy for existing auto-provisioned orgs
+                // Sync the IdP's roles for existing auto-provisioned orgs,
+                // keeping roles an admin added where that's allowed
                 for (const update of changes.updateRoles) {
-                    roleUpdatedOrgIds.push(update.orgId);
-                    await trx
-                        .delete(userOrgRoles)
-                        .where(
-                            and(
-                                eq(userOrgRoles.userId, userId!),
-                                eq(userOrgRoles.orgId, update.orgId)
-                            )
-                        );
-
-                    for (const roleId of update.roleIds) {
-                        await trx.insert(userOrgRoles).values({
-                            userId: userId!,
-                            orgId: update.orgId,
-                            roleId
-                        });
+                    const roleChanges = planSyncedRoles(
+                        await getUserOrgRoleRows(userId!, update.orgId, trx),
+                        update.roleIds,
+                        update.keepManualRoles
+                    );
+                    if (changesRoles(roleChanges)) {
+                        roleUpdatedOrgIds.push(update.orgId);
                     }
+                    await applyRoleRowChanges(
+                        trx,
+                        userId!,
+                        update.orgId,
+                        roleChanges
+                    );
                 }
 
                 // Add new orgs that don't exist yet (these will be auto-provisioned)
@@ -658,7 +662,7 @@ export async function validateOidcCallback(
             // The sync may have changed the user's roles in any of these orgs,
             // so their connected devices need the matching blocklists.
             for (const orgInfo of userOrgInfo) {
-                void pushBlocklistForUser(orgInfo.orgId, userId!);
+                void pushPoliciesForUser(orgInfo.orgId, userId!);
             }
 
             calculateUserClientsForOrgs(userId!).catch((err) => {
@@ -711,6 +715,11 @@ export async function validateOidcCallback(
                 sess.sessionId,
                 existingIdp.idp.idpId,
                 tokens
+            );
+            await storeSessionIdToken(
+                sess.sessionId,
+                existingIdp.idp.idpId,
+                idToken
             );
             const isSecure = req.protocol === "https";
             const cookie = serializeSessionCookie(
@@ -777,6 +786,11 @@ export async function validateOidcCallback(
                 sess.sessionId,
                 existingIdp.idp.idpId,
                 tokens
+            );
+            await storeSessionIdToken(
+                sess.sessionId,
+                existingIdp.idp.idpId,
+                idToken
             );
             const isSecure = req.protocol === "https";
             const cookie = serializeSessionCookie(

@@ -49,16 +49,13 @@ import {
     LogType,
     LOG_TYPES,
     LogEvent,
-    DestinationFailureState,
-    HttpConfig,
-    S3Config
+    DestinationFailureState
 } from "./types";
 import {
     LogDestinationProvider,
     PartialDeliveryError
 } from "./providers/LogDestinationProvider";
-import { HttpLogDestination } from "./providers/HttpLogDestination";
-import { S3LogDestination } from "./providers/S3LogDestination";
+import { createLogDestinationProvider } from "./providerFactory";
 import type { EventStreamingDestination } from "@server/db";
 
 // ---------------------------------------------------------------------------
@@ -346,7 +343,7 @@ export class LogStreamingManager {
             return;
         }
 
-        const provider = this.createProvider(dest.type, configFromDb);
+        const provider = createLogDestinationProvider(dest.type, configFromDb);
         if (!provider) {
             logger.warn(
                 `LogStreamingManager: unsupported destination type "${dest.type}" ` +
@@ -1111,34 +1108,6 @@ export class LogStreamingManager {
             timestamp,
             data: row as Record<string, unknown>
         };
-    }
-
-    // -------------------------------------------------------------------------
-    // Provider factory
-    // -------------------------------------------------------------------------
-
-    /**
-     * Instantiate the correct LogDestinationProvider for the given destination
-     * type string.  Returns `null` for unknown types.
-     *
-     * To add a new provider:
-     *  1. Implement `LogDestinationProvider` in a new file under `providers/`
-     *  2. Add a `case` here
-     */
-    private createProvider(
-        type: string,
-        config: unknown
-    ): LogDestinationProvider | null {
-        switch (type) {
-            case "http":
-                return new HttpLogDestination(config as HttpConfig);
-            case "s3":
-                return new S3LogDestination(config as S3Config);
-            // Future providers:
-            // case "datadog": return new DatadogLogDestination(config as DatadogConfig);
-            default:
-                return null;
-        }
     }
 
     // -------------------------------------------------------------------------

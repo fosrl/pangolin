@@ -26,7 +26,8 @@ import {
     rebuildClientAssociationsFromClient,
     isOrgRebuildRateLimited
 } from "@server/lib/rebuildClientAssociations";
-import { pushBlocklistForClient } from "@server/lib/dnsBlocklist";
+import { callerIsOrgAdmin } from "@server/lib/callerIsOrgAdmin";
+import { pushPoliciesForClient } from "@server/lib/dnsBlocklist";
 
 const addClientRoleParamsSchema = z.strictObject({
     clientId: z.coerce.number().int().positive(),
@@ -93,6 +94,15 @@ export async function addClientRole(
             );
         }
 
+        if (role.isAdmin && !(await callerIsOrgAdmin(req, role.orgId))) {
+            return next(
+                createHttpError(
+                    HttpCode.FORBIDDEN,
+                    "Only an administrator can assign an administrator role"
+                )
+            );
+        }
+
         const [client] = await db
             .select()
             .from(clients)
@@ -142,7 +152,7 @@ export async function addClientRole(
         });
 
         // The client's device picks up the new blocklist right away.
-        void pushBlocklistForClient(clientId);
+        void pushPoliciesForClient(clientId);
 
         return response(res, {
             data: { clientId, orgId: role.orgId, roleId },

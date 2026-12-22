@@ -1,7 +1,7 @@
 "use client";
 
 import UptimeAlertSection from "@app/components/UptimeAlertSection";
-
+import LearnMoreLink from "@app/components/LearnMoreLink";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 import { Button } from "@/components/ui/button";
@@ -36,7 +36,6 @@ import { createApiClient } from "@app/lib/api";
 import { useEnvContext } from "@app/hooks/useEnvContext";
 import { useState } from "react";
 import { SwitchInput } from "@app/components/SwitchInput";
-import { ExternalLink } from "lucide-react";
 import { useTranslations } from "next-intl";
 import Link from "next/link";
 import { useOrgContext } from "@app/hooks/useOrgContext";
@@ -52,7 +51,8 @@ const GeneralFormSchema = z.object({
     niceId: z.string().min(1).max(255).optional(),
     dockerSocketEnabled: z.boolean().optional(),
     autoUpdateEnabled: z.boolean().optional(),
-    autoUpdateOverrideOrg: z.boolean().optional()
+    autoUpdateOverrideOrg: z.boolean().optional(),
+    requireFixedExitNode: z.boolean().optional()
 });
 
 type GeneralFormValues = z.infer<typeof GeneralFormSchema>;
@@ -69,6 +69,9 @@ export default function GeneralPage() {
     const { isPaidUser } = usePaidStatus();
     const hasAutoUpdateFeature = isPaidUser(
         tierMatrix[TierFeature.NewtAutoUpdate]
+    );
+    const hasFixedExitNodeFeature = isPaidUser(
+        tierMatrix[TierFeature.FixedExitNodes]
     );
 
     const [loading, setLoading] = useState(false);
@@ -87,7 +90,8 @@ export default function GeneralPage() {
             autoUpdateEnabled: site?.autoUpdateOverrideOrg
                 ? (site?.autoUpdateEnabled ?? false)
                 : orgAutoUpdate,
-            autoUpdateOverrideOrg: site?.autoUpdateOverrideOrg ?? false
+            autoUpdateOverrideOrg: site?.autoUpdateOverrideOrg ?? false,
+            requireFixedExitNode: site?.requireFixedExitNode ?? false
         },
         mode: "onChange"
     });
@@ -101,7 +105,8 @@ export default function GeneralPage() {
                 niceId: data.niceId,
                 dockerSocketEnabled: data.dockerSocketEnabled,
                 autoUpdateEnabled: data.autoUpdateEnabled,
-                autoUpdateOverrideOrg: data.autoUpdateOverrideOrg
+                autoUpdateOverrideOrg: data.autoUpdateOverrideOrg,
+                requireFixedExitNode: data.requireFixedExitNode
             });
 
             updateSite({
@@ -109,7 +114,8 @@ export default function GeneralPage() {
                 niceId: data.niceId,
                 dockerSocketEnabled: data.dockerSocketEnabled,
                 autoUpdateEnabled: data.autoUpdateEnabled,
-                autoUpdateOverrideOrg: data.autoUpdateOverrideOrg
+                autoUpdateOverrideOrg: data.autoUpdateOverrideOrg,
+                requireFixedExitNode: data.requireFixedExitNode
             });
 
             if (data.niceId && data.niceId !== site?.niceId) {
@@ -229,24 +235,10 @@ export default function GeneralPage() {
                                                 </FormControl>
                                                 <FormMessage />
                                                 <FormDescription>
-                                                    {t.rich(
-                                                        "enableDockerSocketDescription",
-                                                        {
-                                                            docsLink: (
-                                                                chunks
-                                                            ) => (
-                                                                <a
-                                                                    href="https://docs.pangolin.net/manage/sites/configure-site#docker-socket-integration"
-                                                                    target="_blank"
-                                                                    rel="noopener noreferrer"
-                                                                    className="text-primary hover:underline inline-flex items-center gap-1"
-                                                                >
-                                                                    {chunks}
-                                                                    <ExternalLink className="size-3.5 shrink-0" />
-                                                                </a>
-                                                            )
-                                                        }
-                                                    )}
+                                                    {t(
+                                                        "siteDockerSocketDescription"
+                                                    )}{" "}
+                                                    <LearnMoreLink href="/manage/sites/configure-site#docker-socket-integration" />
                                                 </FormDescription>
                                             </FormItem>
                                         )}
@@ -321,15 +313,7 @@ export default function GeneralPage() {
                                                             {t(
                                                                 "siteAutoUpdateDescription"
                                                             )}{" "}
-                                                            <a
-                                                                href="https://docs.pangolin.net/manage/sites/auto-update"
-                                                                target="_blank"
-                                                                rel="noopener noreferrer"
-                                                                className="text-primary hover:underline inline-flex items-center gap-1"
-                                                            >
-                                                                {t("learnMore")}
-                                                                <ExternalLink className="size-3.5 shrink-0" />
-                                                            </a>
+                                                            <LearnMoreLink href="/manage/sites/auto-update" />
                                                         </FormDescription>
                                                         <FormDescription>
                                                             {t.rich(
@@ -357,6 +341,48 @@ export default function GeneralPage() {
                                             }}
                                         />
                                     )}
+
+                                {build === "saas" && site?.type === "newt" && (
+                                    <>
+                                        <PaidFeaturesAlert
+                                            tiers={tierMatrix.fixedExitNodes}
+                                        />
+                                        <FormField
+                                            control={form.control}
+                                            name="requireFixedExitNode"
+                                            render={({ field }) => (
+                                                <FormItem>
+                                                    <FormControl>
+                                                        <SwitchInput
+                                                            id="require-fixed-exit-node"
+                                                            label={t(
+                                                                "siteFixedExitNodeLabel"
+                                                            )}
+                                                            checked={
+                                                                field.value
+                                                            }
+                                                            onCheckedChange={
+                                                                field.onChange
+                                                            }
+                                                            // still allow turning it off
+                                                            disabled={
+                                                                !hasFixedExitNodeFeature &&
+                                                                !field.value
+                                                            }
+                                                        />
+                                                    </FormControl>
+                                                    <FormDescription>
+                                                        {t(
+                                                            "siteFixedExitNodeDescription"
+                                                        )}{" "}
+                                                        <LearnMoreLink href="/manage/endpoints-and-pops" />
+                                                    </FormDescription>
+                                                    <FormMessage />
+                                                </FormItem>
+                                            )}
+                                        />
+                                    </>
+                                )}
                             </form>
                         </Form>
                     </SettingsSectionForm>

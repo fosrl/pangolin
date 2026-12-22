@@ -7,7 +7,7 @@ import {
     olms,
     sites
 } from "@server/db";
-import { and, count, eq, ne, or } from "drizzle-orm";
+import { and, count, eq, inArray, ne, notInArray, or } from "drizzle-orm";
 import logger from "@server/logger";
 import { checkOrgAccessPolicy } from "#dynamic/lib/checkOrgAccessPolicy";
 import { validateSessionToken } from "@server/auth/sessions/app";
@@ -33,8 +33,9 @@ import { addPeer, deletePeer } from "../gerbil/peers";
 import { getStalePeer } from "../gerbil/stalePeer";
 import { formatEndpoint } from "@server/lib/ip";
 import { shouldUseJitMode } from "@server/lib/jitMode";
-import { sendDnsBlocklistToOlm } from "@server/lib/dnsBlocklist";
+import { getJitOnlySiteIds } from "@server/lib/jitResources";
 import { getClientLastHolePunch } from "@server/lib/holePunchAccumulator";
+import { sendPoliciesToOlm } from "@server/lib/dnsBlocklist";
 
 const HOLEPUNCH_STALE_CHAIN_THRESHOLD = 18;
 const HOLEPUNCH_STALE_CHAIN_TTL_SECONDS = 1800;
@@ -436,6 +437,13 @@ export const handleOlmRegisterMessage: MessageHandler = async (context) => {
     await releaseSubnetLock?.();
 
     if (!jitMode) {
+        // Sites the client only reaches through JIT private resources stay
+        // JIT: they go out in JIT form and connect on first use. Every other
+        // site is connected now.
+        const jitOnlySiteIds = Array.from(
+            await getJitOnlySiteIds(client.clientId)
+        );
+
         // getOlmToken marks every association JIT when the client is over the
         // limit, before it knows this client disabled JIT mode. The update
         // above only runs when the key or exit node changed, so clear those
@@ -446,9 +454,34 @@ export const handleOlmRegisterMessage: MessageHandler = async (context) => {
             .where(
                 and(
                     eq(clientSitesAssociationsCache.clientId, client.clientId),
-                    eq(clientSitesAssociationsCache.isJitMode, true)
+                    eq(clientSitesAssociationsCache.isJitMode, true),
+                    jitOnlySiteIds.length > 0
+                        ? notInArray(
+                              clientSitesAssociationsCache.siteId,
+                              jitOnlySiteIds
+                          )
+                        : undefined
                 )
             );
+
+        if (jitOnlySiteIds.length > 0) {
+            await db
+                .update(clientSitesAssociationsCache)
+                .set({ isJitMode: true })
+                .where(
+                    and(
+                        eq(
+                            clientSitesAssociationsCache.clientId,
+                            client.clientId
+                        ),
+                        eq(clientSitesAssociationsCache.isJitMode, false),
+                        inArray(
+                            clientSitesAssociationsCache.siteId,
+                            jitOnlySiteIds
+                        )
+                    )
+                );
+        }
     }
 
     // client is the row from before this register. Remove its peer when the
@@ -478,7 +511,8 @@ export const handleOlmRegisterMessage: MessageHandler = async (context) => {
             // add the peer to the exit node so it can connect
             await addPeer(exitNodeId, {
                 publicKey: publicKey,
-                allowedIps: [clientSubnet]
+                allowedIps: [clientSubnet],
+                bandwidthLimit: null
             });
         } catch (error) {
             logger.error(`Failed to add peer to exit node: ${error}`);
@@ -563,9 +597,7 @@ export const handleOlmRegisterMessage: MessageHandler = async (context) => {
     // olm was loaded when the websocket connected, before the version update
     // above, so after a client upgrade its version is stale. Use the version the
     // client just reported for the support check.
-    void sendDnsBlocklistToOlm(
-        olmVersion ? { ...olm, version: olmVersion } : olm
-    );
+    void sendPoliciesToOlm(olmVersion ? { ...olm, version: olmVersion } : olm);
 
     // NOTE: its important that the client here is the old client and the public key is the new key
     await waitForClientRebuildIdle(olm.clientId);

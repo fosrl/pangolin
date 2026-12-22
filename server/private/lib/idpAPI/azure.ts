@@ -404,29 +404,33 @@ export class AzureDirectorySyncProvider extends IDPAPIProvider {
         return runApiIntegrationTest({
             getToken: () => this.#getToken(this.idp),
             readUsers: async (token) => {
-                const body = await readOrThrow(
-                    `${this.#microsoftGraphBaseUrl}/users?$top=1&$select=id`,
+                const body = await readOrThrow({
+                    url: `${this.#microsoftGraphBaseUrl}/users?$top=1&$select=id`,
                     token,
-                    "Microsoft Graph users",
-                    reasonOf("User.Read.All")
-                );
+                    label: "Microsoft Graph users",
+                    reasonOf: reasonOf("User.Read.All")
+                });
                 return body.value?.[0]?.id;
             },
             readGroups: (token) =>
-                readOrThrow(
-                    `${this.#microsoftGraphBaseUrl}/groups?$top=1&$select=id`,
+                readOrThrow({
+                    url: `${this.#microsoftGraphBaseUrl}/groups?$top=1&$select=id`,
                     token,
-                    "Microsoft Graph groups",
-                    reasonOf("GroupMember.Read.All (or Group.Read.All)")
-                ),
+                    label: "Microsoft Graph groups",
+                    reasonOf: reasonOf(
+                        "GroupMember.Read.All (or Group.Read.All)"
+                    )
+                }),
             // same call as the sign-in group lookup (`fetchUserGroups`)
             readUserGroups: (token, userId) =>
-                readOrThrow(
-                    `${this.#microsoftGraphBaseUrl}/users/${encodeURIComponent(userId)}/transitiveMemberOf?$top=1&$select=id`,
+                readOrThrow({
+                    url: `${this.#microsoftGraphBaseUrl}/users/${encodeURIComponent(userId)}/transitiveMemberOf?$top=1&$select=id`,
                     token,
-                    "Microsoft Graph user groups",
-                    reasonOf("GroupMember.Read.All (or Group.Read.All)")
-                )
+                    label: "Microsoft Graph user groups",
+                    reasonOf: reasonOf(
+                        "GroupMember.Read.All (or Group.Read.All)"
+                    )
+                })
         });
     }
 

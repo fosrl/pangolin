@@ -111,4 +111,13 @@ export type RedisMessage =
           id?: string;
           targetClientId: string;
           fromNodeId: string;
+      }
+    | {
+          // An olm connected through a gateway: nodes holding its row in
+          // their gateway cache read it again, since it may have changed
+          // just before the connect (get-token switches clientId between
+          // orgs).
+          type: "gateway-olm-connected";
+          olmId: string;
+          fromNodeId: string;
       };

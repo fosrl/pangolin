@@ -28,7 +28,7 @@ import {
     remoteExitNodes
 } from "@server/db";
 import { eq, inArray } from "drizzle-orm";
-import { db } from "@server/db";
+import { db, primaryDb } from "@server/db";
 import { recordSitePing } from "@server/routers/newt/pingAccumulator";
 import { validateNewtSession } from "@server/auth/sessions/newt";
 import { validateOlmSession } from "@server/auth/sessions/olm";
@@ -358,6 +358,8 @@ const initializeRedisSubscription = async (): Promise<void> => {
                             redisMessage.options
                         );
                     }
+                } else if (redisMessage.type === "gateway-olm-connected") {
+                    await refreshGatewayOlm(redisMessage.olmId);
                 } else if (
                     redisMessage.type === "disconnect" &&
                     redisMessage.targetClientId
@@ -1142,7 +1144,10 @@ const verifySession = async (
         if (!session || !olm) {
             return null;
         }
-        const existingOlm = await db
+        // From the primary: get-token sets clientId (the org the olm is
+        // connecting to) just before the olm connects, and a replica may
+        // not have it yet.
+        const existingOlm = await primaryDb
             .select()
             .from(olms)
             .where(eq(olms.olmId, olm.olmId));
@@ -1529,6 +1534,47 @@ const loadGatewayClients = async (
     }
 };
 
+// Each node caches gateway rows for up to a minute, and any node can take an
+// olm's frames. When an olm switches orgs, get-token changes its clientId and
+// it connects again; a node still holding the old row would answer its
+// register with the previous org's sites. So tell the other nodes about each
+// connect, and have any node holding the row read it again.
+const publishGatewayOlmConnected = async (olmId: string): Promise<void> => {
+    if (!redisManager.isRedisEnabled()) {
+        return;
+    }
+    const redisMessage: RedisMessage = {
+        type: "gateway-olm-connected",
+        olmId,
+        fromNodeId: NODE_ID
+    };
+    try {
+        await redisManager.publish(REDIS_CHANNEL, JSON.stringify(redisMessage));
+    } catch (error) {
+        logger.error(
+            `Failed to publish gateway connect for olm ${olmId}:`,
+            error
+        );
+    }
+};
+
+// Reads an olm's row again if this node has it cached. From the primary: the
+// connect that triggered this came right after get-token wrote the row.
+const refreshGatewayOlm = async (olmId: string): Promise<void> => {
+    const key = gatewayClientKey("olm", olmId);
+    if (!gatewayClients.has(key)) {
+        return;
+    }
+    gatewayClients.delete(key);
+    const [row] = await primaryDb
+        .select()
+        .from(olms)
+        .where(eq(olms.olmId, olmId));
+    if (row) {
+        gatewayClients.set(key, row);
+    }
+};
+
 const authenticateGatewayClient = async (
     request: AuthRequest
 ): Promise<AuthResult> => {
@@ -1541,6 +1587,9 @@ const authenticateGatewayClient = async (
 
     const clientId = getClientId(payload.client, clientType);
     gatewayClients.set(gatewayClientKey(clientType, clientId), payload.client);
+    if (clientType === "olm") {
+        await publishGatewayOlmConnected(clientId);
+    }
     await initClientConfigVersion(clientId);
 
     return {

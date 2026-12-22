@@ -1,6 +1,7 @@
 "use client";
 
 import { Button } from "@app/components/ui/button";
+import LearnMoreLink from "@app/components/LearnMoreLink";
 import { Input } from "@app/components/ui/input";
 import { Label } from "@app/components/ui/label";
 import { Card, CardContent, CardHeader } from "@app/components/ui/card";
@@ -13,7 +14,6 @@ import { useEnvContext } from "@app/hooks/useEnvContext";
 import { useLicenseStatusContext } from "@app/hooks/useLicenseStatusContext";
 import { useLocalStorage } from "@app/hooks/useLocalStorage";
 import { CheckboxWithLabel } from "@app/components/ui/checkbox";
-import { ExternalLink } from "lucide-react";
 
 export function OrgSelectionForm() {
     const router = useRouter();
@@ -95,15 +95,7 @@ export function OrgSelectionForm() {
                             />
                             <p className="text-sm text-muted-foreground">
                                 {t("orgAuthWhatsThis")}{" "}
-                                <Link
-                                    href="https://docs.pangolin.net/manage/organizations/org-id"
-                                    target="_blank"
-                                    rel="noopener noreferrer"
-                                    className="underline inline-flex items-center gap-1"
-                                >
-                                    {t("learnMore")}
-                                    <ExternalLink className="size-3.5 shrink-0" />
-                                </Link>
+                                <LearnMoreLink href="/manage/organizations/org-id" />
                             </p>
                         </div>
 

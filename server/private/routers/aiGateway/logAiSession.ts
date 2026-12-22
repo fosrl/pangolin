@@ -181,6 +181,7 @@ function truncateBody(value: string): { value: string; truncated: boolean } {
 export function logAiSession(data: {
     sessionId: string;
     capability: AiCapability;
+    upstreamCapability?: AiCapability | null;
     provider: AiProvider;
     requestedModel: string | undefined;
     requestBody: unknown;
@@ -217,12 +218,15 @@ export function logAiSession(data: {
             // computed from the untruncated originals so normalization sees
             // the full content; the normalized result gets its own
             // (typically much smaller) truncation pass below.
+            // Bodies are stored as sent to / received from the provider, so
+            // they are read in the provider's format.
+            const bodyCapability = data.upstreamCapability ?? data.capability;
             const normalizedRequestMessages = normalizeAiRequest(
-                data.capability,
+                bodyCapability,
                 data.requestBody
             );
             const normalizedResponseMessages = normalizeAiResponse(
-                data.capability,
+                bodyCapability,
                 data.responseText ?? "",
                 data.isStream
             );
@@ -248,6 +252,7 @@ export function logAiSession(data: {
                 orgId: sanitizeString(data.orgId),
                 providerId: data.provider.providerId,
                 capability: data.capability,
+                upstreamCapability: data.upstreamCapability ?? undefined,
                 resourceId: data.resourceId ?? undefined,
                 siteResourceId: data.siteResourceId ?? undefined,
                 userId: sanitizeString(data.requestUserId ?? undefined),
@@ -266,9 +271,7 @@ export function logAiSession(data: {
                     ? compressText(sanitizeString(normalizedRequestText.value))
                     : undefined,
                 normalizedResponse: normalizedResponseText
-                    ? compressText(
-                          sanitizeString(normalizedResponseText.value)
-                      )
+                    ? compressText(sanitizeString(normalizedResponseText.value))
                     : undefined,
                 truncated:
                     requestBodyText.truncated ||

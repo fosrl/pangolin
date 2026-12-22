@@ -1,8 +1,18 @@
 import { after, before, test } from "node:test";
 import assert from "node:assert/strict";
 import { parse as parseYaml } from "yaml";
-import { db, resourcePolicies, resources } from "@server/db";
+import {
+    db,
+    resourcePolicies,
+    resourcePolicyRules,
+    resourceRules,
+    resources,
+    roles,
+    type Transaction
+} from "@server/db";
+import { eq } from "drizzle-orm";
 import { generatePublicResourceBlueprintYaml } from "@server/lib/blueprints/exportResourceBlueprint";
+import { updatePublicResources } from "@server/lib/blueprints/publicResources";
 import { ConfigSchema } from "@server/lib/blueprints/types";
 import { createTestOrg, deleteTestOrg, testId } from "@test/db";
 
@@ -115,4 +125,105 @@ test("exported HTTP public resource blueprint still includes auth and passes Con
         true,
         validated.success ? undefined : validated.error.message
     );
+});
+
+test("exported TCP blueprint keeps the shared policy and resource rules", async () => {
+    const [sharedPolicy] = await db
+        .insert(resourcePolicies)
+        .values({
+            orgId,
+            niceId: testId("shared"),
+            name: "Shared Policy",
+            scope: "global"
+        })
+        .returning();
+    const [resource] = await db
+        .insert(resources)
+        .values({
+            orgId,
+            niceId: testId("tcp-shared"),
+            name: "Restricted TCP",
+            mode: "tcp",
+            proxyPort: 5433,
+            resourcePolicyId: sharedPolicy.resourcePolicyId,
+            defaultResourcePolicyId: await createInlinePolicy(false)
+        })
+        .returning();
+    await db.insert(resourceRules).values({
+        resourceId: resource.resourceId,
+        priority: 1,
+        action: "DROP",
+        match: "CIDR",
+        value: "203.0.113.0/24"
+    });
+
+    const { niceId, contents } = await generatePublicResourceBlueprintYaml(
+        resource.resourceId
+    );
+    const parsed = parseYaml(contents);
+    const exported = parsed["proxy-resources"][niceId];
+    assert.equal(exported.auth, undefined);
+    assert.equal(exported.policy, sharedPolicy.niceId);
+    assert.equal(exported.rules.length, 1);
+    assert.equal(ConfigSchema.safeParse(parsed).success, true);
+});
+
+test("a TCP resource keeps its inline rules through export and re-import", async () => {
+    await db
+        .insert(roles)
+        .values({ orgId, name: "Admin", isAdmin: true, description: "Admin" });
+    const policyId = await createInlinePolicy(false);
+    await db.insert(resourcePolicyRules).values({
+        resourcePolicyId: policyId,
+        priority: 1,
+        action: "DROP",
+        match: "CIDR",
+        value: "203.0.113.0/24"
+    });
+    const [source] = await db
+        .insert(resources)
+        .values({
+            orgId,
+            niceId: testId("tcp-rules"),
+            name: "TCP With Rules",
+            mode: "tcp",
+            proxyPort: 5434,
+            defaultResourcePolicyId: policyId
+        })
+        .returning();
+
+    const { niceId, contents } = await generatePublicResourceBlueprintYaml(
+        source.resourceId
+    );
+
+    // Re-import into an org that no longer has the resource
+    await db
+        .delete(resources)
+        .where(eq(resources.resourceId, source.resourceId));
+    const config = ConfigSchema.parse(parseYaml(contents));
+    await updatePublicResources(orgId, config, db as unknown as Transaction);
+
+    const [imported] = await db
+        .select()
+        .from(resources)
+        .where(eq(resources.niceId, niceId));
+    assert.equal(imported.mode, "tcp");
+    assert.equal(imported.proxyPort, 5434);
+
+    const rules = await db
+        .select({
+            action: resourcePolicyRules.action,
+            match: resourcePolicyRules.match,
+            value: resourcePolicyRules.value
+        })
+        .from(resourcePolicyRules)
+        .where(
+            eq(
+                resourcePolicyRules.resourcePolicyId,
+                imported.defaultResourcePolicyId!
+            )
+        );
+    assert.deepEqual(rules, [
+        { action: "DROP", match: "CIDR", value: "203.0.113.0/24" }
+    ]);
 });

@@ -24,35 +24,36 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-    pre-run:
-        runs-on: ubuntu-latest
-        permissions: write-all
-        steps:
-            - name: Configure AWS credentials
-              uses: aws-actions/configure-aws-credentials@v6
-              with:
-                  role-to-assume: arn:aws:iam::${{ secrets.AWS_ACCOUNT_ID }}:role/${{ secrets.AWS_ROLE_NAME }}
-                  role-duration-seconds: 3600
-                  aws-region: ${{ secrets.AWS_REGION }}
+    # pre-run:
+    #     runs-on: ubuntu-latest
+    #     permissions: write-all
+    #     steps:
+    #         - name: Configure AWS credentials
+    #           uses: aws-actions/configure-aws-credentials@v6
+    #           with:
+    #               role-to-assume: arn:aws:iam::${{ secrets.AWS_ACCOUNT_ID }}:role/${{ secrets.AWS_ROLE_NAME }}
+    #               role-duration-seconds: 3600
+    #               aws-region: ${{ secrets.AWS_REGION }}
 
-            - name: Verify AWS identity
-              run: aws sts get-caller-identity
+    #         - name: Verify AWS identity
+    #           run: aws sts get-caller-identity
 
-            - name: Start EC2 instances
-              run: |
-                  aws ec2 start-instances --instance-ids ${{ secrets.EC2_INSTANCE_ID_ARM_RUNNER }}
-                  aws ec2 start-instances --instance-ids ${{ secrets.EC2_INSTANCE_ID_AMD_RUNNER }}
-                  echo "EC2 instances started"
+    #         - name: Start EC2 instances
+    #           run: |
+    #               aws ec2 start-instances --instance-ids ${{ secrets.EC2_INSTANCE_ID_ARM_RUNNER }}
+    #               aws ec2 start-instances --instance-ids ${{ secrets.EC2_INSTANCE_ID_AMD_RUNNER }}
+    #               echo "EC2 instances started"
 
 
     release-arm:
         name: Build and Release (ARM64)
-        runs-on: [self-hosted, linux, arm64, us-east-1]
-        needs: [pre-run]
-        if: >-
-            ${{
-                needs.pre-run.result == 'success'
-            }}
+        # runs-on: [self-hosted, linux, arm64, us-east-1]
+        runs-on: [self-hosted, macos, arm64, pangolin-release]
+        # needs: [pre-run]
+        # if: >-
+        #     ${{
+        #         needs.pre-run.result == 'success'
+        #     }}
         # Job-level timeout to avoid runaway or stuck runs
         timeout-minutes: 120
         env:
@@ -91,7 +92,9 @@ jobs:
             - name: Update version in package.json
               run: |
                   TAG=${{ env.TAG }}
-                  sed -i "s/export const APP_VERSION = \".*\";/export const APP_VERSION = \"$TAG\";/" server/lib/consts.ts
+                  # -i.bak works with both GNU sed (Linux) and BSD sed (macOS runners)
+                  sed -i.bak "s/export const APP_VERSION = \".*\";/export const APP_VERSION = \"$TAG\";/" server/lib/consts.ts
+                  rm -f server/lib/consts.ts.bak
                   cat server/lib/consts.ts
               shell: bash
 
@@ -119,12 +122,13 @@ jobs:
 
     release-amd:
         name: Build and Release (AMD64)
-        runs-on: [self-hosted, linux, x64, us-east-1]
-        needs: [pre-run]
-        if: >-
-            ${{
-                needs.pre-run.result == 'success'
-            }}
+        # runs-on: [self-hosted, linux, x64, us-east-1]
+        runs-on: [self-hosted, macos, arm64, pangolin-release]
+        # needs: [pre-run]
+        # if: >-
+        #     ${{
+        #         needs.pre-run.result == 'success'
+        #     }}
         # Job-level timeout to avoid runaway or stuck runs
         timeout-minutes: 120
         env:
@@ -163,7 +167,9 @@ jobs:
             - name: Update version in package.json
               run: |
                   TAG=${{ env.TAG }}
-                  sed -i "s/export const APP_VERSION = \".*\";/export const APP_VERSION = \"$TAG\";/" server/lib/consts.ts
+                  # -i.bak works with both GNU sed (Linux) and BSD sed (macOS runners)
+                  sed -i.bak "s/export const APP_VERSION = \".*\";/export const APP_VERSION = \"$TAG\";/" server/lib/consts.ts
+                  rm -f server/lib/consts.ts.bak
                   cat server/lib/consts.ts
               shell: bash
 
@@ -191,7 +197,8 @@ jobs:
 
     create-manifest:
         name: Create Multi-Arch Manifests
-        runs-on: [self-hosted, linux, x64, us-east-1]
+        # runs-on: [self-hosted, linux, x64, us-east-1]
+        runs-on: [self-hosted, macos, arm64, pangolin-release]
         needs: [release-arm, release-amd]
         if: >-
             ${{
@@ -239,7 +246,8 @@ jobs:
 
     sign-and-package:
         name: Sign and Package
-        runs-on: [self-hosted, linux, x64, us-east-1]
+        # runs-on: [self-hosted, linux, x64, us-east-1]
+        runs-on: [self-hosted, macos, arm64, pangolin-release]
         needs: [release-arm, release-amd, create-manifest]
         if: >-
             ${{
@@ -271,7 +279,9 @@ jobs:
             - name: Update version in package.json
               run: |
                   TAG=${{ env.TAG }}
-                  sed -i "s/export const APP_VERSION = \".*\";/export const APP_VERSION = \"$TAG\";/" server/lib/consts.ts
+                  # -i.bak works with both GNU sed (Linux) and BSD sed (macOS runners)
+                  sed -i.bak "s/export const APP_VERSION = \".*\";/export const APP_VERSION = \"$TAG\";/" server/lib/consts.ts
+                  rm -f server/lib/consts.ts.bak
                   cat server/lib/consts.ts
               shell: bash
 
@@ -308,8 +318,13 @@ jobs:
               # skopeo: copy/inspect images between registries
               # jq: JSON parsing tool used to extract digest values
               run: |
-                  sudo apt-get update -y
-                  sudo apt-get install -y skopeo jq
+                  if [ "$RUNNER_OS" = "macOS" ]; then
+                      command -v skopeo >/dev/null || brew install skopeo
+                      command -v jq >/dev/null || brew install jq
+                  else
+                      sudo apt-get update -y
+                      sudo apt-get install -y skopeo jq
+                  fi
                   skopeo --version
               shell: bash
 

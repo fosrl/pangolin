@@ -97,9 +97,122 @@ export default function SecurityPage() {
     return (
         <SettingsContainer>
             {!env.flags.disableEnterpriseFeatures && (
-                <SecuritySettingsSectionForm org={org.org} />
+                <>
+                    <SecuritySettingsSectionForm org={org.org} />
+                    <ApprovalEmailsSectionForm org={org.org} />
+                </>
             )}
         </SettingsContainer>
+    );
+}
+
+const ApprovalEmailsFormSchema = z.object({
+    approvalEmailsEnabled: z.boolean()
+});
+
+// Whether the org's owner and admins get an email for each device or AI app
+// approval request.
+function ApprovalEmailsSectionForm({ org }: SectionFormProps) {
+    const router = useRouter();
+    const t = useTranslations();
+    const { updateOrg } = useOrgContext();
+    const { env } = useEnvContext();
+    const api = createApiClient({ env });
+
+    const form = useForm({
+        resolver: zodResolver(ApprovalEmailsFormSchema),
+        defaultValues: {
+            approvalEmailsEnabled: org.approvalEmailsEnabled ?? true
+        }
+    });
+
+    const [, formAction, loadingSave] = useActionState(performSave, null);
+
+    async function performSave() {
+        const isValid = await form.trigger();
+        if (!isValid) return;
+        const data = form.getValues();
+        try {
+            await api.post(`/org/${org.orgId}`, data);
+            updateOrg(data);
+            toast({
+                title: t("orgUpdated"),
+                description: t("orgUpdatedDescription")
+            });
+            router.refresh();
+        } catch (e) {
+            toast({
+                variant: "destructive",
+                title: t("orgErrorUpdate"),
+                description: formatAxiosError(e, t("orgErrorUpdateMessage"))
+            });
+        }
+    }
+
+    return (
+        <SettingsSection>
+            <SettingsSectionHeader>
+                <SettingsSectionTitle>
+                    {t("orgApprovalEmails")}
+                </SettingsSectionTitle>
+                <SettingsSectionDescription>
+                    {t("orgApprovalEmailsDescription")}
+                </SettingsSectionDescription>
+            </SettingsSectionHeader>
+            <SettingsSectionBody>
+                <SettingsSectionForm variant="half">
+                    <Form {...form}>
+                        <form
+                            id="approval-emails-section-form"
+                            onSubmit={(e) => {
+                                e.preventDefault();
+                                startTransition(() => {
+                                    formAction();
+                                });
+                            }}
+                        >
+                            <SettingsFormGrid>
+                                <SettingsFormCell span="full">
+                                    <FormField
+                                        control={form.control}
+                                        name="approvalEmailsEnabled"
+                                        render={({ field }) => (
+                                            <FormItem>
+                                                <FormControl>
+                                                    <SwitchInput
+                                                        id="approval-emails-enabled"
+                                                        label={t(
+                                                            "orgApprovalEmailsEnabled"
+                                                        )}
+                                                        description={t(
+                                                            "orgApprovalEmailsEnabledDescription"
+                                                        )}
+                                                        checked={field.value}
+                                                        onCheckedChange={
+                                                            field.onChange
+                                                        }
+                                                    />
+                                                </FormControl>
+                                            </FormItem>
+                                        )}
+                                    />
+                                </SettingsFormCell>
+                            </SettingsFormGrid>
+                        </form>
+                    </Form>
+                </SettingsSectionForm>
+            </SettingsSectionBody>
+            <SettingsSectionFooter>
+                <Button
+                    type="submit"
+                    form="approval-emails-section-form"
+                    loading={loadingSave}
+                    disabled={loadingSave}
+                >
+                    {t("saveSettings")}
+                </Button>
+            </SettingsSectionFooter>
+        </SettingsSection>
     );
 }
 

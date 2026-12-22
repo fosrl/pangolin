@@ -140,57 +140,66 @@ async function buildPublicAuthAndRules(resource: {
         const [policyRow] = await db
             .select({ niceId: resourcePolicies.niceId })
             .from(resourcePolicies)
-            .where(eq(resourcePolicies.resourcePolicyId, resource.resourcePolicyId))
+            .where(
+                eq(resourcePolicies.resourcePolicyId, resource.resourcePolicyId)
+            )
             .limit(1);
 
-        const [roleRows, userRows, whitelistRows, ruleRows, passwordRow, pincodeRow, headerAuthRow] =
-            await Promise.all([
-                db
-                    .select({ name: roles.name })
-                    .from(roleResources)
-                    .innerJoin(
-                        roles,
-                        and(
-                            eq(roleResources.roleId, roles.roleId),
-                            or(isNull(roles.isAdmin), not(roles.isAdmin))
-                        )
+        const [
+            roleRows,
+            userRows,
+            whitelistRows,
+            ruleRows,
+            passwordRow,
+            pincodeRow,
+            headerAuthRow
+        ] = await Promise.all([
+            db
+                .select({ name: roles.name })
+                .from(roleResources)
+                .innerJoin(
+                    roles,
+                    and(
+                        eq(roleResources.roleId, roles.roleId),
+                        or(isNull(roles.isAdmin), not(roles.isAdmin))
                     )
-                    .where(eq(roleResources.resourceId, resource.resourceId)),
-                db
-                    .select({ username: users.username })
-                    .from(userResources)
-                    .innerJoin(users, eq(userResources.userId, users.userId))
-                    .where(eq(userResources.resourceId, resource.resourceId)),
-                db
-                    .select({ email: resourceWhitelist.email })
-                    .from(resourceWhitelist)
-                    .where(eq(resourceWhitelist.resourceId, resource.resourceId)),
-                db
-                    .select({
-                        enabled: resourceRules.enabled,
-                        priority: resourceRules.priority,
-                        action: resourceRules.action,
-                        match: resourceRules.match,
-                        value: resourceRules.value
-                    })
-                    .from(resourceRules)
-                    .where(eq(resourceRules.resourceId, resource.resourceId)),
-                db
-                    .select({ passwordId: resourcePassword.passwordId })
-                    .from(resourcePassword)
-                    .where(eq(resourcePassword.resourceId, resource.resourceId))
-                    .limit(1),
-                db
-                    .select({ pincodeId: resourcePincode.pincodeId })
-                    .from(resourcePincode)
-                    .where(eq(resourcePincode.resourceId, resource.resourceId))
-                    .limit(1),
-                db
-                    .select({ headerAuthId: resourceHeaderAuth.headerAuthId })
-                    .from(resourceHeaderAuth)
-                    .where(eq(resourceHeaderAuth.resourceId, resource.resourceId))
-                    .limit(1)
-            ]);
+                )
+                .where(eq(roleResources.resourceId, resource.resourceId)),
+            db
+                .select({ username: users.username })
+                .from(userResources)
+                .innerJoin(users, eq(userResources.userId, users.userId))
+                .where(eq(userResources.resourceId, resource.resourceId)),
+            db
+                .select({ email: resourceWhitelist.email })
+                .from(resourceWhitelist)
+                .where(eq(resourceWhitelist.resourceId, resource.resourceId)),
+            db
+                .select({
+                    enabled: resourceRules.enabled,
+                    priority: resourceRules.priority,
+                    action: resourceRules.action,
+                    match: resourceRules.match,
+                    value: resourceRules.value
+                })
+                .from(resourceRules)
+                .where(eq(resourceRules.resourceId, resource.resourceId)),
+            db
+                .select({ passwordId: resourcePassword.passwordId })
+                .from(resourcePassword)
+                .where(eq(resourcePassword.resourceId, resource.resourceId))
+                .limit(1),
+            db
+                .select({ pincodeId: resourcePincode.pincodeId })
+                .from(resourcePincode)
+                .where(eq(resourcePincode.resourceId, resource.resourceId))
+                .limit(1),
+            db
+                .select({ headerAuthId: resourceHeaderAuth.headerAuthId })
+                .from(resourceHeaderAuth)
+                .where(eq(resourceHeaderAuth.resourceId, resource.resourceId))
+                .limit(1)
+        ]);
 
         if (passwordRow.length > 0) {
             notes.push(
@@ -210,7 +219,9 @@ async function buildPublicAuthAndRules(resource: {
 
         const auth = stripUndefined({
             "sso-enabled": resource.sso ?? undefined,
-            "sso-roles": roleRows.length ? roleRows.map((r) => r.name) : undefined,
+            "sso-roles": roleRows.length
+                ? roleRows.map((r) => r.name)
+                : undefined,
             "sso-users": userRows.length
                 ? userRows.map((u) => u.username)
                 : undefined,
@@ -304,9 +315,10 @@ async function buildPublicAuthAndRules(resource: {
     };
 }
 
-async function buildAiProvidersAndBudget(input:
-    | { scope: "public"; resourceId: number }
-    | { scope: "site"; siteResourceId: number }
+async function buildAiProvidersAndBudget(
+    input:
+        | { scope: "public"; resourceId: number }
+        | { scope: "site"; siteResourceId: number }
 ) {
     const providers =
         input.scope === "public"
@@ -345,7 +357,10 @@ async function buildAiProvidersAndBudget(input:
                               .from(siteResourceAiModels)
                               .innerJoin(
                                   aiModels,
-                                  eq(siteResourceAiModels.modelId, aiModels.modelId)
+                                  eq(
+                                      siteResourceAiModels.modelId,
+                                      aiModels.modelId
+                                  )
                               )
                               .where(
                                   and(
@@ -379,7 +394,6 @@ async function buildAiProvidersAndBudget(input:
         amount: b.amount,
         unit: b.unit,
         period: b.period,
-        enforcement: b.enforcement,
         enabled: b.enabled
     }));
 
@@ -438,6 +452,9 @@ export async function buildPublicResourceBlueprintConfig(
     if (resource.tlsServerName) {
         resourceConfig["tls-server-name"] = resource.tlsServerName;
     }
+    if (resource.requestLogging === false) {
+        resourceConfig["request-logging"] = false;
+    }
     if (
         resource.loadBalancingStrategy &&
         resource.loadBalancingStrategy !== "wrr"
@@ -492,20 +509,19 @@ export async function buildPublicResourceBlueprintConfig(
         resourceConfig.labels = labelRows.map((l) => l.name);
     }
 
-    // Auth / rules / shared policy (not supported on raw tcp/udp resources)
-    const notes: string[] = [];
-    if (isHttpLike) {
-        const authResult = await buildPublicAuthAndRules(resource);
-        notes.push(...authResult.notes);
-        if (authResult.policy) {
-            resourceConfig.policy = authResult.policy;
-        }
-        if (authResult.auth) {
-            resourceConfig.auth = authResult.auth;
-        }
-        if (authResult.rules.length > 0) {
-            resourceConfig.rules = authResult.rules;
-        }
+    // Auth / rules / shared policy
+    const { policy, auth, rules, notes } =
+        await buildPublicAuthAndRules(resource);
+    if (policy) {
+        resourceConfig.policy = policy;
+    }
+    // ConfigSchema rejects auth on raw tcp/udp resources, but still accepts a
+    // shared policy and rules
+    if (auth && isHttpLike) {
+        resourceConfig.auth = auth;
+    }
+    if (rules.length > 0) {
+        resourceConfig.rules = rules;
     }
 
     // Targets (all modes except inference use targets)
@@ -553,7 +569,7 @@ export async function buildPublicResourceBlueprintConfig(
             stripUndefined({
                 name: row.name ?? undefined,
                 site: row.siteNiceId ?? undefined,
-                method: mode === "http" ? row.method ?? undefined : undefined,
+                method: mode === "http" ? (row.method ?? undefined) : undefined,
                 hostname: row.ip,
                 port: row.port,
                 enabled: row.enabled,
@@ -570,6 +586,9 @@ export async function buildPublicResourceBlueprintConfig(
         const { aiProvidersConfig, aiBudgetConfig } =
             await buildAiProvidersAndBudget({ scope: "public", resourceId });
         resourceConfig["ai-providers"] = aiProvidersConfig;
+        if (resource.allowAiTranslation) {
+            resourceConfig["ai-translation"] = true;
+        }
         if (aiBudgetConfig.length > 0) {
             resourceConfig["ai-budget"] = aiBudgetConfig;
         }
@@ -659,6 +678,10 @@ export async function buildPrivateResourceBlueprintConfig(
         resourceConfig.alias = siteResource.alias;
     }
 
+    if (siteResource.jit) {
+        resourceConfig.jit = true;
+    }
+
     if (mode === "cidr" && siteResource.cidrAlias) {
         resourceConfig["cidr-alias"] = siteResource.cidrAlias;
     }
@@ -691,7 +714,10 @@ export async function buildPrivateResourceBlueprintConfig(
         db
             .select({ niceId: clients.niceId })
             .from(clientSiteResources)
-            .innerJoin(clients, eq(clientSiteResources.clientId, clients.clientId))
+            .innerJoin(
+                clients,
+                eq(clientSiteResources.clientId, clients.clientId)
+            )
             .where(eq(clientSiteResources.siteResourceId, siteResourceId)),
         db
             .select({ name: labels.name })
@@ -717,6 +743,9 @@ export async function buildPrivateResourceBlueprintConfig(
         const { aiProvidersConfig, aiBudgetConfig } =
             await buildAiProvidersAndBudget({ scope: "site", siteResourceId });
         resourceConfig["ai-providers"] = aiProvidersConfig;
+        if (siteResource.allowAiTranslation) {
+            resourceConfig["ai-translation"] = true;
+        }
         if (aiBudgetConfig.length > 0) {
             resourceConfig["ai-budget"] = aiBudgetConfig;
         }
@@ -734,5 +763,68 @@ export async function generatePrivateResourceBlueprintYaml(
     return {
         niceId,
         contents: stringifyYaml({ "client-resources": { [niceId]: config } })
+    };
+}
+
+export async function generateSiteBlueprintYaml(
+    siteId: number
+): Promise<{ niceId: string; contents: string }> {
+    const [site] = await db
+        .select({ niceId: sites.niceId })
+        .from(sites)
+        .where(eq(sites.siteId, siteId))
+        .limit(1);
+
+    if (!site) {
+        throw new Error(`Site ${siteId} not found`);
+    }
+
+    const [publicRows, privateRows] = await Promise.all([
+        db
+            .selectDistinct({ resourceId: resources.resourceId })
+            .from(targets)
+            .innerJoin(resources, eq(targets.resourceId, resources.resourceId))
+            .where(eq(targets.siteId, siteId))
+            .orderBy(asc(resources.resourceId)),
+        db
+            .selectDistinct({ siteResourceId: siteResources.siteResourceId })
+            .from(siteNetworks)
+            .innerJoin(
+                siteResources,
+                eq(siteNetworks.networkId, siteResources.networkId)
+            )
+            .where(eq(siteNetworks.siteId, siteId))
+            .orderBy(asc(siteResources.siteResourceId))
+    ]);
+
+    const publicResources: Record<string, any> = {};
+    const notes: string[] = [];
+    for (const { resourceId } of publicRows) {
+        const built = await buildPublicResourceBlueprintConfig(resourceId);
+        publicResources[built.niceId] = built.config;
+        notes.push(...built.notes.map((n) => `${built.niceId}: ${n}`));
+    }
+
+    const privateResources: Record<string, any> = {};
+    for (const { siteResourceId } of privateRows) {
+        const built = await buildPrivateResourceBlueprintConfig(siteResourceId);
+        privateResources[built.niceId] = built.config;
+    }
+
+    const blueprint: Record<string, any> = {};
+    if (publicRows.length > 0) {
+        blueprint["proxy-resources"] = publicResources;
+    }
+    if (privateRows.length > 0) {
+        blueprint["client-resources"] = privateResources;
+    }
+
+    return {
+        niceId: site.niceId,
+        contents:
+            formatBlueprintNotes(notes) +
+            (Object.keys(blueprint).length > 0
+                ? stringifyYaml(blueprint)
+                : "# This site has no resources to export.\n")
     };
 }

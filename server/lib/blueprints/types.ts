@@ -10,7 +10,6 @@ import { isValidHttpMethodList } from "@server/lib/validators";
 import { routePathSchema, wildcardSubdomainSchema } from "@server/lib/schemas";
 import config from "@server/lib/config";
 import {
-    aiBudgetEnforcementSchema,
     aiBudgetPeriodSchema,
     aiBudgetUnitSchema
 } from "@server/routers/aiBudget/validation";
@@ -297,7 +296,6 @@ export const AiBudgetSchema = z.object({
     amount: z.number().positive(),
     unit: aiBudgetUnitSchema,
     period: aiBudgetPeriodSchema.optional().default("monthly"),
-    enforcement: aiBudgetEnforcementSchema.optional().default("hard"),
     enabled: z.boolean().optional().default(true)
 });
 
@@ -378,6 +376,7 @@ export const PublicResourceSchema = z
         auth: AuthSchema.optional(),
         "host-header": z.string().optional(),
         "forward-identity-headers": z.boolean().optional(),
+        "request-logging": z.boolean().optional(),
         "tls-server-name": z.string().optional(),
         "load-balancing-strategy": z
             .enum(["wrr", "p2c", "hrw", "leasttime"])
@@ -395,6 +394,7 @@ export const PublicResourceSchema = z
         "proxy-protocol-version": z.int().min(1).optional(),
         labels: z.array(z.string().min(1)).optional(),
         "ai-providers": z.array(AiProviderAttachmentSchema).optional(),
+        "ai-translation": z.boolean().optional(),
         "ai-budget": AiBudgetListSchema
     })
     .refine(
@@ -608,6 +608,24 @@ export const PublicResourceSchema = z
                 return true;
             }
 
+            const effectiveMode = resource.mode ?? resource.protocol;
+            if (effectiveMode === "inference") {
+                return true;
+            }
+
+            return resource["ai-translation"] !== true;
+        },
+        {
+            path: ["ai-translation"],
+            error: "'ai-translation' can only be enabled when mode is 'inference'"
+        }
+    )
+    .refine(
+        (resource) => {
+            if (isTargetsOnlyResource(resource)) {
+                return true;
+            }
+
             // If protocol/mode is tcp or udp, it must have both proxy-port
             const effectiveProtocol2 = resource.mode ?? resource.protocol;
             if (effectiveProtocol2 === "tcp" || effectiveProtocol2 === "udp") {
@@ -770,6 +788,7 @@ export const PrivateResourceSchema = z
         "tcp-ports": portRangeStringSchema.optional().default("*"),
         "udp-ports": portRangeStringSchema.optional().default("*"),
         "disable-icmp": z.boolean().optional().default(false),
+        jit: z.boolean().optional().default(false),
         "full-domain": fullDomainSchema.optional(),
         ssl: z.boolean().optional(),
         scheme: z.enum(["http", "https"]).optional().nullable(),
@@ -796,6 +815,7 @@ export const PrivateResourceSchema = z
             .array(AiProviderAttachmentSchema)
             .optional()
             .default([]),
+        "ai-translation": z.boolean().optional(),
         "ai-budget": AiBudgetListSchemaWithDefault
     })
     .refine(
@@ -832,6 +852,18 @@ export const PrivateResourceSchema = z
         {
             path: ["ai-providers"],
             error: "'ai-providers' can only be set when mode is 'inference'"
+        }
+    )
+    .refine(
+        (data) => {
+            if (data.mode === "inference") {
+                return true;
+            }
+            return data["ai-translation"] !== true;
+        },
+        {
+            path: ["ai-translation"],
+            error: "'ai-translation' can only be enabled when mode is 'inference'"
         }
     )
     .refine(

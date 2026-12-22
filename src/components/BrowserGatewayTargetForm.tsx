@@ -1,7 +1,8 @@
 "use client";
 
 import { cn } from "@app/lib/cn";
-import { ChevronsUpDown, ExternalLink } from "lucide-react";
+import LearnMoreLink from "@app/components/LearnMoreLink";
+import { ChevronsUpDown } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { useState } from "react";
 import type { Control, FieldValues, Path } from "react-hook-form";
@@ -215,18 +216,12 @@ export function BrowserGatewayTargetForm<T extends FieldValues>(
             {showMultiSiteDisclaimer && (
                 <p className="text-sm text-muted-foreground">
                     {t("bgTargetMultiSiteDisclaimer")}{" "}
-                    <a
+                    <LearnMoreLink
                         href={
                             props.learnMoreHref ??
-                            "https://docs.pangolin.net/manage/resources/private/multi-site-routing"
+                            "/manage/resources/private/multi-site-routing"
                         }
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="text-primary hover:underline inline-flex items-center gap-1"
-                    >
-                        {t("learnMore")}
-                        <ExternalLink className="size-3.5 shrink-0" />
-                    </a>
+                    />
                 </p>
             )}
         </div>

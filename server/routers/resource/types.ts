@@ -21,6 +21,11 @@ export type GetMaintenanceInfoResponse = {
 };
 
 export const ResourceSchema = createSelectSchema(resources, {
+    allowAiTranslation: (s) =>
+        s.openapi({
+            description:
+                "For inference-mode resources: whether the AI gateway serves client API formats an attached provider doesn't speak natively, by translating requests and responses."
+        }),
     applyRules: (s) =>
         s.openapi({
             description: "Whether the resource's access rules are evaluated."
@@ -137,6 +142,11 @@ export const ResourceSchema = createSelectSchema(resources, {
     proxyProtocolVersion: (s) =>
         s.openapi({
             description: "PROXY protocol version used when proxyProtocol is on."
+        }),
+    requestLogging: (s) =>
+        s.openapi({
+            description:
+                "Whether HTTP request logs (and the analytics built from them) are written for this resource."
         }),
     requestHeaders: (s) =>
         s.openapi({

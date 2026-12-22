@@ -1,5 +1,5 @@
-import { db, sites, clients } from "@server/db";
-import { AnyColumn, inArray, sql, SQL } from "drizzle-orm";
+import { db, primaryDb, sites, clients } from "@server/db";
+import { AnyColumn, eq, inArray, sql, SQL } from "drizzle-orm";
 import logger from "@server/logger";
 import cache from "#dynamic/lib/cache";
 import { withRetry } from "@server/lib/dbRetry";
@@ -14,6 +14,15 @@ import { withRetry } from "@server/lib/dbRetry";
  * get-config handlers can check it on any node, and the database copy is
  * written in batches every FLUSH_INTERVAL_MS. The database value is only used
  * by the dashboard and as a fallback when the cache has nothing.
+ *
+ * This has to use the global cache, not `regionalCache`. The gerbil that
+ * reports the hole punch can be in a different region from the node that
+ * handles the register, so the timestamp must be readable from every region.
+ *
+ * When Redis is configured but down, the cache would only hold the value in
+ * this node's memory, and the batched database copy can be older than the
+ * 12s the readers allow. In that case every hole punch is written to the
+ * database right away and read back from the primary, skipping memory.
  */
 
 const FLUSH_INTERVAL_MS = 30_000;
@@ -45,15 +54,47 @@ function latest(...values: (number | null | undefined)[]): number | null {
     return result;
 }
 
+function queueSiteHolePunch(siteId: number, timestamp: number): void {
+    pendingSiteHolePunches.set(
+        siteId,
+        latest(pendingSiteHolePunches.get(siteId), timestamp)!
+    );
+}
+
+function queueClientHolePunch(clientId: number, timestamp: number): void {
+    pendingClientHolePunches.set(
+        clientId,
+        latest(pendingClientHolePunches.get(clientId), timestamp)!
+    );
+}
+
 /** Record a hole punch from a site's newt. */
 export async function recordSiteHolePunch(
     siteId: number,
     timestamp: number
 ): Promise<void> {
-    pendingSiteHolePunches.set(
-        siteId,
-        latest(pendingSiteHolePunches.get(siteId), timestamp)!
-    );
+    if (cache.isSharedBackendDown()) {
+        try {
+            await db
+                .update(sites)
+                .set({ lastHolePunch: timestamp })
+                .where(eq(sites.siteId, siteId));
+            // An older queued value would overwrite this one at the next flush.
+            if ((pendingSiteHolePunches.get(siteId) ?? 0) <= timestamp) {
+                pendingSiteHolePunches.delete(siteId);
+            }
+            return;
+        } catch (error) {
+            logger.error(
+                `Failed to write hole punch for site ${siteId}, queuing it for the next flush`,
+                { error }
+            );
+        }
+        queueSiteHolePunch(siteId, timestamp);
+        return;
+    }
+
+    queueSiteHolePunch(siteId, timestamp);
     await cache.set(siteKey(siteId), timestamp, CACHE_TTL_SECONDS);
 }
 
@@ -62,10 +103,28 @@ export async function recordClientHolePunch(
     clientId: number,
     timestamp: number
 ): Promise<void> {
-    pendingClientHolePunches.set(
-        clientId,
-        latest(pendingClientHolePunches.get(clientId), timestamp)!
-    );
+    if (cache.isSharedBackendDown()) {
+        try {
+            await db
+                .update(clients)
+                .set({ lastHolePunch: timestamp })
+                .where(eq(clients.clientId, clientId));
+            // An older queued value would overwrite this one at the next flush.
+            if ((pendingClientHolePunches.get(clientId) ?? 0) <= timestamp) {
+                pendingClientHolePunches.delete(clientId);
+            }
+            return;
+        } catch (error) {
+            logger.error(
+                `Failed to write hole punch for client ${clientId}, queuing it for the next flush`,
+                { error }
+            );
+        }
+        queueClientHolePunch(clientId, timestamp);
+        return;
+    }
+
+    queueClientHolePunch(clientId, timestamp);
     await cache.set(clientKey(clientId), timestamp, CACHE_TTL_SECONDS);
 }
 
@@ -77,6 +136,15 @@ export async function getSiteLastHolePunch(
     siteId: number,
     dbValue: number | null
 ): Promise<number | null> {
+    if (cache.isSharedBackendDown()) {
+        const [row] = await primaryDb
+            .select({ lastHolePunch: sites.lastHolePunch })
+            .from(sites)
+            .where(eq(sites.siteId, siteId))
+            .limit(1);
+        return latest(row?.lastHolePunch, dbValue);
+    }
+
     return latest(
         await cache.get<number>(siteKey(siteId)),
         pendingSiteHolePunches.get(siteId),
@@ -92,6 +160,15 @@ export async function getClientLastHolePunch(
     clientId: number,
     dbValue: number | null
 ): Promise<number | null> {
+    if (cache.isSharedBackendDown()) {
+        const [row] = await primaryDb
+            .select({ lastHolePunch: clients.lastHolePunch })
+            .from(clients)
+            .where(eq(clients.clientId, clientId))
+            .limit(1);
+        return latest(row?.lastHolePunch, dbValue);
+    }
+
     return latest(
         await cache.get<number>(clientKey(clientId)),
         pendingClientHolePunches.get(clientId),
