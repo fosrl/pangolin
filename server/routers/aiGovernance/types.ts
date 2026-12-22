@@ -101,10 +101,16 @@ export const AI_GOVERNANCE_LOG_ACTIONS: readonly AiGovernanceLogAction[] = [
     "upstream"
 ];
 
+/** Value of the appId filter for rows with no app: AI gateway requests. */
+export const AI_GOVERNANCE_LOG_NO_APP = "none";
+
+export type AiGovernanceLogActorType = "user" | "virtualApiKey" | "client";
+
 export type AiGovernanceLogRow = {
     id: number;
     timestamp: number;
-    appId: string;
+    /** Null for requests through the AI gateway. */
+    appId: string | null;
     action: AiGovernanceLogAction;
     rules: string[];
     host: string | null;
@@ -114,9 +120,34 @@ export type AiGovernanceLogRow = {
     userId: string | null;
     userEmail: string | null;
     userName: string | null;
+    /**
+     * Who made the request: the manual virtual API key it used, else the
+     * user, else the machine client.
+     */
+    actorType: AiGovernanceLogActorType | null;
+    actor: string | null;
+    actorId: string | null;
+    virtualApiKeyId: string | null;
+    /** The AI gateway resource, for requests through the gateway. */
+    resourceId: number | null;
+    resourceType: "public" | "private" | null;
+    resourceName: string | null;
+    resourceNiceId: string | null;
+};
+
+export type AiGovernanceLogFilterAttributes = {
+    /** Values are what the `actor` filter takes, e.g. "user:abc". */
+    actors: {
+        value: string;
+        type: AiGovernanceLogActorType;
+        label: string;
+    }[];
+    /** Values are what the `resource` filter takes, e.g. "public:12". */
+    resources: { value: string; label: string }[];
 };
 
 export type QueryAiGovernanceLogsResponse = {
     log: AiGovernanceLogRow[];
+    filterAttributes: AiGovernanceLogFilterAttributes;
     pagination: { total: number; limit: number; offset: number };
 };

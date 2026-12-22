@@ -58,8 +58,8 @@ request is authorized, has a provider and is within budget. The code is in
 
 A match with the block action returns `400` in the client's own error format
 (type `guardrail_intervention`) naming the rules, and nothing is sent. Matches
-are written to the AI governance log under the app id `ai-gateway`, with rule
-names only. Requests with no match aren't logged there.
+are written to the AI governance log with rule names only, no app, and the
+resource and the user, virtual API key or machine client behind the request. Requests with no match aren't logged there.
 
 Not checked: the top-level system prompt and tool definitions (`system`,
 `instructions`, `systemInstruction`, `tools`, ...) and `<system-reminder>`

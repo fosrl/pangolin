@@ -12,7 +12,6 @@
  */
 
 import { LRUCache } from "lru-cache";
-import { AI_GATEWAY_LOG_APP_ID } from "@app/lib/aiAppCatalog";
 import type { AiCapability } from "@server/lib/aiCapabilities";
 import type {
     GatewayGuardrailContext,
@@ -113,7 +112,10 @@ async function logVerdict(
                 orgId: ctx.orgId,
                 clientId: ctx.machineClientId,
                 userId: ctx.userId,
-                appId: AI_GATEWAY_LOG_APP_ID,
+                appId: null,
+                resourceId: ctx.resourceId,
+                siteResourceId: ctx.siteResourceId,
+                virtualApiKeyId: ctx.virtualApiKeyId,
                 action,
                 rules: JSON.stringify(rules),
                 host: ctx.host,

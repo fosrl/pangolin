@@ -1,6 +1,7 @@
 import { describe, test } from "node:test";
 import assert from "node:assert/strict";
 import { AI_APP_CATALOG } from "@app/lib/aiAppCatalog";
+import { resolveAiCapabilityFromPath } from "@server/lib/aiCapabilities";
 import { assemblePolicyApps, collectLists, type PolicyList } from "./policy";
 
 function list(
@@ -70,6 +71,49 @@ describe("AI policy without regulation", () => {
         assert.deepEqual(apps[0].matchers, [
             { hosts: ["perplexity.ai", "*.perplexity.ai"] }
         ]);
+    });
+
+    test("a blocked host stays blocked for apps that also use it", () => {
+        const hosts = (id: string, blocked: string[]) =>
+            assemblePolicyApps(
+                new Set(blocked),
+                new Map([["opencode", { action: "regulate" as const }]])
+            )
+                .find((a) => a.id === id)
+                ?.matchers.flatMap((m) => m.hosts) ?? [];
+        assert.ok(hosts("opencode", []).includes("api.deepseek.com"));
+
+        const withBlock = hosts("opencode", ["deepseek"]);
+        assert.ok(!withBlock.includes("api.deepseek.com"));
+        assert.ok(withBlock.includes("api.groq.com"));
+        assert.ok(hosts("deepseek", ["deepseek"]).includes("*.deepseek.com"));
+        // Blocking OpenCode itself covers all of its hosts
+        assert.ok(
+            hosts("opencode", ["opencode", "deepseek"]).includes(
+                "api.deepseek.com"
+            )
+        );
+    });
+
+    test("the gateway serves every path an app is routed to", () => {
+        for (const app of AI_APP_CATALOG) {
+            const hosts = app.matchers.flatMap((m) => m.hosts);
+            for (const route of app.upstreamRoutes ?? []) {
+                const label = `${app.id} ${route.host}${route.path}`;
+                const path = (p: string) => p.replace("*", "some-model");
+                assert.ok(hosts.includes(route.host), label);
+                assert.ok(
+                    resolveAiCapabilityFromPath(path(route.gatewayPath)),
+                    label
+                );
+                assert.ok(
+                    app.inspectPaths.some((p) =>
+                        new RegExp(p, "i").test(path(route.path))
+                    ),
+                    `${label} is not inspected`
+                );
+            }
+        }
     });
 
     test("catalog ids and hosts are unique where it matters", () => {

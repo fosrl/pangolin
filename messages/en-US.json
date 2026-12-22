@@ -4813,7 +4813,6 @@
     "aiRegexRuleCount": "{count, plural, one {# regex rule} other {# regex rules}}",
     "aiGovernanceLogsTitle": "AI Governance",
     "aiGovernanceLogsDescription": "Requests from governed AI apps on devices, and requests through the AI gateway that matched a guardrail: what was blocked, redacted or detected, and which rules matched. Matched text is never recorded.",
-    "aiGovernanceLogGateway": "AI Gateway",
     "aiGovernanceLogApp": "App",
     "aiGovernanceLogAction": "Action",
     "aiGovernanceLogRules": "Rules",

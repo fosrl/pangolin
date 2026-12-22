@@ -415,6 +415,18 @@ describe("AI policy", () => {
         assert.ok(
             !inspected("claude-web", `/api/organizations/${org}/settings`)
         );
+        for (const path of [
+            "/v1/messages",
+            "/anthropic/v1/messages",
+            "/openai/v1/chat/completions",
+            "/openai/v1/responses",
+            "/model/us.anthropic.claude-opus-5-v1:0/converse-stream",
+            "/v1/projects/p/locations/us-east5/publishers/anthropic/models/claude-opus-5:streamRawPredict",
+            "/v3/ai/language-model"
+        ]) {
+            assert.ok(inspected("opencode", path), path);
+        }
+        assert.ok(!inspected("opencode", "/v1/models"));
         assert.ok(inspected("claude-code", "/v1/messages"));
         assert.ok(!inspected("claude-code", "/api/event_logging/batch"));
         assert.ok(inspected("codex-cli", "/backend-api/codex/responses"));

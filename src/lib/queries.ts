@@ -1418,6 +1418,8 @@ export type AiGovernanceLogFilters = {
     pageSize: number;
     appId?: string;
     action?: string;
+    actor?: string;
+    resource?: string;
     userId?: string;
     clientId?: number;
 };
