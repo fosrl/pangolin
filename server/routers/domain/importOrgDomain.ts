@@ -152,13 +152,22 @@ export async function importOrgDomain(
         }
 
         if (req.mcpOAuth) {
-            // an MCP client acting as a user: the user must be admin of the
-            // source org too (the target org was checked by the middleware)
+            // an MCP client acting as a user (a server admin: the route is
+            // root-only): sharing changes both orgs, so the user must be
+            // admin of both, as in the dashboard
             if (!(await isUserOrgAdmin(req.mcpOAuth.userId, sourceOrgId))) {
                 return next(
                     createHttpError(
                         HttpCode.FORBIDDEN,
                         "You must be an organization admin in the source organization where this domain is linked"
+                    )
+                );
+            }
+            if (!(await isUserOrgAdmin(req.mcpOAuth.userId, targetOrgId))) {
+                return next(
+                    createHttpError(
+                        HttpCode.FORBIDDEN,
+                        "You must be an organization admin in the organization you're sharing the domain with"
                     )
                 );
             }

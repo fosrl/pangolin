@@ -182,7 +182,7 @@ const shareDomain = operationTool({
     name: "share_domain_with_org",
     title: "Share domain with another org",
     description:
-        "Let this organization use a domain another organization already verified, without verifying it again. Pass the target orgId, the domainId and the sourceOrgId that owns it. Requires a root API key.",
+        "Let this organization use a domain another organization already verified, without verifying it again. Pass the target orgId, the domainId and the sourceOrgId that owns it. Requires a root API key, or a server admin signed in with server admin access who is admin of both organizations.",
     kind: "write",
     op: "POST /org/{orgId}/domain/{domainId}/import"
 });

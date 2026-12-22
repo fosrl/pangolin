@@ -24,6 +24,11 @@ type Call = { op: OperationKey; request: ApiRequest };
 
 /** canned API responses, enough for the composite tools to carry on */
 const RESPONSES: Partial<Record<OperationKey, unknown>> = {
+    "GET /pick-org-defaults": {
+        subnet: "100.90.128.0/20",
+        utilitySubnet: "100.96.128.0/20"
+    },
+    "PUT /org": { orgId: "acme-two", name: "Acme Two" },
     "PUT /org/{orgId}/site": {
         siteId: 11,
         niceId: "test-site",
@@ -286,6 +291,38 @@ describe("MCP tool catalog", () => {
 });
 
 describe("MCP tools send what the routes accept", () => {
+    test("create_org fills in the server's default subnets", async () => {
+        const { calls, result } = await run("create_org", {
+            orgId: "acme-two",
+            name: "Acme Two"
+        });
+        assertCallsValid(calls);
+        assert.deepEqual(
+            calls.map((c) => c.op),
+            ["GET /pick-org-defaults", "PUT /org"]
+        );
+        assert.deepEqual(calls[1].request.body, {
+            orgId: "acme-two",
+            name: "Acme Two",
+            subnet: "100.90.128.0/20",
+            utilitySubnet: "100.96.128.0/20"
+        });
+        assert.equal((result as any).orgId, "acme-two");
+
+        // given subnets are used as they are
+        const given = await run("create_org", {
+            orgId: "acme-three",
+            name: "Acme Three",
+            subnet: "10.10.0.0/16",
+            utilitySubnet: "10.20.0.0/16"
+        });
+        assertCallsValid(given.calls);
+        assert.deepEqual(
+            given.calls.map((c) => c.op),
+            ["PUT /org"]
+        );
+    });
+
     test("create_site creates a connector site and returns install commands", async () => {
         const { calls, result } = await run("create_site", {
             orgId: "acme",

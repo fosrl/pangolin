@@ -6,7 +6,8 @@ import {
     mcpOAuthClients,
     mcpOAuthCodes,
     mcpOAuthGrants,
-    orgs
+    orgs,
+    users
 } from "@server/db";
 import { listUserAdminOrgIds } from "./adminOrgs";
 import {
@@ -20,8 +21,10 @@ import {
 
 /**
  * The consent step of MCP OAuth: a signed-in Pangolin user approves or denies
- * a client's pending authorization request. Only admins can approve; the
- * token then acts as them in every org where they are admin.
+ * a client's pending authorization request. Only admins can approve: org
+ * admins, whose token acts as them in every org where they are admin, and
+ * server admins, who can also allow server admin access (the root-only
+ * routes). A server admin who isn't admin of any org must allow it.
  */
 
 export type McpAuthorizationRequestDetails = {
@@ -31,8 +34,13 @@ export type McpAuthorizationRequestDetails = {
     redirectHost: string;
     /** the client asked only for read access, so full access can't be picked */
     readOnlyRequested: boolean;
-    /** orgs the client will be able to manage; empty means the user can't approve */
+    /** orgs the client will be able to manage */
     adminOrgs: { orgId: string; name: string }[];
+    /**
+     * the user is a server admin, so they can allow server admin access. With
+     * no adminOrgs, they can approve only by allowing it.
+     */
+    serverAdmin: boolean;
 };
 
 export class McpAuthorizationRequestError extends Error {}
@@ -63,6 +71,15 @@ function isReadOnlyRequest(scope: string | null): boolean {
     return scopes.includes(SCOPE_READ) && !scopes.includes(SCOPE_FULL);
 }
 
+async function isServerAdmin(userId: string): Promise<boolean> {
+    const [row] = await db
+        .select({ serverAdmin: users.serverAdmin })
+        .from(users)
+        .where(eq(users.userId, userId))
+        .limit(1);
+    return !!row?.serverAdmin;
+}
+
 async function adminOrgsWithNames(userId: string) {
     const orgIds = await listUserAdminOrgIds(userId);
     if (orgIds.length === 0) return [];
@@ -84,7 +101,8 @@ export async function getMcpAuthorizationRequest(
         clientUri: metadata.client_uri ?? null,
         redirectHost: new URL(request.redirectUri).host || request.redirectUri,
         readOnlyRequested: isReadOnlyRequest(request.scope),
-        adminOrgs: await adminOrgsWithNames(userId)
+        adminOrgs: await adminOrgsWithNames(userId),
+        serverAdmin: await isServerAdmin(userId)
     };
 }
 
@@ -106,14 +124,25 @@ function redirectWith(
 export async function approveMcpAuthorizationRequest(
     requestId: string,
     userId: string,
-    options: { readOnly: boolean }
+    options: { readOnly: boolean; serverAdmin?: boolean }
 ): Promise<{ redirectUrl: string }> {
     const { request } = await loadRequest(requestId);
 
-    const adminOrgIds = await listUserAdminOrgIds(userId);
-    if (adminOrgIds.length === 0) {
+    const [adminOrgIds, userIsServerAdmin] = await Promise.all([
+        listUserAdminOrgIds(userId),
+        isServerAdmin(userId)
+    ]);
+    if (options.serverAdmin && !userIsServerAdmin) {
         throw new McpAuthorizationRequestError(
-            "Only organization admins can connect MCP clients."
+            "Only server admins can allow server admin access."
+        );
+    }
+    const serverAdmin = !!options.serverAdmin;
+    if (adminOrgIds.length === 0 && !serverAdmin) {
+        throw new McpAuthorizationRequestError(
+            userIsServerAdmin
+                ? "You aren't an admin of any organization: allow server admin access to connect."
+                : "Only organization admins can connect MCP clients."
         );
     }
 
@@ -134,6 +163,7 @@ export async function approveMcpAuthorizationRequest(
             clientId: request.clientId,
             userId,
             readOnly,
+            serverAdmin,
             resource: request.resource,
             createdAt: now
         });

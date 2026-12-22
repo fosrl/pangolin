@@ -2109,6 +2109,7 @@ export const mcpOAuthGrants = pgTable(
             .notNull()
             .references(() => users.userId, { onDelete: "cascade" }),
         readOnly: boolean("readOnly").notNull().default(false),
+        serverAdmin: boolean("serverAdmin").notNull().default(false),
         resource: text("resource"),
         createdAt: bigint("createdAt", { mode: "number" }).notNull(),
         lastUsedAt: bigint("lastUsedAt", { mode: "number" })

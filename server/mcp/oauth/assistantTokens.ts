@@ -9,7 +9,8 @@ import type { McpOAuthPrincipal } from "./provider";
  * the assistant calls the MCP endpoint over loopback on the same process,
  * with the loopback header, and they're refused without it, so they never
  * work from outside. They act like an OAuth grant with full access: the user
- * in every org where they're admin.
+ * in every org where they're admin, plus server admin access for server
+ * admins.
  */
 
 export const ASSISTANT_TOKEN_PREFIX = "pmcp_ds_"; // also in tokens.ts
@@ -54,7 +55,10 @@ export function verifyAssistantToken(
         clientId: ASSISTANT_CLIENT_ID,
         clientName: ASSISTANT_CLIENT_NAME,
         userId: entry.userId,
-        readOnly: false
+        readOnly: false,
+        // the user is in the dashboard as themselves: a server admin gets
+        // server admin access (still checked live, like an OAuth grant)
+        serverAdmin: true
     };
 }
 

@@ -13,7 +13,9 @@ export const AUTHORIZATION_REQUEST_TTL_SECONDS = 10 * 60;
 export const SCOPE_FULL = "mcp";
 /** Read-only: only tools that read, and only GET calls. */
 export const SCOPE_READ = "mcp:read";
-export const SUPPORTED_SCOPES = [SCOPE_FULL, SCOPE_READ];
+export const SCOPE_SERVER_ADMIN = "mcp:server-admin";
+
+export const SUPPORTED_SCOPES = [SCOPE_FULL, SCOPE_READ, SCOPE_SERVER_ADMIN];
 
 // Prefixes tell an MCP OAuth token apart from an integration API key
 // (<apiKeyId>.<secret>) without a database lookup.

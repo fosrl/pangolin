@@ -4,6 +4,7 @@ import { APP_VERSION } from "@server/lib/consts";
 import {
     defineTool,
     dashboardLink,
+    hasServerAccess,
     orgIdInput,
     type AnyTool,
     type ToolContext
@@ -56,7 +57,10 @@ const getContext = defineTool({
                       scope: "organization admin in each of orgIds",
                       orgIds: ctx.key.orgIds,
                       allowedActions:
-                          "all, in those organizations (root-only operations aren't available)"
+                          "all, in those organizations; can also create organizations (create_org)",
+                      serverAdmin: ctx.key.serverAdmin
+                          ? "yes: root-only operations work too (global identity providers, every user and organization on the server), but changing what's inside an organization still needs org admin there"
+                          : "no: root-only operations aren't available (a server admin can connect again and tick Server admin access)"
                   }
               }
             : {
@@ -97,12 +101,33 @@ const listOrgs = defineTool({
     name: "list_orgs",
     title: "List organizations",
     description:
-        "List the organizations this connection can reach (an API key's orgs, or the orgs where the signed-in user is admin). An organization holds sites, resources, clients, users, roles and settings; almost every other tool needs its orgId. Org-scoped keys see only their own organizations.",
+        "List the organizations this connection can reach (an API key's orgs, or the orgs where the signed-in user is admin). An organization holds sites, resources, clients, users, roles and settings; almost every other tool needs its orgId. Org-scoped keys see only their own organizations. A server admin signed in with server admin access also sees the server's other organizations, marked manageable: false: they can be deleted or given IdP policies, but not changed inside.",
     kind: "read",
     operations: ["GET /org/{orgId}"],
     optionalOperations: ["GET /orgs"],
     input: () => z.object({}),
     run: async (_input, ctx) => {
+        if (
+            ctx.key.user &&
+            hasServerAccess(ctx.key) &&
+            ctx.catalog.has("GET /orgs")
+        ) {
+            // a server admin: every org, marked by whether they're admin of it
+            const data = await ctx.api.call("GET /orgs", {
+                query: { limit: 1000 }
+            });
+            const manageable = new Set(ctx.key.orgIds);
+            return {
+                orgs: (data.orgs ?? []).map((o: any) => ({
+                    orgId: o.orgId,
+                    name: o.name,
+                    manageable: manageable.has(o.orgId),
+                    dashboard: dashboardLink(ctx, `/${o.orgId}/settings`)
+                })),
+                pagination: data.pagination,
+                note: "manageable: false means the user is server admin but not admin of that organization: its sites, resources, users and settings can't be read or changed."
+            };
+        }
         if (ctx.key.isRoot && ctx.catalog.has("GET /orgs")) {
             const data = await ctx.api.call("GET /orgs", {
                 query: { limit: 1000 }
@@ -349,9 +374,64 @@ const deleteLoginBranding = operationTool({
     op: "DELETE /org/{orgId}/login-page-branding"
 });
 
+const createOrg = defineTool({
+    name: "create_org",
+    title: "Create organization",
+    description:
+        "Create a new organization. A signed-in user becomes its owner and admin, as when creating one in the dashboard; with a root API key, the server admin becomes the owner. The server can limit this to server admins (flags.disable_user_create_org), and on Pangolin Cloud the plan limits how many organizations you can have. Leave subnet and utilitySubnet out to use the server's defaults. Docs: https://docs.pangolin.net/manage/organizations/understanding-organizations",
+    kind: "write",
+    operations: ["PUT /org"],
+    optionalOperations: ["GET /pick-org-defaults"],
+    input: (c) =>
+        z.object({
+            orgId: c
+                .field("PUT /org", "orgId")
+                .describe(
+                    "The new organization's ID (its slug in dashboard URLs): lowercase letters, numbers, underscores and single hyphens, up to 32 characters."
+                ),
+            name: c.field("PUT /org", "name").describe("Display name."),
+            subnet: c
+                .field("PUT /org", "subnet")
+                .optional()
+                .describe(
+                    "IPv4 CIDR for the organization's clients and private resources. Defaults to the server's."
+                ),
+            utilitySubnet: c
+                .field("PUT /org", "utilitySubnet")
+                .optional()
+                .describe(
+                    "IPv4 CIDR for internal addresses. Must not overlap subnet. Defaults to the server's."
+                )
+        }),
+    run: async ({ orgId, name }, ctx, raw) => {
+        let { subnet, utilitySubnet } = raw as {
+            subnet?: string;
+            utilitySubnet?: string;
+        };
+        if (
+            (!subnet || !utilitySubnet) &&
+            ctx.catalog.has("GET /pick-org-defaults")
+        ) {
+            const defaults = await ctx.api.call("GET /pick-org-defaults", {});
+            subnet ??= defaults.subnet;
+            utilitySubnet ??= defaults.utilitySubnet;
+        }
+        const org = await ctx.api.call("PUT /org", {
+            body: { orgId, name, subnet, utilitySubnet }
+        });
+        return {
+            orgId: org.orgId ?? orgId,
+            name: org.name ?? name,
+            dashboard: dashboardLink(ctx, `/${orgId}/settings`),
+            next: "Add a site (create_site) to connect a network, then publish resources. Invite users with invite_user."
+        };
+    }
+});
+
 export const orgTools: AnyTool[] = [
     getContext,
     listOrgs,
+    createOrg,
     getOrg,
     getOrgOverview,
     updateOrgSettings,

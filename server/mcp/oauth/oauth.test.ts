@@ -34,6 +34,8 @@ let baseUrl: string;
 let orgId: string;
 const adminId = testId("mcp-admin");
 const memberId = testId("mcp-member");
+// a server admin who isn't admin of any org
+const serverAdminId = testId("mcp-server-admin");
 const clientIds: string[] = [];
 const redirectUri = "http://127.0.0.1:33418/callback";
 
@@ -95,7 +97,12 @@ async function token(body: Record<string, string>) {
 
 /** Registers, authorizes and approves; returns a fresh code to exchange. */
 async function approvedCode(
-    options: { readOnly?: boolean; scope?: string } = {}
+    options: {
+        readOnly?: boolean;
+        scope?: string;
+        userId?: string;
+        serverAdmin?: boolean;
+    } = {}
 ) {
     const client = await register();
     const { verifier, challenge } = pkce();
@@ -106,8 +113,11 @@ async function approvedCode(
     );
     const { redirectUrl } = await approveMcpAuthorizationRequest(
         requestId!,
-        adminId,
-        { readOnly: options.readOnly ?? false }
+        options.userId ?? adminId,
+        {
+            readOnly: options.readOnly ?? false,
+            serverAdmin: options.serverAdmin ?? false
+        }
     );
     const code = new URL(redirectUrl).searchParams.get("code")!;
     return { client, verifier, code, redirectUrl };
@@ -116,11 +126,12 @@ async function approvedCode(
 before(async () => {
     orgId = await createTestOrg();
     await db.insert(users).values(
-        [adminId, memberId].map((userId) => ({
+        [adminId, memberId, serverAdminId].map((userId) => ({
             userId,
             username: userId,
             type: "internal",
-            dateCreated: new Date().toISOString()
+            dateCreated: new Date().toISOString(),
+            serverAdmin: userId === serverAdminId
         }))
     );
     await db.insert(userOrgs).values([
@@ -154,7 +165,9 @@ after(async () => {
             .delete(mcpOAuthClients)
             .where(inArray(mcpOAuthClients.clientId, clientIds));
     }
-    await db.delete(users).where(inArray(users.userId, [adminId, memberId]));
+    await db
+        .delete(users)
+        .where(inArray(users.userId, [adminId, memberId, serverAdminId]));
     if (orgId) await deleteTestOrg(orgId);
 });
 
@@ -391,6 +404,108 @@ describe("MCP OAuth", { timeout: 30_000 }, () => {
             .from(mcpOAuthGrants)
             .where(eq(mcpOAuthGrants.clientId, client.client_id));
         assert.equal(grant.readOnly, true);
+    });
+
+    test("only server admins can allow server admin access", async () => {
+        const client = await register();
+        const { requestId } = await authorize(
+            client.client_id,
+            pkce().challenge
+        );
+        const details = await getMcpAuthorizationRequest(requestId!, adminId);
+        assert.equal(details.serverAdmin, false);
+        await assert.rejects(
+            approveMcpAuthorizationRequest(requestId!, adminId, {
+                readOnly: false,
+                serverAdmin: true
+            }),
+            /Only server admins/
+        );
+
+        // an org admin who doesn't ask for it gets a grant without it
+        const { client: plain, verifier, code } = await approvedCode();
+        const issued = await token({
+            grant_type: "authorization_code",
+            client_id: plain.client_id,
+            code,
+            code_verifier: verifier
+        });
+        assert.equal(issued.json.scope, "mcp");
+        const principal = await verifyMcpAccessToken(issued.json.access_token);
+        assert.equal(principal?.serverAdmin, false);
+
+        // and can't add it with a refresh
+        const widened = await token({
+            grant_type: "refresh_token",
+            client_id: plain.client_id,
+            refresh_token: issued.json.refresh_token,
+            scope: "mcp mcp:server-admin"
+        });
+        assert.equal(widened.status, 400);
+        assert.equal(widened.json.error, "invalid_scope");
+    });
+
+    test("a server admin without an org connects only with server admin access", async () => {
+        const client = await register();
+        const { requestId } = await authorize(
+            client.client_id,
+            pkce().challenge
+        );
+        const details = await getMcpAuthorizationRequest(
+            requestId!,
+            serverAdminId
+        );
+        assert.equal(details.serverAdmin, true);
+        assert.deepEqual(details.adminOrgs, []);
+        await assert.rejects(
+            approveMcpAuthorizationRequest(requestId!, serverAdminId, {
+                readOnly: false
+            }),
+            /allow server admin access/
+        );
+
+        const {
+            client: granted,
+            verifier,
+            code
+        } = await approvedCode({
+            userId: serverAdminId,
+            serverAdmin: true
+        });
+        const issued = await token({
+            grant_type: "authorization_code",
+            client_id: granted.client_id,
+            code,
+            code_verifier: verifier
+        });
+        assert.equal(issued.status, 200);
+        assert.equal(issued.json.scope, "mcp mcp:server-admin");
+        const principal = await verifyMcpAccessToken(issued.json.access_token);
+        assert.equal(principal?.userId, serverAdminId);
+        assert.equal(principal?.serverAdmin, true);
+
+        // refreshing keeps it
+        const refreshed = await token({
+            grant_type: "refresh_token",
+            client_id: granted.client_id,
+            refresh_token: issued.json.refresh_token
+        });
+        assert.equal(refreshed.json.scope, "mcp mcp:server-admin");
+    });
+
+    test("read-only server admin access says so in its scope", async () => {
+        const { client, verifier, code } = await approvedCode({
+            userId: serverAdminId,
+            serverAdmin: true,
+            readOnly: true
+        });
+        const issued = await token({
+            grant_type: "authorization_code",
+            client_id: client.client_id,
+            code,
+            code_verifier: verifier
+        });
+        assert.equal(issued.json.scope, "mcp:read mcp:server-admin");
     });
 
     test("unknown scopes and foreign resources are refused", async () => {

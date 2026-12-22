@@ -22,13 +22,23 @@ export async function authenticateMcpAccessToken(
     const principal = await verifyMcpAccessToken(token);
     if (!principal) return false;
     const [user] = await db
-        .select({ username: users.username, email: users.email })
+        .select({
+            username: users.username,
+            email: users.email,
+            serverAdmin: users.serverAdmin
+        })
         .from(users)
         .where(eq(users.userId, principal.userId))
         .limit(1);
     if (!user) return false;
     const userLabel = user.email || user.username;
-    req.mcpOAuth = { ...principal, username: user.username, userLabel };
+    req.mcpOAuth = {
+        ...principal,
+        // the grant allows it and the user is still a server admin
+        serverAdmin: principal.serverAdmin && !!user.serverAdmin,
+        username: user.username,
+        userLabel
+    };
     req.apiKey = {
         apiKeyId: `mcp-oauth:${principal.grantId}`,
         name: `${principal.clientName || "MCP client"} (${userLabel})`,

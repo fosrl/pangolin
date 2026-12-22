@@ -7,6 +7,7 @@ import {
     compact,
     dashboardLink,
     defineTool,
+    hasServerAccess,
     type AnyTool,
     type ToolContext
 } from "../tool";
@@ -34,7 +35,7 @@ const ORG_DELETE: OperationKey = "DELETE /org/{orgId}/idp/{idpId}";
 const ORG_SYNC: OperationKey = "POST /org/{orgId}/idp/{idpId}/sync";
 const ORG_TEST_API: OperationKey =
     "POST /org/{orgId}/idp/{idpId}/api-integration/test";
-/** global IdPs: managed server-wide with a root API key */
+/** global IdPs: managed server-wide (root API key or server admin access) */
 const GLOBAL_CREATE: OperationKey = "PUT /idp/oidc";
 const GLOBAL_LIST: OperationKey = "GET /idp";
 const GLOBAL_GET: OperationKey = "GET /idp/{idpId}";
@@ -63,7 +64,7 @@ const ORG_IMPORT: OperationKey = "POST /org/{orgId}/idp/{idpId}/import";
 const ORG_UNLINK: OperationKey = "DELETE /org/{orgId}/idp/{idpId}/association";
 
 const SCOPE_TEXT =
-    "On Pangolin Cloud and on Enterprise servers in org IdP mode, the IdP belongs to the organization (orgId). Otherwise (always on Community Edition) IdPs are global, managed with a root API key, and the organization's mappings are set as a policy on it.";
+    "On Pangolin Cloud and on Enterprise servers in org IdP mode, the IdP belongs to the organization (orgId). Otherwise (always on Community Edition) IdPs are global, managed with a root API key, or a server admin signed in with server admin access, and the organization's mappings are set as a policy on it.";
 
 /** is this the error the org routes return when the server uses global IdPs */
 function isGlobalModeError(e: unknown) {
@@ -168,9 +169,11 @@ async function createIdp(
         }
     }
 
-    if (!ctx.key.isRoot) {
+    if (!hasServerAccess(ctx.key)) {
         throw new Error(
-            "This server uses global identity providers, which need a root API key (this key is scoped to organizations)."
+            ctx.key.user
+                ? "This server uses global identity providers, which only server admins can manage. If you are one, connect again and tick Server admin access when you allow the client."
+                : "This server uses global identity providers, which need a root API key (this key is scoped to organizations)."
         );
     }
     const created = await ctx.api.call(GLOBAL_CREATE, { body: common });
@@ -390,7 +393,7 @@ const idpRef = {
 const listIdps = defineTool({
     name: "list_identity_providers",
     title: "List identity providers",
-    description: `List identity providers: the organization's own (pass orgId; Cloud and Enterprise in org mode) or the server's global ones (root API key). Shows each IdP's type (google, azure, okta, oidc). Docs: ${DOCS.overview}`,
+    description: `List identity providers: the organization's own (pass orgId; Cloud and Enterprise in org mode) or the server's global ones (root API key or server admin access). Shows each IdP's type (google, azure, okta, oidc). Docs: ${DOCS.overview}`,
     kind: "read",
     operations: [GLOBAL_LIST],
     optionalOperations: [ORG_LIST],
@@ -402,7 +405,7 @@ const listIdps = defineTool({
                 .call(ORG_LIST, { params: { orgId }, query: { limit: 1000 } })
                 .catch((e: Error) => `unavailable: ${e.message}`);
         }
-        if (ctx.key.isRoot) {
+        if (hasServerAccess(ctx.key)) {
             result.global = await ctx.api
                 .call(GLOBAL_LIST, { query: { limit: 1000 } })
                 .catch((e: Error) => `unavailable: ${e.message}`);
@@ -642,7 +645,7 @@ const POLICY_FIELDS = {
 const setIdpOrgPolicy = defineTool({
     name: "set_idp_org_policy",
     title: "Set global IdP mappings for an org",
-    description: `For a global identity provider (self-hosted, root API key): set how its users map into one organization: which organization they join and which roles they get. Creates the policy if the organization has none, otherwise updates the given fields. Test the result with create_idp_test_link. Docs: ${DOCS.jmespath}`,
+    description: `For a global identity provider (self-hosted; a root API key, or a server admin signed in with server admin access): set how its users map into one organization: which organization they join and which roles they get. Creates the policy if the organization has none, otherwise updates the given fields. Test the result with create_idp_test_link. Docs: ${DOCS.jmespath}`,
     kind: "write",
     idempotent: true,
     operations: [GLOBAL_POLICY_LIST, GLOBAL_POLICY, GLOBAL_POLICY_UPDATE],
@@ -679,7 +682,7 @@ const removeIdpOrgPolicy = operationTool({
     name: "remove_idp_org_policy",
     title: "Remove global IdP from an org",
     description:
-        "Remove a global identity provider's policy for an organization (self-hosted, root API key): its users no longer get into that organization through it. Confirm with the user first.",
+        "Remove a global identity provider's policy for an organization (self-hosted; a root API key, or a server admin signed in with server admin access): its users no longer get into that organization through it. Confirm with the user first.",
     kind: "destructive",
     op: GLOBAL_POLICY_DELETE
 });
@@ -688,7 +691,7 @@ const linkIdpToOrg = operationTool({
     name: "link_idp_to_org",
     title: "Share org IdP with another org",
     description:
-        "Let another organization use an identity provider one organization already set up (Cloud and Enterprise org IdPs, root API key): pass the target orgId, the idpId and the sourceOrgId that has it. Its users can then sign in to both. Set the new organization's mappings afterwards.",
+        "Let another organization use an identity provider one organization already set up (Cloud and Enterprise org IdPs; a root API key, or a server admin signed in with server admin access who is admin of both organizations): pass the target orgId, the idpId and the sourceOrgId that has it. Its users can then sign in to both. Set the new organization's mappings afterwards.",
     kind: "write",
     op: ORG_IMPORT
 });
@@ -697,7 +700,7 @@ const unlinkIdpFromOrg = operationTool({
     name: "unlink_idp_from_org",
     title: "Unlink shared IdP from an org",
     description:
-        "Stop an organization using an identity provider shared with it, keeping it in the other organizations (root API key). Removes the organization's users who sign in with it. Confirm with the user first.",
+        "Stop an organization using an identity provider shared with it, keeping it in the other organizations (a root API key, or a server admin signed in with server admin access who is admin of the organization). Removes the organization's users who sign in with it. Confirm with the user first.",
     kind: "destructive",
     op: ORG_UNLINK
 });

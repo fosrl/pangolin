@@ -14,6 +14,7 @@ export type McpKeyInfo = {
     apiKeyId: string;
     name: string;
     isRoot: boolean;
+    serverAdmin?: boolean;
     /** orgs an org-scoped key belongs to (empty for root keys) */
     orgIds: string[];
     /** the integration API actions the key may perform */
@@ -24,6 +25,11 @@ export type McpKeyInfo = {
      */
     user?: { userId: string; label: string; clientName: string | null };
 };
+
+/** whether the connection can call root-only routes (a root key or a server admin) */
+export function hasServerAccess(key: McpKeyInfo): boolean {
+    return key.isRoot || !!key.serverAdmin;
+}
 
 export type ToolContext = {
     api: ApiCaller;

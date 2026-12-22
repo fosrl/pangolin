@@ -37,6 +37,7 @@ import {
     REFRESH_TOKEN_TTL_SECONDS,
     SCOPE_FULL,
     SCOPE_READ,
+    SCOPE_SERVER_ADMIN,
     SUPPORTED_SCOPES,
     hashToken,
     isMcpAccessToken,
@@ -54,10 +55,12 @@ export type McpOAuthPrincipal = {
     clientName: string | null;
     userId: string;
     readOnly: boolean;
+    serverAdmin: boolean;
 };
 
-export function scopeForGrant(readOnly: boolean): string {
-    return readOnly ? SCOPE_READ : SCOPE_FULL;
+export function scopeForGrant(readOnly: boolean, serverAdmin = false): string {
+    const base = readOnly ? SCOPE_READ : SCOPE_FULL;
+    return serverAdmin ? `${base} ${SCOPE_SERVER_ADMIN}` : base;
 }
 
 /**
@@ -107,7 +110,8 @@ function parseScopes(requested: string[] | undefined): string[] {
 
 async function issueTokens(
     grantId: string,
-    readOnly: boolean
+    readOnly: boolean,
+    serverAdmin: boolean
 ): Promise<OAuthTokens> {
     const accessToken = newAccessToken();
     const refreshToken = newRefreshToken();
@@ -135,7 +139,7 @@ async function issueTokens(
         token_type: "Bearer",
         expires_in: ACCESS_TOKEN_TTL_SECONDS,
         refresh_token: refreshToken,
-        scope: scopeForGrant(readOnly)
+        scope: scopeForGrant(readOnly, serverAdmin)
     };
 }
 
@@ -157,6 +161,7 @@ export async function verifyMcpAccessToken(
             clientId: mcpOAuthGrants.clientId,
             userId: mcpOAuthGrants.userId,
             readOnly: mcpOAuthGrants.readOnly,
+            serverAdmin: mcpOAuthGrants.serverAdmin,
             clientName: mcpOAuthClients.clientName
         })
         .from(mcpOAuthTokens)
@@ -181,7 +186,8 @@ export async function verifyMcpAccessToken(
         clientId: row.clientId,
         clientName: row.clientName,
         userId: row.userId,
-        readOnly: row.readOnly
+        readOnly: row.readOnly,
+        serverAdmin: row.serverAdmin
     };
 }
 
@@ -276,7 +282,7 @@ export const mcpOAuthProvider: OAuthServerProvider = {
         if (resource && grant.resource && resource.href !== grant.resource) {
             throw new InvalidTargetError("resource does not match");
         }
-        return issueTokens(grant.grantId, grant.readOnly);
+        return issueTokens(grant.grantId, grant.readOnly, grant.serverAdmin);
     },
 
     async exchangeRefreshToken(client, refreshToken, scopes, resource) {
@@ -288,6 +294,7 @@ export const mcpOAuthProvider: OAuthServerProvider = {
                 grantId: mcpOAuthGrants.grantId,
                 clientId: mcpOAuthGrants.clientId,
                 readOnly: mcpOAuthGrants.readOnly,
+                serverAdmin: mcpOAuthGrants.serverAdmin,
                 resource: mcpOAuthGrants.resource
             })
             .from(mcpOAuthTokens)
@@ -320,6 +327,11 @@ export const mcpOAuthProvider: OAuthServerProvider = {
                 "This authorization is read-only; sign in again for full access"
             );
         }
+        if (!row.serverAdmin && requested.includes(SCOPE_SERVER_ADMIN)) {
+            throw new InvalidScopeError(
+                "This authorization doesn't include server admin access; sign in again to allow it"
+            );
+        }
         if (resource && row.resource && resource.href !== row.resource) {
             throw new InvalidTargetError("resource does not match");
         }
@@ -338,7 +350,7 @@ export const mcpOAuthProvider: OAuthServerProvider = {
         if (marked.length === 0) {
             throw new InvalidGrantError("Invalid refresh token");
         }
-        return issueTokens(row.grantId, row.readOnly);
+        return issueTokens(row.grantId, row.readOnly, row.serverAdmin);
     },
 
     async verifyAccessToken(token): Promise<AuthInfo> {
@@ -349,7 +361,10 @@ export const mcpOAuthProvider: OAuthServerProvider = {
         return {
             token,
             clientId: principal.clientId,
-            scopes: [scopeForGrant(principal.readOnly)],
+            scopes: scopeForGrant(
+                principal.readOnly,
+                principal.serverAdmin
+            ).split(" "),
             extra: { ...principal }
         };
     },

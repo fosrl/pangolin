@@ -21,6 +21,7 @@ import logger from "@server/logger";
 import { fromError } from "zod-validation-error";
 import { and, eq, sql } from "drizzle-orm";
 import { removeUserFromOrg } from "@server/lib/userOrg";
+import { isUserOrgAdmin } from "@server/mcp/oauth/adminOrgs";
 import { calculateUserClientsForOrgs } from "@server/lib/calculateUserClientsForOrgs";
 import { OpenAPITags, registry } from "@server/openApi";
 import {
@@ -65,6 +66,20 @@ export async function unassociateOrgIdp(
         }
 
         const { orgId, idpId } = parsedParams.data;
+
+        // an MCP client acting as a server admin (the route is root-only):
+        // this changes the org's users, so the user must be admin of it
+        if (
+            req.mcpOAuth &&
+            !(await isUserOrgAdmin(req.mcpOAuth.userId, orgId))
+        ) {
+            return next(
+                createHttpError(
+                    HttpCode.FORBIDDEN,
+                    "You must be an organization admin in this organization"
+                )
+            );
+        }
 
         const [association] = await db
             .select()

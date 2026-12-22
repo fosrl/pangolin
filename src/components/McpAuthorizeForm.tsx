@@ -7,7 +7,7 @@ import { z } from "zod";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 import type { AxiosResponse } from "axios";
-import { Bot, Building2 } from "lucide-react";
+import { Bot, Building2, ShieldAlert } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
     Card,
@@ -35,7 +35,8 @@ import type {
 } from "@server/routers/mcpOAuth";
 
 const formSchema = z.object({
-    readOnly: z.boolean()
+    readOnly: z.boolean(),
+    serverAdmin: z.boolean()
 });
 
 type McpAuthorizeFormProps = {
@@ -66,9 +67,17 @@ export default function McpAuthorizeForm({
 
     const form = useForm({
         resolver: zodResolver(formSchema),
-        defaultValues: { readOnly: request?.readOnlyRequested ?? false }
+        defaultValues: {
+            readOnly: request?.readOnlyRequested ?? false,
+            // off by default: the user has to choose it
+            serverAdmin: false
+        }
     });
     const readOnly = useWatch({ control: form.control, name: "readOnly" });
+    const serverAdmin = useWatch({
+        control: form.control,
+        name: "serverAdmin"
+    });
 
     const logoWidth = isUnlocked()
         ? env.branding.logo?.authPage?.width || 175
@@ -78,7 +87,9 @@ export default function McpAuthorizeForm({
         : 44;
 
     const clientName = request?.clientName || t("mcpAuthorizeUnknownClient");
-    const canApprove = !!request && request.adminOrgs.length > 0;
+    const hasAdminOrgs = !!request && request.adminOrgs.length > 0;
+    const canApprove = !!request && (hasAdminOrgs || request.serverAdmin);
+    const canAllow = hasAdminOrgs || serverAdmin;
 
     async function decide(choice: "approve" | "deny") {
         setError(null);
@@ -90,7 +101,12 @@ export default function McpAuthorizeForm({
             >(
                 path,
                 choice === "approve"
-                    ? { readOnly: form.getValues("readOnly") }
+                    ? {
+                          readOnly: form.getValues("readOnly"),
+                          serverAdmin:
+                              !!request?.serverAdmin &&
+                              form.getValues("serverAdmin")
+                      }
                     : {}
             );
             // back to the MCP client, which finishes signing in
@@ -161,29 +177,35 @@ export default function McpAuthorizeForm({
 
                         {canApprove ? (
                             <>
-                                <div className="space-y-2">
-                                    <p className="text-sm font-medium">
-                                        {readOnly
-                                            ? t("mcpAuthorizeOrgsReadOnly")
-                                            : t("mcpAuthorizeOrgsFull")}
+                                {hasAdminOrgs ? (
+                                    <div className="space-y-2">
+                                        <p className="text-sm font-medium">
+                                            {readOnly
+                                                ? t("mcpAuthorizeOrgsReadOnly")
+                                                : t("mcpAuthorizeOrgsFull")}
+                                        </p>
+                                        <ul className="space-y-1 pl-1">
+                                            {request.adminOrgs.map((org) => (
+                                                <li
+                                                    key={org.orgId}
+                                                    className="flex items-center gap-2 text-sm"
+                                                >
+                                                    <Building2 className="h-4 w-4 shrink-0 text-muted-foreground" />
+                                                    <span className="break-all">
+                                                        {org.name}
+                                                    </span>
+                                                </li>
+                                            ))}
+                                        </ul>
+                                        <p className="text-xs text-muted-foreground">
+                                            {t("mcpAuthorizeOrgsNote")}
+                                        </p>
+                                    </div>
+                                ) : (
+                                    <p className="text-sm text-muted-foreground">
+                                        {t("mcpAuthorizeServerAdminOnly")}
                                     </p>
-                                    <ul className="space-y-1 pl-1">
-                                        {request.adminOrgs.map((org) => (
-                                            <li
-                                                key={org.orgId}
-                                                className="flex items-center gap-2 text-sm"
-                                            >
-                                                <Building2 className="h-4 w-4 shrink-0 text-muted-foreground" />
-                                                <span className="break-all">
-                                                    {org.name}
-                                                </span>
-                                            </li>
-                                        ))}
-                                    </ul>
-                                    <p className="text-xs text-muted-foreground">
-                                        {t("mcpAuthorizeOrgsNote")}
-                                    </p>
-                                </div>
+                                )}
 
                                 <Form {...form}>
                                     <form
@@ -230,8 +252,53 @@ export default function McpAuthorizeForm({
                                                 </FormItem>
                                             )}
                                         />
+                                        {request.serverAdmin && (
+                                            <FormField
+                                                control={form.control}
+                                                name="serverAdmin"
+                                                render={({ field }) => (
+                                                    <FormItem className="mt-4">
+                                                        <FormControl>
+                                                            <CheckboxWithLabel
+                                                                id="mcp-authorize-server-admin"
+                                                                label={t(
+                                                                    "mcpAuthorizeServerAdmin"
+                                                                )}
+                                                                checked={
+                                                                    field.value
+                                                                }
+                                                                onCheckedChange={(
+                                                                    v
+                                                                ) =>
+                                                                    field.onChange(
+                                                                        v ===
+                                                                            true
+                                                                    )
+                                                                }
+                                                            />
+                                                        </FormControl>
+                                                        <FormDescription>
+                                                            {t(
+                                                                "mcpAuthorizeServerAdminDescription"
+                                                            )}
+                                                        </FormDescription>
+                                                    </FormItem>
+                                                )}
+                                            />
+                                        )}
                                     </form>
                                 </Form>
+
+                                {serverAdmin && (
+                                    <div className="flex items-start gap-2 rounded-md border p-3 text-xs text-muted-foreground">
+                                        <ShieldAlert className="h-4 w-4 shrink-0" />
+                                        <span>
+                                            {t(
+                                                "mcpAuthorizeServerAdminWarning"
+                                            )}
+                                        </span>
+                                    </div>
+                                )}
 
                                 <Alert variant="warning">
                                     <AlertDescription>
@@ -266,7 +333,7 @@ export default function McpAuthorizeForm({
                             type="submit"
                             form="mcp-authorize-form"
                             className="w-full"
-                            disabled={decision !== null}
+                            disabled={decision !== null || !canAllow}
                             loading={decision === "approve"}
                         >
                             {t("mcpAuthorizeAllow")}

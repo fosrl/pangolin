@@ -24,7 +24,8 @@ const paramsSchema = z.strictObject({
 });
 
 const approveBodySchema = z.strictObject({
-    readOnly: z.boolean().optional().default(false)
+    readOnly: z.boolean().optional().default(false),
+    serverAdmin: z.boolean().optional().default(false)
 });
 
 export type GetMcpAuthorizationRequestResponse = McpAuthorizationRequestDetails;
@@ -89,7 +90,10 @@ export async function approveMcpAuthorizationRequestHandler(
         const data = await approveMcpAuthorizationRequest(
             params.data.requestId,
             req.user!.userId,
-            { readOnly: body.data.readOnly }
+            {
+                readOnly: body.data.readOnly,
+                serverAdmin: body.data.serverAdmin
+            }
         );
         return response<DecideMcpAuthorizationRequestResponse>(res, {
             data,

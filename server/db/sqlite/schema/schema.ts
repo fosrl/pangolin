@@ -2184,6 +2184,9 @@ export const mcpOAuthGrants = sqliteTable(
         readOnly: integer("readOnly", { mode: "boolean" })
             .notNull()
             .default(false),
+        serverAdmin: integer("serverAdmin", { mode: "boolean" })
+            .notNull()
+            .default(false),
         resource: text("resource"),
         createdAt: integer("createdAt").notNull(),
         lastUsedAt: integer("lastUsedAt")

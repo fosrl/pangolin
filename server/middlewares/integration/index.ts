@@ -11,6 +11,7 @@ export * from "./verifyApiKeySetResourceUsers";
 export * from "./verifyApiKeySetResourceClients";
 export * from "./verifyAccessTokenAccess";
 export * from "./verifyApiKeyIsRoot";
+export * from "./verifyApiKeyCanCreateOrg";
 export * from "./verifyApiKeyApiKeyAccess";
 export * from "./verifyApiKeyClientAccess";
 export * from "./verifyApiKeySiteResourceAccess";

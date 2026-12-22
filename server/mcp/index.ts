@@ -207,10 +207,11 @@ async function authenticate(req: Request, res: Response, next: NextFunction) {
     if (isMcpAccessToken(token)) {
         try {
             if (await authenticateMcpAccessToken(req, token)) {
-                // the user must still be admin somewhere; if not, the client
+                // the user must still be admin somewhere (an org, or the
+                // server with server admin access); if not, the client
                 // should sign in again (and the consent page will refuse)
                 const orgIds = await listUserAdminOrgIds(req.mcpOAuth!.userId);
-                if (orgIds.length > 0) {
+                if (orgIds.length > 0 || req.mcpOAuth!.serverAdmin) {
                     res.locals.mcpAdminOrgIds = orgIds;
                     return next();
                 }
@@ -240,6 +241,7 @@ async function loadKeyInfo(req: Request, res: Response): Promise<McpKeyInfo> {
             apiKeyId: req.apiKey!.apiKeyId,
             name: req.apiKey!.name,
             isRoot: false,
+            serverAdmin: oauth.serverAdmin,
             orgIds:
                 (res.locals.mcpAdminOrgIds as string[] | undefined) ??
                 (await listUserAdminOrgIds(oauth.userId)),

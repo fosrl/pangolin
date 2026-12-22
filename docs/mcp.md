@@ -98,10 +98,14 @@ Pangolin is its own OAuth 2.1 authorization server for the MCP endpoint
   `/auth/mcp/authorize/<requestId>`. Without a session that page sends the
   user to the normal `/auth/login` (password, passkeys, 2FA, IdPs), which
   returns them there. The page lists the orgs where the user is admin and
-  offers read-only access. Only users who are admin of at least one org can
-  approve. The dashboard routes are `/api/v1/mcp-oauth/request/:requestId`
+  offers read-only access, and server admins also get a **Server admin
+  access** checkbox (off by default). Users who are admin of at least one
+  org can approve; a server admin who isn't can approve only with server
+  admin access ticked. The dashboard routes are `/api/v1/mcp-oauth/request/:requestId`
   (+ `/approve`, `/deny`).
-- **Scopes.** `mcp` (full) and `mcp:read` (read-only). A read-only grant works
+- **Scopes.** `mcp` (full), `mcp:read` (read-only) and `mcp:server-admin`
+  (added to either, stored as `mcpOAuthGrants.serverAdmin`; a refresh can't
+  add it). See [Server admin access](#server-admin-access). A read-only grant works
   like `?readonly=true`, can't be widened by a connection or a refresh, and
   the integration API also refuses its non-GET calls. A client that asks only
   for `mcp:read` can't be given full access.
@@ -126,6 +130,34 @@ Pangolin is its own OAuth 2.1 authorization server for the MCP endpoint
   `verifyApiKeyIsRoot` refuses it. Losing admin in every org makes the MCP
   endpoint answer 401 so the client signs in again. Audit logs record the
   user as the actor.
+
+### Server admin access
+
+A server admin can allow server admin access on the consent page. The token
+then passes `verifyApiKeyIsRoot`, so the root-only routes work: global IdPs
+and their org policies, every user and organization (`GET /orgs`, deleting
+an org), sharing domains and IdPs. It is **not** a root key: `req.apiKey.isRoot`
+stays false, so every organization check still goes through
+`getApiKeyOrgRows()` and needs org admin. Root-only routes that change what's
+inside one org check org admin themselves for OAuth (`importOrgDomain`,
+`importOrgIdp` for both orgs, `unassociateOrgIdp`).
+
+- `authenticateMcpAccessToken` sets `req.mcpOAuth.serverAdmin` only when the
+  grant has it **and** `users.serverAdmin` is still true, on every request.
+- A server admin with no admin orgs can connect only with it; the MCP
+  endpoint answers 401 once they have neither.
+- Tools get `ctx.key.serverAdmin`; use `hasServerAccess(ctx.key)` (root key
+  or server admin) for server-level paths. `list_orgs` then lists every org,
+  marked `manageable` when the user is admin of it.
+- The dashboard assistant's tokens include it (still checked live).
+
+**Creating organizations is a user action, not a root one.** In the
+dashboard any user can create an org unless `flags.disable_user_create_org`
+limits it to server admins. `PUT /org` and `GET /pick-org-defaults` use
+`verifyApiKeyCanCreateOrg` (root key or any signed-in MCP user), and
+`createOrg` acts as the MCP user (`req.mcpOAuth`) like a session: the flag,
+Cloud plan limits and billing apply, and they become the owner. Only a root
+key falls back to making the server admin the owner. Tool: `create_org`.
 
 When you add an integration access middleware, get the key's org link from
 `getApiKeyOrgRows()`; don't query `apiKeyOrg` directly, or OAuth tokens

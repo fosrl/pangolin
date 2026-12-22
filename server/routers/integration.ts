@@ -35,6 +35,7 @@ import {
     verifyApiKeySetResourceUsers,
     verifyApiKeyAccessTokenAccess,
     verifyApiKeyIsRoot,
+    verifyApiKeyCanCreateOrg,
     verifyApiKeyClientAccess,
     verifyApiKeySiteResourceAccess,
     verifyApiKeySetResourceClients,
@@ -74,7 +75,7 @@ authenticated.get(
 
 authenticated.put(
     "/org",
-    verifyApiKeyIsRoot,
+    verifyApiKeyCanCreateOrg,
     verifyApiKeyHasAction(ActionsEnum.createOrg),
     logActionAudit(ActionsEnum.createOrg),
     org.createOrg
@@ -2150,7 +2151,7 @@ authenticated.get("/server-info", serverInfo.getServerInfo);
 
 authenticated.get(
     "/pick-org-defaults",
-    verifyApiKeyIsRoot,
+    verifyApiKeyCanCreateOrg,
     verifyApiKeyHasAction(ActionsEnum.createOrg),
     org.pickOrgDefaults
 );
