@@ -2,7 +2,7 @@ import { db } from "@server/db";
 import { resourceRules, resourcePolicyRules, resources } from "@server/db";
 import HttpCode from "@server/types/HttpCode";
 import response from "@server/lib/response";
-import { eq, sql } from "drizzle-orm";
+import { asc, eq, sql } from "drizzle-orm";
 import { NextFunction, Request, Response } from "express";
 import createHttpError from "http-errors";
 import { z } from "zod";
@@ -48,7 +48,8 @@ function queryResourceRules(resourceId: number) {
         })
         .from(resourceRules)
         .leftJoin(resources, eq(resourceRules.resourceId, resources.resourceId))
-        .where(eq(resourceRules.resourceId, resourceId));
+        .where(eq(resourceRules.resourceId, resourceId))
+        .orderBy(asc(resourceRules.priority), asc(resourceRules.ruleId));
 
     return baseQuery;
 }
@@ -65,7 +66,11 @@ function queryPolicyRules(policyId: number) {
             enabled: resourcePolicyRules.enabled
         })
         .from(resourcePolicyRules)
-        .where(eq(resourcePolicyRules.resourcePolicyId, policyId));
+        .where(eq(resourcePolicyRules.resourcePolicyId, policyId))
+        .orderBy(
+            asc(resourcePolicyRules.priority),
+            asc(resourcePolicyRules.ruleId)
+        );
 }
 
 export type ListResourceRulesResponse = z.infer<
@@ -175,9 +180,6 @@ export async function listResourceRules(
             const totalCountResult = await countQuery;
             totalCount = totalCountResult[0].count;
         }
-
-        // sort rules list by the priority in ascending order
-        rulesList = rulesList.sort((a, b) => a.priority - b.priority);
 
         return response<ListResourceRulesResponse>(res, {
             data: {
