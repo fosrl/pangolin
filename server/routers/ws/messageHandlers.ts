@@ -8,6 +8,7 @@ import {
     handleApplyBlueprintMessage,
     handleNewtPingMessage,
     handleNewtDisconnectingMessage,
+    handleNewtLocalEndpointsMessage,
     handleRequestLogMessage
 } from "../newt";
 import {
@@ -43,6 +44,7 @@ export const messageHandlers: Record<string, MessageHandler> = {
     "newt/ping": handleNewtPingMessage,
     "newt/wg/register": handleNewtRegisterMessage,
     "newt/wg/get-config": handleNewtGetConfigMessage,
+    "newt/wg/local-endpoints": handleNewtLocalEndpointsMessage,
     "newt/receive-bandwidth": handleReceiveBandwidthMessage,
     "newt/socket/status": handleDockerStatusMessage,
     "newt/socket/containers": handleDockerContainersMessage,
