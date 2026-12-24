@@ -17,6 +17,7 @@ to the detailed docs so you don't have to search for where things live.
 | Dashboard UI conventions (Credenza, banners, tabs, pages vs modals, i18n) | `docs/ui-conventions.md` |
 | Building a CRUD endpoint | `docs/crud-endpoints.md` |
 | Changing memberships, roles, user profiles or clients: which rebuilds and pushes to call, user usage | `docs/client-device-sync.md` |
+| Direct connections between clients and sites: local endpoints, IPv6, hole punching, router port mapping, relay to direct (spans olm, newt and gerbil) | `docs/direct-connections.md` |
 | IdP vs admin-managed roles (role management, `autoManaged`, `allowManualRoles`, `manuallyAssigned`), one role per user without `fullRbac` in IdP login and directory sync | `docs/role-management.md` |
 | Writing and running tests, tests that touch the DB | `docs/testing.md` |
 | Changing what goes onto an exit node's Traefik config, signalling nodes to reload | `docs/traefik-config-sync.md` |
