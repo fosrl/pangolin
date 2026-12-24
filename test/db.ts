@@ -5,6 +5,7 @@
 // created in an after() hook. Other test files run at the same time against
 // the same database.
 import { randomUUID } from "node:crypto";
+import { ActionsEnum } from "@server/auth/actions";
 import { actions, db, orgs, roleActions, roles } from "@server/db";
 import { eq } from "drizzle-orm";
 
@@ -31,6 +32,19 @@ export async function deleteTestOrg(orgId: string): Promise<void> {
 }
 
 /**
+ * every action id, added to `actions` first. the server fills that table on
+ * startup, so a fresh db:push (as in ci) has none.
+ */
+export async function allActionIds(): Promise<ActionsEnum[]> {
+    const actionIds = Object.values(ActionsEnum);
+    await db
+        .insert(actions)
+        .values(actionIds.map((actionId) => ({ actionId })))
+        .onConflictDoNothing();
+    return actionIds;
+}
+
+/**
  * An admin role in a test org holding every action, as createOrg makes it.
  * Admins are checked for each action like any role, so a role without its
  * actions can't do anything. Deleted with the org.
@@ -40,15 +54,12 @@ export async function createTestAdminRole(orgId: string): Promise<number> {
         .insert(roles)
         .values({ orgId, name: "Admin", isAdmin: true })
         .returning({ roleId: roles.roleId });
-    const all = await db.select({ actionId: actions.actionId }).from(actions);
-    if (all.length) {
-        await db.insert(roleActions).values(
-            all.map(({ actionId }) => ({
-                roleId: role.roleId,
-                actionId,
-                orgId
-            }))
-        );
-    }
+    await db.insert(roleActions).values(
+        (await allActionIds()).map((actionId) => ({
+            roleId: role.roleId,
+            actionId,
+            orgId
+        }))
+    );
     return role.roleId;
 }

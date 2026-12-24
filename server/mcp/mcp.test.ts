@@ -7,18 +7,11 @@ import { eq } from "drizzle-orm";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { authenticated } from "#dynamic/routers/integration";
-import {
-    actions,
-    apiKeyActions,
-    apiKeyOrg,
-    apiKeys,
-    db,
-    sites
-} from "@server/db";
+import { apiKeyActions, apiKeyOrg, apiKeys, db, sites } from "@server/db";
 import { build } from "@server/build";
 import { hashPassword } from "@server/auth/password";
 import { errorHandlerMiddleware } from "@server/middlewares";
-import { createTestOrg, deleteTestOrg, testId } from "@test/db";
+import { allActionIds, createTestOrg, deleteTestOrg, testId } from "@test/db";
 import { createMcpRouter } from "./index";
 
 /**
@@ -76,16 +69,11 @@ before(async () => {
         isRoot: false
     });
     await db.insert(apiKeyOrg).values({ apiKeyId, orgId });
-    const allActions = await db
-        .select({ actionId: actions.actionId })
-        .from(actions);
-    if (allActions.length) {
-        await db
-            .insert(apiKeyActions)
-            .values(
-                allActions.map((a) => ({ apiKeyId, actionId: a.actionId }))
-            );
-    }
+    await db
+        .insert(apiKeyActions)
+        .values(
+            (await allActionIds()).map((actionId) => ({ apiKeyId, actionId }))
+        );
 
     const app = express();
     app.use(express.json());
