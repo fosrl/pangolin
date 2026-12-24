@@ -56,17 +56,14 @@ export const handleOlmUnRelayMessage: MessageHandler = async (context) => {
     const sitesById = new Map(siteRows.map((s) => [s.siteId, s]));
 
     const assocRows = await db
-        .update(clientSitesAssociationsCache)
-        .set({
-            isRelayed: false
-        })
+        .select()
+        .from(clientSitesAssociationsCache)
         .where(
             and(
                 eq(clientSitesAssociationsCache.clientId, olm.clientId),
                 inArray(clientSitesAssociationsCache.siteId, siteIds)
             )
-        )
-        .returning();
+        );
     const assocBySiteId = new Map(assocRows.map((a) => [a.siteId, a]));
 
     const valid: {
@@ -81,7 +78,12 @@ export const handleOlmUnRelayMessage: MessageHandler = async (context) => {
 
         const site = sitesById.get(siteId);
         if (!site) {
-            logger.warn(`Site ${siteId} not found or has no exit node`);
+            logger.warn(`Site ${siteId} not found`);
+            continue;
+        }
+
+        if (!site.endpoint) {
+            logger.warn(`Site ${siteId} has no endpoint, cannot unrelay it`);
             continue;
         }
 
@@ -101,7 +103,7 @@ export const handleOlmUnRelayMessage: MessageHandler = async (context) => {
         valid.push({
             siteId,
             chainId: chainIds[i],
-            endpoint: site.endpoint ?? "",
+            endpoint: site.endpoint,
             clientEndpoint: clientSiteAssociation.endpoint
         });
     }
@@ -111,7 +113,9 @@ export const handleOlmUnRelayMessage: MessageHandler = async (context) => {
     }
 
     // Only ack sites we can actually tell their newt to connect directly
-    const newtIdBySiteId = await resolveNewtIdsBySite(valid.map((v) => v.siteId));
+    const newtIdBySiteId = await resolveNewtIdsBySite(
+        valid.map((v) => v.siteId)
+    );
     const pushable = valid.filter((v) => {
         if (!newtIdBySiteId.has(v.siteId)) {
             logger.warn(`Newt not found for site ${v.siteId}`);
@@ -123,6 +127,23 @@ export const handleOlmUnRelayMessage: MessageHandler = async (context) => {
     if (pushable.length === 0) {
         return;
     }
+
+    // Only the sites that are really switched over: the others get no ack, so
+    // the olm keeps relaying them
+    await db
+        .update(clientSitesAssociationsCache)
+        .set({
+            isRelayed: false
+        })
+        .where(
+            and(
+                eq(clientSitesAssociationsCache.clientId, olm.clientId),
+                inArray(
+                    clientSitesAssociationsCache.siteId,
+                    pushable.map((v) => v.siteId)
+                )
+            )
+        );
 
     // update the peer on each newt to connect directly to the client
     await updatePeersBatch(
