@@ -10,7 +10,7 @@ import { sendToClientsBatch } from "#dynamic/routers/ws";
 import cache from "#dynamic/lib/cache";
 import logger from "@server/logger";
 import { and, eq, inArray } from "drizzle-orm";
-import { buildPunchMessages, canPunch } from "./punchMessages";
+import { buildPunchMessages, canPunch, canPunchIPv6 } from "./punchMessages";
 
 // Least time between two punches of the same client and site
 const PUNCH_COOLDOWN_SECONDS = 5;
@@ -23,11 +23,16 @@ const PUNCH_COOLDOWN_SECONDS = 5;
  * once its probes get through.
  *
  * Pass a clientId with the siteIds to punch, or a siteId for all of its online
- * clients. Pairs that aren't relayed are skipped.
+ * clients. Pairs that aren't relayed are skipped, unless ipv6Endpoints has the
+ * client's own IPv6 endpoints and the site can be tried over IPv6 too.
  */
-export async function punchRelayedPeers(
-    target: { clientId: number; siteIds: number[] } | { siteId: number }
+export async function punchPeers(
+    target:
+        | { clientId: number; siteIds: number[]; ipv6Endpoints?: string[] }
+        | { siteId: number }
 ): Promise<void> {
+    const ipv6Endpoints = ("siteIds" in target && target.ipv6Endpoints) || [];
+
     if ("siteIds" in target && target.siteIds.length === 0) {
         return;
     }
@@ -37,6 +42,7 @@ export async function punchRelayedPeers(
         .select({
             siteId: sites.siteId,
             siteEndpoint: sites.endpoint,
+            siteLocalEndpoints: sites.localEndpoints,
             newtId: newts.newtId,
             clientId: clients.clientId,
             clientPubKey: clients.pubKey,
@@ -56,7 +62,9 @@ export async function punchRelayedPeers(
         .innerJoin(olms, eq(olms.clientId, clients.clientId))
         .where(
             and(
-                eq(clientSitesAssociationsCache.isRelayed, true),
+                ipv6Endpoints.length > 0
+                    ? undefined
+                    : eq(clientSitesAssociationsCache.isRelayed, true),
                 "siteIds" in target
                     ? and(
                           eq(
@@ -80,8 +88,14 @@ export async function punchRelayedPeers(
 
     const ready = (
         await Promise.all(
-            rows.filter(canPunch).map(async (row) => {
-                const key = `punch:${row.clientId}:${row.siteId}`;
+            rows.map(async (row) => {
+                const ipv6 = ipv6Endpoints.length > 0 && canPunchIPv6(row);
+                if (!ipv6 && !canPunch(row)) {
+                    return null;
+                }
+                // Counted apart, so a punch that couldn't include IPv6 doesn't
+                // hold up one that can
+                const key = `${ipv6 ? "punch6" : "punch"}:${row.clientId}:${row.siteId}`;
                 if (await cache.get(key)) {
                     return null;
                 }
@@ -95,6 +109,6 @@ export async function punchRelayedPeers(
         return;
     }
 
-    await sendToClientsBatch(buildPunchMessages(ready));
-    logger.debug(`Asked ${ready.length} relayed peer pair(s) to hole punch`);
+    await sendToClientsBatch(buildPunchMessages(ready, ipv6Endpoints));
+    logger.debug(`Asked ${ready.length} peer pair(s) to hole punch`);
 }

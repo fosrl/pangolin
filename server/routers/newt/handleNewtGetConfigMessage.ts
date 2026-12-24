@@ -14,6 +14,7 @@ import {
 import { dedupeCertsForTargets } from "@server/lib/ip";
 import { waitForSiteRebuildIdle } from "@server/lib/rebuildClientAssociations";
 import { getSiteLastHolePunch } from "@server/lib/holePunchAccumulator";
+import { sendLocalEndpointsToClients } from "./localEndpoints";
 
 export const handleNewtGetConfigMessage: MessageHandler = async (context) => {
     const { message, client, sendToClient } = context;
@@ -90,6 +91,18 @@ export const handleNewtGetConfigMessage: MessageHandler = async (context) => {
     if (!site) {
         logger.error("handleGetConfigMessage: Failed to update site");
         return;
+    }
+
+    // A restarted newt usually listens on another port, and clients that stayed
+    // connected would keep trying the old one
+    if (site.localEndpoints !== existingSite.localEndpoints) {
+        sendLocalEndpointsToClients(siteId, localEndpoints ?? []).catch(
+            (error) => {
+                logger.error(
+                    `Failed to send new local endpoints of site ${siteId} to its clients: ${error}`
+                );
+            }
+        );
     }
 
     let exitNode: ExitNode | undefined;

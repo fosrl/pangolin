@@ -22,7 +22,7 @@ import { validateOlmSessionToken } from "@server/auth/sessions/olm";
 import { checkExitNodeOrg } from "#dynamic/lib/exitNodes";
 import { updatePeer as updateOlmPeer } from "../olm/peers";
 import { updatePeersBatch as updateNewtPeersBatch } from "../newt/peers";
-import { punchRelayedPeers } from "../olm/punchRelayedPeers";
+import { punchPeers } from "../olm/punchPeers";
 import { formatEndpoint } from "@server/lib/ip";
 import {
     recordClientHolePunch,
@@ -308,7 +308,7 @@ export async function updateAndGenerateEndpointDestinations(
 
                 // Relayed sites keep relaying, but the client's new network
                 // may allow a direct connection
-                punchRelayedPeers({
+                punchPeers({
                     clientId: olm.clientId,
                     siteIds: relayedSiteIds
                 }).catch((error) => {
@@ -432,7 +432,7 @@ export async function updateAndGenerateEndpointDestinations(
             );
             // Relayed clients aren't sent the endpoint above, and the site's
             // new network may allow a direct connection to them
-            punchRelayedPeers({ siteId: newt.siteId }).catch((error) => {
+            punchPeers({ siteId: newt.siteId }).catch((error) => {
                 logger.error(
                     `Failed to hole punch relayed clients for site ${newt.siteId}: ${error}`
                 );
