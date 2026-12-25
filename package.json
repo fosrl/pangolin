@@ -92,7 +92,7 @@
         "acme-client": "^5.4.0",
         "ai": "7.0.114",
         "arctic": "3.7.0",
-        "axios": "1.21.1",
+        "axios": "1.23.0",
         "better-sqlite3": "11.9.1",
         "canvas-confetti": "1.9.4",
         "class-variance-authority": "0.7.1",
