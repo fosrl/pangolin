@@ -15,7 +15,7 @@ details of the other repos are in:
 | --- | --- |
 | Local endpoint | One of the addresses the site reported in `localEndpoints` answers olm's probes. LAN addresses, public IPv6 and router mapped ports are all in this list. |
 | Hole punched | No local endpoint answers, but the endpoint gerbil saw for the site does. |
-| Relay | Neither works. Traffic goes through gerbil. |
+| Relay | Neither works. Traffic goes through gerbil, over UDP or, if the network blocks that, over TCP 443 (`docs/tcp-relay.md`). |
 
 olm decides. It probes, switches its own WireGuard peer, and tells the server
 afterwards (local) or asks for the change (relay and unrelay).

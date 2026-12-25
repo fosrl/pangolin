@@ -112,6 +112,7 @@ import semver from "semver";
 import { maxmindAsnLookup } from "@server/db/maxmindAsn";
 import { checkOrgAccessPolicy } from "@server/lib/checkOrgAccessPolicy";
 import { sanitizeString } from "@server/lib/sanitize";
+import { isGerbilSni } from "@server/lib/exitNodes/gerbilRouter";
 import {
     getRedirectsByHost,
     getWhitelistEmail,
@@ -2758,6 +2759,10 @@ hybridRouter.post(
             }
 
             const { hostname, publicKey } = parsedParams.data;
+
+            if (isGerbilSni(hostname)) {
+                return next(createHttpError(HttpCode.NOT_FOUND, "No route"));
+            }
 
             const remoteExitNode = req.remoteExitNode;
 

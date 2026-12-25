@@ -65,6 +65,7 @@ import {
     applyErrorPagesCatchAll,
     applyErrorPagesConfig
 } from "@server/lib/traefik/errorPages";
+import { applyTcpRelay } from "@server/lib/traefik/tcpRelay";
 
 const redirectHttpsMiddlewareName = "redirect-to-https";
 const badgerMiddlewareName = "badger";
@@ -492,7 +493,10 @@ export async function getTraefikConfig(
         siteResourcesWithFullDomain.length === 0 &&
         redirectRoutes.length === 0
     ) {
-        return applyErrorPagesCatchAll({}, errorPagesUrl);
+        return applyErrorPagesCatchAll(
+            applyTcpRelay({}, exitNode),
+            errorPagesUrl
+        );
     }
 
     const config_output: any = {
@@ -960,5 +964,8 @@ export async function getTraefikConfig(
         }
     }
 
-    return applyErrorPagesCatchAll(config_output, errorPagesUrl);
+    return applyErrorPagesCatchAll(
+        applyTcpRelay(config_output, exitNode),
+        errorPagesUrl
+    );
 }
