@@ -45,6 +45,7 @@ import {
     type TableCopyPlan
 } from "./preflight";
 import { buildReport, formatFindings, formatTable, printable } from "./report";
+import { quietServerLog, serverLogFindings } from "./serverLog";
 import { columnKinds } from "./typePairs";
 import type { Catalog } from "./types";
 
@@ -131,27 +132,6 @@ function targetFindings(
                     : `${rows}: empty it by hand, or run with --truncate, which keeps its rows`
             };
         });
-}
-
-// PostgreSQL writes a rejected row into its own log: "DETAIL: Failing row
-// contains (...)". Above the level of an error it logs neither that nor the
-// statement. A FATAL on this session, such as a termination, is still logged:
-// only PANIC keeps the statement off it, and no bound batch goes with an error.
-// Any user may set the last, the others take a superuser; the run does not
-// depend on them.
-async function keepRowsOutOfServerLog(run: Run, client: Client): Promise<void> {
-    await client.query("SET log_parameter_max_length_on_error = 0");
-    try {
-        await client.query("SET log_min_messages = fatal");
-        await client.query("SET log_min_error_statement = panic");
-    } catch (error) {
-        if ((error as { code?: unknown }).code !== "42501") {
-            throw error;
-        }
-        run.err(
-            "warning: not a superuser, so a rejected row can appear with its values in the PostgreSQL server log"
-        );
-    }
 }
 
 // Reads only. Fills run.findings and returns nothing if the schemas are too
@@ -442,11 +422,20 @@ export async function runMigration(
         run.step = CONNECTING;
         client = await deps.connectTarget(options.pgUrl);
         run.step = "preparing the session";
-        await keepRowsOutOfServerLog(run, client);
+        const serverLog = await quietServerLog(client);
+        if (serverLog.restricted) {
+            run.err(
+                "warning: not a superuser, so a rejected row can appear with its values in the PostgreSQL server log"
+            );
+        }
         await client.query("SET search_path = public");
         await client.query("SET statement_timeout = 0");
 
         const checked = await check(run, db, client);
+        // after the checks, so that this does not keep them from running
+        run.findings.push(
+            ...serverLogFindings(serverLog, options.allowLoggedValues)
+        );
         await pause(run.signal);
         if (!checked || hasError(run.findings)) {
             return refuse();

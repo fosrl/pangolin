@@ -68,6 +68,7 @@ export const ERROR_CODES = [
     "TARGET_NOT_EMPTY",
     "TARGET_NO_JOURNAL",
     "TARGET_VERSION",
+    "SERVER_LOG_VALUES",
     "TRUNCATE_BLOCKED",
     // loss rule
     "DATA_LOSS",

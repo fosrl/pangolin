@@ -8,6 +8,7 @@ export type Options = {
     skipTables: string[];
     acceptLoss: string[];
     dropRows: DropRule[];
+    allowLoggedValues: boolean;
     truncate: boolean;
     dryRun: boolean;
 };
@@ -22,9 +23,13 @@ that schema stop the run. Stop Pangolin and work on a copy of the file. Never
 point the tool at the database file a running Pangolin uses, not even for a dry
 run.
 
-As a superuser the tool keeps rejected rows out of the PostgreSQL server log for
-its session. Another user gets a warning: a rejected row can then appear there
-with its values.
+The values of the rows must not reach the PostgreSQL server log. As a superuser
+the tool turns off, for its session, the logging of statements, of their
+parameters and of rejected rows. Another user gets a warning, because a rejected
+row can then appear there with its values, and the run stops if the server is
+set to log statements that succeed. Extensions such as auto_explain or pgaudit
+log on their own and are not covered. Connect directly, not through a pooler in
+transaction mode.
 
   --sqlite <file>         SQLite database, opened read only (required)
   --pg <url>              PostgreSQL connection string. It shows up in the
@@ -40,6 +45,8 @@ with its values.
                           reports under CODE (repeatable). This can remove rows
                           that restrict access, such as blocking rules: look at
                           them first
+  --allow-logged-values   copy although the server log receives the values of
+                          the rows, password hashes and keys among them
   --truncate              empty the target tables before the copy
   --dry-run               check and count only, write nothing
   --help                  show this text
@@ -54,7 +61,7 @@ export class UsageError extends Error {
 
 const SINGLE = ["--sqlite", "--pg", "--batch-size"];
 const REPEATABLE = ["--skip-table", "--accept-loss", "--drop-rows"];
-const FLAGS = ["--truncate", "--dry-run"];
+const FLAGS = ["--allow-logged-values", "--truncate", "--dry-run"];
 
 // A message never quotes an argument that is not a plain option name: any
 // other one may be a misplaced connection string.
@@ -124,6 +131,7 @@ export function parseArgs(argv: string[], env: NodeJS.ProcessEnv): Options {
         skipTables: given.get("--skip-table") ?? [],
         acceptLoss: given.get("--accept-loss") ?? [],
         dropRows: (given.get("--drop-rows") ?? []).map(dropRule),
+        allowLoggedValues: given.has("--allow-logged-values"),
         truncate: given.has("--truncate"),
         dryRun: given.has("--dry-run")
     };

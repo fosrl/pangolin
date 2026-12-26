@@ -30,6 +30,7 @@ const options: Options = {
     skipTables: [],
     acceptLoss: [],
     dropRows: [],
+    allowLoggedValues: false,
     truncate: false,
     dryRun: false
 };
@@ -77,7 +78,23 @@ type World = {
     // newest journal entry of each side, by default the version of the tool
     sourceVersion?: string;
     targetVersion?: string;
+    // what current_setting() answers to a user who may not change it
+    logSettings?: Record<string, string>;
 };
+
+const QUIET = {
+    log_min_messages: "warning",
+    log_statement: "none",
+    log_min_duration_statement: "-1",
+    log_min_duration_sample: "-1",
+    log_statement_sample_rate: "1",
+    log_transaction_sample_rate: "0",
+    log_parameter_max_length: "-1"
+};
+
+const denied = (sql: string) =>
+    /^SET log_(?!parameter_max_length_on_error)/.test(sql) &&
+    Object.assign(new Error("permission denied"), { code: "42501" });
 
 function fakes(world: World) {
     const statements: string[] = [];
@@ -264,6 +281,9 @@ function fakes(world: World) {
                     )
                 );
             }
+            if (sql.startsWith("SELECT current_setting")) {
+                return answer([{ ...QUIET, ...world.logSettings }]);
+            }
             if (sql.startsWith("SELECT version")) {
                 return answer([
                     { version: world.targetVersion ?? APP_VERSION }
@@ -391,6 +411,7 @@ test("every option is read, the repeatable ones more than once", () => {
                 "sites:ORPHAN",
                 "--drop-rows",
                 "orgs:BAD_INT4",
+                "--allow-logged-values",
                 "--truncate",
                 "--dry-run"
             ],
@@ -406,12 +427,14 @@ test("every option is read, the repeatable ones more than once", () => {
                 { table: "sites", code: "ORPHAN" },
                 { table: "orgs", code: "BAD_INT4" }
             ],
+            allowLoggedValues: true,
             truncate: true,
             dryRun: true
         }
     );
     const defaults = parseArgs(["--sqlite", "db", "--pg", "url"], noEnv);
     assert.equal(defaults.batchSize, 5000);
+    assert.equal(defaults.allowLoggedValues, false);
     assert.equal(defaults.truncate, false);
     assert.equal(defaults.dryRun, false);
 });
@@ -460,6 +483,7 @@ test("help names every option and warns about --pg", () => {
         "--skip-table",
         "--accept-loss",
         "--drop-rows",
+        "--allow-logged-values",
         "--truncate",
         "--dry-run",
         "--help",
@@ -475,6 +499,7 @@ test("help states what the run does not protect", () => {
     for (const sentence of [
         "superuser",
         "server log",
+        "password hashes and keys",
         "Without sslmode in the connection string the transfer is not encrypted",
         "can remove rows that restrict access, such as blocking rules",
         "Never point the tool at the database file a running Pangolin uses, not even for a dry run"
@@ -579,6 +604,7 @@ test("a dry run reports the counts and writes nothing", async (t) => {
         {
             ...options,
             dryRun: true,
+            allowLoggedValues: true,
             truncate: true,
             dropRows: [{ table: "orgs", code: "BAD_TEXT" }]
         },
@@ -924,15 +950,24 @@ test("a required column only the target has stops before a write", async (t) => 
     assert.deepEqual(writes(statements), []);
 });
 
-test("the server log is told to keep no row before anything is sent", async (t) => {
+test("the server log is told to keep no value before anything is sent", async (t) => {
     capture(t);
     const { deps, statements } = fakes({ source: { orgs: 1 }, target: {} });
     assert.equal(await runMigration(options, deps), 0);
-    assert.deepEqual(statements.slice(0, 3), [
+    assert.deepEqual(statements.slice(0, 11), [
         "SET log_parameter_max_length_on_error = 0",
+        "SET debug_print_parse = off",
+        "SET debug_print_rewritten = off",
+        "SET debug_print_plan = off",
         "SET log_min_messages = fatal",
-        "SET log_min_error_statement = panic"
+        "SET log_min_error_statement = panic",
+        "SET log_statement = 'none'",
+        "SET log_min_duration_statement = -1",
+        "SET log_min_duration_sample = -1",
+        "SET log_transaction_sample_rate = 0",
+        "SET log_parameter_max_length = 0"
     ]);
+    assert.ok(!statements.some((sql) => sql.includes("current_setting")));
 });
 
 test("without the right to set it, the run goes on and says what follows", async (t) => {
@@ -940,16 +975,77 @@ test("without the right to set it, the run goes on and says what follows", async
     const { deps, statements } = fakes({
         source: { orgs: 1 },
         target: {},
-        queryError: (sql) =>
-            sql.startsWith("SET log_min") &&
-            Object.assign(new Error("permission denied"), { code: "42501" })
+        queryError: denied
     });
     assert.equal(await runMigration(options, deps), 0);
     const warnings = lines.filter((line) => line.includes("server log"));
     assert.equal(warnings.length, 1);
-    // any user may keep the parameters out, so that is tried first
+    // any user may keep the parameters out of errors, so that is tried first
     assert.equal(statements[0], "SET log_parameter_max_length_on_error = 0");
     assert.ok(statements.includes("SET search_path = public"));
+});
+
+const LOGGING: [string, Record<string, string>][] = [
+    ["log_statement", { log_statement: "all" }],
+    ["log_statement", { log_statement: "mod" }],
+    ["log_min_duration_statement", { log_min_duration_statement: "0" }],
+    ["log_min_duration_statement", { log_min_duration_statement: "250ms" }],
+    ["log_min_duration_sample", { log_min_duration_sample: "1s" }],
+    ["log_transaction_sample_rate", { log_transaction_sample_rate: "0.1" }]
+];
+
+for (const [name, logSettings] of LOGGING) {
+    test(`a server that logs by ${JSON.stringify(logSettings)} stops a user who cannot turn it off`, async (t) => {
+        const lines = capture(t);
+        const { deps, statements } = fakes({
+            source: { orgs: 1 },
+            target: {},
+            queryError: denied,
+            logSettings
+        });
+        assert.equal(await runMigration(options, deps), 2);
+        assert.match(
+            lines.join("\n"),
+            new RegExp(`error +SERVER_LOG_VALUES.*\\(${name}\\)`)
+        );
+        assert.ok(!statements.some((sql) => /^(INSERT|TRUNCATE)/.test(sql)));
+    });
+}
+
+const HARMLESS: Record<string, string>[] = [
+    { log_statement: "ddl" },
+    { log_statement: "all", log_min_messages: "fatal" },
+    { log_statement: "all", log_parameter_max_length: "0" },
+    { log_min_duration_sample: "1s", log_statement_sample_rate: "0" }
+];
+
+for (const logSettings of HARMLESS) {
+    test(`${JSON.stringify(logSettings)} logs no value and does not stop the run`, async (t) => {
+        capture(t);
+        const { deps } = fakes({
+            source: { orgs: 1 },
+            target: {},
+            queryError: denied,
+            logSettings
+        });
+        assert.equal(await runMigration(options, deps), 0);
+    });
+}
+
+test("--allow-logged-values copies and still says what is logged", async (t) => {
+    const lines = capture(t);
+    const { deps, statements } = fakes({
+        source: { orgs: 1 },
+        target: {},
+        queryError: denied,
+        logSettings: { log_statement: "all" }
+    });
+    assert.equal(
+        await runMigration({ ...options, allowLoggedValues: true }, deps),
+        0
+    );
+    assert.match(lines.join("\n"), /warning +SERVER_LOG_VALUES/);
+    assert.ok(statements.some((sql) => sql.startsWith("INSERT")));
 });
 
 test("another failure of that statement ends the run", async (t) => {

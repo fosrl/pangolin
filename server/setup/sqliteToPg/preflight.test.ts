@@ -887,6 +887,7 @@ test("ERROR_CODES holds the codes of the whole tool once", () => {
             "TARGET_NOT_EMPTY",
             "TARGET_NO_JOURNAL",
             "TARGET_VERSION",
+            "SERVER_LOG_VALUES",
             "TOO_LONG",
             "TRUNCATE_BLOCKED",
             "TYPE_MISMATCH",
