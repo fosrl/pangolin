@@ -113,6 +113,20 @@ Steps the migration script must do in code:
 Notes: <ordering constraints, SQLite vs Postgres differences, config changes>
 ```
 
+## SQLite to Postgres copy tool
+
+`server/setup/sqliteToPg/` (built into `dist/migrate-sqlite-to-pg.mjs`) copies
+the data of a SQLite database into an empty Postgres schema of the same version.
+It reads the tables and columns from the Drizzle schemas, so a new table needs
+no change there. Its tests (part of `npm test`) fail in these cases:
+
+- **The two dialects differ** (`parity.test.ts`): align the schemas, or, if the
+  difference is intended, list it with its reason in `parityExceptions.ts`.
+- **A new column type pair** (`parity.test.ts`): add it to `typePairs.ts`.
+- **A new migration script** (`preflight.test.ts`): set `LAST_SCRIPT_VERSION` in
+  `preflight.ts` to the newest version in `server/setup/scriptsSqlite/`. The tool
+  refuses a source that has not run this script.
+
 ## Encrypting sensitive data
 
 Any secret Pangolin needs to read back later (OIDC client secrets, provider API
