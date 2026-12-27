@@ -73,13 +73,8 @@ export async function confirmSiteOffline(
         `Site ${siteId} still offline ${Math.floor(getOfflineThresholds().newtMs / 1000)}s after newt ${newtId} disconnected - firing offline alert`
     );
 
-    await db.transaction(async (trx) => {
-        await fireSiteOfflineAlert(
-            site.orgId,
-            siteId,
-            site.name,
-            undefined,
-            trx
-        );
-    });
+    // Not in a transaction: the alerts query through the pool, so many sites
+    // going offline at once would each hold a connection while waiting for a
+    // second one
+    await fireSiteOfflineAlert(site.orgId, siteId, site.name);
 }

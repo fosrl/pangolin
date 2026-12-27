@@ -140,7 +140,7 @@ export const handleHealthcheckStatusMessage: MessageHandler = async (
                 continue;
             }
 
-            // Update the target's health status in the database and fire alert in a transaction
+            // Update the target's health status in the database
             await withRetry(
                 () =>
                     db.transaction(async (trx) => {
@@ -156,32 +156,28 @@ export const handleHealthcheckStatusMessage: MessageHandler = async (
                                     targetCheck.targetHealthCheckId
                                 )
                             );
-
-                        // because we are checking above if there was a change we can fire the alert here because it changed
-                        if (healthStatus.status === "unhealthy") {
-                            await fireHealthCheckUnhealthyAlert(
-                                targetCheck.orgId,
-                                targetCheck.targetHealthCheckId,
-                                targetCheck.name ?? undefined,
-                                targetCheck.targetId,
-                                undefined,
-                                true,
-                                trx
-                            );
-                        } else if (healthStatus.status === "healthy") {
-                            await fireHealthCheckHealthyAlert(
-                                targetCheck.orgId,
-                                targetCheck.targetHealthCheckId,
-                                targetCheck.name ?? undefined,
-                                targetCheck.targetId,
-                                undefined,
-                                true,
-                                trx
-                            );
-                        }
                     }),
                 "handleHealthcheckStatusMessage"
             );
+
+            // because we are checking above if there was a change we can fire the alert here because it changed.
+            // This is not in the transaction above: the alerts query through the pool, so many health checks
+            // changing at once would each hold a connection while waiting for a second one.
+            if (healthStatus.status === "unhealthy") {
+                await fireHealthCheckUnhealthyAlert(
+                    targetCheck.orgId,
+                    targetCheck.targetHealthCheckId,
+                    targetCheck.name ?? undefined,
+                    targetCheck.targetId
+                );
+            } else if (healthStatus.status === "healthy") {
+                await fireHealthCheckHealthyAlert(
+                    targetCheck.orgId,
+                    targetCheck.targetHealthCheckId,
+                    targetCheck.name ?? undefined,
+                    targetCheck.targetId
+                );
+            }
 
             logger.debug(
                 `Updated health status for target ${targetId} to ${healthStatus.status}`
