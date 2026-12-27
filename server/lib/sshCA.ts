@@ -413,21 +413,7 @@ export function signPublicKey(
     // Parse and validate the user's public key
     const { keyType, keyFields } = parseOpenSSHPublicKey(userPublicKeyLine);
 
-    // Determine certificate type string
-    let certTypeString: string;
-    if (keyType === "ssh-ed25519") {
-        certTypeString = "ssh-ed25519-cert-v01@openssh.com";
-    } else if (keyType === "ssh-rsa") {
-        certTypeString = "ssh-rsa-cert-v01@openssh.com";
-    } else if (keyType === "ecdsa-sha2-nistp256") {
-        certTypeString = "ecdsa-sha2-nistp256-cert-v01@openssh.com";
-    } else if (keyType === "ecdsa-sha2-nistp384") {
-        certTypeString = "ecdsa-sha2-nistp384-cert-v01@openssh.com";
-    } else if (keyType === "ecdsa-sha2-nistp521") {
-        certTypeString = "ecdsa-sha2-nistp521-cert-v01@openssh.com";
-    } else {
-        throw new Error(`Unsupported key type: ${keyType}`);
-    }
+    const certTypeString = `${keyType}-cert-v01@openssh.com`;
 
     // Get CA public key from private key
     const caPrivKey = crypto.createPrivateKey(caPrivateKeyPem);

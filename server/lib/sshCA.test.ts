@@ -115,7 +115,7 @@ function parseCertificate(
         return value;
     };
 
-    str(); // certificate type
+    const certType = str().toString("utf8");
     str(); // nonce
     const keyStart = offset;
     for (let i = 0; i < keyFieldCount; i++) str();
@@ -161,6 +161,7 @@ function parseCertificate(
     );
 
     return {
+        certType,
         keyFields,
         keyId,
         principals,
@@ -187,6 +188,7 @@ for (const { keyType, fieldCount, fields } of KEY_TYPES) {
             ca.publicKeyRaw
         );
         assert.ok(parsed.signatureValid);
+        assert.equal(parsed.certType, `${keyType}-cert-v01@openssh.com`);
         assert.deepEqual(parsed.keyFields, keyFields);
         assert.equal(parsed.keyId, OPTIONS.keyId);
         assert.deepEqual(parsed.principals, OPTIONS.validPrincipals);
