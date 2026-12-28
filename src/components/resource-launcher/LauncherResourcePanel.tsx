@@ -13,6 +13,7 @@ import {
 import { PrivateResourceInfoSections } from "@app/components/PrivateResourceInfoBox";
 import { LauncherInferenceApiKeysSection } from "@app/components/resource-launcher/LauncherInferenceApiKeysSection";
 import { LauncherInferenceModelsSection } from "@app/components/resource-launcher/LauncherInferenceModelsSection";
+import { LauncherInferenceBudgetsSection } from "@app/components/resource-launcher/LauncherInferenceBudgetsSection";
 import {
     SettingsSection,
     SettingsSectionBody,
@@ -610,6 +611,13 @@ function PublicResourceDetails({
             ) : null}
             {isInference ? (
                 <>
+                    <LauncherInferenceBudgetsSection
+                        orgId={orgId}
+                        params={{
+                            resourceType: "public",
+                            resourceId: resource.resourceId
+                        }}
+                    />
                     <LauncherInferenceModelsSection
                         orgId={orgId}
                         params={{
@@ -727,6 +735,13 @@ function PrivateResourceDetails({
             ) : null}
             {isInference ? (
                 <>
+                    <LauncherInferenceBudgetsSection
+                        orgId={orgId}
+                        params={{
+                            resourceType: "site",
+                            siteResourceId: resource.siteResourceId
+                        }}
+                    />
                     <LauncherInferenceModelsSection
                         orgId={orgId}
                         params={{

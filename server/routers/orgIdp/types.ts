@@ -36,10 +36,18 @@ export type CreateOrgIdpResponse = z.infer<typeof OrgIdpCreatedSchema>;
 export const GetOrgIdpResponseDataSchema = IdpWithConfigSchema.extend({
     redirectUrl: z.string().openapi({
         description: "Redirect URL to register with the identity provider."
-    })
+    }),
+    sharedWithOrgs: z
+        .array(z.object({ orgId: z.string(), orgName: z.string() }))
+        .openapi({
+            description:
+                "The other organizations this identity provider is shared with."
+        })
 });
 export type GetOrgIdpResponse = GetIdpResponse & {
     redirectUrl: string;
+    /** The other orgs this IdP is shared with, excluding this one. */
+    sharedWithOrgs: { orgId: string; orgName: string }[];
 };
 
 const OrgIdpListItemSchema = createSelectSchema(idp, {

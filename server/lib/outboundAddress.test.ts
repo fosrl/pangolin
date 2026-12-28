@@ -52,7 +52,33 @@ test("outbound address", () => {
             `${a} blocked saas`
         );
     }
-    for (const a of ["8.8.8.8", "1.1.1.1", "2606:4700:4700::1111"]) {
+    // Special-use space that is not private but is not public either, or
+    // that wraps an IPv4 address (possibly an internal one) in IPv6
+    for (const a of [
+        "198.18.0.1",
+        "192.0.0.1",
+        "203.0.113.5",
+        "64:ff9b::a9fe:a9fe",
+        "64:ff9b:1::1",
+        "2002:7f00:1::",
+        "2001::1",
+        "2001:db8::1",
+        "fec0::1",
+        "100::1",
+        "::7f00:1"
+    ]) {
+        assert.equal(
+            outboundAddressBlockReason(a, saas) !== null,
+            true,
+            `${a} blocked saas`
+        );
+    }
+    for (const a of [
+        "8.8.8.8",
+        "1.1.1.1",
+        "2606:4700:4700::1111",
+        "::ffff:8.8.8.8"
+    ]) {
         assert.equal(outboundAddressBlockReason(a, saas), null, `${a} allowed`);
     }
 });
@@ -85,5 +111,18 @@ test("outbound host", () => {
             null,
             `${h} allowed before DNS`
         );
+    }
+});
+
+test("outbound host on saas needs a public domain name", () => {
+    for (const h of ["ollama", "redis", "my-pangolin"]) {
+        assert.equal(
+            outboundHostBlockReason(h, saas) !== null,
+            true,
+            `${h} blocked saas`
+        );
+    }
+    for (const h of ["api.openai.com", "hooks.example.com", "8.8.8.8"]) {
+        assert.equal(outboundHostBlockReason(h, saas), null, `${h} allowed`);
     }
 });

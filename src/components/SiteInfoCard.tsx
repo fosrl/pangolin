@@ -10,6 +10,8 @@ import {
 } from "@app/components/InfoSection";
 import { useTranslations } from "next-intl";
 import { countryCodeToFlagEmoji } from "@app/lib/countryCodeToFlagEmoji";
+import SiteActionButtons from "@app/components/SiteActionButtons";
+import { InfoCardActionsLayout } from "@app/components/EntityActions";
 
 type SiteInfoCardProps = {};
 
@@ -22,6 +24,16 @@ function formatPublicEndpoint(endpoint: string) {
 export default function SiteInfoCard({}: SiteInfoCardProps) {
     const { site } = useSiteContext();
     const t = useTranslations();
+
+    const withActions = (sections: React.ReactNode) => (
+        <Alert>
+            <AlertDescription>
+                <InfoCardActionsLayout actions={<SiteActionButtons />}>
+                    {sections}
+                </InfoCardActionsLayout>
+            </AlertDescription>
+        </Alert>
+    );
 
     const identifierSection = (
         <InfoSection>
@@ -69,92 +81,68 @@ export default function SiteInfoCard({}: SiteInfoCardProps) {
         // no version at all.
         const agentLabel = site.agent == "cli" ? "Pangolin CLI" : "Newt";
         const agentVersion = site.agentVersion ?? site.newtVersion;
-        return (
-            <Alert>
-                <AlertDescription>
-                    <InfoSections cols={site.endpoint ? 4 : 3}>
-                        {statusSection}
-                        <InfoSection>
-                            <InfoSectionTitle>
-                                {t("connectionType")}
-                            </InfoSectionTitle>
-                            <InfoSectionContent>
-                                {t("pangolinSite")}
-                            </InfoSectionContent>
-                        </InfoSection>
-                        <InfoSection>
-                            <InfoSectionTitle>{t("agent")}</InfoSectionTitle>
-                            <InfoSectionContent>
-                                <div className="flex items-center space-x-1">
-                                    <span>{agentLabel}</span>
-                                    {agentVersion && (
-                                        <span>v{agentVersion}</span>
-                                    )}
-                                </div>
-                            </InfoSectionContent>
-                        </InfoSection>
-                        {endpointSection}
-                    </InfoSections>
-                </AlertDescription>
-            </Alert>
+        // The agent fields stay empty until the site checks in for the
+        // first time, so hide the agent until then.
+        const hasAgent = Boolean(site.agent || site.newtVersion);
+        const cols = 2 + (hasAgent ? 1 : 0) + (site.endpoint ? 1 : 0);
+        return withActions(
+            <InfoSections cols={cols}>
+                {statusSection}
+                <InfoSection>
+                    <InfoSectionTitle>{t("connectionType")}</InfoSectionTitle>
+                    <InfoSectionContent>{t("pangolinSite")}</InfoSectionContent>
+                </InfoSection>
+                {hasAgent && (
+                    <InfoSection>
+                        <InfoSectionTitle>{t("agent")}</InfoSectionTitle>
+                        <InfoSectionContent>
+                            <div className="flex items-center space-x-1">
+                                <span>{agentLabel}</span>
+                                {agentVersion && <span>v{agentVersion}</span>}
+                            </div>
+                        </InfoSectionContent>
+                    </InfoSection>
+                )}
+                {endpointSection}
+            </InfoSections>
         );
     }
 
     if (site.type === "wireguard") {
-        return (
-            <Alert>
-                <AlertDescription>
-                    <InfoSections cols={site.endpoint ? 4 : 3}>
-                        {identifierSection}
-                        {statusSection}
-                        <InfoSection>
-                            <InfoSectionTitle>
-                                {t("connectionType")}
-                            </InfoSectionTitle>
-                            <InfoSectionContent>WireGuard</InfoSectionContent>
-                        </InfoSection>
-                        {endpointSection}
-                    </InfoSections>
-                </AlertDescription>
-            </Alert>
+        return withActions(
+            <InfoSections cols={site.endpoint ? 4 : 3}>
+                {identifierSection}
+                {statusSection}
+                <InfoSection>
+                    <InfoSectionTitle>{t("connectionType")}</InfoSectionTitle>
+                    <InfoSectionContent>WireGuard</InfoSectionContent>
+                </InfoSection>
+                {endpointSection}
+            </InfoSections>
         );
     }
 
     if (site.type === "local") {
-        return (
-            <Alert>
-                <AlertDescription>
-                    <InfoSections cols={site.endpoint ? 3 : 2}>
-                        {identifierSection}
-                        <InfoSection>
-                            <InfoSectionTitle>
-                                {t("connectionType")}
-                            </InfoSectionTitle>
-                            <InfoSectionContent>
-                                {t("local")}
-                            </InfoSectionContent>
-                        </InfoSection>
-                        {endpointSection}
-                    </InfoSections>
-                </AlertDescription>
-            </Alert>
+        return withActions(
+            <InfoSections cols={site.endpoint ? 3 : 2}>
+                {identifierSection}
+                <InfoSection>
+                    <InfoSectionTitle>{t("connectionType")}</InfoSectionTitle>
+                    <InfoSectionContent>{t("local")}</InfoSectionContent>
+                </InfoSection>
+                {endpointSection}
+            </InfoSections>
         );
     }
 
-    return (
-        <Alert>
-            <AlertDescription>
-                <InfoSections cols={site.endpoint ? 3 : 2}>
-                    {identifierSection}
-                    <InfoSection>
-                        <InfoSectionTitle>
-                            {t("connectionType")}
-                        </InfoSectionTitle>
-                        <InfoSectionContent>{t("unknown")}</InfoSectionContent>
-                    </InfoSection>
-                    {endpointSection}
-                </InfoSections>
-            </AlertDescription>
-        </Alert>
+    return withActions(
+        <InfoSections cols={site.endpoint ? 3 : 2}>
+            {identifierSection}
+            <InfoSection>
+                <InfoSectionTitle>{t("connectionType")}</InfoSectionTitle>
+                <InfoSectionContent>{t("unknown")}</InfoSectionContent>
+            </InfoSection>
+            {endpointSection}
+        </InfoSections>
     );
 }

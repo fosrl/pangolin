@@ -17,6 +17,12 @@ export const AI_PROVIDER_AUTH_TYPES = [
     "x-goog-api-key",
     "hec",
     "cf-aig-authorization",
+    // apiKey holds a JSON credential: {accessKeyId, secretAccessKey,
+    // sessionToken?, region?}; requests are signed with AWS SigV4.
+    "aws-sigv4",
+    // apiKey holds a Google service-account JSON key; the gateway mints a
+    // short-lived OAuth access token from it and sends it as a bearer token.
+    "google-service-account",
     "none",
     "passthrough"
 ] as const;

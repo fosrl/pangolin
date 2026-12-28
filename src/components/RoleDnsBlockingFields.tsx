@@ -1,5 +1,7 @@
 "use client";
 
+import LearnMoreLink from "@app/components/LearnMoreLink";
+
 import { PaidFeaturesAlert } from "@app/components/PaidFeaturesAlert";
 import {
     SettingsSubsectionDescription,
@@ -37,7 +39,7 @@ import type {
 } from "@server/routers/dnsBlocking/types";
 import { useQuery } from "@tanstack/react-query";
 import type { AxiosResponse } from "axios";
-import { ExternalLink, Plus, Trash2 } from "lucide-react";
+import { Plus, Trash2 } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { useMemo, useState } from "react";
 
@@ -56,19 +58,16 @@ export async function saveRoleDnsBlocking(
 }
 
 /** Section description with a link out to the org's DNS lists. */
-export function RoleDnsBlockingDescription({ orgId }: { orgId: string }) {
+export function RoleDnsBlockingDescription() {
     const t = useTranslations();
+    const { env } = useEnvContext();
+    if (env.flags.disableEnterpriseFeatures) {
+        return <>{t("accessRoleDnsBlockingDescription")}</>;
+    }
     return (
         <>
             {t("accessRoleDnsBlockingDescription")}{" "}
-            <a
-                href={`/${orgId}/settings/dns-lists`}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="text-primary hover:underline inline-flex items-center gap-1"
-            >
-                {t("dnsBlockingManageLists")}
-            </a>
+            <LearnMoreLink href="/manage/internet-security/dns-filtering/enable-on-roles" />
         </>
     );
 }
@@ -87,7 +86,9 @@ export function RoleDnsBlockingFields({
     disabled = false
 }: RoleDnsBlockingFieldsProps) {
     const t = useTranslations();
-    const api = createApiClient(useEnvContext());
+    const { env } = useEnvContext();
+    const api = createApiClient({ env });
+    const hidePaid = env.flags.disableEnterpriseFeatures;
 
     // Ads and malware blocking is open to everyone; the other categories and
     // custom lists need a license, and the server says which the org has.
@@ -119,8 +120,12 @@ export function RoleDnsBlockingFields({
     const lists = customListsAvailable ? (listsQuery.data ?? []) : [];
     const categories = categoriesQuery.data?.categories ?? [];
     const availableCategories = categories.filter((c) => c.available);
-    const lockedCategories = categories.filter((c) => !c.available);
+    const lockedCategories = hidePaid
+        ? []
+        : categories.filter((c) => !c.available);
+    const showCustomLists = !hidePaid || customListsAvailable;
     const showPaidAlert =
+        !hidePaid &&
         categoriesQuery.data !== undefined &&
         (!customListsAvailable || lockedCategories.length > 0);
     // Everything below the paid banner is grayed out without a license.
@@ -153,10 +158,17 @@ export function RoleDnsBlockingFields({
                 l.listType === type && value.listIds.includes(l.dnsBlockListId)
         );
     const unselectedLists = (type: DnsListType) =>
-        lists.filter(
-            (l) =>
-                l.listType === type && !value.listIds.includes(l.dnsBlockListId)
-        );
+        lists
+            .filter(
+                (l) =>
+                    l.listType === type &&
+                    !value.listIds.includes(l.dnsBlockListId)
+            )
+            .map((l) => ({
+                id: l.dnsBlockListId,
+                name: l.name,
+                meta: t("dnsBlockListDomainCount", { count: l.domainCount })
+            }));
 
     function renderCategory(category: DnsBlockCategoryInfo) {
         const label = categoryLabel(category.id, t);
@@ -165,7 +177,9 @@ export function RoleDnsBlockingFields({
                 key={category.id}
                 name={label.name}
                 description={label.description}
-                domainCount={category.domainCount}
+                meta={t("dnsBlockListDomainCount", {
+                    count: category.domainCount
+                })}
                 disabled={fieldsDisabled || !category.available}
                 action={
                     <Switch
@@ -187,7 +201,9 @@ export function RoleDnsBlockingFields({
                 key={list.dnsBlockListId}
                 name={list.name}
                 description={list.description}
-                domainCount={list.domainCount}
+                meta={t("dnsBlockListDomainCount", {
+                    count: list.domainCount
+                })}
                 disabled={customDisabled}
                 action={
                     <Button
@@ -235,36 +251,40 @@ export function RoleDnsBlockingFields({
                     )}
                     {lockedCategories.map(renderCategory)}
                     {selectedLists("block").map(renderCustomList)}
-                    <DnsListPicker
-                        buttonText={t("dnsBlockingAddBlockList")}
-                        emptyText={t("dnsBlockingNoBlockListsToAdd")}
-                        lists={unselectedLists("block")}
-                        disabled={customDisabled}
-                        onAdd={addLists}
-                    />
+                    {showCustomLists && (
+                        <DnsListPicker
+                            buttonText={t("dnsBlockingAddBlockList")}
+                            emptyText={t("dnsBlockingNoBlockListsToAdd")}
+                            lists={unselectedLists("block")}
+                            disabled={customDisabled}
+                            onAdd={addLists}
+                        />
+                    )}
                 </div>
             </div>
 
-            <div>
-                <SettingsSubsectionHeader>
-                    <SettingsSubsectionTitle>
-                        {t("dnsBlockingAllowLists")}
-                    </SettingsSubsectionTitle>
-                    <SettingsSubsectionDescription>
-                        {t("dnsBlockingAllowListsDescription")}
-                    </SettingsSubsectionDescription>
-                </SettingsSubsectionHeader>
-                <div className="space-y-2">
-                    {allowSelected.map(renderCustomList)}
-                    <DnsListPicker
-                        buttonText={t("dnsBlockingAddAllowList")}
-                        emptyText={t("dnsBlockingNoAllowListsToAdd")}
-                        lists={unselectedLists("allow")}
-                        disabled={customDisabled}
-                        onAdd={addLists}
-                    />
+            {showCustomLists && (
+                <div>
+                    <SettingsSubsectionHeader>
+                        <SettingsSubsectionTitle>
+                            {t("dnsBlockingAllowLists")}
+                        </SettingsSubsectionTitle>
+                        <SettingsSubsectionDescription>
+                            {t("dnsBlockingAllowListsDescription")}
+                        </SettingsSubsectionDescription>
+                    </SettingsSubsectionHeader>
+                    <div className="space-y-2">
+                        {allowSelected.map(renderCustomList)}
+                        <DnsListPicker
+                            buttonText={t("dnsBlockingAddAllowList")}
+                            emptyText={t("dnsBlockingNoAllowListsToAdd")}
+                            lists={unselectedLists("allow")}
+                            disabled={customDisabled}
+                            onAdd={addLists}
+                        />
+                    </div>
                 </div>
-            </div>
+            )}
         </div>
     );
 }
@@ -304,20 +324,21 @@ function categoryLabel(
     }
 }
 
-function DnsListCard({
+/** A list or category selected on a role, with its remove/toggle control. */
+export function DnsListCard({
     name,
     description,
-    domainCount,
+    meta,
     disabled,
     action
 }: {
     name: string;
     description: string | null;
-    domainCount: number;
+    /** Short detail shown next to the name, such as the domain count. */
+    meta?: string;
     disabled: boolean;
     action: React.ReactNode;
 }) {
-    const t = useTranslations();
     return (
         <div
             className={cn(
@@ -328,9 +349,9 @@ function DnsListCard({
             <div className="min-w-0 flex-1 space-y-0.5">
                 <div className="flex flex-wrap items-baseline gap-x-2 text-sm">
                     <span className="font-medium">{name}</span>
-                    <span className="text-muted-foreground">
-                        {t("dnsBlockListDomainCount", { count: domainCount })}
-                    </span>
+                    {meta && (
+                        <span className="text-muted-foreground">{meta}</span>
+                    )}
                 </div>
                 {description && (
                     <p className="text-sm text-muted-foreground">
@@ -343,19 +364,23 @@ function DnsListCard({
     );
 }
 
+export type PickerList = { id: number; name: string; meta?: string };
+
 /** "Add" button with a searchable multi-select of the org's lists. */
-function DnsListPicker({
+export function DnsListPicker({
     buttonText,
     emptyText,
     lists,
     disabled,
-    onAdd
+    onAdd,
+    searchPlaceholder
 }: {
     buttonText: string;
     emptyText: string;
-    lists: DnsBlockListSummary[];
+    lists: PickerList[];
     disabled: boolean;
     onAdd: (listIds: number[]) => void;
+    searchPlaceholder?: string;
 }) {
     const t = useTranslations();
     const [open, setOpen] = useState(false);
@@ -420,7 +445,9 @@ function DnsListPicker({
                     className="flex min-h-0 flex-1 flex-col overflow-hidden"
                 >
                     <CommandInput
-                        placeholder={t("dnsBlockListsSearch")}
+                        placeholder={
+                            searchPlaceholder ?? t("dnsBlockListsSearch")
+                        }
                         value={query}
                         onValueChange={setQuery}
                     />
@@ -430,17 +457,13 @@ function DnsListPicker({
                             <CommandGroup className="overflow-visible">
                                 {visible.map((list) => (
                                     <CommandItem
-                                        key={list.dnsBlockListId}
-                                        value={String(list.dnsBlockListId)}
-                                        onSelect={() =>
-                                            toggle(list.dnsBlockListId)
-                                        }
+                                        key={list.id}
+                                        value={String(list.id)}
+                                        onSelect={() => toggle(list.id)}
                                         className="gap-2"
                                     >
                                         <Checkbox
-                                            checked={selected.has(
-                                                list.dnsBlockListId
-                                            )}
+                                            checked={selected.has(list.id)}
                                             className="pointer-events-none"
                                             tabIndex={-1}
                                             aria-hidden
@@ -448,11 +471,11 @@ function DnsListPicker({
                                         <span className="min-w-0 flex-1 truncate">
                                             {list.name}
                                         </span>
-                                        <span className="shrink-0 text-xs text-muted-foreground">
-                                            {t("dnsBlockListDomainCount", {
-                                                count: list.domainCount
-                                            })}
-                                        </span>
+                                        {list.meta && (
+                                            <span className="shrink-0 text-xs text-muted-foreground">
+                                                {list.meta}
+                                            </span>
+                                        )}
                                     </CommandItem>
                                 ))}
                             </CommandGroup>

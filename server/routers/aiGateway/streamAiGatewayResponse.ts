@@ -44,7 +44,7 @@ const RELAYED_AI_GATEWAY_HEADER_CANDIDATES = [
     "x-ratelimit-bucket"
 ];
 
-function getRelayedUpstreamHeaders(
+export function getRelayedUpstreamHeaders(
     headers: globalThis.Headers | any
 ): Array<[string, string]> {
     const result: Array<[string, string]> = [];

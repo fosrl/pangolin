@@ -44,7 +44,12 @@ export function matchSegmentGlob(pattern: string, text: string): boolean {
 // validator only accepts spaces / non-ASCII in percent-encoded form, so a
 // rule like `/my%20docs/*` must be compared against the decoded segment
 // `my docs`, not the literal text `my%20docs`.
-function decodeAndResolvePath(p: string): string[] {
+//
+// With `fold`, each segment is also cut at its first `;` (servlet containers
+// such as Tomcat drop `;` path parameters, so `/admin;x/` reaches `/admin/`
+// and `/public/..;/admin/` reaches `/admin/`) and lowercased (many backends
+// match paths case-insensitively, so `/Admin` reaches `/admin`).
+function decodeAndResolvePath(p: string, fold: boolean): string[] {
     const rawParts = p.split("/").filter(Boolean);
 
     const resolved: string[] = [];
@@ -57,7 +62,13 @@ function decodeAndResolvePath(p: string): string[] {
         }
 
         // an encoded slash can turn one raw segment into several real ones
-        for (const segment of part.split("/").filter(Boolean)) {
+        for (let segment of part.split("/").filter(Boolean)) {
+            if (fold) {
+                segment = segment.split(";")[0].toLowerCase();
+                if (!segment) {
+                    continue;
+                }
+            }
             if (segment === ".") {
                 continue;
             } else if (segment === "..") {
@@ -71,10 +82,34 @@ function decodeAndResolvePath(p: string): string[] {
     return resolved;
 }
 
-export function isPathAllowed(pattern: string, path: string): boolean {
-    const patternParts = decodeAndResolvePath(pattern);
-    const pathParts = decodeAndResolvePath(path);
+// A path rule is compared against the path as sent and against its folded
+// form (see decodeAndResolvePath). "any" matches when either form matches:
+// use it for Block and Pass to Auth rules, so `/Admin` or `/admin;x/` can't
+// slip past a rule on `/admin/*`. "all" matches only when both forms match:
+// use it for Bypass Auth rules, so folding never widens what skips auth
+// (`/secret/..;/public/x` must not count as `/public/*`).
+export type PathMatchMode = "any" | "all";
 
+export function isPathAllowed(
+    pattern: string,
+    path: string,
+    mode: PathMatchMode = "any"
+): boolean {
+    const raw = matchParts(
+        decodeAndResolvePath(pattern, false),
+        decodeAndResolvePath(path, false)
+    );
+    if (raw !== (mode === "all")) {
+        // "any" and raw matched, or "all" and raw failed: decided
+        return raw;
+    }
+    return matchParts(
+        decodeAndResolvePath(pattern, true),
+        decodeAndResolvePath(path, true)
+    );
+}
+
+function matchParts(patternParts: string[], pathParts: string[]): boolean {
     // Iterative dynamic-programming matcher. The previous recursive
     // implementation forked on every bare `*`, which backtracked
     // exponentially and let an unauthenticated path rule pin the event loop.

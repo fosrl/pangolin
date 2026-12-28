@@ -4,8 +4,9 @@ import { idp, idpOrg, apiKeyOrg } from "@server/db";
 import { and, eq } from "drizzle-orm";
 import createHttpError from "http-errors";
 import HttpCode from "@server/types/HttpCode";
-import { getFirstString } from "@server/lib/requestParams";
+import { getFirstString, parseId } from "@server/lib/requestParams";
 import { ownApiKeyOrg } from "@server/lib/requestAuthState";
+import { getApiKeyOrgRows } from "@server/lib/apiKeyOrgAccess";
 
 export async function verifyApiKeyIdpAccess(
     req: Request,
@@ -18,7 +19,7 @@ export async function verifyApiKeyIdpAccess(
             getFirstString(req.params.idpId) ||
             getFirstString(req.body.idpId) ||
             getFirstString(req.query.idpId);
-        const idpId = Number.parseInt(idpIdRaw ?? "", 10);
+        const idpId = parseId(idpIdRaw);
         const orgId = getFirstString(req.params.orgId);
 
         if (!apiKey) {
@@ -61,15 +62,10 @@ export async function verifyApiKeyIdpAccess(
         }
 
         if (!ownApiKeyOrg(req)) {
-            const apiKeyOrgRes = await db
-                .select()
-                .from(apiKeyOrg)
-                .where(
-                    and(
-                        eq(apiKeyOrg.apiKeyId, apiKey.apiKeyId),
-                        eq(apiKeyOrg.orgId, idpRes.idpOrg.orgId)
-                    )
-                );
+            const apiKeyOrgRes = await getApiKeyOrgRows(
+                req,
+                idpRes.idpOrg.orgId
+            );
             req.apiKeyOrg = apiKeyOrgRes[0];
         }
 

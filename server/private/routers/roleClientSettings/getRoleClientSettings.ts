@@ -21,7 +21,7 @@ import logger from "@server/logger";
 import { fromError } from "zod-validation-error";
 import { OpenAPITags, registry } from "@server/openApi";
 import { eq } from "drizzle-orm";
-import { parseMatchDomains } from "#private/lib/clientSettings";
+import { parseMatchDomainEntries } from "@server/lib/matchDomains";
 import type { GetRoleClientSettingsResponse } from "@server/routers/role/types";
 
 const paramsSchema = z.strictObject({
@@ -77,7 +77,7 @@ export async function getRoleClientSettings(
                 exitNodeSiteResourceId: row?.exitNodeSiteResourceId ?? null,
                 exitNodeLocked: row?.exitNodeLocked ?? false,
                 matchDomains:
-                    parseMatchDomains(row?.matchDomains ?? null) ?? null,
+                    parseMatchDomainEntries(row?.matchDomains ?? null) ?? null,
                 preferLocalRoutes: row?.preferLocalRoutes ?? null
             },
             success: true,

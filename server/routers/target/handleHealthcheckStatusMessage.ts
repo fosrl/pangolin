@@ -1,8 +1,9 @@
 import { db, primaryDb, targetHealthCheck } from "@server/db";
 import { MessageHandler } from "@server/routers/ws";
 import { Newt } from "@server/db";
-import { eq, and, ne } from "drizzle-orm";
+import { eq, and, inArray } from "drizzle-orm";
 import logger from "@server/logger";
+import { withRetry } from "@server/lib/dbRetry";
 import {
     fireHealthCheckHealthyAlert,
     fireHealthCheckUnhealthyAlert
@@ -66,14 +67,47 @@ export const handleHealthcheckStatusMessage: MessageHandler = async (
         let successCount = 0;
         let errorCount = 0;
 
+        const reportedIds = Object.keys(data.targets)
+            .map((id) => parseInt(id))
+            .filter((id) => !isNaN(id));
+
+        // Only load health checks on this newt's site. This prevents
+        // unauthorized updates to targets from other sites. Newt resends its
+        // full status every minute, so read them all in one query.
+        const checks = await withRetry(
+            () =>
+                primaryDb // using the primary db here in case it has just been updated and we are getting the immediate status back and it has not made it out to the repliacs yet
+                    .select({
+                        targetId: targetHealthCheck.targetId,
+                        orgId: targetHealthCheck.orgId,
+                        targetHealthCheckId:
+                            targetHealthCheck.targetHealthCheckId,
+                        name: targetHealthCheck.name,
+                        hcHealth: targetHealthCheck.hcHealth,
+                        hcEnabled: targetHealthCheck.hcEnabled
+                    })
+                    .from(targetHealthCheck)
+                    .where(
+                        and(
+                            inArray(
+                                targetHealthCheck.targetHealthCheckId,
+                                reportedIds
+                            ),
+                            eq(targetHealthCheck.siteId, newt.siteId!)
+                        )
+                    ),
+            "handleHealthcheckStatusMessage"
+        );
+        const checksById = new Map(
+            checks.map((check) => [check.targetHealthCheckId, check])
+        );
+
         // Process each target status update
         for (const [targetId, healthStatus] of Object.entries(data.targets)) {
             logger.debug(
                 `Processing health status for target ${targetId}: ${healthStatus.status}${healthStatus.lastError ? ` (${healthStatus.lastError})` : ""}`
             );
 
-            // Verify the target belongs to this newt's site before updating
-            // This prevents unauthorized updates to targets from other sites
             const targetIdNum = parseInt(targetId);
             if (isNaN(targetIdNum)) {
                 logger.warn(`Invalid target ID: ${targetId}`);
@@ -81,23 +115,7 @@ export const handleHealthcheckStatusMessage: MessageHandler = async (
                 continue;
             }
 
-            const [targetCheck] = await primaryDb // using the primary db here in case it has just been updated and we are getting the immediate status back and it has not made it out to the repliacs yet
-                .select({
-                    targetId: targetHealthCheck.targetId,
-                    orgId: targetHealthCheck.orgId,
-                    targetHealthCheckId: targetHealthCheck.targetHealthCheckId,
-                    name: targetHealthCheck.name,
-                    hcHealth: targetHealthCheck.hcHealth,
-                    hcEnabled: targetHealthCheck.hcEnabled
-                })
-                .from(targetHealthCheck)
-                .where(
-                    and(
-                        eq(targetHealthCheck.targetHealthCheckId, targetIdNum),
-                        eq(targetHealthCheck.siteId, newt.siteId)
-                    )
-                )
-                .limit(1);
+            const targetCheck = checksById.get(targetIdNum);
 
             if (!targetCheck) {
                 logger.debug(
@@ -123,43 +141,47 @@ export const handleHealthcheckStatusMessage: MessageHandler = async (
             }
 
             // Update the target's health status in the database and fire alert in a transaction
-            await db.transaction(async (trx) => {
-                await trx
-                    .update(targetHealthCheck)
-                    .set({
-                        hcHealth: healthStatus.status as
-                            "unknown" | "healthy" | "unhealthy"
-                    })
-                    .where(
-                        eq(
-                            targetHealthCheck.targetHealthCheckId,
-                            targetCheck.targetHealthCheckId
-                        )
-                    );
+            await withRetry(
+                () =>
+                    db.transaction(async (trx) => {
+                        await trx
+                            .update(targetHealthCheck)
+                            .set({
+                                hcHealth: healthStatus.status as
+                                    "unknown" | "healthy" | "unhealthy"
+                            })
+                            .where(
+                                eq(
+                                    targetHealthCheck.targetHealthCheckId,
+                                    targetCheck.targetHealthCheckId
+                                )
+                            );
 
-                // because we are checking above if there was a change we can fire the alert here because it changed
-                if (healthStatus.status === "unhealthy") {
-                    await fireHealthCheckUnhealthyAlert(
-                        targetCheck.orgId,
-                        targetCheck.targetHealthCheckId,
-                        targetCheck.name ?? undefined,
-                        targetCheck.targetId,
-                        undefined,
-                        true,
-                        trx
-                    );
-                } else if (healthStatus.status === "healthy") {
-                    await fireHealthCheckHealthyAlert(
-                        targetCheck.orgId,
-                        targetCheck.targetHealthCheckId,
-                        targetCheck.name ?? undefined,
-                        targetCheck.targetId,
-                        undefined,
-                        true,
-                        trx
-                    );
-                }
-            });
+                        // because we are checking above if there was a change we can fire the alert here because it changed
+                        if (healthStatus.status === "unhealthy") {
+                            await fireHealthCheckUnhealthyAlert(
+                                targetCheck.orgId,
+                                targetCheck.targetHealthCheckId,
+                                targetCheck.name ?? undefined,
+                                targetCheck.targetId,
+                                undefined,
+                                true,
+                                trx
+                            );
+                        } else if (healthStatus.status === "healthy") {
+                            await fireHealthCheckHealthyAlert(
+                                targetCheck.orgId,
+                                targetCheck.targetHealthCheckId,
+                                targetCheck.name ?? undefined,
+                                targetCheck.targetId,
+                                undefined,
+                                true,
+                                trx
+                            );
+                        }
+                    }),
+                "handleHealthcheckStatusMessage"
+            );
 
             logger.debug(
                 `Updated health status for target ${targetId} to ${healthStatus.status}`

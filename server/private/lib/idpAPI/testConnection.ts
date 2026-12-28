@@ -75,15 +75,23 @@ export async function runApiIntegrationTest({
     return { ok: checks.every((c) => c.ok), checks };
 }
 
+type ReadOrThrowArgs = {
+    url: string;
+    token: string;
+    label: string;
+    reasonOf: (body: any) => string | undefined;
+    extraHeaders?: Record<string, string>;
+};
 /** GETs a provider URL and returns the JSON body, throwing with the provider's error message on a non-2xx. */
-export async function readOrThrow(
-    url: string,
-    token: string,
-    label: string,
-    reasonOf: (body: any) => string | undefined
-): Promise<any> {
+export async function readOrThrow({
+    url,
+    token,
+    label,
+    reasonOf,
+    extraHeaders = {}
+}: ReadOrThrowArgs): Promise<any> {
     const res = await fetch(url, {
-        headers: { Authorization: `Bearer ${token}` }
+        headers: { Authorization: `Bearer ${token}`, ...extraHeaders }
     });
     const body: any = await res.json().catch(() => ({}));
     if (res.ok) {

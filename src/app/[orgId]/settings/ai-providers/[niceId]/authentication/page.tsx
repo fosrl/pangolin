@@ -1,5 +1,9 @@
 "use client";
 
+import { AI_PROVIDER_SECTION_DOCS } from "@app/lib/docsLinks";
+
+import LearnMoreLink from "@app/components/LearnMoreLink";
+
 import {
     SettingsContainer,
     SettingsFormCell,
@@ -12,6 +16,7 @@ import {
     SettingsSectionHeader,
     SettingsSectionTitle
 } from "@app/components/Settings";
+import { AiProviderApiKeyFormItem } from "@app/components/AiProviderApiKeyInput";
 import { AiProviderAuthTypeSelect } from "@app/components/AiProviderAuthTypeSelect";
 import { Button } from "@app/components/ui/button";
 import {
@@ -29,6 +34,7 @@ import { useEnvContext } from "@app/hooks/useEnvContext";
 import { toast } from "@app/hooks/useToast";
 import { createApiClient, formatAxiosError } from "@app/lib/api";
 import {
+    authTypeUsesJsonCredential,
     createAiProviderFormSchema,
     toAiProviderAuthPayload,
     type AiProviderFormValues
@@ -44,7 +50,7 @@ import type { AxiosResponse } from "axios";
 import { useTranslations } from "next-intl";
 import { useRouter } from "next/navigation";
 import { useMemo, useState } from "react";
-import { useForm } from "react-hook-form";
+import { useForm, useWatch } from "react-hook-form";
 
 export default function AiProviderAuthenticationPage() {
     const { provider, updateProvider } = useAiProviderContext();
@@ -71,12 +77,30 @@ export default function AiProviderAuthenticationPage() {
         }
     });
 
-    const authType = form.watch("authType");
+    const authType = useWatch({ control: form.control, name: "authType" });
     const showApiKey = authTypeRequiresApiKey(
         (authType as AiProviderAuthType | null) ?? "bearer"
     );
+    // A saved JSON credential shows as a notice; it only fits the auth type
+    // it was saved for.
+    const storedCredential =
+        authTypeUsesJsonCredential(authType) &&
+        provider.authType === authType &&
+        provider.apiKeyConfigured
+            ? { identifier: provider.apiKeyLastChars }
+            : null;
 
     async function onSubmit(values: AiProviderFormValues) {
+        if (
+            authTypeUsesJsonCredential(values.authType) &&
+            !storedCredential &&
+            !values.apiKey?.trim()
+        ) {
+            form.setError("apiKey", {
+                message: t("aiProviderErrorApiKeyRequired")
+            });
+            return;
+        }
         setSaveLoading(true);
         try {
             const res = await api.post<
@@ -125,7 +149,10 @@ export default function AiProviderAuthenticationPage() {
                         {t("aiProviderAuthSettings")}
                     </SettingsSectionTitle>
                     <SettingsSectionDescription>
-                        {t("aiProviderAuthSettingsDescription")}
+                        {t("aiProviderAuthSettingsDescription")}{" "}
+                        <LearnMoreLink
+                            href={AI_PROVIDER_SECTION_DOCS.authentication}
+                        />
                     </SettingsSectionDescription>
                 </SettingsSectionHeader>
 
@@ -171,37 +198,31 @@ export default function AiProviderAuthenticationPage() {
                                     </SettingsFormCell>
 
                                     {showApiKey && (
-                                        <SettingsFormCell span="half">
+                                        <SettingsFormCell
+                                            span={
+                                                authTypeUsesJsonCredential(
+                                                    authType
+                                                )
+                                                    ? "full"
+                                                    : "half"
+                                            }
+                                        >
                                             <FormField
                                                 control={form.control}
                                                 name="apiKey"
                                                 render={({ field }) => (
-                                                    <FormItem>
-                                                        <FormLabel>
-                                                            {t(
-                                                                "aiProviderApiKey"
-                                                            )}
-                                                        </FormLabel>
-                                                        <FormControl>
-                                                            <Input
-                                                                type="password"
-                                                                autoComplete="new-password"
-                                                                value={
-                                                                    field.value ??
-                                                                    ""
-                                                                }
-                                                                onChange={
-                                                                    field.onChange
-                                                                }
-                                                            />
-                                                        </FormControl>
-                                                        <FormDescription>
-                                                            {t(
-                                                                "aiProviderApiKeyDescription"
-                                                            )}
-                                                        </FormDescription>
-                                                        <FormMessage />
-                                                    </FormItem>
+                                                    <AiProviderApiKeyFormItem
+                                                        authType={
+                                                            authType ?? "bearer"
+                                                        }
+                                                        value={field.value}
+                                                        onChange={
+                                                            field.onChange
+                                                        }
+                                                        stored={
+                                                            storedCredential
+                                                        }
+                                                    />
                                                 )}
                                             />
                                         </SettingsFormCell>

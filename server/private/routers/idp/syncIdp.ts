@@ -56,7 +56,6 @@ export type SyncIdpOrgResult = {
     | {
           status: "synced";
           counts: SyncCounts;
-          /** Only for a dry run: the membership changes, at most `MAX_PREVIEW_ENTRIES`. */
           entries?: SyncEntrySummary[];
           /** Only for a dry run: some changes aren't in `entries` (the counts still include them). */
           entriesTruncated?: boolean;
@@ -230,7 +229,7 @@ export async function syncIdp(
             switch (result.status) {
                 case "synced": {
                     const { entries } = result.plan;
-                    countSyncEntries(entries, counts);
+                    countSyncEntries(result.plan, counts);
                     // the preview lists changes only, a global IdP can cover many orgs
                     const preview = dryRun
                         ? previewChanges(entries)
@@ -238,7 +237,7 @@ export async function syncIdp(
                     orgResults.push({
                         ...org,
                         status: "synced",
-                        counts: countSyncEntries(entries),
+                        counts: countSyncEntries(result.plan),
                         entries: preview
                             ? await summarizeEntries(
                                   preview.changes,

@@ -4,6 +4,7 @@ import { redirect } from "next/navigation";
 import { authCookieHeader } from "@app/lib/api/cookies";
 import { GetOrgUserResponse } from "@server/routers/user";
 import OrgUserProvider from "@app/providers/OrgUserProvider";
+import OrgUserInfoCard from "@app/components/OrgUserInfoCard";
 import { HorizontalTabs } from "@app/components/HorizontalTabs";
 import { cache } from "react";
 import SettingsSectionTitle from "@app/components/SettingsSectionTitle";
@@ -72,7 +73,10 @@ export default async function UserLayoutProps(props: UserLayoutProps) {
                 description={t("userDescription2")}
             />
             <OrgUserProvider orgUser={user}>
-                <HorizontalTabs items={navItems}>{children}</HorizontalTabs>
+                <div className="space-y-4">
+                    <OrgUserInfoCard />
+                    <HorizontalTabs items={navItems}>{children}</HorizontalTabs>
+                </div>
             </OrgUserProvider>
         </>
     );

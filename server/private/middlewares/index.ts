@@ -12,8 +12,10 @@
  */
 
 export * from "./verifyRemoteExitNodeAccess";
+export * from "./verifyApiKeyRemoteExitNodeAccess";
 export * from "./verifyIdpAccess";
 export * from "./verifyLoginPageAccess";
 export * from "./logActionAudit";
 export * from "./verifySubscription";
 export * from "./verifyValidLicense";
+export * from "./verifyApiKeyLoginPageAccess";

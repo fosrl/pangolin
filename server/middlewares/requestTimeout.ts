@@ -3,8 +3,19 @@ import logger from "@server/logger";
 import createHttpError from "http-errors";
 import HttpCode from "@server/types/HttpCode";
 
-export function requestTimeoutMiddleware(timeoutMs: number = 30000) {
+type TimeoutOverride = {
+    matches: (req: Request) => boolean;
+    timeoutMs: number;
+};
+
+/** `overrides`: requests that get another timeout, the first match wins. */
+export function requestTimeoutMiddleware(
+    timeoutMs: number = 30000,
+    overrides: TimeoutOverride[] = []
+) {
     return (req: Request, res: Response, next: NextFunction) => {
+        const requestTimeoutMs =
+            overrides.find((o) => o.matches(req))?.timeoutMs ?? timeoutMs;
         // Set a timeout for the request
         const timeout = setTimeout(() => {
             if (!res.headersSent) {
@@ -18,7 +29,7 @@ export function requestTimeoutMiddleware(timeoutMs: number = 30000) {
                     )
                 );
             }
-        }, timeoutMs);
+        }, requestTimeoutMs);
 
         // Clear timeout when response finishes
         res.on("finish", () => {

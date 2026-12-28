@@ -16,6 +16,8 @@ import { startRemoteExitNodeOfflineChecker } from "./routers/remoteExitNode";
 import { startExitNodeReconnectScheduler } from "./routers/remoteExitNode/exitNodeReconnectScheduler";
 import { startSchedulers as ossStartSchedulers } from "@server/startSchedulers";
 import { startIdpDirectorySyncScheduler } from "#private/lib/idpAPI/syncWorkflow";
+import { startGerbilRelayListener } from "#private/lib/exitNodes/gerbilRelay";
+import logger from "@server/logger";
 
 export function startSchedulers() {
     if (build != "saas") {
@@ -23,5 +25,9 @@ export function startSchedulers() {
         startExitNodeReconnectScheduler(); // check pending exit node reconnects and notify newts
     }
     startIdpDirectorySyncScheduler();
+    // serve gerbil requests relayed over redis for exit nodes in "redis" commsMode
+    startGerbilRelayListener().catch((error) =>
+        logger.error(`Gerbil relay listener failed to start: ${error}`)
+    );
     ossStartSchedulers();
 }

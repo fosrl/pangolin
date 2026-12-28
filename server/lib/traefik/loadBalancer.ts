@@ -2,14 +2,11 @@ import { formatEndpoint } from "@server/lib/ip";
 import { TargetWithSite } from "./types";
 
 /**
- * Build the loadBalancer.servers list for an HTTP-mode resource, preferring
- * currently-online sites but falling back to all enabled/healthy targets if
- * none are online yet (so there's still some feedback before sites report
- * back over the receive-bandwidth endpoint).
+ * Build the loadBalancer.servers list for an HTTP-mode resource. Targets that
+ * are disabled, unhealthy or on an offline site are left out, so a resource
+ * with no online site gets an empty list and Traefik answers 503.
  */
 export function buildHttpLoadBalancerServers(targets: TargetWithSite[]) {
-    const anySitesOnline = targets.some((target) => target.site.online);
-
     return targets
         .filter((target) => {
             if (!target.enabled) {
@@ -20,8 +17,7 @@ export function buildHttpLoadBalancerServers(targets: TargetWithSite[]) {
                 return false;
             }
 
-            // If any sites are online, exclude offline sites
-            if (anySitesOnline && !target.site.online) {
+            if (!target.site.online) {
                 return false;
             }
 
@@ -88,19 +84,22 @@ export function buildStickySessionCookie(ssl: boolean | null) {
 }
 
 /**
- * Build the loadBalancer.servers list for a TCP/UDP-mode resource.
+ * Build the loadBalancer.servers list for a TCP/UDP-mode resource. Same
+ * filtering as the HTTP list: disabled, unhealthy and offline-site targets
+ * are left out.
  */
 export function buildTcpUdpLoadBalancerServers(targets: TargetWithSite[]) {
-    const anySitesOnline = targets.some((target) => target.site.online);
-
     return targets
         .filter((target) => {
             if (!target.enabled) {
                 return false;
             }
 
-            // If any sites are online, exclude offline sites
-            if (anySitesOnline && !target.site.online) {
+            if (target.health == "unhealthy") {
+                return false;
+            }
+
+            if (!target.site.online) {
                 return false;
             }
 

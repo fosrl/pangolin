@@ -24,7 +24,10 @@ import {
 } from "@app/components/ui/form";
 import { Input } from "@app/components/ui/input";
 import { SwitchInput } from "@app/components/SwitchInput";
-import { createGeneralFormSchema } from "@app/lib/privateResourceForm";
+import {
+    createGeneralFormSchema,
+    supportsJit
+} from "@app/lib/privateResourceForm";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useTranslations } from "next-intl";
 import Link from "next/link";
@@ -46,9 +49,11 @@ export default function PrivateResourceGeneralPage() {
         defaultValues: {
             name: siteResource.name,
             niceId: siteResource.niceId,
-            enabled: siteResource.enabled
+            enabled: siteResource.enabled,
+            jit: siteResource.jit ?? false
         }
     });
+    const showJit = supportsJit(siteResource.mode);
 
     const [, formAction, saveLoading] = useActionState(async () => {
         const isValid = await form.trigger();
@@ -58,7 +63,8 @@ export default function PrivateResourceGeneralPage() {
         await save({
             name: data.name,
             niceId: data.niceId,
-            enabled: data.enabled
+            enabled: data.enabled,
+            ...(showJit && { jit: data.jit ?? false })
         });
     }, null);
 
@@ -141,6 +147,45 @@ export default function PrivateResourceGeneralPage() {
                                             )}
                                         />
                                     </SettingsFormCell>
+
+                                    {showJit && (
+                                        <SettingsFormCell span="full">
+                                            <FormField
+                                                control={form.control}
+                                                name="jit"
+                                                render={() => (
+                                                    <FormItem>
+                                                        <FormControl>
+                                                            <SwitchInput
+                                                                id="jit-resource"
+                                                                defaultChecked={
+                                                                    siteResource.jit ??
+                                                                    false
+                                                                }
+                                                                label={t(
+                                                                    "privateResourceJit"
+                                                                )}
+                                                                onCheckedChange={(
+                                                                    val
+                                                                ) =>
+                                                                    form.setValue(
+                                                                        "jit",
+                                                                        val
+                                                                    )
+                                                                }
+                                                            />
+                                                        </FormControl>
+                                                        <FormDescription>
+                                                            {t(
+                                                                "privateResourceJitDescription"
+                                                            )}
+                                                        </FormDescription>
+                                                        <FormMessage />
+                                                    </FormItem>
+                                                )}
+                                            />
+                                        </SettingsFormCell>
+                                    )}
 
                                     <SettingsFormCell span="half">
                                         <FormField

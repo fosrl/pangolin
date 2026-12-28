@@ -11,6 +11,7 @@ import {
     getUserResourceAccess
 } from "@server/db/queries/verifySessionQueries";
 import { ownUserOrg } from "@server/lib/requestAuthState";
+import { parseId } from "@server/lib/requestParams";
 
 export async function verifyResourceAccess(
     req: Request,
@@ -50,7 +51,13 @@ export async function verifyResourceAccess(
                 .limit(1);
             resource = resourceRes;
         } else {
-            const resourceId = parseInt(resourceIdStr);
+            const resourceId = parseId(resourceIdStr);
+            if (isNaN(resourceId)) {
+                return next(
+                    createHttpError(HttpCode.BAD_REQUEST, "Invalid resource ID")
+                );
+            }
+
             const [resourceRes] = await db
                 .select()
                 .from(resources)

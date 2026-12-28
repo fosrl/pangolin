@@ -27,6 +27,25 @@ registry.registerPath({
     path: "/resource/{resourceId}/ai-models/remove",
     description:
         "Remove a single model from an inference resource allow/block list. Requires at least one attached AI provider.",
+    tags: [OpenAPITags.PublicResourceLegacy],
+    request: {
+        params: removeAiModelFromResourceParamsSchema,
+        body: {
+            content: {
+                "application/json": {
+                    schema: removeAiModelFromResourceBodySchema
+                }
+            }
+        }
+    },
+    responses: createApiSuccessResponses(EmptyDataSchema)
+});
+
+registry.registerPath({
+    method: "post",
+    path: "/public-resource/{resourceId}/ai-models/remove",
+    description:
+        "Remove a single model from an inference resource allow/block list. Requires at least one attached AI provider.",
     tags: [OpenAPITags.PublicResource],
     request: {
         params: removeAiModelFromResourceParamsSchema,

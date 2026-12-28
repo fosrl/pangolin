@@ -14,7 +14,8 @@
 import { acmeClientManager } from "./acme-client";
 import { dnsValidator } from "./dns-validator";
 import { getTableColumns } from "drizzle-orm";
-import { eq, and, or, isNull, lt, asc } from "drizzle-orm/sql";
+import { eq, and, lt, asc } from "drizzle-orm/sql";
+import { issuableCertificateCondition } from "./certificateOwnership";
 import { config } from "@server/lib/config";
 import { db, certificates, domains, Certificate } from "@server/db";
 import { encrypt } from "@server/lib/crypto";
@@ -22,6 +23,7 @@ import { withTimeout, withRetry } from "@server/lib/retry";
 import logger from "@server/logger";
 import { lockManager } from "../lock";
 import { pushCertUpdateToAffectedNewts } from "@server/lib/acmeCertSync";
+import { notifyTraefikConfigChanged } from "@server/lib/traefik/configUpdates";
 import crypto from "crypto";
 
 // Number of on-demand DNS validation attempts made right before a
@@ -97,16 +99,7 @@ export class CertificateService {
             .where(
                 and(
                     eq(certificates.status, "pending"),
-                    or(
-                        // Certs with no linked domain row (e.g. legacy certs
-                        // imported from acme.json) aren't gated on domain
-                        // verification since there's nothing to check.
-                        isNull(certificates.domainId),
-                        and(
-                            eq(domains.verified, true),
-                            eq(domains.failed, false)
-                        )
-                    )
+                    issuableCertificateCondition()
                 )
             )
             .limit(10);
@@ -141,16 +134,7 @@ export class CertificateService {
                 and(
                     eq(certificates.status, "valid"),
                     lt(certificates.expiresAt, now + 15 * 24 * 60 * 60), // 15 days from now
-                    or(
-                        // Certs with no linked domain row (e.g. legacy certs
-                        // imported from acme.json) aren't gated on domain
-                        // verification since there's nothing to check.
-                        isNull(certificates.domainId),
-                        and(
-                            eq(domains.verified, true),
-                            eq(domains.failed, false)
-                        )
-                    )
+                    issuableCertificateCondition()
                 )
             )
             // Most urgent first, so already-expired certs aren't starved
@@ -256,7 +240,7 @@ export class CertificateService {
                 .where(eq(certificates.certId, cert.certId));
 
             await withTimeout(
-                this.obtainCertificate(cert),
+                this.obtainCertificate(cert, { renewal: true }),
                 CERTIFICATE_ISSUANCE_TIMEOUT_MS,
                 `certificate renewal for ${cert.domain}`
             );
@@ -337,7 +321,10 @@ export class CertificateService {
         throw new Error(errorMessage);
     }
 
-    private async obtainCertificate(cert: Certificate): Promise<void> {
+    private async obtainCertificate(
+        cert: Certificate,
+        { renewal = false }: { renewal?: boolean } = {}
+    ): Promise<void> {
         await this.verifyDomainBeforeIssuance(cert);
 
         // Create order
@@ -427,6 +414,18 @@ export class CertificateService {
         logger.info(
             `Certificate successfully obtained/renewed for domain: ${cert.domain}`
         );
+
+        // In pangolin cert mode a router is left out of the traefik config
+        // until its certificate is valid, so the nodes need to pull now to
+        // start serving the domain. The domain can be on any node. A renewed
+        // certificate replaces one that is still valid, so the nodes pick
+        // it up on their regular renewal check.
+        if (!renewal) {
+            notifyTraefikConfigChanged(
+                "all",
+                `certificate issued for ${cert.domain}`
+            );
+        }
 
         await pushCertUpdateToAffectedNewts(
             cert.domain,

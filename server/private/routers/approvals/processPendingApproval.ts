@@ -19,8 +19,10 @@ import { fromError } from "zod-validation-error";
 
 import { approvals, clients, db, type Approval } from "@server/db";
 import response from "@server/lib/response";
-import { and, eq, type InferInsertModel } from "drizzle-orm";
+import { and, eq, or, type InferInsertModel } from "drizzle-orm";
+import { pushPoliciesForUser } from "@server/lib/olmPolicies";
 import type { NextFunction, Request, Response } from "express";
+import { OpenAPITags, registry } from "@server/openApi";
 
 const paramsSchema = z.strictObject({
     orgId: z.string(),
@@ -32,6 +34,26 @@ const bodySchema = z.strictObject({
 });
 
 export type ProcessApprovalResponse = Approval;
+
+registry.registerPath({
+    method: "put",
+    path: "/org/{orgId}/approvals/{approvalId}",
+    description: "Approve or deny a pending device approval request.",
+    tags: [OpenAPITags.Approval],
+    request: {
+        params: paramsSchema,
+        body: {
+            content: {
+                "application/json": {
+                    schema: bodySchema
+                }
+            }
+        }
+    },
+    responses: {
+        200: { description: "Successful response" }
+    }
+});
 
 export async function processPendingApproval(
     req: Request,
@@ -63,6 +85,13 @@ export async function processPendingApproval(
         const { orgId, approvalId } = parsedParams.data;
         const updateData = parsedBody.data;
 
+        // Device approvals are decided once. AI app approvals can also be
+        // changed afterwards, to revoke an app or let a denied one through.
+        const decidable = or(
+            eq(approvals.decision, "pending"),
+            eq(approvals.type, "ai_app")
+        );
+
         const approval = await db
             .select()
             .from(approvals)
@@ -70,7 +99,7 @@ export async function processPendingApproval(
                 and(
                     eq(approvals.approvalId, approvalId),
                     eq(approvals.orgId, orgId),
-                    eq(approvals.decision, "pending")
+                    decidable
                 )
             )
             .limit(1);
@@ -91,7 +120,7 @@ export async function processPendingApproval(
                 and(
                     eq(approvals.approvalId, approvalId),
                     eq(approvals.orgId, orgId),
-                    eq(approvals.decision, "pending")
+                    decidable
                 )
             )
             .returning();
@@ -127,6 +156,11 @@ export async function processPendingApproval(
                         eq(clients.orgId, orgId)
                     )
                 );
+        }
+
+        // The user's devices unblock or block the app right away.
+        if (updatedApproval.type === "ai_app" && updatedApproval.userId) {
+            await pushPoliciesForUser(orgId, updatedApproval.userId);
         }
 
         return response(res, {

@@ -129,6 +129,14 @@ function getActionsCategories(root: boolean) {
             [t("actionDeleteDnsBlockList")]: "deleteDnsBlockList",
             [t("actionGetDnsBlockPage")]: "getDnsBlockPage",
             [t("actionUpdateDnsBlockPage")]: "updateDnsBlockPage",
+            [t("actionGetRoleAiGovernance")]: "getRoleAiGovernance",
+            [t("actionUpdateRoleAiGovernance")]: "updateRoleAiGovernance",
+            [t("actionListAiAppLists")]: "listAiAppLists",
+            [t("actionGetAiAppList")]: "getAiAppList",
+            [t("actionCreateAiAppList")]: "createAiAppList",
+            [t("actionUpdateAiAppList")]: "updateAiAppList",
+            [t("actionDeleteAiAppList")]: "deleteAiAppList",
+            [t("actionGetAiGovernanceOverview")]: "getAiGovernanceOverview",
             [t("actionListAllowedRoleResources")]: "listRoleResources",
             [t("actionAddUserRole")]: "addUserRole",
             [t("actionRemoveUserRole")]: "removeUserRole",
@@ -254,6 +262,14 @@ function getActionsCategories(root: boolean) {
             [t("actionUpdateAiBudget")]: "updateAiBudget"
         },
 
+        "AI Guardrail": {
+            [t("actionCreateAiGuardrail")]: "createAiGuardrail",
+            [t("actionDeleteAiGuardrail")]: "deleteAiGuardrail",
+            [t("actionGetAiGuardrail")]: "getAiGuardrail",
+            [t("actionListAiGuardrails")]: "listAiGuardrails",
+            [t("actionUpdateAiGuardrail")]: "updateAiGuardrail"
+        },
+
         "Virtual API Key": {
             [t("actionCreateVirtualApiKey")]: "createVirtualApiKey",
             [t("actionDeleteVirtualApiKey")]: "deleteVirtualApiKey",
@@ -264,6 +280,13 @@ function getActionsCategories(root: boolean) {
     };
 
     if (build !== "oss") {
+        actionsByCategory["Remote Node"] = {
+            [t("actionCreateRemoteExitNode")]: "createRemoteExitNode",
+            [t("actionListRemoteExitNodes")]: "listRemoteExitNode",
+            [t("actionGetRemoteExitNode")]: "getRemoteExitNode",
+            [t("actionDeleteRemoteExitNode")]: "deleteRemoteExitNode"
+        };
+
         actionsByCategory["Login Page"] = {
             [t("actionGetLoginPageBranding")]: "getLoginPage",
             [t("actionUpdateLoginPageBranding")]: "updateLoginPage",

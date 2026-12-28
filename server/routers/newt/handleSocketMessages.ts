@@ -3,12 +3,7 @@ import logger from "@server/logger";
 import { Newt } from "@server/db";
 import { applyNewtDockerBlueprint } from "@server/lib/blueprints/applyNewtDockerBlueprint";
 import cache from "#dynamic/lib/cache"; // not using regional here because we dont know where the site is
-import {
-    ContainerChunkBatch,
-    completedContainers,
-    isValidContainerChunk,
-    mergeContainerChunk
-} from "./containerChunks";
+import { completedContainers, isValidContainerChunk } from "./containerChunks";
 
 export const handleDockerStatusMessage: MessageHandler = async (context) => {
     const { message, client, sendToClient } = context;
@@ -41,6 +36,9 @@ export const handleDockerStatusMessage: MessageHandler = async (context) => {
 
 // A partial batch is dropped if the rest of it never arrives.
 const CONTAINER_CHUNK_TTL_SECONDS = 120;
+// Kept well past the chunks, so a batch resent in full after its chunks
+// expired is recognised as applied and not applied a second time.
+const CONTAINER_BATCH_APPLIED_TTL_SECONDS = 3600;
 
 async function processContainerList(newt: Newt, containers: any) {
     logger.debug(
@@ -91,33 +89,47 @@ export const handleDockerContainersMessage: MessageHandler = async (
         return;
     }
 
-    const chunkKey = `${newt.newtId}:dockerContainersChunks`;
-    const existing = await cache.get<ContainerChunkBatch>(chunkKey);
+    // Messages from one socket are handled concurrently, on several nodes
+    // behind the gateway, so chunks never share a value that one handler could
+    // overwrite with another's: each is stored under its own key. totalChunks
+    // is part of the key, so a batch whose chunk count changed starts over.
+    const batchKey = `${newt.newtId}:dockerContainersChunks:${batchId}:${totalChunks}`;
+    const chunkKeys = Array.from(
+        { length: totalChunks },
+        (_, index) => `${batchKey}:${index}`
+    );
 
-    if (existing && existing.batchId !== batchId) {
-        logger.debug(
-            `Batch ${batchId} supersedes in progress batch ${existing.batchId} for Newt ${newt.newtId}`
-        );
-    }
-
-    const batch = mergeContainerChunk(existing, {
-        batchId,
-        chunkIndex,
-        totalChunks,
-        containers
-    });
+    await cache.set(
+        chunkKeys[chunkIndex],
+        Array.isArray(containers) ? containers : [],
+        CONTAINER_CHUNK_TTL_SECONDS
+    );
 
     logger.debug(
         `Received container chunk ${chunkIndex + 1}/${totalChunks} for Newt ${newt.newtId} batch=${batchId}`
     );
 
-    const reassembled = completedContainers(batch);
+    // The handler whose write lands last sees every chunk. More than one can,
+    // so the batch is applied only by the one that claims it first. Chunks are
+    // read from the primary: a replica may not have the other chunks yet, and
+    // then no handler would ever see the batch complete.
+    const reassembled = completedContainers(
+        await cache.mgetFromPrimary<any[]>(chunkKeys)
+    );
     if (reassembled === null) {
-        await cache.set(chunkKey, batch, CONTAINER_CHUNK_TTL_SECONDS);
         return;
     }
 
-    await cache.del(chunkKey);
+    const claimed = await cache.setIfAbsent(
+        `${batchKey}:applied`,
+        true,
+        CONTAINER_BATCH_APPLIED_TTL_SECONDS
+    );
+    if (!claimed) {
+        return;
+    }
+
+    await cache.del(chunkKeys);
     logger.debug(
         `Reassembled ${reassembled.length} containers for Newt ${newt.newtId} batch=${batchId}`
     );

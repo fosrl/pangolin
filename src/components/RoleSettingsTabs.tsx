@@ -1,5 +1,7 @@
 "use client";
 
+import { AiBudgetAlertButton } from "@app/components/AiBudgetAlertButton";
+import LearnMoreLink from "@app/components/LearnMoreLink";
 import {
     BudgetRowsFields,
     getBudgetRowsErrors,
@@ -19,6 +21,14 @@ import {
     saveRoleDnsBlocking
 } from "@app/components/RoleDnsBlockingFields";
 import {
+    defaultRoleAiGovernance,
+    RoleAiGovernanceFields,
+    roleAiGovernanceError,
+    saveRoleAiGovernance
+} from "@app/components/RoleAiGovernanceFields";
+import { SwitchInput } from "@app/components/SwitchInput";
+import { PaidFeaturesAlert } from "@app/components/PaidFeaturesAlert";
+import {
     RoleApprovalFields,
     roleApprovalsSchema,
     RoleClientSettingsDescription,
@@ -33,19 +43,27 @@ import {
 } from "@app/components/RoleFormFields";
 import { SettingsFormCell } from "@app/components/Settings";
 import { Button } from "@app/components/ui/button";
-import { Form } from "@app/components/ui/form";
+import {
+    Form,
+    FormControl,
+    FormField,
+    FormItem,
+    FormMessage
+} from "@app/components/ui/form";
 import { useEnvContext } from "@app/hooks/useEnvContext";
 import { usePaidStatus } from "@app/hooks/usePaidStatus";
 import { useRoleContext } from "@app/hooks/useRoleContext";
 import { toast } from "@app/hooks/useToast";
 import { createApiClient, formatAxiosError } from "@app/lib/api";
 import { aiBudgetQueries } from "@app/lib/queries";
+import { AI_GOVERNANCE_DOCS } from "@app/lib/docsLinks";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { tierMatrix } from "@server/lib/billing/tierMatrix";
 import type { UpdateRoleBody, UpdateRoleResponse } from "@server/routers/role";
 import type { ListAiBudgetsByScopeResponse } from "@server/routers/aiBudget/types";
 import type { RoleClientSettingsValues } from "@server/routers/role/types";
 import type { RoleDnsBlockingValues } from "@server/routers/dnsBlocking/types";
+import type { RoleAiGovernanceValues } from "@server/routers/aiGovernance/types";
 import type { ListAllSiteResourcesByOrgResponse } from "@server/routers/siteResource";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type { AxiosResponse } from "axios";
@@ -173,36 +191,116 @@ export function RoleGeneralSettings() {
     );
 }
 
-export function RoleApprovalSettings() {
+export function RoleApprovalSettings({
+    initialRequireAiApproval
+}: {
+    /** The role's AI app approval setting, saved on its AI governance. */
+    initialRequireAiApproval?: boolean;
+}) {
     const t = useTranslations();
-    const { role } = useRoleContext();
-    const { save, loading } = useUpdateRole();
+    const api = useRoleApi();
+    const router = useRouter();
+    const queryClient = useQueryClient();
+    const { role, updateRole } = useRoleContext();
+    const { isPaidUser } = usePaidStatus();
+    const [loading, startTransition] = useTransition();
+    const aiApprovalAllowed = isPaidUser(tierMatrix.aiGovernance);
+    const [savedAiApproval, setSavedAiApproval] = useState(
+        initialRequireAiApproval ?? false
+    );
 
     const form = useForm<z.infer<typeof roleApprovalsSchema>>({
         resolver: zodResolver(roleApprovalsSchema),
         defaultValues: {
-            requireDeviceApproval: role.requireDeviceApproval ?? false
+            requireDeviceApproval: role.requireDeviceApproval ?? false,
+            requireAiApproval: initialRequireAiApproval ?? false
         }
     });
 
     const formId = "role-approvals-form";
 
+    function onSubmit(values: z.infer<typeof roleApprovalsSchema>) {
+        startTransition(async () => {
+            try {
+                const res = await api.post<AxiosResponse<UpdateRoleResponse>>(
+                    `/role/${role.roleId}`,
+                    { requireDeviceApproval: values.requireDeviceApproval }
+                );
+                updateRole(res.data.data);
+                const requireAiApproval = values.requireAiApproval ?? false;
+                if (
+                    aiApprovalAllowed &&
+                    requireAiApproval !== savedAiApproval
+                ) {
+                    await api.post(`/role/${role.roleId}/ai-governance`, {
+                        requireApproval: requireAiApproval
+                    });
+                    setSavedAiApproval(requireAiApproval);
+                    await queryClient.invalidateQueries({
+                        queryKey: ["ROLE", role.roleId, "AI_GOVERNANCE"]
+                    });
+                }
+                toastUpdated(t);
+                router.refresh();
+            } catch (e) {
+                toastUpdateError(t, e);
+            }
+        });
+    }
+
     return (
         <Form {...form}>
-            <form
-                id={formId}
-                onSubmit={form.handleSubmit((values) =>
-                    save({
-                        requireDeviceApproval: values.requireDeviceApproval
-                    })
-                )}
-            >
+            <form id={formId} onSubmit={form.handleSubmit(onSubmit)}>
                 <RoleFormSection
                     title={t("accessRoleApprovals")}
-                    description={t("accessRoleApprovalsDescription")}
+                    description={
+                        <>
+                            {t("accessRoleApprovalsDescription")}{" "}
+                            <LearnMoreLink href="/manage/access-control/approvals" />
+                        </>
+                    }
                     footer={<SaveButton formId={formId} loading={loading} />}
                 >
+                    {/* One banner for both settings: every tier with AI
+                        governance also has device approvals. */}
+                    <SettingsFormCell span="full">
+                        <PaidFeaturesAlert tiers={tierMatrix.aiGovernance} />
+                    </SettingsFormCell>
                     <RoleApprovalFields />
+                    <SettingsFormCell span="full">
+                        <FormField
+                            control={form.control}
+                            name="requireAiApproval"
+                            render={({ field }) => (
+                                <FormItem>
+                                    <FormControl>
+                                        <SwitchInput
+                                            id="ai-governance-require-approval"
+                                            label={t(
+                                                "aiGovernanceRequireApproval"
+                                            )}
+                                            description={
+                                                <>
+                                                    {t(
+                                                        "aiGovernanceRequireApprovalDescription"
+                                                    )}{" "}
+                                                    <LearnMoreLink
+                                                        href={
+                                                            AI_GOVERNANCE_DOCS.approval
+                                                        }
+                                                    />
+                                                </>
+                                            }
+                                            checked={field.value ?? false}
+                                            onCheckedChange={field.onChange}
+                                            disabled={!aiApprovalAllowed}
+                                        />
+                                    </FormControl>
+                                    <FormMessage />
+                                </FormItem>
+                            )}
+                        />
+                    </SettingsFormCell>
                 </RoleFormSection>
             </form>
         </Form>
@@ -238,7 +336,12 @@ export function RoleSshSettings() {
             >
                 <RoleFormSection
                     title={t("sshAccess")}
-                    description={t("accessRoleSshAccessDescription")}
+                    description={
+                        <>
+                            {t("accessRoleSshAccessDescription")}{" "}
+                            <LearnMoreLink href="/manage/ssh#configuring-role-permissions" />
+                        </>
+                    }
                     footer={<SaveButton formId={formId} loading={loading} />}
                 >
                     <RoleSshFields />
@@ -320,7 +423,16 @@ export function RoleAiBudgetSettings({
     return (
         <RoleFormSection
             title={t("accessRoleInferenceBudget")}
-            description={t("accessRoleInferenceBudgetDescription")}
+            description={
+                <>
+                    {t("accessRoleInferenceBudgetDescription")}{" "}
+                    <LearnMoreLink href={AI_GOVERNANCE_DOCS.budgets} />
+                </>
+            }
+            action={<AiBudgetAlertButton orgId={role.orgId} />}
+            // Laid out like the guardrails section under it, so the two
+            // line up.
+            fullWidth
             footer={
                 <SaveButton
                     loading={loading}
@@ -329,7 +441,7 @@ export function RoleAiBudgetSettings({
                 />
             }
         >
-            <SettingsFormCell span="full">
+            <SettingsFormCell span="half">
                 <BudgetRowsFields
                     rows={rows}
                     onChange={setRows}
@@ -464,7 +576,7 @@ export function RoleDnsBlockingSettings({
     return (
         <RoleFormSection
             title={t("accessRoleDnsBlocking")}
-            description={<RoleDnsBlockingDescription orgId={role.orgId} />}
+            description={<RoleDnsBlockingDescription />}
             footer={
                 <SaveButton
                     loading={loading}
@@ -479,6 +591,91 @@ export function RoleDnsBlockingSettings({
                     value={values}
                     onChange={setValues}
                     disabled={dnsBlockingQuery.isLoading}
+                />
+            </SettingsFormCell>
+        </RoleFormSection>
+    );
+}
+
+export function RoleAiGovernanceSettings({
+    initialValues
+}: {
+    initialValues?: RoleAiGovernanceValues;
+}) {
+    const t = useTranslations();
+    const api = useRoleApi();
+    const queryClient = useQueryClient();
+    const { role } = useRoleContext();
+    const [loading, startTransition] = useTransition();
+
+    const queryKey = ["ROLE", role.roleId, "AI_GOVERNANCE"] as const;
+
+    const aiQuery = useQuery({
+        queryKey,
+        queryFn: async ({ signal }) => {
+            const res = await api.get<AxiosResponse<RoleAiGovernanceValues>>(
+                `/role/${role.roleId}/ai-governance`,
+                { signal }
+            );
+            return res.data.data;
+        },
+        initialData: initialValues
+    });
+
+    const [values, setValues] = useState<RoleAiGovernanceValues>(
+        initialValues ?? defaultRoleAiGovernance
+    );
+
+    useEffect(() => {
+        if (aiQuery.data) setValues(aiQuery.data);
+    }, [aiQuery.data]);
+
+    function onSave() {
+        const error = roleAiGovernanceError(values);
+        if (error) {
+            toast({
+                variant: "destructive",
+                title: t("accessRoleErrorUpdate"),
+                description: t(error)
+            });
+            return;
+        }
+        startTransition(async () => {
+            try {
+                await saveRoleAiGovernance(api, role.roleId, values);
+                await queryClient.invalidateQueries({ queryKey });
+                toastUpdated(t);
+            } catch (e) {
+                toastUpdateError(t, e);
+            }
+        });
+    }
+
+    return (
+        <RoleFormSection
+            title={t("accessRoleAiApps")}
+            description={
+                <>
+                    {t("accessRoleAiDescription")}{" "}
+                    <LearnMoreLink href={AI_GOVERNANCE_DOCS.apps} />
+                </>
+            }
+            fullWidth
+            footer={
+                <SaveButton
+                    loading={loading}
+                    disabled={aiQuery.isLoading}
+                    onClick={onSave}
+                />
+            }
+        >
+            <SettingsFormCell span="full">
+                <RoleAiGovernanceFields
+                    orgId={role.orgId}
+                    roleId={role.roleId}
+                    value={values}
+                    onChange={setValues}
+                    disabled={aiQuery.isLoading}
                 />
             </SettingsFormCell>
         </RoleFormSection>

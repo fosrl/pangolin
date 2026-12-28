@@ -2,6 +2,7 @@ import { Request, Response, NextFunction } from "express";
 import createHttpError from "http-errors";
 import HttpCode from "@server/types/HttpCode";
 import logger from "@server/logger";
+import { parseId } from "@server/lib/requestParams";
 
 export async function verifyUserInRole(
     req: Request,
@@ -9,7 +10,7 @@ export async function verifyUserInRole(
     next: NextFunction
 ) {
     try {
-        const roleId = parseInt(
+        const roleId = parseId(
             req.params.roleId || req.body.roleId || req.query.roleId
         );
         const userOrgRoleIds = req.userOrgRoleIds ?? [];

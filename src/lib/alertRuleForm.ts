@@ -26,7 +26,8 @@ export type AlertTrigger =
     | "resource_healthy"
     | "resource_unhealthy"
     | "resource_degraded"
-    | "resource_toggle";
+    | "resource_toggle"
+    | "ai_budget_exceeded";
 
 export type AlertRuleFormAction =
     | {
@@ -53,7 +54,7 @@ export type AlertRuleFormValues = {
     name: string;
     enabled: boolean;
     cooldownSeconds: number;
-    sourceType: "site" | "health_check" | "resource";
+    sourceType: "site" | "health_check" | "resource" | "ai_budget";
     allSites: boolean;
     siteIds: number[];
     allHealthChecks: boolean;
@@ -83,7 +84,8 @@ export type AlertRuleApiPayload = {
         | "resource_healthy"
         | "resource_unhealthy"
         | "resource_degraded"
-        | "resource_toggle";
+        | "resource_toggle"
+        | "ai_budget_exceeded";
     enabled: boolean;
     allSites: boolean;
     siteIds: number[];
@@ -145,6 +147,8 @@ export type AlertRuleApiResponse = {
     }[];
 };
 
+export const AI_BUDGET_TRIGGERS: AlertTrigger[] = ["ai_budget_exceeded"];
+
 // ---------------------------------------------------------------------------
 // Zod form schema (for react-hook-form validation)
 // ---------------------------------------------------------------------------
@@ -157,7 +161,12 @@ export function buildFormSchema(t: (k: string) => string) {
                 .min(1, { message: t("alertingErrorNameRequired") }),
             enabled: z.boolean(),
             cooldownSeconds: z.number().int().nonnegative().default(0),
-            sourceType: z.enum(["site", "health_check", "resource"]),
+            sourceType: z.enum([
+                "site",
+                "health_check",
+                "resource",
+                "ai_budget"
+            ]),
             allSites: z.boolean().default(true),
             siteIds: z.array(z.number()).default([]),
             allHealthChecks: z.boolean().default(true),
@@ -175,7 +184,8 @@ export function buildFormSchema(t: (k: string) => string) {
                 "resource_healthy",
                 "resource_unhealthy",
                 "resource_degraded",
-                "resource_toggle"
+                "resource_toggle",
+                "ai_budget_exceeded"
             ]),
             actions: z.array(
                 z.discriminatedUnion("type", [
@@ -297,6 +307,16 @@ export function buildFormSchema(t: (k: string) => string) {
                     path: ["trigger"]
                 });
             }
+            if (
+                val.sourceType === "ai_budget" &&
+                !AI_BUDGET_TRIGGERS.includes(val.trigger)
+            ) {
+                ctx.addIssue({
+                    code: z.ZodIssueCode.custom,
+                    message: t("alertingErrorTriggerAiBudget"),
+                    path: ["trigger"]
+                });
+            }
             val.actions.forEach((a, i) => {
                 if (a.type === "notify") {
                     if (
@@ -364,12 +384,16 @@ export function alertRuleSourceType(
 ): AlertRuleFormValues["sourceType"] {
     if (eventType.startsWith("site_")) return "site";
     if (eventType.startsWith("resource_")) return "resource";
+    if (eventType.startsWith("ai_budget_")) return "ai_budget";
     return "health_check";
 }
 
 /** True when the rule matches every source of its event's kind. */
 export function alertRuleMatchesAllSources(rule: AlertRuleScope): boolean {
     switch (alertRuleSourceType(rule.eventType)) {
+        case "ai_budget":
+            // AI budget rules always match every budget in the org
+            return true;
         case "site":
             return rule.allSites;
         case "resource":

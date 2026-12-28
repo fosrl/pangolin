@@ -18,14 +18,60 @@ import HttpCode from "@server/types/HttpCode";
 import createHttpError from "http-errors";
 import logger from "@server/logger";
 import { fromError } from "zod-validation-error";
+import { db, targetHealthCheck } from "@server/db";
+import { and, eq } from "drizzle-orm";
 import {
     getCachedStatusHistory,
     statusHistoryQuerySchema,
     StatusHistoryResponse
 } from "@server/lib/statusHistory";
+import { OpenAPITags, registry } from "@server/openApi";
+import { createApiSuccessResponses } from "@server/lib/openapi/createApiResponseSchema";
 
 const healthCheckParamsSchema = z.object({
-    healthCheckId: z.string().transform((v) => parseInt(v, 10))
+    orgId: z.string().nonempty(),
+    healthCheckId: z
+        .string()
+        .transform(Number)
+        .pipe(z.number().int().positive())
+});
+
+const statusHistoryResponseSchema = z.object({
+    entityType: z.string(),
+    entityId: z.number(),
+    days: z.array(
+        z.object({
+            date: z.string(),
+            uptimePercent: z.number(),
+            totalDowntimeSeconds: z.number(),
+            downtimeWindows: z.array(
+                z.object({
+                    start: z.number(),
+                    end: z.number().nullable(),
+                    status: z.string()
+                })
+            ),
+            status: z.enum(["good", "degraded", "bad", "no_data", "unknown"])
+        })
+    ),
+    overallUptimePercent: z.number(),
+    totalDowntimeSeconds: z.number()
+});
+
+registry.registerPath({
+    method: "get",
+    path: "/org/{orgId}/health-check/{healthCheckId}/status-history",
+    description:
+        "Get a health check's uptime history: one bucket per day with its uptime and downtime windows. `days` defaults to 90 (max 365); `tzOffsetMinutes` shifts day boundaries to the caller's time zone.",
+    tags: [OpenAPITags.HealthCheck],
+    request: {
+        params: z.object({
+            orgId: z.string(),
+            healthCheckId: z.string()
+        }),
+        query: statusHistoryQuerySchema
+    },
+    responses: createApiSuccessResponses(statusHistoryResponseSchema)
 });
 
 export async function getHealthCheckStatusHistory(
@@ -53,8 +99,29 @@ export async function getHealthCheckStatusHistory(
             );
         }
 
+        const { orgId, healthCheckId } = parsedParams.data;
+
+        const [healthCheck] = await db
+            .select({ id: targetHealthCheck.targetHealthCheckId })
+            .from(targetHealthCheck)
+            .where(
+                and(
+                    eq(targetHealthCheck.targetHealthCheckId, healthCheckId),
+                    eq(targetHealthCheck.orgId, orgId)
+                )
+            )
+            .limit(1);
+        if (!healthCheck) {
+            return next(
+                createHttpError(
+                    HttpCode.NOT_FOUND,
+                    `Health check with ID ${healthCheckId} not found`
+                )
+            );
+        }
+
         const entityType = "health_check";
-        const entityId = parsedParams.data.healthCheckId;
+        const entityId = healthCheckId;
         const { days, tzOffsetMinutes } = parsedQuery.data;
 
         const data = await getCachedStatusHistory(

@@ -8,6 +8,7 @@ import logger from "@server/logger";
 import { checkOrgAccessPolicy } from "#dynamic/lib/checkOrgAccessPolicy";
 import { getUserOrgRoleIds } from "@server/lib/userOrgRoles";
 import { ownUserOrg } from "@server/lib/requestAuthState";
+import { parseId } from "@server/lib/requestParams";
 
 export async function verifySiteResourceAccess(
     req: Request,
@@ -36,7 +37,7 @@ export async function verifySiteResourceAccess(
             );
         }
 
-        const siteResourceIdNum = parseInt(siteResourceId as string, 10);
+        const siteResourceIdNum = parseId(siteResourceId);
         if (isNaN(siteResourceIdNum)) {
             return next(
                 createHttpError(

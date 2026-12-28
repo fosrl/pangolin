@@ -1,6 +1,8 @@
 "use client";
 
 import GoogleIDPAPIConfigFields from "@app/components/GoogleIDPAPIConfigFields";
+import JumpcloudIDPAPIConfigFields from "@app/components/JumpcloudIDPAPIConfigFields";
+import OktaIDPAPIConfigFields from "@app/components/OktaIDPAPIConfigFields";
 import IdpApiIntegrationTest from "@app/components/idp/IdpApiIntegrationTest";
 import { PaidFeaturesAlert } from "@app/components/PaidFeaturesAlert";
 import { SwitchInput } from "@app/components/SwitchInput";
@@ -14,7 +16,11 @@ type ApiIntegrationConfigWidgetProps = {
     apiIntegrationEnabled: boolean;
     onApiIntegrationEnabledChange: (checked: boolean) => void;
     /** Service account of the stored Google key, the key field becomes optional when set. */
-    configuredServiceAccountEmail?: string;
+    googleServiceAccountEmailConfigured?: string;
+    /** Service account client ID of the stored JumpCloud config, the secret field becomes optional when set. */
+    jumpcloudClientIdConfigured?: string;
+    /** Service app client ID of the stored Okta config, the private key field becomes optional when set. */
+    oktaClientIdConfigured?: string;
     disabled?: boolean;
     switchId?: string;
     /**
@@ -26,12 +32,16 @@ type ApiIntegrationConfigWidgetProps = {
     getTestDraft?: () => Record<string, unknown> | null;
 };
 
-// Must be rendered inside the `<Form>` of a form with `GoogleDirectorySyncFormValues` fields.
+// Must be rendered inside the `<Form>` of a form with the fields of `variant`
+// (`GoogleDirectorySyncFormValues`
+// and `JumpcloudAPIFormValues` or `OktaIDPAPIConfigFormValues`).
 export default function ApiIntegrationConfigWidget({
     variant,
     apiIntegrationEnabled,
     onApiIntegrationEnabledChange,
-    configuredServiceAccountEmail,
+    googleServiceAccountEmailConfigured: configuredServiceAccountEmail,
+    jumpcloudClientIdConfigured,
+    oktaClientIdConfigured: configuredOktaClientId,
     disabled = false,
     switchId = "api-integration-toggle",
     testApiBase,
@@ -59,6 +69,18 @@ export default function ApiIntegrationConfigWidget({
                     configuredServiceAccountEmail={
                         configuredServiceAccountEmail
                     }
+                />
+            )}
+
+            {apiIntegrationEnabled && variant === "jumpcloud" && (
+                <JumpcloudIDPAPIConfigFields
+                    configuredClientId={jumpcloudClientIdConfigured}
+                />
+            )}
+
+            {apiIntegrationEnabled && variant === "okta" && (
+                <OktaIDPAPIConfigFields
+                    configuredClientId={configuredOktaClientId}
                 />
             )}
 

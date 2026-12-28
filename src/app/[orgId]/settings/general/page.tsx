@@ -1,5 +1,6 @@
 "use client";
 import ConfirmDeleteDialog from "@app/components/ConfirmDeleteDialog";
+import LearnMoreLink from "@app/components/LearnMoreLink";
 import { Button } from "@app/components/ui/button";
 import { useOrgContext } from "@app/hooks/useOrgContext";
 import { toast } from "@app/hooks/useToast";
@@ -47,13 +48,13 @@ import { SwitchInput } from "@app/components/SwitchInput";
 import { usePaidStatus } from "@app/hooks/usePaidStatus";
 import { tierMatrix, TierFeature } from "@server/lib/billing/tierMatrix";
 import { PaidFeaturesAlert } from "@app/components/PaidFeaturesAlert";
-import { ExternalLink } from "lucide-react";
 
 // Schema for general organization settings
 const GeneralFormSchema = z.object({
     name: z.string(),
     subnet: z.string().optional(),
-    settingsEnableGlobalNewtAutoUpdate: z.boolean().optional()
+    settingsEnableGlobalNewtAutoUpdate: z.boolean().optional(),
+    approvalEmailsEnabled: z.boolean().optional()
 });
 
 export default function GeneralPage() {
@@ -176,14 +177,16 @@ function GeneralSectionForm({ org }: SectionFormProps) {
             GeneralFormSchema.pick({
                 name: true,
                 subnet: true,
-                settingsEnableGlobalNewtAutoUpdate: true
+                settingsEnableGlobalNewtAutoUpdate: true,
+                approvalEmailsEnabled: true
             })
         ),
         defaultValues: {
             name: org.name,
             subnet: org.subnet || "",
             settingsEnableGlobalNewtAutoUpdate:
-                org.settingsEnableGlobalNewtAutoUpdate ?? false
+                org.settingsEnableGlobalNewtAutoUpdate ?? false,
+            approvalEmailsEnabled: org.approvalEmailsEnabled ?? true
         },
         mode: "onChange"
     });
@@ -207,7 +210,10 @@ function GeneralSectionForm({ org }: SectionFormProps) {
             const reqData = {
                 name: data.name,
                 settingsEnableGlobalNewtAutoUpdate:
-                    data.settingsEnableGlobalNewtAutoUpdate
+                    data.settingsEnableGlobalNewtAutoUpdate,
+                ...(!env.flags.disableEnterpriseFeatures && {
+                    approvalEmailsEnabled: data.approvalEmailsEnabled
+                })
             } as any;
 
             // Update organization
@@ -217,7 +223,10 @@ function GeneralSectionForm({ org }: SectionFormProps) {
             updateOrg({
                 name: data.name,
                 settingsEnableGlobalNewtAutoUpdate:
-                    data.settingsEnableGlobalNewtAutoUpdate
+                    data.settingsEnableGlobalNewtAutoUpdate,
+                ...(!env.flags.disableEnterpriseFeatures && {
+                    approvalEmailsEnabled: data.approvalEmailsEnabled
+                })
             });
 
             toast({
@@ -310,15 +319,39 @@ function GeneralSectionForm({ org }: SectionFormProps) {
                                                         {t(
                                                             "newtAutoUpdateDescription"
                                                         )}{" "}
-                                                        <a
-                                                            href="https://docs.pangolin.net/manage/sites/auto-update"
-                                                            target="_blank"
-                                                            rel="noopener noreferrer"
-                                                            className="text-primary hover:underline inline-flex items-center gap-1"
-                                                        >
-                                                            {t("learnMore")}
-                                                            <ExternalLink className="size-3.5 shrink-0" />
-                                                        </a>
+                                                        <LearnMoreLink href="/manage/sites/auto-update" />
+                                                    </FormDescription>
+                                                    <FormMessage />
+                                                </FormItem>
+                                            )}
+                                        />
+                                    </SettingsFormCell>
+                                )}
+                                {!env.flags.disableEnterpriseFeatures && (
+                                    <SettingsFormCell span="full">
+                                        <FormField
+                                            control={form.control}
+                                            name="approvalEmailsEnabled"
+                                            render={({ field }) => (
+                                                <FormItem>
+                                                    <FormControl>
+                                                        <SwitchInput
+                                                            id="approval-emails-enabled"
+                                                            label={t(
+                                                                "orgApprovalEmailsEnabled"
+                                                            )}
+                                                            checked={
+                                                                field.value
+                                                            }
+                                                            onCheckedChange={
+                                                                field.onChange
+                                                            }
+                                                        />
+                                                    </FormControl>
+                                                    <FormDescription>
+                                                        {t(
+                                                            "orgApprovalEmailsDescription"
+                                                        )}
                                                     </FormDescription>
                                                     <FormMessage />
                                                 </FormItem>

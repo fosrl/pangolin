@@ -1,5 +1,7 @@
 "use client";
 
+import LearnMoreLink from "@app/components/LearnMoreLink";
+
 import {
     SettingsContainer,
     SettingsFormCell,
@@ -80,7 +82,8 @@ export default function PrivateResourceInferencePage() {
                     .string()
                     .min(1, { message: t("domainRequired") }),
                 httpConfigFullDomain: z.string().nullish(),
-                ssl: z.boolean().optional()
+                ssl: z.boolean().optional(),
+                allowAiTranslation: z.boolean()
             }),
         [t]
     );
@@ -107,7 +110,8 @@ export default function PrivateResourceInferencePage() {
             httpConfigSubdomain: siteResource.subdomain ?? null,
             httpConfigDomainId: siteResource.domainId ?? "",
             httpConfigFullDomain: siteResource.fullDomain ?? null,
-            ssl: siteResource.ssl ?? false
+            ssl: siteResource.ssl ?? false,
+            allowAiTranslation: siteResource.allowAiTranslation ?? false
         }
     });
 
@@ -157,7 +161,8 @@ export default function PrivateResourceInferencePage() {
                 httpConfigSubdomain: data.httpConfigSubdomain,
                 httpConfigDomainId: data.httpConfigDomainId,
                 httpConfigFullDomain: data.httpConfigFullDomain,
-                ssl: data.ssl
+                ssl: data.ssl,
+                allowAiTranslation: data.allowAiTranslation
             });
 
             await api.post(`/site-resource/${siteResource.id}/ai-providers`, {
@@ -226,7 +231,8 @@ export default function PrivateResourceInferencePage() {
                         {t("aiResourceProviders")}
                     </SettingsSectionTitle>
                     <SettingsSectionDescription>
-                        {t("aiResourceProvidersDescription")}
+                        {t("aiResourceProvidersDescription")}{" "}
+                        <LearnMoreLink href="/manage/resources/private/ai-gateway" />
                     </SettingsSectionDescription>
                 </SettingsSectionHeader>
 
@@ -271,6 +277,37 @@ export default function PrivateResourceInferencePage() {
                                                         />
                                                     </FormControl>
                                                     <FormMessage />
+                                                </FormItem>
+                                            )}
+                                        />
+                                    </SettingsFormCell>
+
+                                    <SettingsFormCell span="full">
+                                        <FormField
+                                            control={form.control}
+                                            name="allowAiTranslation"
+                                            render={({ field }) => (
+                                                <FormItem>
+                                                    <FormControl>
+                                                        <SwitchInput
+                                                            id="site-resource-allow-ai-translation"
+                                                            label={t(
+                                                                "aiResourceAllowTranslation"
+                                                            )}
+                                                            description={t(
+                                                                "aiResourceAllowTranslationDescription"
+                                                            )}
+                                                            checked={
+                                                                field.value
+                                                            }
+                                                            onCheckedChange={
+                                                                field.onChange
+                                                            }
+                                                            disabled={
+                                                                providersLoading
+                                                            }
+                                                        />
+                                                    </FormControl>
                                                 </FormItem>
                                             )}
                                         />
@@ -327,8 +364,7 @@ export default function PrivateResourceInferencePage() {
                                                                     "httpConfigDomainId",
                                                                     "",
                                                                     {
-                                                                        shouldValidate:
-                                                                            true
+                                                                        shouldValidate: true
                                                                     }
                                                                 );
                                                                 form.setValue(
@@ -346,8 +382,7 @@ export default function PrivateResourceInferencePage() {
                                                                 "httpConfigDomainId",
                                                                 res.domainId,
                                                                 {
-                                                                    shouldValidate:
-                                                                        true
+                                                                    shouldValidate: true
                                                                 }
                                                             );
                                                             form.setValue(

@@ -30,6 +30,7 @@ export * from "./verifyDomainAccess";
 export * from "./verifyAiProviderAccess";
 export * from "./verifyAiModelAccess";
 export * from "./verifyAiBudgetAccess";
+export * from "./verifyAiGuardrailAccess";
 export * from "./verifyVirtualApiKeyAccess";
 export * from "./verifyUserIsOrgOwner";
 export * from "./verifyUserFromResourceSession";

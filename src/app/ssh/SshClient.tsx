@@ -1,6 +1,7 @@
 "use client";
 
 import "@xterm/xterm/css/xterm.css";
+import LearnMoreLink from "@app/components/LearnMoreLink";
 import { useEffect, useRef, useState } from "react";
 import { useForm } from "react-hook-form";
 import * as z from "zod";
@@ -24,7 +25,7 @@ import {
     CardDescription
 } from "@app/components/ui/card";
 import Link from "next/link";
-import { ExternalLink, Loader2 } from "lucide-react";
+import { Loader2 } from "lucide-react";
 import { Alert, AlertDescription } from "@app/components/ui/alert";
 import { HorizontalTabs } from "@app/components/HorizontalTabs";
 import type { SignSshKeyResponse } from "@server/routers/ssh/types";
@@ -614,15 +615,7 @@ export default function SshClient({
                                     >
                                         <p className="text-sm text-muted-foreground">
                                             {t("sshPrivateKeyDisclaimer")}{" "}
-                                            <Link
-                                                href="https://docs.pangolin.net/manage/ssh#authentication-method"
-                                                target="_blank"
-                                                rel="noopener noreferrer"
-                                                className="text-primary hover:underline inline-flex items-center gap-1"
-                                            >
-                                                {t("sshLearnMore")}
-                                                <ExternalLink className="size-3.5 shrink-0" />
-                                            </Link>
+                                            <LearnMoreLink href="/manage/ssh#authentication-method" />
                                         </p>
                                         <FormField
                                             control={form.control}

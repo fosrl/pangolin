@@ -11,14 +11,19 @@
  * This file is not licensed under the AGPLv3.
  */
 
-import axios from "axios";
-import logger from "@server/logger";
 import { db, ExitNode, remoteExitNodes } from "@server/db";
 import { eq } from "drizzle-orm";
 import { sendToClient } from "#private/routers/ws";
 import privateConfig from "#private/lib/config";
 import config from "@server/lib/config";
-import { hasExitNodeCheckedIn } from "@server/lib/exitNodes";
+import { redisManager } from "#private/lib/redis";
+import {
+    describeGerbilError,
+    logGerbilError,
+    requestGerbil
+} from "#private/lib/exitNodes/gerbilHttp";
+import { relayToExitNode } from "#private/lib/exitNodes/gerbilRelay";
+import { getRedisRelayName } from "@server/lib/exitNodes/relayAddress";
 
 interface ExitNodeRequest {
     remoteType?: string;
@@ -59,101 +64,54 @@ export async function sendToExitNode(
             },
             { incrementConfigVersion: true }
         );
-    } else {
-        let hostname = exitNode.reachableAt;
+    }
 
-        // logger.debug(`Exit node details:`, {
-        //     type: exitNode.type,
-        //     name: exitNode.name,
-        //     reachableAt: exitNode.reachableAt,
-        // });
+    const method = request.method || "POST";
+    const localExitNodeName = config.getRawConfig().gerbil.exit_node_name;
+    const relayName = getRedisRelayName(exitNode.reachableAt);
+    const isLocalExitNode =
+        exitNode.name == localExitNodeName ||
+        (relayName !== null && relayName === localExitNodeName);
 
-        // logger.debug(`Configured local exit node name: ${config.getRawConfig().gerbil.exit_node_name}`);
-
-        if (exitNode.name == config.getRawConfig().gerbil.exit_node_name) {
-            hostname =
-                privateConfig.getRawPrivateConfig().gerbil
-                    .local_exit_node_reachable_at;
-        }
-
-        if (!hostname) {
+    // reachableAt "redis://<name>": the gerbil is only reachable from the
+    // pangolin next to it, so hand the request to that pangolin over redis.
+    // If that pangolin is us, skip the round trip and call it directly below.
+    if (relayName && !isLocalExitNode) {
+        if (!redisManager.isRedisEnabled()) {
             throw new Error(
-                `Exit node with ID ${exitNode.exitNodeId} is not reachable`
+                `Exit node with ID ${exitNode.exitNodeId} is reachable at ${exitNode.reachableAt}, which needs Redis enabled`
             );
         }
-
-        // logger.debug(`Sending request to exit node at ${hostname}`, {
-        //     type: request.remoteType,
-        //     data: request.data
-        // });
-
-        // Handle local exit node with HTTP API
-        const method = request.method || "POST";
-        let url = `${hostname}${request.localPath}`;
-
-        // Add query parameters if provided
-        if (request.queryParams) {
-            const params = new URLSearchParams(request.queryParams);
-            url += `?${params.toString()}`;
-        }
-
         try {
-            let response;
-
-            switch (method) {
-                case "POST":
-                    response = await axios.post(url, request.data, {
-                        headers: {
-                            "Content-Type": "application/json"
-                        },
-                        timeout: 8000
-                    });
-                    break;
-                case "DELETE":
-                    response = await axios.delete(url, {
-                        timeout: 8000
-                    });
-                    break;
-                case "GET":
-                    response = await axios.get(url, {
-                        timeout: 8000
-                    });
-                    break;
-                case "PUT":
-                    response = await axios.put(url, request.data, {
-                        headers: {
-                            "Content-Type": "application/json"
-                        },
-                        timeout: 8000
-                    });
-                    break;
-                default:
-                    throw new Error(`Unsupported HTTP method: ${method}`);
-            }
-
-            logger.debug(`Exit node request successful:`, {
-                method,
-                url,
-                status: response.data.status
-            });
-
-            return response.data;
+            return await relayToExitNode(relayName, request);
         } catch (error) {
-            const message = axios.isAxiosError(error)
-                ? `Error making ${method} request (can Pangolin see Gerbil HTTP API?) for exit node at ${hostname} (status: ${error.response?.status}): ${error.message}`
-                : `Error making ${method} request for exit node at ${hostname}: ${error}`;
-
-            // The exit node (gerbil) may still be starting up and not yet
-            // reachable. Until it has checked in at least once, log this at a
-            // lower level since it's expected; once it has checked in, a
-            // connection failure is a real problem.
-            if (hasExitNodeCheckedIn(exitNode.exitNodeId)) {
-                logger.error(message);
-            } else {
-                logger.warn(
-                    `${message} (exit node has not checked in yet since startup, this is expected briefly)`
-                );
-            }
+            logGerbilError(
+                exitNode.exitNodeId,
+                `Relayed ${method} ${request.localPath} to exit node ${exitNode.exitNodeId} at ${exitNode.reachableAt} failed: ${error instanceof Error ? error.message : error}`
+            );
+            return;
         }
+    }
+
+    let hostname = exitNode.reachableAt;
+    if (isLocalExitNode) {
+        hostname =
+            privateConfig.getRawPrivateConfig().gerbil
+                .local_exit_node_reachable_at;
+    }
+
+    if (!hostname) {
+        throw new Error(
+            `Exit node with ID ${exitNode.exitNodeId} is not reachable`
+        );
+    }
+
+    try {
+        return await requestGerbil(hostname, request);
+    } catch (error) {
+        logGerbilError(
+            exitNode.exitNodeId,
+            describeGerbilError(error, method, hostname)
+        );
     }
 }

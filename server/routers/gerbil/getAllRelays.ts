@@ -26,6 +26,9 @@ const getAllRelaysSchema = z.object({
 interface PeerDestination {
     destinationIP: string;
     destinationPort: number;
+    // The site's WireGuard public key. Gerbil uses it to send each handshake
+    // initiation only to the site it is for; older gerbils ignore it.
+    publicKey?: string;
 }
 
 // Updated mappings type to support multiple destinations per endpoint
@@ -184,7 +187,8 @@ export async function generateRelayMappings(exitNode: ExitNode) {
     for (const site of validSites) {
         const siteDestination: PeerDestination = {
             destinationIP: site.exitNodeSubnet!.split("/")[0],
-            destinationPort: site.listenPort! || 1 // this satisfies gerbil for now but should be reevaluated
+            destinationPort: site.listenPort! || 1, // this satisfies gerbil for now but should be reevaluated
+            publicKey: site.publicKey ?? undefined
         };
 
         // Add this site as a destination for each associated client.
@@ -208,7 +212,8 @@ export async function generateRelayMappings(exitNode: ExitNode) {
                     }
                     addDestination(site.endpoint!, {
                         destinationIP: peer.exitNodeSubnet!.split("/")[0],
-                        destinationPort: peer.listenPort! || 1 // this satisfies gerbil for now but should be reevaluated
+                        destinationPort: peer.listenPort! || 1, // this satisfies gerbil for now but should be reevaluated
+                        publicKey: peer.publicKey ?? undefined
                     });
                 }
             }

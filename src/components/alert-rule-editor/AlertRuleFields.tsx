@@ -1305,6 +1305,14 @@ export function AlertRuleSourceFields({
                                             shouldValidate: true
                                         });
                                     }
+                                } else if (next === "ai_budget") {
+                                    if (curTrigger !== "ai_budget_exceeded") {
+                                        setValue(
+                                            "trigger",
+                                            "ai_budget_exceeded",
+                                            { shouldValidate: true }
+                                        );
+                                    }
                                 } else if (next === "resource") {
                                     if (
                                         curTrigger !== "resource_healthy" &&
@@ -1342,13 +1350,20 @@ export function AlertRuleSourceFields({
                                 <SelectItem value="resource">
                                     {t("alertingSourceResource")}
                                 </SelectItem>
+                                <SelectItem value="ai_budget">
+                                    {t("alertingSourceAiBudget")}
+                                </SelectItem>
                             </SelectContent>
                         </Select>
                         <FormMessage />
                     </FormItem>
                 )}
             />
-            {sourceType === "site" ? (
+            {sourceType === "ai_budget" ? (
+                <p className="text-sm text-muted-foreground">
+                    {t("alertingAiBudgetSourceDescription")}
+                </p>
+            ) : sourceType === "site" ? (
                 <>
                     <FormField
                         control={control}
@@ -1540,6 +1555,10 @@ export function AlertRuleTriggerFields({
                                         {t("alertingTriggerSiteOffline")}
                                     </SelectItem>
                                 </>
+                            ) : sourceType === "ai_budget" ? (
+                                <SelectItem value="ai_budget_exceeded">
+                                    {t("alertingTriggerAiBudgetExceeded")}
+                                </SelectItem>
                             ) : sourceType === "resource" ? (
                                 <>
                                     <SelectItem value="resource_toggle">

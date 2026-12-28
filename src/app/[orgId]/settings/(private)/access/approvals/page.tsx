@@ -9,6 +9,7 @@ import type { ApprovalItem } from "@app/lib/queries";
 import OrgProvider from "@app/providers/OrgProvider";
 import type { GetOrgResponse } from "@server/routers/org";
 import type { ListRolesResponse } from "@server/routers/role";
+import type { ListAiAppListsResponse } from "@server/routers/aiGovernance/types";
 import type { AxiosResponse } from "axios";
 import { getTranslations } from "next-intl/server";
 import { tierMatrix } from "@server/lib/billing/tierMatrix";
@@ -35,15 +36,27 @@ export default async function ApprovalFeedPage(props: ApprovalFeedPageProps) {
     // Fetch roles to check if approvals are enabled
     let hasApprovalsEnabled = false;
     const rolesRes = await internal
-        .get<
-            AxiosResponse<ListRolesResponse>
-        >(`/org/${params.orgId}/roles`, await authCookieHeader())
+        .get<AxiosResponse<ListRolesResponse>>(
+            `/org/${params.orgId}/roles`,
+            await authCookieHeader()
+        )
         .catch((e) => {});
 
     if (rolesRes && rolesRes.status === 200) {
         hasApprovalsEnabled = rolesRes.data.data.roles.some(
             (role) => role.requireDeviceApproval === true
         );
+    }
+
+    // AI app approvals are on when any role regulates apps with approval.
+    if (!hasApprovalsEnabled) {
+        const aiRes = await internal
+            .get<AxiosResponse<ListAiAppListsResponse>>(
+                `/org/${params.orgId}/ai-app-lists`,
+                await authCookieHeader()
+            )
+            .catch(() => null);
+        hasApprovalsEnabled = aiRes?.data.data.approvalsRequired ?? false;
     }
 
     const t = await getTranslations();

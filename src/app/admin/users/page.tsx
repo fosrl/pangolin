@@ -4,8 +4,7 @@ import SettingsSectionTitle from "@app/components/SettingsSectionTitle";
 import type { AdminListUsersResponse } from "@server/routers/user/adminListUsers";
 import type { ListIdpsResponse } from "@server/routers/idp/listIdps";
 import UsersTable, { GlobalUserRow } from "@app/components/AdminUsersTable";
-import { Alert, AlertDescription, AlertTitle } from "@app/components/ui/alert";
-import { InfoIcon } from "lucide-react";
+import AdminUsersBanner from "@app/components/AdminUsersBanner";
 import { getTranslations } from "next-intl/server";
 
 /** API JSON body shape for `response<T>()` handlers (see `server/lib/response.ts`). */
@@ -36,14 +35,16 @@ export default async function UsersPage(props: AdminUsersPageProps) {
 
     const [usersRes, idpsRes] = await Promise.all([
         internal
-            .get<
-                ApiPayload<AdminListUsersResponse>
-            >(`/users?${searchParams.toString()}`, cookieHeader)
+            .get<ApiPayload<AdminListUsersResponse>>(
+                `/users?${searchParams.toString()}`,
+                cookieHeader
+            )
             .catch(() => {}),
         internal
-            .get<
-                ApiPayload<ListIdpsResponse>
-            >(`/idp?limit=500&offset=0`, cookieHeader)
+            .get<ApiPayload<ListIdpsResponse>>(
+                `/idp?limit=500&offset=0`,
+                cookieHeader
+            )
             .catch(() => {})
     ]);
 
@@ -87,15 +88,7 @@ export default async function UsersPage(props: AdminUsersPageProps) {
                 title={t("userTitle")}
                 description={t("userDescription")}
             />
-            <Alert className="mb-6">
-                <InfoIcon className="h-4 w-4" />
-                <AlertTitle className="font-semibold">
-                    {t("userAbount")}
-                </AlertTitle>
-                <AlertDescription>
-                    {t("userAbountDescription")}
-                </AlertDescription>
-            </Alert>
+            <AdminUsersBanner />
             <UsersTable
                 users={userRows}
                 rowCount={pagination.total}

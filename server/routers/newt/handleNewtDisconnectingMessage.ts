@@ -2,15 +2,19 @@ import { MessageHandler } from "@server/routers/ws";
 import { db, Newt, sites } from "@server/db";
 import { eq } from "drizzle-orm";
 import logger from "@server/logger";
-import { fireSiteOfflineAlert } from "@server/lib/alerts";
+import { hasOtherActiveConnections } from "#dynamic/routers/ws";
+import { scheduleSiteOfflineCheck } from "./siteDisconnectGrace";
+import { discardSitePing } from "./pingAccumulator";
 
 /**
- * Handles disconnecting messages from sites to show disconnected in the ui
+ * Handles disconnecting messages from sites to show disconnected in the ui.
+ * The offline alert is deferred (see siteDisconnectGrace) so restarts don't
+ * alert.
  */
 export const handleNewtDisconnectingMessage: MessageHandler = async (
     context
 ) => {
-    const { message, client: c, sendToClient } = context;
+    const { client: c } = context;
     const newt = c as Newt;
 
     if (!newt) {
@@ -24,30 +28,32 @@ export const handleNewtDisconnectingMessage: MessageHandler = async (
     }
 
     try {
-        // Update the client's last ping timestamp
-        await db.transaction(async (trx) => {
-            const [site] = await trx
-                .update(sites)
-                .set({
-                    online: false
-                })
-                .where(eq(sites.siteId, newt.siteId!))
-                .returning();
-
-            if (!site) {
-                throw new Error(
-                    `Could not find site ${newt.siteId} to update disconnection from disconnect message`
-                );
-            }
-
-            await fireSiteOfflineAlert(
-                site.orgId,
-                site.siteId,
-                site.name,
-                undefined,
-                trx
+        // Another replica of this newt (e.g. the new pod in a rolling update)
+        // is still connected, so the site is not offline
+        if (await hasOtherActiveConnections(newt.newtId)) {
+            logger.debug(
+                `Newt ${newt.newtId} disconnecting but has another active connection - keeping site ${newt.siteId} online`
             );
-        });
+            return;
+        }
+
+        discardSitePing(newt.siteId);
+
+        const [site] = await db
+            .update(sites)
+            .set({
+                online: false
+            })
+            .where(eq(sites.siteId, newt.siteId))
+            .returning({ siteId: sites.siteId });
+
+        if (!site) {
+            throw new Error(
+                `Could not find site ${newt.siteId} to update disconnection from disconnect message`
+            );
+        }
+
+        scheduleSiteOfflineCheck(site.siteId, newt.newtId);
     } catch (error) {
         logger.error("Error handling site disconnecting message", error);
     }

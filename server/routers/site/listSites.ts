@@ -142,18 +142,6 @@ function querySitesBase() {
             exitNodeName: exitNodes.name,
             exitNodeEndpoint: exitNodes.endpoint,
             remoteExitNodeId: remoteExitNodes.remoteExitNodeId,
-            resourceCount: sql<number>`(
-                SELECT COUNT(DISTINCT ${targets.resourceId})
-                FROM ${targets}
-                WHERE ${targets.siteId} = ${sites.siteId}
-            ) + (
-                SELECT COUNT(DISTINCT ${siteResources.siteResourceId})
-                FROM ${siteResources}
-                INNER JOIN ${siteNetworks}
-                    ON ${siteResources.networkId} = ${siteNetworks.networkId}
-                WHERE ${siteNetworks.siteId} = ${sites.siteId}
-                    AND ${siteResources.orgId} = ${sites.orgId}
-            )`,
             status: sites.status
         })
         .from(sites)
@@ -170,6 +158,7 @@ type SiteRowBase = Awaited<ReturnType<typeof querySitesBase>>[0];
 
 type SiteWithUpdateAvailable = Omit<SiteRowBase, "online"> & {
     online?: SiteRowBase["online"]; // undefined for local sites
+    resourceCount: number;
     newtUpdateAvailable?: boolean;
     labels?: Array<Pick<Label, "color" | "labelId" | "name">>;
 };
@@ -439,33 +428,70 @@ export async function listSites(
 
         const siteIds = rows.map((site) => site.siteId);
 
-        let labelsForSites: Array<{
-            labelId: number;
-            name: string;
-            color: string;
-            siteId: number;
-        }> = [];
-
-        labelsForSites =
+        // Labels and resource counts are fetched for the current page only.
+        // Counting inside the paged query made Postgres count resources for
+        // every site in the org before applying the limit.
+        const [labelsForSites, targetCounts, siteResourceCounts] =
             siteIds.length === 0
-                ? []
-                : await db
-                      .select({
-                          labelId: labels.labelId,
-                          name: labels.name,
-                          color: labels.color,
-                          siteId: siteLabels.siteId
-                      })
-                      .from(labels)
-                      .innerJoin(
-                          siteLabels,
-                          eq(siteLabels.labelId, labels.labelId)
-                      )
-                      .where(inArray(siteLabels.siteId, siteIds))
-                      .orderBy(asc(siteLabels.siteLabelId));
+                ? [[], [], []]
+                : await Promise.all([
+                      db
+                          .select({
+                              labelId: labels.labelId,
+                              name: labels.name,
+                              color: labels.color,
+                              siteId: siteLabels.siteId
+                          })
+                          .from(labels)
+                          .innerJoin(
+                              siteLabels,
+                              eq(siteLabels.labelId, labels.labelId)
+                          )
+                          .where(inArray(siteLabels.siteId, siteIds))
+                          .orderBy(asc(siteLabels.siteLabelId)),
+                      db
+                          .select({
+                              siteId: targets.siteId,
+                              count: sql<number>`COUNT(DISTINCT ${targets.resourceId})`
+                          })
+                          .from(targets)
+                          .where(inArray(targets.siteId, siteIds))
+                          .groupBy(targets.siteId),
+                      db
+                          .select({
+                              siteId: siteNetworks.siteId,
+                              count: sql<number>`COUNT(DISTINCT ${siteResources.siteResourceId})`
+                          })
+                          .from(siteResources)
+                          .innerJoin(
+                              siteNetworks,
+                              eq(
+                                  siteResources.networkId,
+                                  siteNetworks.networkId
+                              )
+                          )
+                          .where(
+                              and(
+                                  inArray(siteNetworks.siteId, siteIds),
+                                  eq(siteResources.orgId, orgId)
+                              )
+                          )
+                          .groupBy(siteNetworks.siteId)
+                  ]);
+
+        const resourceCounts = new Map<number, number>();
+        for (const row of [...targetCounts, ...siteResourceCounts]) {
+            resourceCounts.set(
+                row.siteId,
+                (resourceCounts.get(row.siteId) ?? 0) + Number(row.count)
+            );
+        }
 
         const sitesWithUpdates: SiteWithUpdateAvailable[] = rows.map((site) => {
-            const siteWithUpdate: SiteWithUpdateAvailable = { ...site };
+            const siteWithUpdate: SiteWithUpdateAvailable = {
+                ...site,
+                resourceCount: resourceCounts.get(site.siteId) ?? 0
+            };
             // Initially set to false, will be updated if version check succeeds
             siteWithUpdate.newtUpdateAvailable = false;
 

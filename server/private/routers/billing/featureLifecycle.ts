@@ -28,6 +28,7 @@ import {
     resources,
     roles,
     siteResources,
+    sites,
     userOrgRoles,
     siteProvisioningKeyOrg,
     siteProvisioningKeys,
@@ -38,7 +39,7 @@ import {
 } from "@server/db";
 import { and, eq, inArray, isNull } from "drizzle-orm";
 import { clearIdpSessionGrants } from "#private/auth/sessions/idpRevalidation";
-import { pushBlocklistForOrg } from "@server/lib/dnsBlocklist";
+import { pushPoliciesForOrg } from "@server/lib/dnsBlocklist";
 
 /**
  * Get the maximum allowed retention days for a given tier
@@ -169,6 +170,17 @@ async function capRetentionDays(
         needsUpdate = true;
         logger.info(
             `Capping DNS query log retention from ${org.settingsLogRetentionDaysDns} to ${maxRetentionDays} days for org ${orgId}`
+        );
+    }
+
+    if (
+        org.settingsLogRetentionDaysAiGovernance !== null &&
+        org.settingsLogRetentionDaysAiGovernance > maxRetentionDays
+    ) {
+        updates.settingsLogRetentionDaysAiGovernance = maxRetentionDays;
+        needsUpdate = true;
+        logger.info(
+            `Capping AI governance log retention from ${org.settingsLogRetentionDaysAiGovernance} to ${maxRetentionDays} days for org ${orgId}`
         );
     }
 
@@ -330,6 +342,15 @@ async function disableFeature(
                 await disableDnsBlocking(orgId);
                 break;
 
+            case TierFeature.AiGovernance:
+                await disableAiGovernance(orgId);
+                break;
+
+            case TierFeature.AiSecretsDetection:
+                // The resolver drops secrets detection for an unlicensed org.
+                await pushPoliciesForOrg(orgId);
+                break;
+
             case TierFeature.MaintenancePage:
                 await disablemaintenancePage(orgId);
                 break;
@@ -378,6 +399,10 @@ async function disableFeature(
                 await disableCustomDnsRecords(orgId);
                 break;
 
+            case TierFeature.FixedExitNodes:
+                await disableFixedExitNodes(orgId);
+                break;
+
             default:
                 logger.warn(
                     `Unknown feature ${feature} for org ${orgId}, skipping`
@@ -397,6 +422,21 @@ async function disableFeature(
 }
 
 async function disableOrgOidc(orgId: string): Promise<void> {}
+
+async function disableFixedExitNodes(orgId: string): Promise<void> {
+    // Sites stay on the node they are on. They are free to move the next
+    // time they reconnect.
+    await db
+        .update(sites)
+        .set({ requireFixedExitNode: false })
+        .where(
+            and(eq(sites.orgId, orgId), eq(sites.requireFixedExitNode, true))
+        );
+
+    logger.info(
+        `Disabled fixed exit node requirement on sites for org ${orgId}`
+    );
+}
 
 async function disableDeviceApprovals(orgId: string): Promise<void> {
     await db
@@ -562,9 +602,22 @@ async function disableDnsBlocking(orgId: string): Promise<void> {
 
     // Connected clients stop blocking once their lists are recomputed
     // (the resolver returns nothing for an unlicensed org).
-    await pushBlocklistForOrg(orgId);
+    await pushPoliciesForOrg(orgId);
 
     logger.info(`Disabled DNS blocking for org ${orgId}`);
+}
+
+// Regulated apps drop out of the policy (block lists keep working, they are
+// free) and devices stop reporting AI governance events.
+async function disableAiGovernance(orgId: string): Promise<void> {
+    await db
+        .update(orgs)
+        .set({ settingsLogRetentionDaysAiGovernance: 0 })
+        .where(eq(orgs.orgId, orgId));
+
+    await pushPoliciesForOrg(orgId);
+
+    logger.info(`Disabled AI app regulation for org ${orgId}`);
 }
 
 async function disableRotateCredentials(orgId: string): Promise<void> {}

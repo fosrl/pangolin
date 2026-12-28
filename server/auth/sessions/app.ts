@@ -17,6 +17,7 @@ import config from "@server/lib/config";
 import type { RandomReader } from "@oslojs/crypto/random";
 import { generateRandomString } from "@oslojs/crypto/random";
 import logger from "@server/logger";
+import { invalidateVerifySessionCache } from "@server/lib/verifySessionCache";
 import { revalidateIdpSession } from "#dynamic/auth/sessions/idpRevalidation";
 import {
     resolveClientInfo,
@@ -74,7 +75,6 @@ export async function validateSessionToken(
 export async function validateSessionById(
     sessionId: string
 ): Promise<SessionValidationResult> {
-
     const result = await safeRead((db) =>
         db
             .select({ user: users, session: sessions })
@@ -127,6 +127,7 @@ export async function invalidateSession(sessionId: string): Promise<void> {
                 .where(eq(resourceSessions.userSessionId, sessionId));
             await trx.delete(sessions).where(eq(sessions.sessionId, sessionId));
         });
+        void invalidateVerifySessionCache({ userSessionId: sessionId });
     } catch (e) {
         logger.error("Failed to invalidate session", e);
     }
@@ -147,6 +148,7 @@ export async function invalidateAllSessions(userId: string): Promise<void> {
             );
             await trx.delete(sessions).where(eq(sessions.userId, userId));
         });
+        void invalidateVerifySessionCache({ userId });
     } catch (e) {
         logger.error("Failed to all invalidate user sessions", e);
     }
@@ -186,6 +188,8 @@ export async function invalidateAllSessionsExceptCurrent(
                     )
                 );
         });
+        // drops the current session's entries too; they are read again
+        void invalidateVerifySessionCache({ userId });
     } catch (e) {
         logger.error("Failed to invalidate user sessions except current", e);
     }

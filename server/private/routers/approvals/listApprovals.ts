@@ -31,6 +31,7 @@ import {
 import { eq, isNull, sql, not, and, desc, gte, lte } from "drizzle-orm";
 import response from "@server/lib/response";
 import { getUserDeviceName } from "@server/db/names";
+import { OpenAPITags, registry } from "@server/openApi";
 
 const paramsSchema = z.strictObject({
     orgId: z.string()
@@ -66,7 +67,12 @@ const querySchema = z.strictObject({
         .string()
         .optional()
         .transform((val) => (val ? Number(val) : undefined))
-        .pipe(z.number().int().positive().optional())
+        .pipe(z.number().int().positive().optional()),
+    type: z
+        .enum(["user_device", "ai_app", "all"])
+        .optional()
+        .default("all")
+        .catch("all")
 });
 
 async function queryApprovals({
@@ -75,7 +81,8 @@ async function queryApprovals({
     approvalState,
     cursorPending,
     cursorTimestamp,
-    clientId
+    clientId,
+    type
 }: {
     orgId: string;
     limit: number;
@@ -83,6 +90,7 @@ async function queryApprovals({
     cursorPending?: number;
     cursorTimestamp?: number;
     clientId?: number;
+    type: z.infer<typeof querySchema>["type"];
 }) {
     let state: Array<Approval["decision"]> = [];
     switch (approvalState) {
@@ -108,6 +116,10 @@ async function queryApprovals({
         conditions.push(eq(approvals.clientId, clientId));
     }
 
+    if (type !== "all") {
+        conditions.push(eq(approvals.type, type));
+    }
+
     const pendingSortKey = sql`CASE ${approvals.decision} WHEN 'pending' THEN 1 ELSE 0 END`;
 
     if (cursorPending != null && cursorTimestamp != null) {
@@ -126,6 +138,7 @@ async function queryApprovals({
             clientId: approvals.clientId,
             decision: approvals.decision,
             type: approvals.type,
+            aiAppId: approvals.aiAppId,
             user: {
                 name: users.name,
                 userId: users.userId,
@@ -236,6 +249,32 @@ export type ListApprovalsResponse = {
     };
 };
 
+registry.registerPath({
+    method: "get",
+    path: "/org/{orgId}/approvals",
+    description:
+        "List device approval requests: user devices or AI apps waiting for an admin before they can connect. Filter with `approvalState` (pending by default in the dashboard) and `type`; page with the cursors from the response.",
+    tags: [OpenAPITags.Approval],
+    request: {
+        params: paramsSchema,
+        // the handler's schema falls back on bad values (.catch), which OpenAPI
+        // can't describe
+        query: z.object({
+            limit: z.number().int().positive().optional(),
+            cursorPending: z.number().int().min(0).max(1).optional(),
+            cursorTimestamp: z.number().int().positive().optional(),
+            approvalState: z
+                .enum(["pending", "approved", "denied", "all"])
+                .optional(),
+            clientId: z.number().int().positive().optional(),
+            type: z.enum(["user_device", "ai_app", "all"]).optional()
+        })
+    },
+    responses: {
+        200: { description: "Successful response" }
+    }
+});
+
 export async function listApprovals(
     req: Request,
     res: Response,
@@ -266,7 +305,8 @@ export async function listApprovals(
             cursorPending,
             cursorTimestamp,
             approvalState,
-            clientId
+            clientId,
+            type
         } = parsedQuery.data;
 
         const { orgId } = parsedParams.data;
@@ -278,7 +318,8 @@ export async function listApprovals(
                 cursorPending,
                 cursorTimestamp,
                 approvalState,
-                clientId
+                clientId,
+                type
             });
 
         const [{ count }] = await db

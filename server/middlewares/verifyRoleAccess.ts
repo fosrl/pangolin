@@ -8,6 +8,7 @@ import logger from "@server/logger";
 import { checkOrgAccessPolicy } from "#dynamic/lib/checkOrgAccessPolicy";
 import { getUserOrgRoleIds } from "@server/lib/userOrgRoles";
 import { ownUserOrg } from "@server/lib/requestAuthState";
+import { parseId } from "@server/lib/requestParams";
 
 export async function verifyRoleAccess(
     req: Request,
@@ -15,14 +16,18 @@ export async function verifyRoleAccess(
     next: NextFunction
 ) {
     const userId = req.user?.userId;
-    const singleRoleId = parseInt(
-        req.params.roleId || req.body.roleId || req.query.roleId
-    );
+    const rawRoleId = req.params.roleId || req.body.roleId || req.query.roleId;
+    const singleRoleId = parseId(rawRoleId);
 
     if (!userId) {
         return next(
             createHttpError(HttpCode.UNAUTHORIZED, "User not authenticated")
         );
+    }
+
+    // Falling through here would skip the check while the handler still reads it
+    if (rawRoleId && isNaN(singleRoleId)) {
+        return next(createHttpError(HttpCode.BAD_REQUEST, "Invalid role ID"));
     }
 
     let allRoleIds: number[] = [];

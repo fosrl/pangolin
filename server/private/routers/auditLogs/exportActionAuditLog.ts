@@ -28,6 +28,7 @@ import {
     countActionQuery
 } from "./queryActionAuditLog";
 import { generateCSV } from "@server/routers/auditLogs/generateCSV";
+import { withActorDisplayNames } from "@server/routers/auditLogs/actorNames";
 import { MAX_EXPORT_LIMIT } from "@server/routers/auditLogs";
 
 registry.registerPath({
@@ -83,7 +84,7 @@ export async function exportActionAuditLogs(
 
         const log = await baseQuery.limit(data.limit).offset(data.offset);
 
-        const csvData = generateCSV(log);
+        const csvData = generateCSV(await withActorDisplayNames(log));
 
         res.setHeader("Content-Type", "text/csv; charset=utf-8");
         res.setHeader(

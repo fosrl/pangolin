@@ -67,6 +67,7 @@ export async function getSessionTransferToken(
             return next(createHttpError(HttpCode.UNAUTHORIZED, "Unauthorized"));
         }
 
+        // not rotated by rotate-server-secret: it expires in 30 seconds
         const encryptedSession = encrypt(
             rawSessionId,
             config.getRawConfig().server.secret!

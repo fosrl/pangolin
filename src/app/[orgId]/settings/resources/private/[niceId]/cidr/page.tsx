@@ -1,5 +1,7 @@
 "use client";
 
+import LearnMoreLink from "@app/components/LearnMoreLink";
+
 import {
     SettingsContainer,
     SettingsFormCell,
@@ -79,7 +81,8 @@ export default function PrivateResourceCidrPage() {
                     <SettingsSectionDescription>
                         {t(
                             "editInternalResourceDialogDestinationCidrDescription"
-                        )}
+                        )}{" "}
+                        <LearnMoreLink href="/manage/resources/private/cidr" />
                     </SettingsSectionDescription>
                 </SettingsSectionHeader>
 

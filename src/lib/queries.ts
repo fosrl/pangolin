@@ -1,16 +1,26 @@
+import type { QueryAiGovernanceLogsResponse } from "@server/routers/aiGovernance/types";
 import {
     getAiBudgetScopeListPath,
+    getAiGuardrailScopeListPath,
     type AiBudgetScope
 } from "@app/lib/aiBudgetScope";
+import type {
+    AiGuardrailView,
+    ListAiGuardrailsByScopeResponse
+} from "@server/routers/aiGuardrail/types";
 import type { AiProviderType } from "@app/lib/aiProviderDefaults";
 import type { LauncherQueryFilters } from "@app/lib/launcherSearchParams";
 import { buildLauncherSearchParams } from "@app/lib/launcherSearchParams";
 import { build } from "@server/build";
+import { DIRECTORY_SYNC_REQUEST_TIMEOUT_MS } from "@server/lib/idp/directorySyncTimeout";
 import {
     StatusHistoryResponse,
     type BatchedStatusHistoryResponse
 } from "@server/lib/statusHistory";
-import type { ListAiBudgetsByScopeResponse } from "@server/routers/aiBudget/types";
+import type {
+    ListAiBudgetsByScopeResponse,
+    ListMyAiBudgetsResponse
+} from "@server/routers/aiBudget/types";
 import type {
     ListAiModelsResponse,
     ListAiProvidersResponse,
@@ -53,6 +63,7 @@ import type {
 import { ListHealthChecksResponse } from "@server/routers/healthChecks/types";
 import type { ListOrgLabelsResponse } from "@server/routers/labels/types";
 import type { ListLauncherAiModelsResponse } from "@server/routers/launcher/listLauncherAiModels";
+import type { ListLauncherAiBudgetsResponse } from "@server/routers/launcher/listLauncherAiBudgets";
 import type {
     LauncherResource,
     ListLauncherGroupsResponse,
@@ -190,6 +201,12 @@ export type IdpSyncResponse = {
         membershipsUpdated: number;
         membershipsRemoved: number;
         unchanged: number;
+        /** Not added because there were no seats left (included in `unchanged`). */
+        membershipsSkippedUserLimit: number;
+        /** Directory users that couldn't be read: not synced, removals paused. */
+        usersUnreadable: number;
+        /** Directory users with no identifier (included in `unchanged`): removals paused. */
+        usersUnidentified: number;
     };
     /** Dry run only: membership changes only, capped (see `entriesTruncated`). */
     entries?: IdpSyncEntry[];
@@ -267,7 +284,11 @@ export const globalIdpQueries = {
             queryFn: async ({ signal, meta }) => {
                 const res = await meta!.api.post<
                     AxiosResponse<IdpGlobalSyncResponse>
-                >(`/idp/${idpId}/sync`, { dryRun: true, draft }, { signal });
+                >(
+                    `/idp/${idpId}/sync`,
+                    { dryRun: true, draft },
+                    { signal, timeout: DIRECTORY_SYNC_REQUEST_TIMEOUT_MS }
+                );
                 return res.data.data;
             },
             staleTime: 0,
@@ -694,7 +715,7 @@ export const orgQueries = {
                 >(
                     `/org/${orgId}/idp/${idpId}/sync`,
                     { dryRun: true, draft },
-                    { signal }
+                    { signal, timeout: DIRECTORY_SYNC_REQUEST_TIMEOUT_MS }
                 );
                 return res.data.data;
             },
@@ -710,19 +731,21 @@ export const orgQueries = {
         orgId,
         query,
         perPage = 10_000,
-        protocol
+        protocol,
+        enabled
     }: {
         orgId: string;
         query?: string;
         perPage?: number;
         protocol?: string;
+        enabled?: boolean;
     }) =>
         queryOptions({
             queryKey: [
                 "ORG",
                 orgId,
                 "PROXY_RESOURCES",
-                { query, perPage, protocol }
+                { query, perPage, protocol, enabled }
             ] as const,
             queryFn: async ({ signal, meta }) => {
                 const sp = new URLSearchParams({
@@ -735,6 +758,10 @@ export const orgQueries = {
 
                 if (protocol) {
                     sp.set("protocol", protocol);
+                }
+
+                if (typeof enabled === "boolean") {
+                    sp.set("enabled", String(enabled));
                 }
 
                 const res = await meta!.api.get<
@@ -788,6 +815,46 @@ export const orgQueries = {
                     signal
                 });
 
+                return res.data.data.siteResources;
+            }
+        }),
+
+    // AI gateways: inference private resources.
+    inferenceResources: ({ orgId }: { orgId: string }) =>
+        queryOptions({
+            queryKey: ["ORG", orgId, "INFERENCE_SITE_RESOURCES"] as const,
+            queryFn: async ({ signal, meta }) => {
+                const res = await meta!.api.get<
+                    AxiosResponse<ListAllSiteResourcesByOrgResponse>
+                >(`/org/${orgId}/site-resources?mode=inference&pageSize=1000`, {
+                    signal
+                });
+                return res.data.data.siteResources;
+            }
+        }),
+
+    /** AI gateway (inference) private resources a role has access to. */
+    roleInferenceResources: ({
+        orgId,
+        roleId
+    }: {
+        orgId: string;
+        roleId: number;
+    }) =>
+        queryOptions({
+            queryKey: [
+                "ORG",
+                orgId,
+                "INFERENCE_SITE_RESOURCES",
+                { roleId }
+            ] as const,
+            queryFn: async ({ signal, meta }) => {
+                const res = await meta!.api.get<
+                    AxiosResponse<ListAllSiteResourcesByOrgResponse>
+                >(
+                    `/org/${orgId}/site-resources?mode=inference&roleId=${roleId}&pageSize=1000`,
+                    { signal }
+                );
                 return res.data.data.siteResources;
             }
         }),
@@ -882,19 +949,21 @@ export const orgQueries = {
         orgId,
         siteId,
         resourceId,
-        healthCheckId
+        healthCheckId,
+        eventType
     }: {
         orgId: string;
         siteId?: number;
         resourceId?: number;
         healthCheckId?: number;
+        eventType?: string;
     }) =>
         queryOptions({
             queryKey: [
                 "ORG",
                 orgId,
                 "ALERT_RULES",
-                { siteId, resourceId, healthCheckId }
+                { siteId, resourceId, healthCheckId, eventType }
             ] as const,
             queryFn: async ({ signal, meta }) => {
                 const sp = new URLSearchParams();
@@ -904,6 +973,7 @@ export const orgQueries = {
                     sp.set("resourceId", String(resourceId));
                 if (healthCheckId != null && healthCheckId !== undefined)
                     sp.set("healthCheckId", String(healthCheckId));
+                if (eventType) sp.set("eventType", eventType);
                 const res = await meta!.api.get<
                     AxiosResponse<ListAlertRulesResponse>
                 >(`/org/${orgId}/alert-rules?${sp.toString()}`, { signal });
@@ -1341,6 +1411,19 @@ export const dnsLogsFiltersSchema = dnsAnalyticsFiltersSchema.extend({
 
 export type DnsLogFilters = z.output<typeof dnsLogsFiltersSchema>;
 
+export type AiGovernanceLogFilters = {
+    timeStart?: string;
+    timeEnd?: string;
+    page: number;
+    pageSize: number;
+    appId?: string;
+    action?: string;
+    actor?: string;
+    resource?: string;
+    userId?: string;
+    clientId?: number;
+};
+
 export const httpLogsFiltersSchema = z.object({
     timeStart: z
         .string()
@@ -1362,7 +1445,7 @@ export const httpLogsFiltersSchema = z.object({
     action: z.string().optional().catch(undefined),
     host: z.string().optional().catch(undefined),
     location: z.string().optional().catch(undefined),
-    actor: z.string().optional().catch(undefined),
+    actorId: z.string().optional().catch(undefined),
     method: z.string().optional().catch(undefined),
     reason: z.string().optional().catch(undefined),
     path: z.string().optional().catch(undefined),
@@ -1391,7 +1474,7 @@ export const accessLogsFiltersSchema = z.object({
     resourceId: z.coerce.number().optional().catch(undefined),
     action: z.string().optional().catch(undefined),
     location: z.string().optional().catch(undefined),
-    actor: z.string().optional().catch(undefined),
+    actorId: z.string().optional().catch(undefined),
     type: z.string().optional().catch(undefined),
     ip: z.array(z.string()).optional().catch(undefined)
 });
@@ -1416,7 +1499,7 @@ export const actionLogsFiltersSchema = z.object({
     page: z.coerce.number().optional().catch(0).default(0),
     pageSize: z.coerce.number().optional().catch(20).default(20),
     action: z.string().optional().catch(undefined),
-    actor: z.string().optional().catch(undefined)
+    actorId: z.string().optional().catch(undefined)
 });
 
 export type ActionLogFilters = z.output<typeof actionLogsFiltersSchema>;
@@ -1722,6 +1805,30 @@ export const logQueries = {
                 });
                 return res.data.data;
             }
+        }),
+    aiGovernance: ({
+        orgId,
+        filters
+    }: {
+        orgId: string;
+        filters: AiGovernanceLogFilters;
+    }) =>
+        queryOptions({
+            queryKey: ["AI_GOVERNANCE_LOGS", orgId, filters] as const,
+            queryFn: async ({ signal, meta }) => {
+                const { page, pageSize, ...rest } = filters;
+                const res = await meta!.api.get<
+                    AxiosResponse<QueryAiGovernanceLogsResponse>
+                >(`/org/${orgId}/logs/ai-governance`, {
+                    params: {
+                        ...rest,
+                        limit: pageSize,
+                        offset: page * pageSize
+                    },
+                    signal
+                });
+                return res.data.data;
+            }
         })
 };
 
@@ -1985,6 +2092,23 @@ export const aiBudgetQueries = {
         })
 };
 
+export const aiGuardrailQueries = {
+    scoped: ({ scope }: { scope: AiBudgetScope }) =>
+        queryOptions({
+            queryKey: ["AI_GUARDRAILS", scope.type, scope.id] as const,
+            queryFn: async ({
+                signal,
+                meta
+            }): Promise<AiGuardrailView | null> => {
+                const res = await meta!.api.get<
+                    AxiosResponse<ListAiGuardrailsByScopeResponse>
+                >(getAiGuardrailScopeListPath(scope), { signal });
+                // There is at most one guardrail per scope.
+                return res.data.data.guardrails[0] ?? null;
+            }
+        })
+};
+
 export const resourceQueries = {
     resourceUsers: ({ resourceId }: { resourceId: number }) =>
         queryOptions({
@@ -2169,7 +2293,8 @@ export const approvalFiltersSchema = z.object({
     approvalState: z
         .enum(["pending", "approved", "denied", "all"])
         .default("pending")
-        .catch("pending")
+        .catch("pending"),
+    type: z.enum(["user_device", "ai_app", "all"]).default("all").catch("all")
 });
 
 export type ApprovalItem = {
@@ -2178,7 +2303,9 @@ export type ApprovalItem = {
     clientId: number | null;
     niceId: string | null;
     decision: "pending" | "approved" | "denied";
-    type: "user_device";
+    type: "user_device" | "ai_app";
+    // Catalog id of the app, for "ai_app" approvals
+    aiAppId: string | null;
     user: {
         name: string | null;
         userId: string;
@@ -2210,6 +2337,9 @@ export const approvalQueries = {
 
                 if (filters.approvalState) {
                     sp.set("approvalState", filters.approvalState);
+                }
+                if (filters.type && filters.type !== "all") {
+                    sp.set("type", filters.type);
                 }
                 if (pageParam) {
                     sp.set("cursorPending", pageParam.cursorPending.toString());
@@ -2580,6 +2710,26 @@ export const launcherQueries = {
                 return res.data.data;
             }
         }),
+    aiBudgets: (
+        orgId: string,
+        params:
+            | { resourceType: "public"; resourceId: number }
+            | { resourceType: "site"; siteResourceId: number }
+    ) =>
+        queryOptions({
+            queryKey: ["ORG", orgId, "LAUNCHER", "AI_BUDGETS", params] as const,
+            refetchInterval: 60_000,
+            queryFn: async ({ signal, meta }) => {
+                const path =
+                    params.resourceType === "public"
+                        ? `/org/${orgId}/launcher/resource/${params.resourceId}/ai-budgets`
+                        : `/org/${orgId}/launcher/site-resource/${params.siteResourceId}/ai-budgets`;
+                const res = await meta!.api.get<
+                    AxiosResponse<ListLauncherAiBudgetsResponse>
+                >(path, { signal });
+                return res.data.data;
+            }
+        }),
     myVirtualApiKeys: (orgId: string, resourceGuid: string | null) =>
         queryOptions({
             queryKey: [
@@ -2601,6 +2751,17 @@ export const launcherQueries = {
                     `/org/${orgId}/my-virtual-api-keys?resourceGuid=${encodeURIComponent(resourceGuid)}`,
                     { signal }
                 );
+                return res.data.data;
+            }
+        }),
+    myAiBudgets: (orgId: string) =>
+        queryOptions({
+            queryKey: ["ORG", orgId, "LAUNCHER", "MY_AI_BUDGETS"] as const,
+            refetchInterval: 60_000,
+            queryFn: async ({ signal, meta }) => {
+                const res = await meta!.api.get<
+                    AxiosResponse<ListMyAiBudgetsResponse>
+                >(`/org/${orgId}/my-ai-budgets`, { signal });
                 return res.data.data;
             }
         })

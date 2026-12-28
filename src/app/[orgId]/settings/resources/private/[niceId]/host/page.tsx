@@ -1,5 +1,7 @@
 "use client";
 
+import LearnMoreLink from "@app/components/LearnMoreLink";
+
 import {
     SettingsContainer,
     SettingsFormCell,
@@ -82,7 +84,8 @@ export default function PrivateResourceHostPage() {
                         {t("hostSettings")}
                     </SettingsSectionTitle>
                     <SettingsSectionDescription>
-                        {t("editInternalResourceDialogDestinationDescription")}
+                        {t("editInternalResourceDialogDestinationDescription")}{" "}
+                        <LearnMoreLink href="/manage/resources/private/host" />
                     </SettingsSectionDescription>
                 </SettingsSectionHeader>
 

@@ -10,9 +10,12 @@ function createDb() {
     // check the environment variables for postgres config first before the config file
     const envConnectionString = readEnvOrFile("POSTGRES_CONNECTION_STRING");
     if (envConnectionString) {
+        // Keep the config file's pool settings: only the connection strings
+        // come from the environment.
         config.postgres = {
-            connection_string: envConnectionString
-        };
+            connection_string: envConnectionString,
+            pool: config.postgres?.pool
+        } as typeof config.postgres;
         const replicaConnectionStrings = readEnvOrFile(
             "POSTGRES_REPLICA_CONNECTION_STRINGS"
         );
@@ -46,13 +49,17 @@ function createDb() {
     const maxConnections = poolConfig?.max_connections || 20;
     const idleTimeoutMs = poolConfig?.idle_timeout_ms || 30000;
     const connectionTimeoutMs = poolConfig?.connection_timeout_ms || 5000;
+    const queryTimeoutMs = poolConfig?.query_timeout_ms;
+    const primarySessionSettings = poolConfig?.primary_session_settings !== false;
 
     const primaryPool = createPool(
         connectionString,
         maxConnections,
         idleTimeoutMs,
         connectionTimeoutMs,
-        "primary"
+        "primary",
+        queryTimeoutMs,
+        primarySessionSettings
     );
 
     const replicas = [];
@@ -71,7 +78,8 @@ function createDb() {
                 maxReplicaConnections,
                 idleTimeoutMs,
                 connectionTimeoutMs,
-                "replica"
+                "replica",
+                queryTimeoutMs
             );
             replicas.push(
                 DrizzlePostgres(replicaPool, {

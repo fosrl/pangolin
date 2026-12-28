@@ -19,38 +19,45 @@ import type { HttpConfig, LogEvent } from "../types";
 
 // `.invalid` can never resolve (RFC 6761), so nothing here can reach a real
 // host. The outbound URL guard refuses loopback, so instead of a local server
-// the tests stub fetch, and stub the guard's DNS lookup with an address from
-// the discard-only prefix (RFC 6666), which the guard allows.
+// the tests hand the destination a stub fetch, and stub the guard's DNS lookup
+// with a public address (allowed even on SaaS) that is never dialled.
 const HOOK_URL = "http://log-sink.invalid/hook";
 
-// Replaces global fetch and the guard's DNS lookup until the test ends and
-// returns the request bodies.
-function stubFetch(t: TestContext): string[] {
+type FetchStub = NonNullable<
+    ConstructorParameters<typeof HttpLogDestination>[1]
+>;
+
+// Stubs the guard's DNS lookup until the test ends, and returns a fetch that
+// records the request bodies.
+function stubFetch(t: TestContext): { bodies: string[]; fetch: FetchStub } {
     t.mock.method(dns.promises, "lookup", async () => [
-        { address: "100::1", family: 6 }
+        { address: "1.1.1.1", family: 4 }
     ]);
     const bodies: string[] = [];
-    t.mock.method(
-        globalThis,
-        "fetch",
-        async (_input: unknown, init?: RequestInit) => {
-            bodies.push(String(init?.body ?? ""));
-            return new Response(null, { status: 204 });
-        }
-    );
-    return bodies;
+    const fetch = async (_url: string, init: { body?: string }) => {
+        bodies.push(init.body ?? "");
+        return new Response(null, { status: 204 });
+    };
+    return { bodies, fetch };
 }
 
-function makeDestination(bodyTemplate: string, url = HOOK_URL) {
-    return new HttpLogDestination({
-        name: "test",
-        url,
-        authType: "none",
-        headers: [],
-        format: "json_single",
-        useBodyTemplate: true,
-        bodyTemplate
-    } as HttpConfig);
+function makeDestination(
+    fetch: FetchStub,
+    bodyTemplate: string,
+    url = HOOK_URL
+) {
+    return new HttpLogDestination(
+        {
+            name: "test",
+            url,
+            authType: "none",
+            headers: [],
+            format: "json_single",
+            useBodyTemplate: true,
+            bodyTemplate
+        } as HttpConfig,
+        fetch
+    );
 }
 
 // A request-log row, shaped like the ones LogStreamingManager streams.
@@ -77,8 +84,8 @@ const requestEvent: LogEvent = {
 // Sends one event through a json_single destination using `template` and
 // returns the parsed body that would have been posted.
 async function render(t: TestContext, template: string): Promise<any> {
-    const bodies = stubFetch(t);
-    await makeDestination(template).send([requestEvent]);
+    const { bodies, fetch } = stubFetch(t);
+    await makeDestination(fetch, template).send([requestEvent]);
     assert.equal(bodies.length, 1, "one request per event");
     return JSON.parse(bodies[0]);
 }
@@ -153,9 +160,10 @@ test("the example template from the destination form is unchanged", async (t) =>
 });
 
 test("templating doesn't bypass the outbound URL guard", async (t) => {
-    const bodies = stubFetch(t);
+    const { bodies, fetch } = stubFetch(t);
     await assert.rejects(
         makeDestination(
+            fetch,
             `{ "org": "{{orgId}}" }`,
             "http://127.0.0.1:9/hook"
         ).send([requestEvent])

@@ -27,6 +27,8 @@ Read `docs/database.md` before editing a schema. Key rules:
 - **Encrypt sensitive values** you need to read back with
   `encrypt(value, config.getRawConfig().server.secret!)` /
   `decrypt(...)` from `@server/lib/crypto`. Hash values you only need to verify
-  (`hashPassword` from `@server/auth/password`).
+  (`hashPassword` from `@server/auth/password`). Add every new encrypted
+  column to `cli/commands/rotateServerSecret.ts` in the same change (see
+  `docs/server-secret-rotation.md`).
 - If the column backs a resource or site resource setting, also load the
   `resource-changes` skill (the blueprint must be updated too).

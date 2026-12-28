@@ -78,8 +78,8 @@ export default async function AiProviderLayout({ children, params }: Props) {
             href: "/{orgId}/settings/ai-providers/{niceId}/authentication"
         },
         {
-            title: t("aiProviderBudgetSettings"),
-            href: "/{orgId}/settings/ai-providers/{niceId}/budget"
+            title: t("aiGuardrailsTab"),
+            href: "/{orgId}/settings/ai-providers/{niceId}/guardrails"
         }
     ];
 

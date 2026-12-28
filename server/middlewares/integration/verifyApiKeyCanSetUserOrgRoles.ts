@@ -3,22 +3,7 @@ import createHttpError from "http-errors";
 import HttpCode from "@server/types/HttpCode";
 import logger from "@server/logger";
 import { ActionsEnum } from "@server/auth/actions";
-import { db } from "@server/db";
-import { apiKeyActions } from "@server/db";
-import { and, eq } from "drizzle-orm";
-
-async function apiKeyHasAction(apiKeyId: string, actionId: ActionsEnum) {
-    const [row] = await db
-        .select()
-        .from(apiKeyActions)
-        .where(
-            and(
-                eq(apiKeyActions.apiKeyId, apiKeyId),
-                eq(apiKeyActions.actionId, actionId)
-            )
-        );
-    return !!row;
-}
+import { apiKeyHasAction } from "./verifyApiKeyHasAction";
 
 /**
  * Allows setUserOrgRoles on the key, or both addUserRole and removeUserRole.
@@ -39,15 +24,15 @@ export function verifyApiKeyCanSetUserOrgRoles() {
                 );
             }
 
-            const keyId = req.apiKey.apiKeyId;
-
-            if (await apiKeyHasAction(keyId, ActionsEnum.setUserOrgRoles)) {
+            // the shared check: an MCP client signed in as a user is checked
+            // like that user in the dashboard
+            if (await apiKeyHasAction(req, ActionsEnum.setUserOrgRoles)) {
                 return next();
             }
 
-            const hasAdd = await apiKeyHasAction(keyId, ActionsEnum.addUserRole);
+            const hasAdd = await apiKeyHasAction(req, ActionsEnum.addUserRole);
             const hasRemove = await apiKeyHasAction(
-                keyId,
+                req,
                 ActionsEnum.removeUserRole
             );
 

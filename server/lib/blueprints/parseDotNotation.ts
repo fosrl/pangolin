@@ -1,21 +1,27 @@
 const RESERVED_KEYS = new Set(["__proto__", "constructor", "prototype"]);
 
+// setNestedProperty fills an array up to the index it is given, on the event
+// loop, so an index from a Newt label must stay small.
+export const MAX_ARRAY_INDEX = 100;
+
 type PathSegment = { key: string; index: number | null };
 
 // Split "a.b[0].c" into segments. Docker labels come from a Newt agent, so a
-// segment naming a reserved key (with or without an index) rejects the path.
+// segment naming a reserved key (with or without an index) or an index above
+// MAX_ARRAY_INDEX rejects the path.
 function parsePath(path: string): PathSegment[] | null {
     const segments: PathSegment[] = [];
     for (const raw of path.split(".")) {
         const match = raw.match(/^(.+)\[(\d+)\]$/);
         const key = match ? match[1] : raw;
-        if (RESERVED_KEYS.has(key)) {
+        const index = match ? parseInt(match[2], 10) : null;
+        if (
+            RESERVED_KEYS.has(key) ||
+            (index !== null && index > MAX_ARRAY_INDEX)
+        ) {
             return null;
         }
-        segments.push({
-            key,
-            index: match ? parseInt(match[2], 10) : null
-        });
+        segments.push({ key, index });
     }
     return segments;
 }

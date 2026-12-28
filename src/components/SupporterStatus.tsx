@@ -5,6 +5,7 @@
 
 // import { useSupporterStatusContext } from "@app/hooks/useSupporterStatusContext";
 import { useState, useTransition } from "react";
+import LearnMoreLink from "@app/components/LearnMoreLink";
 import {
     Tooltip,
     TooltipContent,
@@ -211,15 +212,7 @@ export default function SupporterStatus({
                                 {t("supportKeyPurchaseLink")}
                             </Link>{" "}
                             {t("supportKeyPurchase2")}{" "}
-                            <Link
-                                href="https://docs.pangolin.net/self-host/supporter-program"
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                className="underline inline-flex items-center gap-1"
-                            >
-                                {t("supportKeyLearnMore")}
-                                <ExternalLink className="size-3.5 shrink-0" />
-                            </Link>
+                            <LearnMoreLink href="/self-host/supporter-program" />
                         </p>
 
                         <div className="my-4 p-4 border border-blue-500/50 bg-blue-500/10 rounded-lg">

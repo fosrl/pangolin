@@ -1,4 +1,4 @@
-import { db, idp, idpOidcConfig, users } from "@server/db";
+import { db, idp, idpOidcConfig, userOrgs, users } from "@server/db";
 import { getLoginClaims } from "@server/lib/idp/loginClaims";
 import {
     previewIdpLogin,
@@ -7,11 +7,12 @@ import {
 import response from "@server/lib/response";
 import logger from "@server/logger";
 import HttpCode from "@server/types/HttpCode";
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { NextFunction, Request, Response } from "express";
 import createHttpError from "http-errors";
 import { z } from "zod";
 import { fromError } from "zod-validation-error";
+import { OpenAPITags, registry } from "@server/openApi";
 
 const paramsSchema = z
     .object({
@@ -38,6 +39,20 @@ export type GetOrgUserLoginClaimsResponse = {
  * The claims of an OIDC user's last login (when their IdP stores them), and
  * what this org's current mappings make of them.
  */
+registry.registerPath({
+    method: "get",
+    path: "/org/{orgId}/user/{userId}/login-claims",
+    description:
+        "Get the claims from a user's last sign-in through an OIDC identity provider, run through the organization's current role and org mappings. Use it to debug why a user got the wrong role. Empty when the IdP doesn't store login claims.",
+    tags: [OpenAPITags.User],
+    request: {
+        params: paramsSchema
+    },
+    responses: {
+        200: { description: "Successful response" }
+    }
+});
+
 export async function getOrgUserLoginClaims(
     req: Request,
     res: Response,
@@ -60,6 +75,13 @@ export async function getOrgUserLoginClaims(
             .from(users)
             .innerJoin(idp, eq(idp.idpId, users.idpId))
             .innerJoin(idpOidcConfig, eq(idpOidcConfig.idpId, idp.idpId))
+            .innerJoin(
+                userOrgs,
+                and(
+                    eq(userOrgs.userId, users.userId),
+                    eq(userOrgs.orgId, orgId)
+                )
+            )
             .where(eq(users.userId, userId))
             .limit(1);
 

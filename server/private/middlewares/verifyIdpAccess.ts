@@ -17,7 +17,7 @@ import { and, eq } from "drizzle-orm";
 import createHttpError from "http-errors";
 import HttpCode from "@server/types/HttpCode";
 import { getUserOrgRoleIds } from "@server/lib/userOrgRoles";
-import { getFirstString } from "@server/lib/requestParams";
+import { getFirstString, parseId } from "@server/lib/requestParams";
 import { ownUserOrg } from "@server/lib/requestAuthState";
 
 export async function verifyIdpAccess(
@@ -31,7 +31,7 @@ export async function verifyIdpAccess(
             getFirstString(req.params.idpId) ||
             getFirstString(req.body?.idpId) ||
             getFirstString(req.query?.idpId);
-        const idpId = Number.parseInt(idpIdRaw ?? "", 10);
+        const idpId = parseId(idpIdRaw);
         const orgId = getFirstString(req.params.orgId);
 
         if (!userId) {

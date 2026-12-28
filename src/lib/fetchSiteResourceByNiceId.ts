@@ -47,12 +47,14 @@ export async function fetchSiteResourceByNiceId(
         tcpPortRangeString: match.tcpPortRangeString ?? null,
         udpPortRangeString: match.udpPortRangeString ?? null,
         disableIcmp: match.disableIcmp || false,
+        jit: match.jit ?? false,
         authDaemonMode: match.authDaemonMode ?? null,
         authDaemonPort: match.authDaemonPort ?? null,
         pamMode: match.pamMode ?? null,
         subdomain: match.subdomain ?? null,
         domainId: match.domainId ?? null,
         fullDomain: match.fullDomain ?? null,
+        allowAiTranslation: match.allowAiTranslation ?? false,
         labels: match.labels ?? [],
         enabled: match.enabled
     };

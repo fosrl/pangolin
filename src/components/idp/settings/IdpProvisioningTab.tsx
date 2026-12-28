@@ -6,6 +6,7 @@ import { useIdpApiIntegrationPaywalled } from "@app/components/idp/IdpPaywall";
 import IdpLinkedMappingsFields from "@app/components/IdpLinkedMappingsFields";
 import IdpProvisioningMethodFields from "@app/components/IdpProvisioningMethodFields";
 import IdpSyncNowDialog from "@app/components/IdpSyncNowDialog";
+import IdpSyncRemovalsPausedAlert from "@app/components/IdpSyncRemovalsPausedAlert";
 import IdpIdentifierMigrationCredenza from "@app/components/idp/IdpIdentifierMigrationCredenza";
 import { Alert, AlertDescription, AlertTitle } from "@app/components/ui/alert";
 import { usesLegacyIdentifier } from "@app/lib/idpApiConfig";
@@ -183,6 +184,17 @@ function SyncLegacyIdentifierWarning() {
     );
 }
 
+/** Outcome of the last sync run (scheduled or "Sync now"), from the org's policy. */
+type LastSyncResult = {
+    orgId: string;
+    lastSyncAttemptedAt: number | null;
+    lastSyncStatus: string | null;
+    lastSyncError: string | null;
+    lastSyncUsersSkipped: number | null;
+    lastSyncUsersUnreadable: number | null;
+    lastSyncUsersUnidentified: number | null;
+};
+
 /** Under the directory sync option while it's on: last synced (org IdPs) and the preview. */
 function SyncExtra({
     available,
@@ -211,6 +223,82 @@ function SyncExtra({
                 </span>
             )}
         </div>
+    );
+}
+
+/**
+ * Why the last sync didn't fully apply, so a sync failing in the background
+ * (e.g. the API integration's credentials stopped working) doesn't go unseen.
+ * Nothing when it succeeded. The legacy identifier and a missing role mapping
+ * already have their own messages on this page.
+ */
+function LastSyncProblem({ lastSync }: { lastSync: LastSyncResult }) {
+    const t = useTranslations();
+    const { lastSyncAttemptedAt, lastSyncStatus, lastSyncError } = lastSync;
+    const usersSkipped = lastSync.lastSyncUsersSkipped ?? 0;
+    if (!lastSyncAttemptedAt) {
+        return null;
+    }
+
+    const attemptedAt = <Timestamp value={lastSyncAttemptedAt} />;
+
+    if (lastSyncStatus === "failed") {
+        return (
+            <Alert variant="destructive">
+                <TriangleAlert className="size-4" />
+                <AlertTitle>{t("idpSyncLastFailedTitle")}</AlertTitle>
+                <AlertDescription className="space-y-2">
+                    <p>
+                        {t.rich("idpSyncLastFailedDescription", {
+                            time: () => attemptedAt
+                        })}
+                    </p>
+                    {lastSyncError && (
+                        <p className="break-words font-mono text-xs">
+                            {lastSyncError}
+                        </p>
+                    )}
+                </AlertDescription>
+            </Alert>
+        );
+    }
+
+    if (lastSyncStatus === "notEntitled") {
+        return (
+            <Alert variant="warning">
+                <TriangleAlert className="size-4" />
+                <AlertTitle>{t("idpSyncLastSkippedTitle")}</AlertTitle>
+                <AlertDescription>
+                    {t("idpSyncLastNotEntitledDescription")}
+                </AlertDescription>
+            </Alert>
+        );
+    }
+
+    if (lastSyncStatus !== "success") {
+        return null;
+    }
+
+    // a run can hit the user limit and have users it couldn't sync, so both can show
+    return (
+        <>
+            {usersSkipped > 0 && (
+                <Alert variant="warning">
+                    <TriangleAlert className="size-4" />
+                    <AlertTitle>{t("idpSyncLastUserLimitTitle")}</AlertTitle>
+                    <AlertDescription>
+                        {t("idpSyncLastUserLimitDescription", {
+                            count: usersSkipped
+                        })}
+                    </AlertDescription>
+                </Alert>
+            )}
+            <IdpSyncRemovalsPausedAlert
+                usersUnreadable={lastSync.lastSyncUsersUnreadable ?? 0}
+                usersUnidentified={lastSync.lastSyncUsersUnidentified ?? 0}
+                orgId={lastSync.orgId}
+            />
+        </>
     );
 }
 
@@ -414,7 +502,16 @@ function OrgProvisioning({ orgId }: { orgId: string }) {
                                 syncAvailable={supportsApiIntegration(variant)}
                                 syncNeedsApiHint={<SyncNeedsApiHint />}
                                 syncPaused={syncPaused}
-                                syncWarning={<SyncLegacyIdentifierWarning />}
+                                syncWarning={
+                                    <>
+                                        <SyncLegacyIdentifierWarning />
+                                        {preview.available && policy && (
+                                            <LastSyncProblem
+                                                lastSync={policy}
+                                            />
+                                        )}
+                                    </>
+                                }
                                 syncBlocked={usesLegacyIdentifier(
                                     variant,
                                     idp.idpOidcConfig?.identifierPath

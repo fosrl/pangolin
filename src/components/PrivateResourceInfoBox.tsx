@@ -9,6 +9,8 @@ import {
     InfoSectionTitle
 } from "@app/components/InfoSection";
 import { Alert, AlertDescription } from "@app/components/ui/alert";
+import { InfoCardActionsLayout } from "@app/components/EntityActions";
+import PrivateResourceActionButtons from "@app/components/PrivateResourceActionButtons";
 import { useSiteResourceContext } from "@app/hooks/useSiteResourceContext";
 import { formatPortRestrictionDisplay } from "@app/lib/launcherResourceDetails";
 import {
@@ -44,6 +46,8 @@ type SiteResourceInfoSectionsProps = {
     access: LauncherAccessFields;
     variant: SiteResourceInfoBoxVariant;
     accessClassName?: string;
+    /** Shown to the right of the sections in the "settings" variant. */
+    actions?: React.ReactNode;
 };
 
 function AccessMethodContent({
@@ -84,7 +88,8 @@ export function PrivateResourceInfoSections({
     siteResource,
     access,
     variant,
-    accessClassName
+    accessClassName,
+    actions
 }: SiteResourceInfoSectionsProps) {
     const t = useTranslations();
     const isPanel = variant === "panel";
@@ -265,7 +270,15 @@ export function PrivateResourceInfoSections({
 
     return (
         <Alert>
-            <AlertDescription>{sections}</AlertDescription>
+            <AlertDescription>
+                {actions ? (
+                    <InfoCardActionsLayout actions={actions}>
+                        {sections}
+                    </InfoCardActionsLayout>
+                ) : (
+                    sections
+                )}
+            </AlertDescription>
         </Alert>
     );
 }
@@ -295,6 +308,7 @@ export default function SiteResourceInfoBox({
             siteResource={siteResource}
             access={access}
             variant={variant}
+            actions={<PrivateResourceActionButtons />}
         />
     );
 }

@@ -11,37 +11,34 @@
  * This file is not licensed under the AGPLv3.
  */
 
-import { IDPAPIProvider, uniqueLowercase } from "./types";
+import { IDPAPIProvider, mapDirectoryUsers, uniqueLowercase } from "./types";
 import { readOrThrow, runApiIntegrationTest } from "./testConnection";
 import { GOOGLE_TOKEN_URL } from "./tokenEndpoints";
 import type {
+    IDPAPIProviderIdp,
     IdpApiTestResult,
-    DirectoryFetchContext,
     IDPDirectoryFetchResult,
     IDPDirectoryUser,
     IDPGroup
 } from "./types";
-import type { IDPAPIProviderIdp } from "./types";
 
-import { createSign } from "node:crypto";
-import logger from "@server/logger";
-import { decryptIDPAPIConfig } from "./config";
-import z from "zod";
+import { b64url } from "@app/lib/b64url";
 import {
     googleIDPAPIConfigSchema,
     type GoogleIDPAPIConfig
 } from "@app/lib/idpApiConfig";
+import logger from "@server/logger";
+import { mapWithConcurrency } from "@server/lib/mapWithConcurrency";
+import { createSign } from "node:crypto";
+import z from "zod";
 import { fromError } from "zod-validation-error";
+import { decryptIDPAPIConfig } from "./config";
 
 const SCOPES = [
     "https://www.googleapis.com/auth/admin.directory.user.readonly",
     "https://www.googleapis.com/auth/admin.directory.group.readonly",
     "https://www.googleapis.com/auth/admin.directory.group.member.readonly"
 ].join(" ");
-
-function b64url(input: string | Buffer) {
-    return Buffer.from(input).toString("base64url");
-}
 
 const tokenBodySchema = z.object({
     expires_in: z.int(),
@@ -236,7 +233,6 @@ export class GoogleDirectorySyncProvider extends IDPAPIProvider {
     }
 
     async fetchAllDirectoryUsers(): Promise<IDPDirectoryFetchResult> {
-        const directoryUsers: Record<string, IDPDirectoryUser> = {};
         // 0. fetch idp and check that it is valid
         const idpRes = this.idp;
 
@@ -287,9 +283,16 @@ export class GoogleDirectorySyncProvider extends IDPAPIProvider {
             })
         ]);
 
-        for (const user of users) {
-            directoryUsers[user.id] = toDirectoryUser(user);
-        }
+        const { users: directoryUsers, failedUserCount } = mapDirectoryUsers(
+            users,
+            toDirectoryUser,
+            (user, error) =>
+                logger.error(
+                    `Directory sync: couldn't read Google Workspace user ${user.primaryEmail} (id: ${user.id}) for IdP ${idpId}: ${
+                        error instanceof Error ? error.message : String(error)
+                    }`
+                )
+        );
 
         // 3. get the members of each group, `includeDerivedMembership` makes google
         //    expand nested groups so users get every group above their direct ones
@@ -333,7 +336,8 @@ export class GoogleDirectorySyncProvider extends IDPAPIProvider {
         });
 
         return {
-            users: Object.values(directoryUsers)
+            users: Object.values(directoryUsers),
+            failedUserCount
         };
     }
 
@@ -386,28 +390,28 @@ export class GoogleDirectorySyncProvider extends IDPAPIProvider {
             getToken: () =>
                 this.#getToken(this.idp, this.#getAPIConfig(this.idp)),
             readUsers: async (token) => {
-                const body = await readOrThrow(
-                    `${this.#googleAPIBaseUrl}/users?${searchParams("users(id)")}`,
+                const body = await readOrThrow({
+                    url: `${this.#googleAPIBaseUrl}/users?${searchParams("users(id)")}`,
                     token,
-                    "Google Workspace users",
+                    label: "Google Workspace users",
                     reasonOf
-                );
+                });
                 return body.users?.[0]?.id;
             },
             readGroups: (token) =>
-                readOrThrow(
-                    `${this.#googleAPIBaseUrl}/groups?${searchParams("groups(id)")}`,
+                readOrThrow({
+                    url: `${this.#googleAPIBaseUrl}/groups?${searchParams("groups(id)")}`,
                     token,
-                    "Google Workspace groups",
+                    label: "Google Workspace groups",
                     reasonOf
-                ),
+                }),
             readUserGroups: (token, userId) =>
-                readOrThrow(
-                    this.#memberGroupsUrl(userId, "1"),
+                readOrThrow({
+                    url: this.#memberGroupsUrl(userId, "1"),
                     token,
-                    "Google Workspace user groups",
+                    label: "Google Workspace user groups",
                     reasonOf
-                )
+                })
         });
     }
 
@@ -568,25 +572,4 @@ function toDirectoryUser(user: GoogleUser): IDPDirectoryUser {
         username: user.primaryEmail,
         groups: []
     };
-}
-
-async function mapWithConcurrency<T, R>(
-    items: T[],
-    concurrency: number,
-    fn: (item: T) => Promise<R>
-): Promise<R[]> {
-    const results = new Array<R>(items.length);
-    let nextIndex = 0;
-
-    const worker = async () => {
-        while (nextIndex < items.length) {
-            const index = nextIndex++;
-            results[index] = await fn(items[index]);
-        }
-    };
-
-    await Promise.all(
-        Array.from({ length: Math.min(concurrency, items.length) }, worker)
-    );
-    return results;
 }

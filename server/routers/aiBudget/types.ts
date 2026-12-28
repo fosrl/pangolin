@@ -1,5 +1,13 @@
 import type { AiBudget } from "@server/db";
 import type { PaginatedResponse } from "@server/types/Pagination";
+import type {
+    AiBudgetHeadroom,
+    AiBudgetUsageBase,
+    AiBudgetView
+} from "@server/lib/aiBudgetView";
+import type { MyAiBudgets } from "@server/lib/myAiBudgets";
+
+export type { AiBudgetHeadroom, AiBudgetUsageBase, AiBudgetView };
 
 export type ListAiBudgetsResponse = PaginatedResponse<{
     budgets: AiBudget[];
@@ -16,3 +24,5 @@ export type GetAiBudgetResponse = {
 export type CreateOrEditAiBudgetResponse = {
     budget: AiBudget;
 };
+
+export type ListMyAiBudgetsResponse = MyAiBudgets;

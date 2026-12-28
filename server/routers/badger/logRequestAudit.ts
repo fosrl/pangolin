@@ -4,8 +4,9 @@ import { and, eq, lt, sql } from "drizzle-orm";
 import cache from "#dynamic/lib/cache";
 import { calculateCutoffTimestamp } from "@server/lib/logRetention";
 import { stripPortFromHost } from "@server/lib/ip";
-
 import { sanitizeString } from "@server/lib/sanitize";
+import { consumeLogQuota } from "#dynamic/lib/logRateLimit";
+import { isResourceRequestLoggingEnabled } from "@server/lib/resourceRequestLogging";
 
 /**
 
@@ -137,8 +138,13 @@ export async function shutdownAuditLogger() {
 }
 
 async function getRetentionDays(orgId: string): Promise<number> {
-    // check cache first
-    const cached = await cache.get<number>(`org_${orgId}_retentionDays`);
+    // check cache first. Read for every proxied request, so keep it in this
+    // process for a minute rather than asking Redis each time; a changed
+    // setting takes up to that long to apply.
+    const cached = await cache.getLocalFirst<number>(
+        `org_${orgId}_retentionDays`,
+        60
+    );
     if (cached !== undefined) {
         return cached;
     }
@@ -221,6 +227,19 @@ export async function logRequestAudit(
                 // do not log
                 return;
             }
+
+            // Over the org's log rate limit: drop the log
+            if ((await consumeLogQuota(data.orgId, "request")) === 0) {
+                return;
+            }
+        }
+
+        // Per-resource opt-out: skip public resources with request logging off
+        if (
+            data.resourceId &&
+            !(await isResourceRequestLoggingEnabled(data.resourceId))
+        ) {
+            return;
         }
 
         let actorType: string | undefined;

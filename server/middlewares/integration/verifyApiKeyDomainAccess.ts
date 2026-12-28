@@ -1,10 +1,11 @@
 import { Request, Response, NextFunction } from "express";
-import { db, domains, orgDomains, apiKeyOrg } from "@server/db";
+import { db, domains, orgDomains } from "@server/db";
 import { and, eq } from "drizzle-orm";
 import createHttpError from "http-errors";
 import HttpCode from "@server/types/HttpCode";
 import { getFirstString } from "@server/lib/requestParams";
 import { ownApiKeyOrg } from "@server/lib/requestAuthState";
+import { getApiKeyOrgRows } from "@server/lib/apiKeyOrgAccess";
 
 export async function verifyApiKeyDomainAccess(
     req: Request,
@@ -66,16 +67,7 @@ export async function verifyApiKeyDomainAccess(
 
         // Verify the API key has access to this organization
         if (!ownApiKeyOrg(req)) {
-            const apiKeyOrgRes = await db
-                .select()
-                .from(apiKeyOrg)
-                .where(
-                    and(
-                        eq(apiKeyOrg.apiKeyId, apiKey.apiKeyId),
-                        eq(apiKeyOrg.orgId, orgId)
-                    )
-                )
-                .limit(1);
+            const apiKeyOrgRes = await getApiKeyOrgRows(req, orgId);
             req.apiKeyOrg = apiKeyOrgRes[0];
         }
 

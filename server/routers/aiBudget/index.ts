@@ -6,6 +6,7 @@ export * from "./listAiBudgetsForResource";
 export * from "./listAiBudgetsForSiteResource";
 export * from "./listAiBudgetsForRole";
 export * from "./listAiBudgetsForVirtualApiKey";
+export * from "./listMyAiBudgets";
 export * from "./getAiBudget";
 export * from "./updateAiBudget";
 export * from "./deleteAiBudget";

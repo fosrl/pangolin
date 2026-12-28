@@ -29,6 +29,7 @@ import CopyToClipboard from "@app/components/CopyToClipboard";
 import { Alert, AlertDescription, AlertTitle } from "@app/components/ui/alert";
 import { InfoIcon } from "lucide-react";
 import { OlmInstallCommands } from "@app/components/olm-install-commands";
+import { isCommandSafeId } from "@server/lib/validators";
 
 export default function CredentialsPage() {
     const { env } = useEnvContext();
@@ -114,7 +115,7 @@ export default function CredentialsPage() {
                         </SettingsSectionDescription>
                     </SettingsSectionHeader>
                     <SettingsSectionBody>
-                        <InfoSections cols={3}>
+                        <InfoSections cols={3} size="sm">
                             <InfoSection>
                                 <InfoSectionTitle>
                                     {t("olmEndpoint")}
@@ -187,7 +188,11 @@ export default function CredentialsPage() {
                 </SettingsSection>
 
                 <OlmInstallCommands
-                    id={displayOlmId ?? "********"}
+                    id={
+                        displayOlmId && isCommandSafeId(displayOlmId)
+                            ? displayOlmId
+                            : "********"
+                    }
                     endpoint={env.app.dashboardUrl}
                     secret={displaySecret ?? "********"}
                 />

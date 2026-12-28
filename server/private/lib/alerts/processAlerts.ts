@@ -162,6 +162,10 @@ export async function processAlerts(context: AlertContext): Promise<void> {
                 seen.add(r.alertRuleId);
                 return true;
             });
+    } else if (context.aiBudgetId != null) {
+        // AI budget rules have no source picker: every enabled rule for the
+        // event matches every budget in the org
+        rules = await db.select().from(alertRules).where(baseConditions);
     } else {
         rules = [];
     }

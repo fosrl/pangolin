@@ -8,7 +8,12 @@ import logger from "@server/logger";
 import { fromError } from "zod-validation-error";
 import { OpenAPITags, registry } from "@server/openApi";
 import { eq, ne, and } from "drizzle-orm";
-import { encrypt } from "@server/lib/crypto";
+import { decrypt, encrypt } from "@server/lib/crypto";
+import {
+    authTypeUsesJsonCredential,
+    computeApiKeyLastChars,
+    validateAiProviderCredential
+} from "@server/lib/aiProviderCredentials";
 import config from "@server/lib/config";
 import type { CreateOrEditAiProviderResponse } from "@server/routers/aiProvider/types";
 import { toPublicAiProvider } from "@server/routers/aiProvider/types";
@@ -57,6 +62,12 @@ const bodySchema = z.strictObject({
     capabilities: aiCapabilitiesSchema.optional(),
     headers: aiProviderHeadersSchema,
     skipTlsVerification: z.boolean().optional(),
+    dropUnsupportedParams: z
+        .boolean()
+        .optional()
+        .describe(
+            "Drop request parameters the upstream API doesn't support when translating between API formats, instead of rejecting the request. Defaults to true."
+        ),
     enabled: z.boolean().optional()
 });
 
@@ -187,6 +198,46 @@ export async function updateAiProvider(
             );
         }
 
+        // JSON-credential auth types need a key of the right shape. Check the
+        // new key, or the stored one when only the auth type changes.
+        const authTypeChanged =
+            body.authType !== undefined && body.authType !== existing.authType;
+        let existingApiKey: string | null = null;
+        if (authTypeChanged && body.apiKey === undefined && existing.apiKey) {
+            existingApiKey = decrypt(
+                existing.apiKey,
+                config.getRawConfig().server.secret!
+            );
+        }
+        if (body.apiKey !== undefined && body.apiKey !== "") {
+            const credentialError = validateAiProviderCredential(
+                nextAuthType,
+                body.apiKey
+            );
+            if (credentialError) {
+                return next(
+                    createHttpError(HttpCode.BAD_REQUEST, credentialError)
+                );
+            }
+        } else if (
+            authTypeChanged &&
+            authTypeUsesJsonCredential(nextAuthType) &&
+            existingApiKey
+        ) {
+            const credentialError = validateAiProviderCredential(
+                nextAuthType,
+                existingApiKey
+            );
+            if (credentialError) {
+                return next(
+                    createHttpError(
+                        HttpCode.BAD_REQUEST,
+                        `The stored apiKey doesn't fit auth type ${nextAuthType}; provide a new apiKey. ${credentialError}`
+                    )
+                );
+            }
+        }
+
         const updateData: Partial<typeof aiProviders.$inferInsert> = {
             updatedAt: Date.now(),
             routingMode: nextRoutingMode
@@ -200,6 +251,9 @@ export async function updateAiProvider(
         }
         if (body.skipTlsVerification !== undefined) {
             updateData.skipTlsVerification = body.skipTlsVerification;
+        }
+        if (body.dropUnsupportedParams !== undefined) {
+            updateData.dropUnsupportedParams = body.dropUnsupportedParams;
         }
         if (body.enabled !== undefined) {
             updateData.enabled = body.enabled;
@@ -219,7 +273,19 @@ export async function updateAiProvider(
         if (body.apiKey !== undefined) {
             const key = config.getRawConfig().server.secret!;
             updateData.apiKey = encrypt(body.apiKey, key);
-            updateData.apiKeyLastChars = body.apiKey.slice(-4);
+            updateData.apiKeyLastChars = computeApiKeyLastChars(
+                nextAuthType,
+                body.apiKey
+            );
+        } else if (authTypeChanged && existingApiKey) {
+            // the stored key is kept, but how it is identified depends on
+            // the auth type. A JSON credential's tail can hold secret
+            // material, so it is never shown as a plain key's last chars.
+            updateData.apiKeyLastChars = authTypeUsesJsonCredential(
+                existing.authType as AiProviderAuthType
+            )
+                ? null
+                : computeApiKeyLastChars(nextAuthType, existingApiKey);
         }
 
         if (body.headers !== undefined) {

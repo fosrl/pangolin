@@ -82,7 +82,15 @@ export async function pickSiteDefaults(
         const { orgId } = parsedParams.data;
         // TODO: more intelligent way to pick the exit node
 
-        const exitNodesList = await listExitNodes(orgId);
+        // A new site does not require a fixed exit node, so keep it off them.
+        const exitNodesList = await listExitNodes(
+            orgId,
+            false,
+            false,
+            undefined,
+            false,
+            true
+        );
 
         const randomExitNode =
             exitNodesList[Math.floor(Math.random() * exitNodesList.length)];

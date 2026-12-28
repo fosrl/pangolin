@@ -217,10 +217,10 @@ export default function GoogleIDPAPIConfigFields({
                                                     : "idpGoogleServiceAccountKeyConfigured",
                                                 {
                                                     email: configuredServiceAccountEmail,
-                                                    em: (children) => (
-                                                        <strong className="text-primary font-medium">
+                                                    code: (children) => (
+                                                        <code className="border rounded-md border-border bg-muted inline px-1 text-primary break-all">
                                                             {children}
-                                                        </strong>
+                                                        </code>
                                                     )
                                                 }
                                             )}

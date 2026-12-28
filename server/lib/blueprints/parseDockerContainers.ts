@@ -1,5 +1,5 @@
 import logger from "@server/logger";
-import { setNestedProperty } from "./parseDotNotation";
+import { MAX_ARRAY_INDEX, setNestedProperty } from "./parseDotNotation";
 
 export type DockerLabels = {
     [key: string]: string;
@@ -158,7 +158,7 @@ function processResourceLabels(
     Object.entries(resourceLabels).forEach(([key, value]) => {
         if (!setNestedProperty(tempResult, key, value)) {
             logger.warn(
-                `Ignoring Docker label with a reserved key in container ${container.name}`
+                `Ignoring Docker label with a reserved key or an array index above ${MAX_ARRAY_INDEX} in container ${container.name}`
             );
         }
     });
@@ -194,23 +194,22 @@ function processResourceLabels(
 
                         resourceConfig.targets.forEach(
                             (target: any, targetIndex: number) => {
-                                // check if the target is an empty object
+                                // An empty object is a placeholder for an index
+                                // this container does not set
                                 if (
                                     typeof target === "object" &&
                                     Object.keys(target).length === 0
                                 ) {
-                                    logger.debug(
-                                        `Skipping null target at index ${targetIndex} for resource ${resourceKey}`
-                                    );
-                                    resource.targets!.push(null);
                                     return;
                                 }
 
-                                // Ensure targets array is long enough
+                                // Ensure targets array is long enough. Unused
+                                // indexes stay null so the others keep their
+                                // position.
                                 while (
                                     resource.targets!.length <= targetIndex
                                 ) {
-                                    resource.targets!.push({});
+                                    resource.targets!.push(null);
                                 }
 
                                 // Set default hostname and port if not provided

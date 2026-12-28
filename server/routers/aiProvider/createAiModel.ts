@@ -10,6 +10,10 @@ import { OpenAPITags, registry } from "@server/openApi";
 import { and, eq } from "drizzle-orm";
 import type { CreateOrEditAiModelResponse } from "@server/routers/aiProvider/types";
 import { modelListTypeSchema } from "@server/lib/aiInferenceResource";
+import {
+    aiModelDefaultMaxTokensSchema,
+    aiUpstreamModelKeySchema
+} from "@server/routers/aiProvider/validation";
 
 const paramsSchema = z.strictObject({
     providerId: z.coerce.number().int().positive()
@@ -18,6 +22,8 @@ const paramsSchema = z.strictObject({
 const bodySchema = z.strictObject({
     modelKey: z.string().nonempty(),
     name: z.string().nonempty(),
+    upstreamModelKey: aiUpstreamModelKeySchema,
+    defaultMaxTokens: aiModelDefaultMaxTokensSchema,
     enabled: z.boolean().optional(),
     listType: modelListTypeSchema.optional().default("allow")
 });
@@ -71,7 +77,14 @@ export async function createAiModel(
         }
 
         const { providerId } = parsedParams.data;
-        const { modelKey, name, enabled, listType } = parsedBody.data;
+        const {
+            modelKey,
+            name,
+            enabled,
+            listType,
+            upstreamModelKey,
+            defaultMaxTokens
+        } = parsedBody.data;
 
         const [provider] =
             req.aiProvider && req.aiProvider.providerId === providerId
@@ -117,6 +130,8 @@ export async function createAiModel(
             .values({
                 providerId,
                 modelKey,
+                upstreamModelKey: upstreamModelKey ?? null,
+                defaultMaxTokens: defaultMaxTokens ?? null,
                 name,
                 listType,
                 enabled: enabled ?? true,

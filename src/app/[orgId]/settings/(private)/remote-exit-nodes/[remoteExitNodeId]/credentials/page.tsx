@@ -109,7 +109,7 @@ export default function CredentialsPage() {
                         </SettingsSectionDescription>
                     </SettingsSectionHeader>
                     <SettingsSectionBody>
-                        <InfoSections cols={showEndpoint ? 3 : 2}>
+                        <InfoSections cols={showEndpoint ? 3 : 2} size="sm">
                             {showEndpoint && (
                                 <InfoSection>
                                     <InfoSectionTitle>

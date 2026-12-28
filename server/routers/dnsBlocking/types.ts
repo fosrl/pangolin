@@ -105,7 +105,11 @@ export type DnsLogListRef = {
 export type DnsLogFilterAttributes = {
     /** Most queried domains first. Only filled in for the query log. */
     domains: string[];
-    users: { id: string; email: string | null }[];
+    users: {
+        id: string;
+        email: string | null;
+        displayName: string | null;
+    }[];
     clients: { id: number; name: string }[];
     /**
      * Every list queries can be tagged with right now. Keys of deleted custom
@@ -124,6 +128,7 @@ export type DnsAnalyticsResponse = {
     topUsers: {
         userId: string;
         email: string | null;
+        displayName: string | null;
         total: number;
         blocked: number;
     }[];
@@ -147,6 +152,7 @@ export type DnsQueryLogRow = {
     count: number;
     userId: string | null;
     userEmail: string | null;
+    userDisplayName: string | null;
     clientId: number | null;
     clientName: string | null;
     clientNiceId: string | null;

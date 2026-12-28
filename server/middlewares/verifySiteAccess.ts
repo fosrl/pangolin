@@ -7,6 +7,7 @@ import HttpCode from "@server/types/HttpCode";
 import { checkOrgAccessPolicy } from "#dynamic/lib/checkOrgAccessPolicy";
 import { getUserOrgRoleIds } from "@server/lib/userOrgRoles";
 import { ownUserOrg } from "@server/lib/requestAuthState";
+import { parseId } from "@server/lib/requestParams";
 
 export async function verifySiteAccess(
     req: Request,
@@ -42,7 +43,7 @@ export async function verifySiteAccess(
 
             site = siteRes;
         } else {
-            const siteId = parseInt(siteIdStr);
+            const siteId = parseId(siteIdStr);
             if (isNaN(siteId)) {
                 return next(
                     createHttpError(HttpCode.BAD_REQUEST, "Invalid site ID")

@@ -23,8 +23,13 @@ import { eq, and, or } from "drizzle-orm";
 import { validateAndConstructDomain } from "@server/lib/domainUtils";
 import { subdomainSchema } from "@server/lib/schemas";
 import { createCertificate } from "@server/routers/certificates/createCertificate";
+import {
+    exitNodeScopeOf,
+    notifyTraefikConfigChanged
+} from "@server/lib/traefik/configUpdates";
 
 import { UpdateLoginPageResponse } from "@server/routers/loginPage/types";
+import { OpenAPITags, registry } from "@server/openApi";
 
 const paramsSchema = z
     .object({
@@ -54,6 +59,27 @@ const bodySchema = z
     );
 
 export type UpdateLoginPageBody = z.infer<typeof bodySchema>;
+
+registry.registerPath({
+    method: "post",
+    path: "/org/{orgId}/login-page/{loginPageId}",
+    description:
+        "Change the domain or subdomain of the organization's custom login page.",
+    tags: [OpenAPITags.LoginPage],
+    request: {
+        params: paramsSchema,
+        body: {
+            content: {
+                "application/json": {
+                    schema: bodySchema
+                }
+            }
+        }
+    },
+    responses: {
+        200: { description: "Successful response" }
+    }
+});
 
 export async function updateLoginPage(
     req: Request,
@@ -207,6 +233,11 @@ export async function updateLoginPage(
                 )
             );
         }
+
+        notifyTraefikConfigChanged(
+            exitNodeScopeOf(updatedLoginPage[0].exitNodeId),
+            `login page ${loginPageId} updated`
+        );
 
         return response<LoginPage>(res, {
             data: updatedLoginPage[0],

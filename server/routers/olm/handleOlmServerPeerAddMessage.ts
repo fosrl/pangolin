@@ -131,13 +131,13 @@ export const handleOlmServerPeerAddMessage: MessageHandler = async (
         const siteId = siteIds[i];
         const site = siteById.get(siteId);
         if (!site) {
-            logger.error(
+            logger.warn(
                 `handleOlmServerPeerAddMessage: Site with ID ${siteId} not found`
             );
             continue;
         }
         if (!site.endpoint) {
-            logger.error(
+            logger.warn(
                 `handleOlmServerPeerAddMessage: Site with ID ${siteId} has no endpoint`
             );
             continue;
@@ -149,7 +149,7 @@ export const handleOlmServerPeerAddMessage: MessageHandler = async (
             continue;
         }
         if (!newtIdBySiteId.has(siteId)) {
-            logger.error(
+            logger.warn(
                 `handleOlmServerPeerAddMessage: Newt not found for site ${siteId}`
             );
             continue;

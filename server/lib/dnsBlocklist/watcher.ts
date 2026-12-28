@@ -1,6 +1,7 @@
 import logger from "@server/logger";
 import { getBlocklistSource } from "./source";
-import { getOrgIdsWithDnsBlocking, pushBlocklistForOrg } from "./pushBlocklist";
+import { getOrgIdsWithDnsBlocking } from "./pushBlocklist";
+import { pushPoliciesForOrg } from "@server/lib/olmPolicies";
 
 const CHECK_INTERVAL_MS = 60_000;
 
@@ -19,7 +20,7 @@ export function startDnsBlocklistWatcher(): NodeJS.Timeout {
             if (lastVersion !== null && version !== lastVersion) {
                 logger.info("DNS blocklist source changed, pushing updates");
                 for (const orgId of await getOrgIdsWithDnsBlocking()) {
-                    await pushBlocklistForOrg(orgId);
+                    await pushPoliciesForOrg(orgId);
                 }
             }
             lastVersion = version;

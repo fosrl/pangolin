@@ -171,10 +171,21 @@ func backupConfig() error {
 		}
 	}
 
-	// Backup config directory
+	// Backup config directory. The archive holds every secret in config/
+	// (config files, database, keys and certificates), so a new one is
+	// owner-only. An existing archive keeps the mode its admin gave it.
 	if _, err := os.Stat("config"); err == nil {
-		cmd := exec.Command("tar", "-czvf", "config.tar.gz", "config")
-		if err := cmd.Run(); err != nil {
+		archive, err := os.OpenFile("config.tar.gz", os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0600)
+		if err != nil {
+			return fmt.Errorf("failed to create config backup: %v", err)
+		}
+		cmd := exec.Command("tar", "-czf", "-", "config")
+		cmd.Stdout = archive
+		err = cmd.Run()
+		if cerr := archive.Close(); err == nil {
+			err = cerr
+		}
+		if err != nil {
 			return fmt.Errorf("failed to backup config directory: %v", err)
 		}
 	}

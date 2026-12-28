@@ -33,8 +33,13 @@ import { createCertificate } from "@server/routers/certificates/createCertificat
 import { build } from "@server/build";
 import privateConfig from "#private/lib/config";
 import { getCurrentExitNodeId } from "@server/lib/exitNodes";
+import {
+    exitNodeScopeOf,
+    notifyTraefikConfigChanged
+} from "@server/lib/traefik/configUpdates";
 
 import { CreateLoginPageResponse } from "@server/routers/loginPage/types";
+import { OpenAPITags, registry } from "@server/openApi";
 
 const paramsSchema = z.strictObject({
     orgId: z.string()
@@ -46,6 +51,27 @@ const bodySchema = z.strictObject({
 });
 
 export type CreateLoginPageBody = z.infer<typeof bodySchema>;
+
+registry.registerPath({
+    method: "put",
+    path: "/org/{orgId}/login-page",
+    description:
+        "Give the organization a custom login page on one of its domains (e.g. auth.example.com), so its users sign in there instead of on the server's domain.",
+    tags: [OpenAPITags.LoginPage],
+    request: {
+        params: paramsSchema,
+        body: {
+            content: {
+                "application/json": {
+                    schema: bodySchema
+                }
+            }
+        }
+    },
+    responses: {
+        201: { description: "Successful response" }
+    }
+});
 
 export async function createLoginPage(
     req: Request,
@@ -224,6 +250,11 @@ export async function createLoginPage(
         }
 
         await createCertificate(domainId, fullDomain, db);
+
+        notifyTraefikConfigChanged(
+            exitNodeScopeOf(returned.exitNodeId),
+            `login page ${returned.loginPageId} created`
+        );
 
         return response<LoginPage>(res, {
             data: returned,

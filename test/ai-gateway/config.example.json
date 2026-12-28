@@ -1,0 +1,60 @@
+{
+    "gatewayUrl": "https://ai.example.com",
+    "apiKey": "PASTE_VIRTUAL_API_KEY_HERE",
+    "direct": {
+        "enabled": false,
+        "url": "http://localhost:3005",
+        "host": "ai.example.com",
+        "trustToken": "PASTE_TRUST_TOKEN_HERE",
+        "resourceType": "resource",
+        "virtualApiKeyId": ""
+    },
+    "clients": [
+        "openai_chat",
+        "openai_responses",
+        "anthropic_messages",
+        "gemini",
+        "bedrock_converse"
+    ],
+    "targets": [
+        {
+            "name": "Anthropic API",
+            "model": "claude-haiku-5-5",
+            "enabled": true
+        },
+        {
+            "name": "Bedrock Invoke (Claude)",
+            "model": "us.anthropic.claude-haiku-5-5",
+            "enabled": false
+        },
+        {
+            "name": "Bedrock Converse (Claude)",
+            "model": "us.anthropic.claude-haiku-5-5",
+            "enabled": false,
+            "gatewayUrl": "https://ai-converse.example.com",
+            "apiKey": "PASTE_VIRTUAL_API_KEY_HERE"
+        },
+        {
+            "name": "Vertex (Claude)",
+            "model": "claude-haiku-5-5@default",
+            "enabled": false
+        },
+        {
+            "name": "OpenAI",
+            "model": "gpt-6-luna",
+            "enabled": true
+        },
+        {
+            "name": "Gemini API",
+            "model": "gemini-3.5-flash-lite",
+            "enabled": true
+        },
+        {
+            "name": "Vertex (Gemini)",
+            "model": "gemini-3.5-flash-lite",
+            "enabled": false,
+            "gatewayUrl": "https://ai-vertex.example.com",
+            "apiKey": "PASTE_VIRTUAL_API_KEY_HERE"
+        }
+    ]
+}

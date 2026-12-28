@@ -70,6 +70,15 @@ instead of skipping. Add the service to the integration step in
 `.github/workflows/test.yml`. `server/private/wsGateway/gateway.itest.ts` is
 the example.
 
+### AI gateway live tests
+
+`test/ai-gateway/` holds manual tests that send real requests through a
+deployed AI gateway to real providers (`npm run test:ai-gateway`, and
+`npm run test:ai-gateway:sdk` for the Vercel AI SDK). They aren't part of
+`npm test` or CI: they need provider keys and cost a little per run. Run them
+after changing `server/lib/aiTranslation/` or `server/routers/aiGateway/`.
+See `test/ai-gateway/README.md`.
+
 ### Import cycles
 
 Some modules can't be imported first in a fresh process because of import

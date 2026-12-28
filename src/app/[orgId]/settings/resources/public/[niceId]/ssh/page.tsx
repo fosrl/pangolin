@@ -1,5 +1,7 @@
 "use client";
 
+import LearnMoreLink from "@app/components/LearnMoreLink";
+
 import {
     SettingsContainer,
     SettingsSection,
@@ -362,7 +364,8 @@ function SshServerForm({
             <SettingsSectionHeader>
                 <SettingsSectionTitle>{t("sshServer")}</SettingsSectionTitle>
                 <SettingsSectionDescription>
-                    {t("sshServerDescription")}
+                    {t("sshServerDescription")}{" "}
+<LearnMoreLink href="/manage/resources/public/ssh" />
                 </SettingsSectionDescription>
             </SettingsSectionHeader>
                 <Form {...form}>
@@ -485,7 +488,7 @@ function SshServerForm({
                                             sitesField="selectedSites"
                                             destinationField="destination"
                                             destinationPortField="destinationPort"
-                                            learnMoreHref="https://docs.pangolin.net/manage/resources/public/ssh#site-and-host-configuration"
+                                            learnMoreHref="/manage/resources/public/ssh#site-and-host-configuration"
                                             defaultPort={22}
                                         />
                                     </SettingsFormCell>
@@ -498,7 +501,7 @@ function SshServerForm({
                                             siteField="selectedSite"
                                             destinationField="destination"
                                             destinationPortField="destinationPort"
-                                            learnMoreHref="https://docs.pangolin.net/manage/resources/public/ssh#site-and-host-configuration"
+                                            learnMoreHref="/manage/resources/public/ssh#site-and-host-configuration"
                                             defaultPort={22}
                                         />
                                     </SettingsFormCell>

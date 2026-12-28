@@ -22,8 +22,14 @@ export function isTransientError(error: any): boolean {
         message.includes("connection terminated") ||
         message.includes("timeout exceeded when trying to connect") ||
         causeMessage.includes("connection terminated unexpectedly") ||
-        causeMessage.includes("connection timeout")
+        causeMessage.includes("connection timeout") ||
+        causeMessage.includes("timeout exceeded when trying to connect")
     ) {
+        return true;
+    }
+
+    // PostgreSQL shutting down, crashed or still starting up
+    if (code === "57P01" || code === "57P02" || code === "57P03") {
         return true;
     }
 
@@ -48,6 +54,24 @@ export function isTransientError(error: any): boolean {
     }
 
     return false;
+}
+
+/**
+ * The useful parts of a driver error. Drizzle's own message only contains the
+ * query text, which hides why Postgres rejected it.
+ */
+export function describeDbError(error: any): string {
+    const cause = error?.cause;
+    if (!cause) {
+        return String(error?.message ?? error);
+    }
+    const parts = [
+        cause.code && `code=${cause.code}`,
+        cause.constraint && `constraint=${cause.constraint}`,
+        cause.detail && `detail=${cause.detail}`,
+        !cause.code && cause.message
+    ].filter(Boolean);
+    return parts.join(" ");
 }
 
 /**

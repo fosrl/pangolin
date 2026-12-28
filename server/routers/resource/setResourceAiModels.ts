@@ -31,6 +31,25 @@ registry.registerPath({
     path: "/resource/{resourceId}/ai-models",
     description:
         "Replace the allow/block model selection for an inference resource. Requires at least one attached AI provider in select mode. Models must belong to a select-mode provider and their listType must match the provider catalog entry. An empty array clears the selection, which denies all models for select-mode providers.",
+    tags: [OpenAPITags.PublicResourceLegacy],
+    request: {
+        params: setResourceAiModelsParamsSchema,
+        body: {
+            content: {
+                "application/json": {
+                    schema: setResourceAiModelsBodySchema
+                }
+            }
+        }
+    },
+    responses: createApiSuccessResponses(EmptyDataSchema, 201)
+});
+
+registry.registerPath({
+    method: "post",
+    path: "/public-resource/{resourceId}/ai-models",
+    description:
+        "Replace the allow/block model selection for an inference resource. Requires at least one attached AI provider in select mode. Models must belong to a select-mode provider and their listType must match the provider catalog entry. An empty array clears the selection, which denies all models for select-mode providers.",
     tags: [OpenAPITags.PublicResource],
     request: {
         params: setResourceAiModelsParamsSchema,

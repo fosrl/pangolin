@@ -61,9 +61,20 @@ import {
     roles,
     resourceAccessToken
 } from "@server/db";
-import { eq, and, inArray, isNotNull, isNull, ne, or, sql } from "drizzle-orm";
+import {
+    eq,
+    and,
+    gt,
+    inArray,
+    isNotNull,
+    isNull,
+    ne,
+    or,
+    sql
+} from "drizzle-orm";
 import { resourceHostCondition } from "@server/db/queries/verifySessionQueries";
 import { pickResourceForHost } from "@server/lib/traefik/rule";
+import { getResourcesWithRequestLoggingDisabled } from "@server/lib/resourceRequestLogging";
 import { alias } from "@server/db";
 import { response } from "@server/lib/response";
 import HttpCode from "@server/types/HttpCode";
@@ -74,6 +85,8 @@ import { fromError } from "zod-validation-error";
 import { getTraefikConfig } from "#private/lib/traefik";
 import {
     generateGerbilConfig,
+    getTrustedUpstreams,
+    type GetTrustedUpstreamsResponse,
     generateRelayMappings,
     updateAndGenerateEndpointDestinations,
     updateSiteBandwidth
@@ -384,7 +397,8 @@ hybridRouter.get(
                 true, // allow raw resources
                 pangolinUIUrl, // generate maintenance page
                 pangolinUIUrl, // generate browser gateway targets
-                null // dont generate ai gateway resources
+                null, // dont generate ai gateway resources
+                null // no error pages: remote exit nodes cannot reach this server's internal API
             );
 
             return response(res, {
@@ -505,6 +519,13 @@ hybridRouter.get(
                         eq(certificates.status, "valid"),
                         isNotNull(certificates.certFile),
                         isNotNull(certificates.keyFile),
+                        or(
+                            isNull(certificates.expiresAt),
+                            gt(
+                                certificates.expiresAt,
+                                Math.floor(Date.now() / 1000)
+                            )
+                        ),
                         inArray(certificates.domain, candidateDomains)
                     )
                 );
@@ -2457,7 +2478,9 @@ hybridRouter.get(
 const getConfigSchema = z.object({
     publicKey: z.string(),
     endpoint: z.string(),
-    listenPort: z.number()
+    listenPort: z.number(),
+    // gerbil's periodic refresh: only the trusted upstreams are needed
+    trustedUpstreamsOnly: z.boolean().optional()
 });
 hybridRouter.post(
     "/gerbil/get-config",
@@ -2474,17 +2497,6 @@ hybridRouter.post(
                 );
             }
 
-            const [exitNode] = await db
-                .select()
-                .from(exitNodes)
-                .where(eq(exitNodes.exitNodeId, remoteExitNode.exitNodeId));
-
-            if (!exitNode) {
-                return next(
-                    createHttpError(HttpCode.BAD_REQUEST, "Exit node not found")
-                );
-            }
-
             const parsedParams = getConfigSchema.safeParse(req.body);
             if (!parsedParams.success) {
                 return next(
@@ -2495,7 +2507,30 @@ hybridRouter.post(
                 );
             }
 
-            const { publicKey, endpoint, listenPort } = parsedParams.data;
+            const { publicKey, endpoint, listenPort, trustedUpstreamsOnly } =
+                parsedParams.data;
+
+            // Skip the exit node update and the peer list, which scans every
+            // site and client on the node.
+            if (trustedUpstreamsOnly) {
+                const response: GetTrustedUpstreamsResponse = {
+                    trustedUpstreams: await getTrustedUpstreams(
+                        remoteExitNode.exitNodeId
+                    )
+                };
+                return res.status(HttpCode.OK).send(response);
+            }
+
+            const [exitNode] = await db
+                .select()
+                .from(exitNodes)
+                .where(eq(exitNodes.exitNodeId, remoteExitNode.exitNodeId));
+
+            if (!exitNode) {
+                return next(
+                    createHttpError(HttpCode.BAD_REQUEST, "Exit node not found")
+                );
+            }
 
             // update the public key
             await db
@@ -2636,9 +2671,13 @@ hybridRouter.post(
                 destinations: destinations
             });
         } catch (error) {
+            // Stale clients keep hole punching, so these are expected and
+            // would flood the log
             if (!(
                 error instanceof Error &&
-                error.message === "Exit node not allowed"
+                ["Unauthorized", "Exit node not allowed"].includes(
+                    error.message
+                )
             )) {
                 logger.error(error);
             }
@@ -2922,10 +2961,24 @@ hybridRouter.post(
                 )
                 .limit(1);
 
+            const loggingDisabled =
+                await getResourcesWithRequestLoggingDisabled(
+                    logs
+                        .map((logEntry) => logEntry.resourceId)
+                        .filter((id): id is number => id !== undefined)
+                );
+
             // Batch insert all logs in a single query
             const logEntries = logs
                 .filter((logEntry) => {
                     if (!logEntry.orgId) {
+                        return false;
+                    }
+
+                    if (
+                        logEntry.resourceId !== undefined &&
+                        loggingDisabled.has(logEntry.resourceId)
+                    ) {
                         return false;
                     }
 

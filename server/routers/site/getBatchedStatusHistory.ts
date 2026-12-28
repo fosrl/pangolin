@@ -9,6 +9,11 @@ import { NextFunction, Request, Response } from "express";
 import createHttpError from "http-errors";
 import { z } from "zod";
 import { fromError } from "zod-validation-error";
+import { OpenAPITags, registry } from "@server/openApi";
+
+const orgParamsSchema = z.object({
+    orgId: z.string().nonempty()
+});
 
 const siteIdParamsSchema = z.object({
     days: z
@@ -41,12 +46,38 @@ const siteIdParamsSchema = z.object({
         })
 });
 
+registry.registerPath({
+    method: "get",
+    path: "/org/{orgId}/site-status-histories",
+    description:
+        "Get the online/offline history of several sites of an organization at once, keyed by site ID. Repeat `siteIds` for each site. Each day has its uptime percentage and downtime windows. `days` defaults to 90 (max 365); `tzOffsetMinutes` shifts day boundaries to the caller's time zone.",
+    tags: [OpenAPITags.Site],
+    request: {
+        params: orgParamsSchema,
+        query: siteIdParamsSchema
+    },
+    responses: {
+        200: { description: "Successful response" }
+    }
+});
+
 export async function getBatchedSiteStatusHistory(
     req: Request,
     res: Response,
     next: NextFunction
 ): Promise<any> {
     try {
+        const parsedParams = orgParamsSchema.safeParse(req.params);
+        if (!parsedParams.success) {
+            return next(
+                createHttpError(
+                    HttpCode.BAD_REQUEST,
+                    fromError(parsedParams.error).toString()
+                )
+            );
+        }
+        const { orgId } = parsedParams.data;
+
         const parsedQuery = siteIdParamsSchema.safeParse(req.query);
         if (!parsedQuery.success) {
             return next(
@@ -61,6 +92,7 @@ export async function getBatchedSiteStatusHistory(
         const { days, siteIds, tzOffsetMinutes } = parsedQuery.data;
 
         const data = await getBatchedStatusHistory(
+            orgId,
             entityType,
             siteIds,
             days,

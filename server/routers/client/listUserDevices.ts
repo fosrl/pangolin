@@ -1,5 +1,6 @@
 import { build } from "@server/build";
 import {
+    alias,
     clients,
     currentFingerprint,
     db,
@@ -157,6 +158,8 @@ const listUserDevicesSchema = z.strictObject({
     )
 });
 
+const deviceOlms = alias(olms, "deviceOlms");
+
 function queryUserDevicesBase() {
     return db
         .select({
@@ -182,6 +185,7 @@ function queryUserDevicesBase() {
             agentVersion: olms.agentVersion,
             approvalState: clients.approvalState,
             olmArchived: olms.archived,
+            olmBlocked: deviceOlms.blocked,
             archived: clients.archived,
             blocked: clients.blocked,
             deviceModel: currentFingerprint.deviceModel,
@@ -198,6 +202,7 @@ function queryUserDevicesBase() {
         .from(clients)
         .leftJoin(orgs, eq(clients.orgId, orgs.orgId))
         .leftJoin(olms, eq(clients.clientId, olms.clientId))
+        .leftJoin(deviceOlms, eq(clients.olmId, deviceOlms.olmId))
         .leftJoin(users, eq(clients.userId, users.userId))
         .leftJoin(idp, eq(users.idpId, idp.idpId))
         .leftJoin(idpOidcConfig, eq(idpOidcConfig.idpId, idp.idpId))
@@ -314,6 +319,10 @@ const UserDeviceListItemSchema = createSelectSchema(clients, {
         }),
         olmArchived: z.boolean().nullable().openapi({
             description: "Whether the device's Olm agent is archived."
+        }),
+        olmBlocked: z.boolean().nullable().openapi({
+            description:
+                "Whether the device's owner blocked it from their profile. A device blocked this way is refused in every organization, and only its owner can unblock it."
         }),
         deviceModel: z
             .string()
@@ -512,6 +521,10 @@ export async function listUserDevices(
                     and(
                         eq(clients.archived, false),
                         eq(clients.blocked, false),
+                        or(
+                            isNull(deviceOlms.blocked),
+                            eq(deviceOlms.blocked, false)
+                        ),
                         build !== "oss"
                             ? or(
                                   eq(clients.approvalState, "approved"),
@@ -526,7 +539,9 @@ export async function listUserDevices(
                 filterAggregates.push(eq(clients.archived, true));
             }
             if (status.includes("blocked")) {
-                filterAggregates.push(eq(clients.blocked, true));
+                filterAggregates.push(
+                    or(eq(clients.blocked, true), eq(deviceOlms.blocked, true))
+                );
             }
 
             if (build !== "oss") {

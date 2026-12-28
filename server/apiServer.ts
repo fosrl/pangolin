@@ -10,6 +10,7 @@ import {
     notFoundMiddleware
 } from "@server/middlewares";
 import { authenticated, unauthenticated } from "#dynamic/routers/external";
+import { invalidateVerifySessionCacheOnWrite } from "@server/middlewares/invalidateVerifySessionCacheOnWrite";
 import { router as wsRouter, handleWSUpgrade } from "#dynamic/routers/ws";
 import { logIncomingMiddleware } from "./middlewares/logIncoming";
 import { csrfProtectionMiddleware } from "./middlewares/csrfProtection";
@@ -19,11 +20,19 @@ import rateLimit, { ipKeyGenerator } from "express-rate-limit";
 import createHttpError from "http-errors";
 import HttpCode from "./types/HttpCode";
 import requestTimeoutMiddleware from "./middlewares/requestTimeout";
+import {
+    DIRECTORY_SYNC_REQUEST_TIMEOUT_MS,
+    isDirectorySyncRequest
+} from "@server/lib/idp/directorySyncTimeout";
 import { createStore } from "#dynamic/lib/rateLimitStore";
 import { stripDuplicateSesions } from "./middlewares/stripDuplicateSessions";
 import { corsWithLoginPageSupport } from "@server/lib/corsWithLoginPage";
 import { hybridRouter } from "#dynamic/routers/hybrid";
 import { billingWebhookHandler } from "#dynamic/routers/billing/webhooks";
+import { createIntegrationApiApp } from "./integrationApiServer";
+import { INTEGRATION_API_DASHBOARD_PATH } from "./lib/integrationApiPaths";
+import { createMcpOAuthRouter } from "./mcp/oauth/router";
+import { MCP_OAUTH_PATH } from "./mcp/oauth/urls";
 
 const dev = config.isDev;
 const externalPort = config.getRawConfig().server.external_port;
@@ -36,6 +45,17 @@ export function createApiServer() {
     const trustProxy = config.getRawConfig().server.trust_proxy;
     if (trustProxy) {
         apiServer.set("trust proxy", trustProxy);
+    }
+
+    if (!config.getRawConfig().flags?.disable_integration_api_on_dashboard) {
+        apiServer.use(
+            INTEGRATION_API_DASHBOARD_PATH,
+            createIntegrationApiApp(INTEGRATION_API_DASHBOARD_PATH)
+        );
+    }
+
+    if (config.getRawConfig().mcp.enabled) {
+        apiServer.use(MCP_OAUTH_PATH, createMcpOAuthRouter());
     }
 
     if (build == "saas") {
@@ -80,7 +100,14 @@ export function createApiServer() {
     apiServer.use(jsonBodyParser());
 
     // Add request timeout middleware
-    apiServer.use(requestTimeoutMiddleware(60000)); // 60 second timeout
+    apiServer.use(
+        requestTimeoutMiddleware(60000, [
+            {
+                matches: isDirectorySyncRequest,
+                timeoutMs: DIRECTORY_SYNC_REQUEST_TIMEOUT_MS
+            }
+        ])
+    );
 
     apiServer.use(logIncomingMiddleware);
 
@@ -110,6 +137,8 @@ export function createApiServer() {
     }
 
     // API routes
+    // Drops the verifySession cache of the org a successful write changed
+    apiServer.use(prefix, invalidateVerifySessionCacheOnWrite);
     apiServer.use(prefix, unauthenticated);
     apiServer.use(prefix, authenticated);
 

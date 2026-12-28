@@ -11,7 +11,18 @@ import { RequestAuditLogSchema } from "@server/routers/auditLogs/types";
 import { createApiSuccessResponses } from "@server/lib/openapi/createApiResponseSchema";
 import { NextFunction } from "express";
 import { Request, Response } from "express";
-import { eq, gt, lt, and, count, desc, inArray, isNull, or } from "drizzle-orm";
+import {
+    eq,
+    gt,
+    lt,
+    and,
+    count,
+    desc,
+    inArray,
+    isNull,
+    or,
+    sql
+} from "drizzle-orm";
 import { OpenAPITags } from "@server/openApi";
 import { z } from "zod";
 import createHttpError from "http-errors";
@@ -21,6 +32,10 @@ import { QueryRequestAuditLogResponse } from "@server/routers/auditLogs/types";
 import response from "@server/lib/response";
 import logger from "@server/logger";
 import { getSevenDaysAgo } from "@app/lib/getSevenDaysAgo";
+import {
+    getActorFilterAttributes,
+    withActorDisplayNames
+} from "@server/routers/auditLogs/actorNames";
 
 export const queryAccessAuditLogsQuery = z.strictObject({
     // iso string just validate its a parseable date
@@ -68,6 +83,7 @@ export const queryAccessAuditLogsQuery = z.strictObject({
         .pipe(z.int().positive())
         .optional(),
     actor: z.string().optional(),
+    actorId: z.string().optional(),
     location: z.string().optional(),
     host: z.string().optional(),
     path: z.string().optional(),
@@ -114,6 +130,11 @@ export const queryRequestAuditLogsCombined = queryAccessAuditLogsQuery.merge(
 );
 type Q = z.infer<typeof queryRequestAuditLogsCombined>;
 
+// Org logs can hold millions of rows in a time window, so nothing here may read
+// all of them or it hits the database statement timeout.
+export const REQUEST_LOG_COUNT_LIMIT = 10_000;
+const FILTER_SAMPLE_SIZE = 10_000;
+
 function sortNamedFilterOptions<T extends { id: number; name: string | null }>(
     items: T[]
 ): T[] {
@@ -128,11 +149,29 @@ function sortNamedFilterOptions<T extends { id: number; name: string | null }>(
     });
 }
 
+// Matches one org's rows in a time window. The org is matched with row
+// comparisons rather than `orgId = x`: with an equality, Postgres can pick the
+// timestamp-only index for a large org and read millions of other orgs' rows.
+// Order by `newestFirst` so it stays on the (orgId, timestamp) index. The plain
+// timestamp bounds are still needed to prune partitions.
+function inOrgTimeRange(orgId: string, timeStart: number, timeEnd: number) {
+    const key = sql`(${requestAuditLog.orgId}, ${requestAuditLog.timestamp})`;
+    return and(
+        sql`${key} > (${orgId}, ${timeStart})`,
+        sql`${key} < (${orgId}, ${timeEnd})`,
+        gt(requestAuditLog.timestamp, timeStart),
+        lt(requestAuditLog.timestamp, timeEnd)
+    );
+}
+
+const newestFirst = [
+    desc(requestAuditLog.orgId),
+    desc(requestAuditLog.timestamp)
+];
+
 function getWhere(data: Q) {
     return and(
-        gt(requestAuditLog.timestamp, data.timeStart),
-        lt(requestAuditLog.timestamp, data.timeEnd),
-        eq(requestAuditLog.orgId, data.orgId),
+        inOrgTimeRange(data.orgId, data.timeStart, data.timeEnd),
         data.resourceId
             ? or(
                   eq(requestAuditLog.resourceId, data.resourceId),
@@ -140,6 +179,7 @@ function getWhere(data: Q) {
               )
             : undefined,
         data.actor ? eq(requestAuditLog.actor, data.actor) : undefined,
+        data.actorId ? eq(requestAuditLog.actorId, data.actorId) : undefined,
         data.method ? eq(requestAuditLog.method, data.method) : undefined,
         data.reason ? eq(requestAuditLog.reason, data.reason) : undefined,
         data.host ? eq(requestAuditLog.host, data.host) : undefined,
@@ -182,7 +222,7 @@ export function queryRequest(data: Q) {
         })
         .from(requestAuditLog)
         .where(getWhere(data))
-        .orderBy(desc(requestAuditLog.timestamp), desc(requestAuditLog.id));
+        .orderBy(...newestFirst, desc(requestAuditLog.id));
 }
 
 async function enrichWithResourceDetails(
@@ -270,12 +310,16 @@ async function enrichWithResourceDetails(
     });
 }
 
-export function countRequestQuery(data: Q) {
-    const countQuery = logsDb
-        .select({ count: count() })
+// Counts matching rows, stopping at `limit`
+export function countRequestQuery(data: Q, limit: number) {
+    const matches = logsDb
+        .select({ timestamp: requestAuditLog.timestamp })
         .from(requestAuditLog)
-        .where(getWhere(data));
-    return countQuery;
+        .where(getWhere(data))
+        .orderBy(...newestFirst)
+        .limit(limit)
+        .as("matches");
+    return logsDb.select({ count: count() }).from(matches);
 }
 
 registry.registerPath({
@@ -295,15 +339,25 @@ async function queryUniqueFilterAttributes(
     timeEnd: number,
     orgId: string
 ) {
-    const baseConditions = and(
-        gt(requestAuditLog.timestamp, timeStart),
-        lt(requestAuditLog.timestamp, timeEnd),
-        eq(requestAuditLog.orgId, orgId)
-    );
+    // Options come from the newest rows in the window only
+    const recent = logsDb
+        .select({
+            actor: requestAuditLog.actor,
+            actorType: requestAuditLog.actorType,
+            actorId: requestAuditLog.actorId,
+            location: requestAuditLog.location,
+            host: requestAuditLog.host,
+            path: requestAuditLog.path,
+            resourceId: requestAuditLog.resourceId,
+            siteResourceId: requestAuditLog.siteResourceId
+        })
+        .from(requestAuditLog)
+        .where(inOrgTimeRange(orgId, timeStart, timeEnd))
+        .orderBy(...newestFirst)
+        .limit(FILTER_SAMPLE_SIZE)
+        .as("recent");
 
     const DISTINCT_LIMIT = 500;
-
-    // TODO: SOMEONE PLEASE OPTIMIZE THIS!!!!!
 
     // Run all queries in parallel
     const [
@@ -315,38 +369,33 @@ async function queryUniqueFilterAttributes(
         uniqueSiteResources
     ] = await Promise.all([
         logsDb
-            .selectDistinct({ actor: requestAuditLog.actor })
-            .from(requestAuditLog)
-            .where(baseConditions)
-            .limit(DISTINCT_LIMIT + 1),
-        logsDb
-            .selectDistinct({ locations: requestAuditLog.location })
-            .from(requestAuditLog)
-            .where(baseConditions)
-            .limit(DISTINCT_LIMIT + 1),
-        logsDb
-            .selectDistinct({ hosts: requestAuditLog.host })
-            .from(requestAuditLog)
-            .where(baseConditions)
-            .limit(DISTINCT_LIMIT + 1),
-        logsDb
-            .selectDistinct({ paths: requestAuditLog.path })
-            .from(requestAuditLog)
-            .where(baseConditions)
-            .limit(DISTINCT_LIMIT + 1),
-        logsDb
             .selectDistinct({
-                id: requestAuditLog.resourceId
+                actor: recent.actor,
+                actorType: recent.actorType,
+                actorId: recent.actorId
             })
-            .from(requestAuditLog)
-            .where(baseConditions)
+            .from(recent)
             .limit(DISTINCT_LIMIT + 1),
         logsDb
-            .selectDistinct({
-                id: requestAuditLog.siteResourceId
-            })
-            .from(requestAuditLog)
-            .where(and(baseConditions, isNull(requestAuditLog.resourceId)))
+            .selectDistinct({ locations: recent.location })
+            .from(recent)
+            .limit(DISTINCT_LIMIT + 1),
+        logsDb
+            .selectDistinct({ hosts: recent.host })
+            .from(recent)
+            .limit(DISTINCT_LIMIT + 1),
+        logsDb
+            .selectDistinct({ paths: recent.path })
+            .from(recent)
+            .limit(DISTINCT_LIMIT + 1),
+        logsDb
+            .selectDistinct({ id: recent.resourceId })
+            .from(recent)
+            .limit(DISTINCT_LIMIT + 1),
+        logsDb
+            .selectDistinct({ id: recent.siteResourceId })
+            .from(recent)
+            .where(isNull(recent.resourceId))
             .limit(DISTINCT_LIMIT + 1)
     ]);
 
@@ -410,9 +459,7 @@ async function queryUniqueFilterAttributes(
     }
 
     return {
-        actors: uniqueActors
-            .map((row) => row.actor)
-            .filter((actor): actor is string => actor !== null),
+        ...(await getActorFilterAttributes(uniqueActors)),
         resources: sortNamedFilterOptions(resourcesWithNames),
         locations: uniqueLocations
             .map((row) => row.locations)
@@ -459,9 +506,14 @@ export async function queryRequestAuditLogs(
         const logsRaw = await baseQuery.limit(data.limit).offset(data.offset);
 
         // Enrich with resource details (handles cross-database scenario)
-        const log = await enrichWithResourceDetails(logsRaw);
+        const log = await withActorDisplayNames(
+            await enrichWithResourceDetails(logsRaw)
+        );
 
-        const totalCountResult = await countRequestQuery(data);
+        const totalCountResult = await countRequestQuery(
+            data,
+            REQUEST_LOG_COUNT_LIMIT
+        );
         const totalCount = totalCountResult[0].count;
 
         const filterAttributes = await queryUniqueFilterAttributes(

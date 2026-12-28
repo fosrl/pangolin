@@ -15,6 +15,7 @@ import Redis, { RedisOptions } from "ioredis";
 import logger from "@server/logger";
 import privateConfig from "#private/lib/config";
 import { build } from "@server/build";
+import { keepConnectionAlive } from "#private/lib/redisKeepAlive";
 
 class RedisManager {
     public client: Redis | null = null;
@@ -40,6 +41,7 @@ class RedisManager {
         Set<(channel: string, message: string) => void>
     > = new Map();
     private reconnectionCallbacks: Set<() => Promise<void>> = new Set();
+    private pingTimers: NodeJS.Timeout[] = [];
 
     constructor() {
         if (build == "oss") {
@@ -326,6 +328,29 @@ class RedisManager {
                 : "Redis clients initialized successfully (single instance)";
             logger.info(setupMessage);
 
+            this.pingTimers.push(
+                keepConnectionAlive(this.writeClient, {
+                    name: "Redis write client",
+                    log: logger
+                }),
+                keepConnectionAlive(this.publisher, {
+                    name: "Redis publisher",
+                    log: logger
+                }),
+                keepConnectionAlive(this.subscriber, {
+                    name: "Redis subscriber",
+                    log: logger
+                })
+            );
+            if (this.readClient !== this.writeClient) {
+                this.pingTimers.push(
+                    keepConnectionAlive(this.readClient!, {
+                        name: "Redis read client",
+                        log: logger
+                    })
+                );
+            }
+
             // Start periodic health monitoring
             this.startHealthMonitoring();
         } catch (error) {
@@ -543,6 +568,58 @@ class RedisManager {
         } catch (error) {
             logger.error("Redis SET error:", error);
             return false;
+        }
+    }
+
+    /**
+     * Set a key only if it does not exist yet (SET NX), atomically across every
+     * node sharing this Redis. Not retried: a retry after a timeout could find
+     * the key its own first attempt wrote and report it as taken.
+     * @returns true if this call created the key, false if it already existed,
+     * null if Redis is unavailable or the command failed
+     */
+    public async setIfAbsent(
+        key: string,
+        value: string,
+        ttl: number
+    ): Promise<boolean | null> {
+        if (!this.isRedisEnabled() || !this.writeClient) return null;
+
+        try {
+            const result = await this.writeClient.set(
+                key,
+                value,
+                "EX",
+                ttl,
+                "NX"
+            );
+            return result === "OK";
+        } catch (error) {
+            logger.error("Redis SET NX error:", error);
+            return null;
+        }
+    }
+
+    /**
+     * Read several keys in one MGET from the primary, never a replica, so the
+     * result reflects every write already acknowledged.
+     * @returns the values in key order (null for a missing key), or null if
+     * Redis is unavailable or the command failed
+     */
+    public async mgetFromPrimary(
+        keys: string[]
+    ): Promise<(string | null)[] | null> {
+        if (!this.isRedisEnabled() || !this.writeClient) return null;
+        if (keys.length === 0) return [];
+
+        try {
+            return await this.executeWithRetry(
+                () => this.writeClient!.mget(...keys),
+                "Redis MGET (primary)"
+            );
+        } catch (error) {
+            logger.error("Redis MGET (primary) error:", error);
+            return null;
         }
     }
 
@@ -823,6 +900,8 @@ class RedisManager {
     }
 
     public async disconnect(): Promise<void> {
+        this.pingTimers.forEach(clearInterval);
+        this.pingTimers = [];
         try {
             if (this.client) {
                 await this.client.quit();
@@ -869,6 +948,7 @@ class RegionalRedisManager {
     private isHealthy: boolean = false;
     private connectionTimeout: number = 5000;
     private commandTimeout: number = 5000;
+    private pingTimers: NodeJS.Timeout[] = [];
 
     constructor() {
         if (build === "oss") return;
@@ -941,7 +1021,20 @@ class RegionalRedisManager {
                 this.isHealthy = false;
             });
 
+            this.pingTimers.push(
+                keepConnectionAlive(this.writeClient, {
+                    name: "Regional Redis write client",
+                    log: logger
+                })
+            );
+
             if (this.readClient !== this.writeClient) {
+                this.pingTimers.push(
+                    keepConnectionAlive(this.readClient, {
+                        name: "Regional Redis read client",
+                        log: logger
+                    })
+                );
                 this.readClient.on("ready", () => {
                     logger.info("Regional Redis read client ready");
                 });
@@ -1062,6 +1155,8 @@ class RegionalRedisManager {
     }
 
     public async disconnect(): Promise<void> {
+        this.pingTimers.forEach(clearInterval);
+        this.pingTimers = [];
         try {
             if (this.readClient && this.readClient !== this.writeClient) {
                 await this.readClient.quit();

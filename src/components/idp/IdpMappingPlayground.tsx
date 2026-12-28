@@ -155,7 +155,7 @@ export default function IdpMappingPlayground({
             )}
 
             <div className="space-y-2">
-                <Label htmlFor={`${id}-role`}>{t("roleMapping")}</Label>
+                <Label htmlFor={`${id}-role`}>{t("roleMappingField")}</Label>
                 <Input
                     id={`${id}-role`}
                     className="font-mono"

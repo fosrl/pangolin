@@ -18,6 +18,11 @@ import { ColumnMultiFilterButton } from "@app/components/ColumnMultiFilterButton
 import SettingsSectionTitle from "@app/components/SettingsSectionTitle";
 import { build } from "@server/build";
 import { getSevenDaysAgo } from "@app/lib/getSevenDaysAgo";
+import {
+    getLogTimeRange,
+    logDateRangeFromUrlParams,
+    logDateRangeToUrlParams
+} from "@app/lib/logTimeRange";
 import { getPrivateResourceSettingsHref } from "@app/lib/launcherResourceAdminHref";
 import axios from "axios";
 import { useStoredPageSize } from "@app/hooks/useStoredPageSize";
@@ -47,14 +52,14 @@ export default function GeneralPage() {
         type?: string;
         resourceId?: string;
         location?: string;
-        actor?: string;
+        actorId?: string;
         ip?: string[];
     }>({
         action: searchParams.get("action") || undefined,
         type: searchParams.get("type") || undefined,
         resourceId: searchParams.get("resourceId") || undefined,
         location: searchParams.get("location") || undefined,
-        actor: searchParams.get("actor") || undefined,
+        actorId: searchParams.get("actorId") || undefined,
         ip: searchParams.getAll("ip") || undefined
     });
 
@@ -62,13 +67,9 @@ export default function GeneralPage() {
     const [pageSize, setPageSize] = useStoredPageSize("access-audit-logs", 20);
 
     const getDefaultDateRange = () => {
-        const startParam = searchParams.get("start");
-        const endParam = searchParams.get("end");
-        if (startParam && endParam) {
-            return {
-                startDate: { date: new Date(startParam) },
-                endDate: { date: new Date(endParam) }
-            };
+        const fromUrl = logDateRangeFromUrlParams(searchParams);
+        if (fromUrl) {
+            return fromUrl;
         }
         return {
             startDate: { date: getSevenDaysAgo() },
@@ -82,36 +83,7 @@ export default function GeneralPage() {
     }>(getDefaultDateRange());
 
     const queryFilters = useMemo(() => {
-        let timeStart: string | undefined;
-        let timeEnd: string | undefined;
-
-        if (dateRange.startDate?.date) {
-            const dt = new Date(dateRange.startDate.date);
-            if (dateRange.startDate.time) {
-                const [h, m, s] = dateRange.startDate.time
-                    .split(":")
-                    .map(Number);
-                dt.setHours(h, m, s || 0);
-            }
-            timeStart = dt.toISOString();
-        }
-
-        if (dateRange.endDate?.date) {
-            const dt = new Date(dateRange.endDate.date);
-            if (dateRange.endDate.time) {
-                const [h, m, s] = dateRange.endDate.time.split(":").map(Number);
-                dt.setHours(h, m, s || 0);
-            } else {
-                const now = new Date();
-                dt.setHours(
-                    now.getHours(),
-                    now.getMinutes(),
-                    now.getSeconds(),
-                    now.getMilliseconds()
-                );
-            }
-            timeEnd = dt.toISOString();
-        }
+        const { timeStart, timeEnd } = getLogTimeRange(dateRange);
 
         return {
             timeStart,
@@ -136,7 +108,7 @@ export default function GeneralPage() {
     const rows = data?.log ?? [];
     const totalCount = data?.pagination?.total ?? 0;
     const filterAttributes = data?.filterAttributes ?? {
-        actors: [],
+        actorOptions: [],
         resources: [],
         locations: []
     };
@@ -147,10 +119,9 @@ export default function GeneralPage() {
     ) => {
         setDateRange({ startDate, endDate });
         setCurrentPage(0);
-        updateUrlParamsForAllFilters({
-            start: startDate.date?.toISOString() || "",
-            end: endDate.date?.toISOString() || ""
-        });
+        updateUrlParamsForAllFilters(
+            logDateRangeToUrlParams(startDate, endDate)
+        );
     };
 
     const handlePageChange = (newPage: number) => {
@@ -195,6 +166,8 @@ export default function GeneralPage() {
             | {
                   start: string;
                   end: string;
+                  startTime: string;
+                  endTime: string;
               }
     ) => {
         const params = new URLSearchParams(searchParams);
@@ -215,12 +188,7 @@ export default function GeneralPage() {
         try {
             const { ip, ...restFilters } = filters;
             const params: any = {
-                timeStart: dateRange.startDate?.date
-                    ? new Date(dateRange.startDate.date).toISOString()
-                    : undefined,
-                timeEnd: dateRange.endDate?.date
-                    ? new Date(dateRange.endDate.date).toISOString()
-                    : undefined,
+                ...getLogTimeRange(dateRange),
                 ...restFilters
             };
 
@@ -476,19 +444,21 @@ export default function GeneralPage() {
             }
         },
         {
-            accessorKey: "actor",
+            accessorKey: "actorDisplayName",
             header: () => {
                 return (
                     <div className="flex items-center gap-2 px-2">
                         <ColumnFilterButton
-                            options={filterAttributes.actors.map((actor) => ({
-                                value: actor,
-                                label: actor
-                            }))}
+                            options={filterAttributes.actorOptions.map(
+                                (actor) => ({
+                                    value: actor.id,
+                                    label: actor.name
+                                })
+                            )}
                             label={t("actor")}
-                            selectedValue={filters.actor}
+                            selectedValue={filters.actorId}
                             onValueChange={(value) =>
-                                handleFilterChange("actor", value)
+                                handleFilterChange("actorId", value)
                             }
                             searchPlaceholder={t("searchPlaceholder")}
                             emptyMessage={t("emptySearchOptions")}
@@ -499,14 +469,14 @@ export default function GeneralPage() {
             cell: ({ row }) => {
                 return (
                     <span className="flex items-center gap-1">
-                        {row.original.actor ? (
+                        {row.original.actorDisplayName ? (
                             <>
                                 {row.original.actorType == "user" ? (
                                     <User className="h-4 w-4" />
                                 ) : (
                                     <Key className="h-4 w-4" />
                                 )}
-                                {row.original.actor}
+                                {row.original.actorDisplayName}
                             </>
                         ) : (
                             <span className="text-xs text-muted-foreground">
@@ -548,6 +518,14 @@ export default function GeneralPage() {
                         actorId={row.actorId}
                         metadata={row.metadata}
                     />
+                    {row.actorType === "user" && row.actor && (
+                        <div>
+                            <strong>{t("username")}:</strong>
+                            <p className="text-muted-foreground mt-1 break-all">
+                                {row.actor}
+                            </p>
+                        </div>
+                    )}
                     <div>
                         <strong>Metadata:</strong>
                         <pre className="text-muted-foreground mt-1 text-xs bg-background p-2 rounded border overflow-auto">

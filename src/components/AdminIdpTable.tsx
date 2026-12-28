@@ -1,19 +1,17 @@
 "use client";
 
 import { IdpDataTable } from "@app/components/AdminIdpDataTable";
-import ConfirmDeleteDialog from "@app/components/ConfirmDeleteDialog";
+import ActionMenuItems from "@app/components/ActionMenuItems";
 import CreateIdpCredenza from "@app/components/idp/CreateIdpCredenza";
 import { Button } from "@app/components/ui/button";
 import { ExtendedColumnDef } from "@app/components/ui/data-table";
 import {
     DropdownMenu,
     DropdownMenuContent,
-    DropdownMenuItem,
     DropdownMenuTrigger
 } from "@app/components/ui/dropdown-menu";
-import { useEnvContext } from "@app/hooks/useEnvContext";
+import { useAdminIdpActions } from "@app/hooks/useAdminIdpActions";
 import { toast } from "@app/hooks/useToast";
-import { createApiClient, formatAxiosError } from "@app/lib/api";
 import { ArrowRight, ArrowUpDown, MoreHorizontal } from "lucide-react";
 import { useTranslations } from "next-intl";
 import Link from "next/link";
@@ -34,9 +32,6 @@ type Props = {
 };
 
 export default function AdminIdpTable({ idps }: Props) {
-    const [isDeleteModalOpen, setIsDeleteModalOpen] = useState(false);
-    const [selectedIdp, setSelectedIdp] = useState<IdpRow | null>(null);
-    const api = createApiClient(useEnvContext());
     const router = useRouter();
     const [isRefreshing, setIsRefreshing] = useState(false);
     // `?create=1` (the old create page and the command palette) opens the dialog
@@ -44,6 +39,10 @@ export default function AdminIdpTable({ idps }: Props) {
         useSearchParams().get("create") === "1"
     );
     const t = useTranslations();
+
+    const { getActions, dialogs: idpActionDialogs } = useAdminIdpActions({
+        onDeleted: () => router.refresh()
+    });
 
     const refreshData = async () => {
         console.log("Data refreshed");
@@ -59,24 +58,6 @@ export default function AdminIdpTable({ idps }: Props) {
             });
         } finally {
             setIsRefreshing(false);
-        }
-    };
-
-    const deleteIdp = async (idpId: number) => {
-        try {
-            await api.delete(`/idp/${idpId}`);
-            toast({
-                title: t("success"),
-                description: t("idpDeletedDescription")
-            });
-            setIsDeleteModalOpen(false);
-            router.refresh();
-        } catch (e) {
-            toast({
-                title: t("error"),
-                description: formatAxiosError(e),
-                variant: "destructive"
-            });
         }
     };
 
@@ -156,24 +137,15 @@ export default function AdminIdpTable({ idps }: Props) {
                                 </Button>
                             </DropdownMenuTrigger>
                             <DropdownMenuContent align="end">
-                                <Link
-                                    className="block w-full"
-                                    href={`/admin/idp/${siteRow.idpId}/general`}
-                                >
-                                    <DropdownMenuItem>
-                                        {t("viewSettings")}
-                                    </DropdownMenuItem>
-                                </Link>
-                                <DropdownMenuItem
-                                    onClick={() => {
-                                        setSelectedIdp(siteRow);
-                                        setIsDeleteModalOpen(true);
-                                    }}
-                                >
-                                    <span className="text-red-500">
-                                        {t("delete")}
-                                    </span>
-                                </DropdownMenuItem>
+                                <ActionMenuItems
+                                    actions={getActions(
+                                        {
+                                            idpId: siteRow.idpId,
+                                            name: siteRow.name
+                                        },
+                                        { includeViewSettings: true }
+                                    )}
+                                />
                             </DropdownMenuContent>
                         </DropdownMenu>
                         <Link href={`/admin/idp/${siteRow.idpId}/general`}>
@@ -190,32 +162,7 @@ export default function AdminIdpTable({ idps }: Props) {
 
     return (
         <>
-            {selectedIdp && (
-                <ConfirmDeleteDialog
-                    open={isDeleteModalOpen}
-                    setOpen={(val) => {
-                        setIsDeleteModalOpen(val);
-                        setSelectedIdp(null);
-                    }}
-                    dialog={
-                        <div className="space-y-2">
-                            <p>
-                                {t("idpQuestionRemove", {
-                                    name: selectedIdp.name
-                                })}
-                            </p>
-                            <p>
-                                <b>{t("idpMessageRemove")}</b>
-                            </p>
-                            <p>{t("idpMessageConfirm")}</p>
-                        </div>
-                    }
-                    buttonText={t("idpConfirmDelete")}
-                    onConfirm={async () => deleteIdp(selectedIdp.idpId)}
-                    string={selectedIdp.name}
-                    title={t("idpDelete")}
-                />
-            )}
+            {idpActionDialogs}
 
             <CreateIdpCredenza open={createOpen} setOpen={setCreateOpen} />
 

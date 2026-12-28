@@ -110,6 +110,7 @@ export default async function ClientsPage(props: ClientsPageProps) {
             agent: client.agent,
             archived: Boolean(client.archived),
             blocked: Boolean(client.blocked),
+            blockedByUser: Boolean(client.olmBlocked),
             approvalState: client.approvalState,
             fingerprint,
             firstSeen: client.firstSeen ?? null,

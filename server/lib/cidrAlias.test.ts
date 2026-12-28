@@ -34,6 +34,8 @@ function cidrResource(overrides: Partial<SiteResource> = {}): SiteResource {
         tcpPortRangeString: "*",
         udpPortRangeString: "*",
         disableIcmp: false,
+        jit: false,
+        allowAiTranslation: false,
         authDaemonPort: null,
         pamMode: null,
         authDaemonMode: null,
@@ -96,9 +98,7 @@ test("clients route both the destination and the cidr alias to the site", () => 
 });
 
 test("newt gets a target mapping the cidr alias onto the destination", async () => {
-    const targets = await generateSubnetProxyTargetV2(cidrResource(), [
-        client
-    ]);
+    const targets = await generateSubnetProxyTargetV2(cidrResource(), [client]);
     assert.deepEqual(
         targets?.map((t) => ({
             destPrefix: t.destPrefix,

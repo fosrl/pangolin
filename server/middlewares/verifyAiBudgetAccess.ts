@@ -5,7 +5,7 @@ import createHttpError from "http-errors";
 import HttpCode from "@server/types/HttpCode";
 import { checkOrgAccessPolicy } from "#dynamic/lib/checkOrgAccessPolicy";
 import { getUserOrgRoleIds } from "@server/lib/userOrgRoles";
-import { getFirstString } from "@server/lib/requestParams";
+import { getFirstString, parseId } from "@server/lib/requestParams";
 import { ownUserOrg } from "@server/lib/requestAuthState";
 
 export async function verifyAiBudgetAccess(
@@ -16,7 +16,7 @@ export async function verifyAiBudgetAccess(
     try {
         const userId = req.user!.userId;
         const budgetIdRaw = getFirstString(req.params.budgetId);
-        const budgetId = Number.parseInt(budgetIdRaw ?? "", 10);
+        const budgetId = parseId(budgetIdRaw);
 
         if (!userId) {
             return next(

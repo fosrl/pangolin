@@ -23,6 +23,8 @@ import { and, eq, notInArray, type InferInsertModel } from "drizzle-orm";
 import { rebuildClientAssociationsFromClient } from "./rebuildClientAssociations";
 import { OlmErrorCodes } from "@server/routers/olm/error";
 import { tierMatrix } from "./billing/tierMatrix";
+import { invalidateVerifySessionCache } from "@server/lib/verifySessionCache";
+import { notifyApprovalRequested } from "#dynamic/lib/approvals/notifyApprovalRequested";
 
 type ClientRow = typeof clients.$inferSelect;
 
@@ -57,6 +59,9 @@ function runQueuedClientAssociationRebuilds(
 export async function calculateUserClientsForOrgs(
     userId: string
 ): Promise<void> {
+    // Called whenever the user joins or leaves an org, by every path that
+    // does that, so it also drops the user's cached resource access
+    void invalidateVerifySessionCache({ userId });
     const trx = primaryDb;
 
     const queuedAssociationRebuilds: ClientRow[] = [];
@@ -385,6 +390,12 @@ export async function calculateUserClientsForOrgs(
                         type: "user_device"
                     })
                     .returning();
+                notifyApprovalRequested({
+                    type: "user_device",
+                    orgId: userOrg.orgId,
+                    userId,
+                    deviceName: newClient.name
+                });
             }
 
             queuedAssociationRebuilds.push(newClient);

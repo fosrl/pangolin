@@ -32,6 +32,7 @@ import { InfoPopup } from "./ui/info-popup";
 import { ApprovalsEmptyState } from "./ApprovalsEmptyState";
 import { usePaidStatus } from "@app/hooks/usePaidStatus";
 import { tierMatrix } from "@server/lib/billing/tierMatrix";
+import { getAiApp } from "@app/lib/aiAppCatalog";
 
 export type ApprovalFeedProps = {
     orgId: string;
@@ -114,6 +115,37 @@ export function ApprovalFeed({
                                     {t("denied")}
                                 </SelectItem>
                                 <SelectItem value="all">{t("all")}</SelectItem>
+                            </SelectContent>
+                        </Select>
+                    </div>
+
+                    <div className="flex flex-col items-start gap-2 w-48 mb-0">
+                        <Label htmlFor="approvalType">
+                            {t("filterByApprovalType")}
+                        </Label>
+                        <Select
+                            onValueChange={(newValue) => {
+                                const newSearch = new URLSearchParams(
+                                    searchParams
+                                );
+                                newSearch.set("type", newValue);
+                                router.replace(
+                                    `${path}?${newSearch.toString()}`
+                                );
+                            }}
+                            value={filters.type ?? "all"}
+                        >
+                            <SelectTrigger id="approvalType" className="w-full">
+                                <SelectValue />
+                            </SelectTrigger>
+                            <SelectContent className="w-full">
+                                <SelectItem value="all">{t("all")}</SelectItem>
+                                <SelectItem value="user_device">
+                                    {t("approvalTypeDevice")}
+                                </SelectItem>
+                                <SelectItem value="ai_app">
+                                    {t("approvalTypeAiApp")}
+                                </SelectItem>
                             </SelectContent>
                         </Select>
                     </div>
@@ -273,6 +305,16 @@ function ApprovalRequest({ approval, orgId, onSuccess }: ApprovalRequestProps) {
                             )}
                         </span>
                     )}
+                    {approval.type === "ai_app" && (
+                        <span className="inline-flex items-center gap-1">
+                            {t("requestingAiAppApproval")}:{" "}
+                            <span className="font-medium">
+                                {(approval.aiAppId &&
+                                    getAiApp(approval.aiAppId)?.name) ||
+                                    approval.aiAppId}
+                            </span>
+                        </span>
+                    )}
                 </span>
             </div>
             <div className="inline-flex gap-2">
@@ -307,6 +349,28 @@ function ApprovalRequest({ approval, orgId, onSuccess }: ApprovalRequestProps) {
                 {approval.decision === "denied" && (
                     <Badge variant="red">{t("denied")}</Badge>
                 )}
+                {/* AI app decisions can be changed later */}
+                {approval.type === "ai_app" &&
+                    approval.decision !== "pending" && (
+                        <form action={formAction} className="inline-flex">
+                            <Button
+                                value={
+                                    approval.decision === "approved"
+                                        ? "denied"
+                                        : "approved"
+                                }
+                                name="decision"
+                                variant="outline"
+                                size="sm"
+                                type="submit"
+                                loading={isSubmitting}
+                            >
+                                {approval.decision === "approved"
+                                    ? t("approvalRevoke")
+                                    : t("approve")}
+                            </Button>
+                        </form>
+                    )}
             </div>
         </div>
     );

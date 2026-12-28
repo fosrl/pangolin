@@ -1,4 +1,8 @@
 import {
+    getJitOnlySiteIds,
+    getJitOnlySiteIdsByClient
+} from "@server/lib/jitResources";
+import {
     Client,
     clientOrgRoles,
     clients,
@@ -36,6 +40,7 @@ import { sendToExitNode } from "#dynamic/lib/exitNodes";
 import { sendToClientsBatch } from "#dynamic/routers/ws";
 import { canCompress } from "@server/lib/clientVersionChecks";
 import logger from "@server/logger";
+import { pushPoliciesForClients } from "@server/lib/olmPolicies";
 import {
     diffRemoteSubnetsForUpdate,
     generateAliasConfig,
@@ -950,6 +955,15 @@ async function handleMessagesForSiteClients(
             : [];
     const orgByOrgId = new Map(orgRows.map((org) => [org.orgId, org]));
 
+    // Clients that reach this site only through JIT private resources don't
+    // connect to it now: the association is marked JIT and the client gets
+    // the site in JIT form on its next sync, then connects on first use
+    const jitOnlySitesByClient = await getJitOnlySiteIdsByClient(
+        clientSitesToAdd,
+        trx
+    );
+    const jitClientIds: number[] = [];
+
     for (const client of clientsToProcess.values()) {
         // UPDATE THE NEWT
         if (!client.subnet || !client.pubKey) {
@@ -1007,6 +1021,14 @@ async function handleMessagesForSiteClients(
                 continue;
             }
 
+            if (jitOnlySitesByClient.get(client.clientId)?.has(siteId)) {
+                logger.debug(
+                    `rebuildClientAssociations: Client ${client.clientId} only reaches site ${siteId} through JIT resources, so not connecting it now`
+                );
+                jitClientIds.push(client.clientId);
+                continue;
+            }
+
             olmPeerAddHandshakes.push({
                 clientId: client.clientId,
                 peer: {
@@ -1036,6 +1058,18 @@ async function handleMessagesForSiteClients(
         olmJobs.push(initPeerAddHandshakeBatch(olmPeerAddHandshakes));
     }
 
+    if (jitClientIds.length > 0) {
+        await trx
+            .update(clientSitesAssociationsCache)
+            .set({ isJitMode: true })
+            .where(
+                and(
+                    eq(clientSitesAssociationsCache.siteId, siteId),
+                    inArray(clientSitesAssociationsCache.clientId, jitClientIds)
+                )
+            );
+    }
+
     Promise.all(exitNodeJobs).catch((error) => {
         logger.error(
             `rebuildClientAssociations: Error updating client site destinations for site ${site.siteId}:`,
@@ -1059,6 +1093,9 @@ async function handleMessagesForSiteClients(
 interface PeerDestination {
     destinationIP: string;
     destinationPort: number;
+    // The site's WireGuard public key. Gerbil uses it to send each handshake
+    // initiation only to the site it is for; older gerbils ignore it.
+    publicKey?: string;
 }
 
 // this updates the relay destinations for a client to point to all of the new sites
@@ -1128,7 +1165,8 @@ export async function updateClientSiteDestinations(
                 destinations: [
                     {
                         destinationIP: site.sites.exitNodeSubnet.split("/")[0],
-                        destinationPort: site.sites.listenPort || 1 // this satisfies gerbil for now but should be reevaluated
+                        destinationPort: site.sites.listenPort || 1, // this satisfies gerbil for now but should be reevaluated
+                        publicKey: site.sites.publicKey ?? undefined
                     }
                 ]
             };
@@ -1136,7 +1174,8 @@ export async function updateClientSiteDestinations(
             // add to the existing destinations
             destinations.destinations.push({
                 destinationIP: site.sites.exitNodeSubnet.split("/")[0],
-                destinationPort: site.sites.listenPort || 1 // this satisfies gerbil for now but should be reevaluated
+                destinationPort: site.sites.listenPort || 1, // this satisfies gerbil for now but should be reevaluated
+                publicKey: site.sites.publicKey ?? undefined
             });
         }
 
@@ -1193,6 +1232,11 @@ async function syncClientExitNodeConnections(
     if (uniqueClientIds.length === 0) {
         return;
     }
+
+    // Access to an AI gateway (inference) resource decides whether governed
+    // AI traffic is sent through it, so the AI policy may change too. The
+    // push is debounced, so it reads the state after this rebuild.
+    void pushPoliciesForClients(uniqueClientIds);
 
     // Only clients with an exit node assigned can be told to connect/disconnect.
     const clientsData = await trx
@@ -2587,6 +2631,15 @@ async function handleMessagesForClientSites(
         olmId: string;
     }[] = [];
 
+    // Sites this client reaches only through JIT private resources aren't
+    // connected now: the association is marked JIT and the client gets the
+    // site in JIT form on its next sync, then connects on first use
+    const jitOnlySiteIds =
+        sitesToAdd.length > 0
+            ? await getJitOnlySiteIds(client.clientId, trx)
+            : new Set<number>();
+    const jitSiteIds: number[] = [];
+
     const totalSitesOnClient = await trx
         .select({ count: count(clientSitesAssociationsCache.siteId) })
         .from(clientSitesAssociationsCache)
@@ -2677,6 +2730,14 @@ async function handleMessagesForClientSites(
                 continue;
             }
 
+            if (jitOnlySiteIds.has(site.siteId)) {
+                logger.debug(
+                    `rebuildClientAssociations: Client ${client.clientId} only reaches site ${site.siteId} through JIT resources, so not connecting it now`
+                );
+                jitSiteIds.push(site.siteId);
+                continue;
+            }
+
             olmPeerAddHandshakes.push({
                 clientId: client.clientId,
                 peer: {
@@ -2714,6 +2775,18 @@ async function handleMessagesForClientSites(
 
     if (olmPeerAddHandshakes.length > 0) {
         olmJobs.push(initPeerAddHandshakeBatch(olmPeerAddHandshakes));
+    }
+
+    if (jitSiteIds.length > 0) {
+        await trx
+            .update(clientSitesAssociationsCache)
+            .set({ isJitMode: true })
+            .where(
+                and(
+                    eq(clientSitesAssociationsCache.clientId, client.clientId),
+                    inArray(clientSitesAssociationsCache.siteId, jitSiteIds)
+                )
+            );
     }
 
     Promise.all(exitNodeJobs).catch((error) => {

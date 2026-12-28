@@ -1,5 +1,7 @@
 "use client";
 
+import LearnMoreLink from "@app/components/LearnMoreLink";
+
 import {
     SettingsContainer,
     SettingsSection,
@@ -202,7 +204,8 @@ function VncServerForm({
             <SettingsSectionHeader>
                 <SettingsSectionTitle>{t("vncServer")}</SettingsSectionTitle>
                 <SettingsSectionDescription>
-                    {t("vncServerDescription")}
+                    {t("vncServerDescription")}{" "}
+<LearnMoreLink href="/manage/resources/public/vnc" />
                 </SettingsSectionDescription>
             </SettingsSectionHeader>
                 <Form {...form}>
@@ -215,7 +218,7 @@ function VncServerForm({
                                 sitesField="selectedSites"
                                 destinationField="destination"
                                 destinationPortField="destinationPort"
-                                learnMoreHref="https://docs.pangolin.net/manage/resources/public/vnc"
+                                learnMoreHref="/manage/resources/public/vnc"
                                 defaultPort={5900}
                             />
                         </SettingsSectionForm>

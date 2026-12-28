@@ -63,10 +63,25 @@ import { localSiteTargetErrors } from "@server/lib/localSiteTargets";
 import { localSiteTargetOptions } from "@server/lib/localSiteTargetPolicy";
 import { attachUpstreamTlsTransport } from "./upstreamTls";
 import { loadUpstreamCa } from "./loadUpstreamCa";
+import {
+    applyErrorPagesCatchAll,
+    applyErrorPagesConfig
+} from "@server/lib/traefik/errorPages";
 
 const redirectHttpsMiddlewareName = "redirect-to-https";
 const badgerMiddlewareName = "badger";
 
+/**
+ * Builds the Traefik config for one exit node.
+ *
+ * Which exit node gets each router, service or certificate (the site and
+ * exit node filters, siteTypes, the kinds emitted on every node) is copied
+ * by the resolvers in server/lib/traefik/configUpdates.ts, which decide
+ * which nodes reload right after a change. If you change how a node is
+ * picked here, change it there too, in both copies of this file, and in
+ * docs/traefik-config-sync.md. Lines marked "node selection" are where that
+ * happens.
+ */
 export async function getTraefikConfig(
     exitNodeId: number,
     siteTypes: string[],
@@ -75,14 +90,16 @@ export async function getTraefikConfig(
     allowRawResources = true,
     maintenancePageUiUrl: string | null = null,
     browserGatewayUiUrl: string | null = null,
-    aiGatewayUrl: string | null = null
+    aiGatewayUrl: string | null = null,
+    errorPagesUrl: string | null = null
 ): Promise<any> {
-    // Get the exit node but cache it for 5 minutes to avoid hitting the DB too often
+    // Get the exit node but cache it for 5 minutes to avoid hitting the DB
+    // too often, and keep it in this process for a minute so each config
+    // rebuild doesn't read it from Redis
     const exitNodeCacheKey = `exitNode:${exitNodeId}`;
-    let exitNode =
-        await regionalCache.get<typeof exitNodes.$inferSelect>(
-            exitNodeCacheKey
-        );
+    let exitNode = await regionalCache.getLocalFirst<
+        typeof exitNodes.$inferSelect
+    >(exitNodeCacheKey, 60);
     if (!exitNode) {
         [exitNode] = await db
             .select()
@@ -161,6 +178,8 @@ export async function getTraefikConfig(
             and(
                 eq(targets.enabled, true),
                 eq(resources.enabled, true),
+                // node selection: keep getExitNodeScopeForResources and
+                // scopeFromSiteRows in configUpdates.ts in step
                 or(
                     eq(sites.exitNodeId, exitNodeId),
                     and(
@@ -309,31 +328,41 @@ export async function getTraefikConfig(
     // Query siteResources in HTTP mode with SSL enabled and aliases, so
     // Traefik generates TLS certificates for those domains even before a
     // matching resource exists.
-    const siteResourcesWithFullDomain = await db
-        .select({
-            siteResourceId: siteResources.siteResourceId,
-            fullDomain: siteResources.fullDomain
-        })
-        .from(siteResources)
-        .innerJoin(
-            siteNetworks,
-            eq(siteResources.networkId, siteNetworks.networkId)
-        )
-        .innerJoin(sites, eq(siteNetworks.siteId, sites.siteId))
-        .where(
-            and(
-                eq(siteResources.enabled, true),
-                isNotNull(siteResources.fullDomain),
-                eq(siteResources.mode, "http"), // important so we dont double get the inference siteResources below
-                eq(siteResources.ssl, true),
-                eq(sites.exitNodeId, exitNodeId),
-                inArray(sites.type, siteTypes)
-            )
-        );
+    // Skipped when flags.disable_private_http_placeholder is set, so no public
+    // placeholder routes are generated for private-only domains.
+    const siteResourcesWithFullDomain: {
+        siteResourceId: number;
+        fullDomain: string | null;
+    }[] = config.getRawConfig().flags?.disable_private_http_placeholder
+        ? []
+        : await db
+              .select({
+                  siteResourceId: siteResources.siteResourceId,
+                  fullDomain: siteResources.fullDomain
+              })
+              .from(siteResources)
+              .innerJoin(
+                  siteNetworks,
+                  eq(siteResources.networkId, siteNetworks.networkId)
+              )
+              .innerJoin(sites, eq(siteNetworks.siteId, sites.siteId))
+              .where(
+                  and(
+                      eq(siteResources.enabled, true),
+                      isNotNull(siteResources.fullDomain),
+                      eq(siteResources.mode, "http"), // important so we dont double get the inference siteResources below
+                      eq(siteResources.ssl, true),
+                      // node selection: keep getExitNodeScopeForSiteResources in
+                      // configUpdates.ts in step
+                      eq(sites.exitNodeId, exitNodeId),
+                      inArray(sites.type, siteTypes)
+                  )
+              );
 
     // Inference-mode resources have no targets/sites (their "backend" is the
     // central AI gateway), so they can't be reached via the targets->sites
     // join above - query them separately and include them on every exit node.
+    // node selection: configUpdates.ts signals every node for these
     const inferenceResources = await db
         .selectDistinct({
             resourceId: resources.resourceId,
@@ -369,6 +398,7 @@ export async function getTraefikConfig(
     // queried separately and emitted on every exit node. A redirect listens
     // either on a resource's fullDomain or on subdomain.baseDomain of a
     // domain; the domain join resolves to whichever one applies.
+    // node selection: configUpdates.ts signals every node for these
     const redirectRows = await db
         .select({
             name: redirects.name,
@@ -472,7 +502,7 @@ export async function getTraefikConfig(
         siteResourcesWithFullDomain.length === 0 &&
         redirectRoutes.length === 0
     ) {
-        return {};
+        return applyErrorPagesCatchAll({}, errorPagesUrl);
     }
 
     const config_output: any = {
@@ -525,7 +555,13 @@ export async function getTraefikConfig(
             const additionalMiddlewares =
                 config.getRawConfig().traefik.additional_middlewares || [];
 
+            const errorPagesMiddleware = applyErrorPagesConfig(
+                config_output,
+                errorPagesUrl
+            );
+
             const routerMiddlewares = [
+                ...(errorPagesMiddleware ? [errorPagesMiddleware] : []),
                 badgerMiddlewareName,
                 ...additionalMiddlewares
             ];
@@ -927,5 +963,5 @@ export async function getTraefikConfig(
         }
     }
 
-    return config_output;
+    return applyErrorPagesCatchAll(config_output, errorPagesUrl);
 }

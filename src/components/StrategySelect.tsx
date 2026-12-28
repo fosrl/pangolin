@@ -85,9 +85,7 @@ export function StrategySelect<TValue extends string>({
                                     {option.title}
                                 </div>
                                 <div className="text-sm text-muted-foreground">
-                                    {typeof option.description === "string"
-                                        ? option.description
-                                        : option.description}
+                                    {option.description}
                                 </div>
                             </div>
                         </div>

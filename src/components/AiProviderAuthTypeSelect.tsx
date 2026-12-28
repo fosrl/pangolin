@@ -29,6 +29,8 @@ const authLabelMap = {
     "x-goog-api-key": "aiProviderAuthTypeXGoogApiKey",
     hec: "aiProviderAuthTypeHec",
     "cf-aig-authorization": "aiProviderAuthTypeCfAigAuthorization",
+    "aws-sigv4": "aiProviderAuthTypeAwsSigv4",
+    "google-service-account": "aiProviderAuthTypeGoogleServiceAccount",
     none: "aiProviderAuthTypeNone",
     passthrough: "aiProviderAuthTypePassthrough"
 } as const;
@@ -39,6 +41,9 @@ const authDescriptionMap = {
     "x-goog-api-key": "aiProviderAuthTypeXGoogApiKeyDescription",
     hec: "aiProviderAuthTypeHecDescription",
     "cf-aig-authorization": "aiProviderAuthTypeCfAigAuthorizationDescription",
+    "aws-sigv4": "aiProviderAuthTypeAwsSigv4Description",
+    "google-service-account":
+        "aiProviderAuthTypeGoogleServiceAccountDescription",
     none: "aiProviderAuthTypeNoneDescription",
     passthrough: "aiProviderAuthTypePassthroughDescription"
 } as const;

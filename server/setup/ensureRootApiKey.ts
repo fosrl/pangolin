@@ -1,5 +1,6 @@
-import { db, apiKeys } from "@server/db";
+import { db, apiKeys, apiKeyActions } from "@server/db";
 import { eq } from "drizzle-orm";
+import { ActionsEnum } from "@server/auth/actions";
 import { generateRandomString, RandomReader } from "@oslojs/crypto/random";
 import moment from "moment";
 import logger from "@server/logger";
@@ -27,6 +28,22 @@ function showRootApiKey(apiKeyId: string, source: string): void {
     );
     console.log("Use the full key value (apiKeyId.apiKeySecret) in requests.");
     console.log("================================");
+}
+
+// Root keys bypass per-resource checks, but the integration routes that use
+// verifyApiKeyHasAction still look for an apiKeyActions row, so a root key
+// with no rows gets 403 on every one of them. Replace its action set with
+// every known action.
+async function grantAllActions(trx: any, apiKeyId: string): Promise<void> {
+    await trx
+        .delete(apiKeyActions)
+        .where(eq(apiKeyActions.apiKeyId, apiKeyId));
+    await trx.insert(apiKeyActions).values(
+        Object.values(ActionsEnum).map((actionId) => ({
+            apiKeyId,
+            actionId
+        }))
+    );
 }
 
 export async function ensureRootApiKey() {
@@ -81,20 +98,26 @@ export async function ensureRootApiKey() {
                 );
             }
 
-            await db
-                .update(apiKeys)
-                .set({ apiKeyHash, lastChars, isRoot: true })
-                .where(eq(apiKeys.apiKeyId, apiKeyId));
+            await db.transaction(async (trx) => {
+                await trx
+                    .update(apiKeys)
+                    .set({ apiKeyHash, lastChars, isRoot: true })
+                    .where(eq(apiKeys.apiKeyId, apiKeyId));
+                await grantAllActions(trx, apiKeyId);
+            });
 
             showRootApiKey(apiKeyId, "UPDATED FROM ENVIRONMENT");
         } else {
-            await db.insert(apiKeys).values({
-                apiKeyId,
-                name: "Root API Key (Environment)",
-                apiKeyHash,
-                lastChars,
-                createdAt,
-                isRoot: true
+            await db.transaction(async (trx) => {
+                await trx.insert(apiKeys).values({
+                    apiKeyId,
+                    name: "Root API Key (Environment)",
+                    apiKeyHash,
+                    lastChars,
+                    createdAt,
+                    isRoot: true
+                });
+                await grantAllActions(trx, apiKeyId);
             });
 
             showRootApiKey(apiKeyId, "CREATED FROM ENVIRONMENT");

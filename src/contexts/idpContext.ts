@@ -13,6 +13,8 @@ export type IdpDetails = {
     idpOrg?: typeof idpOrg.$inferSelect | null;
     /** Org IdPs only: the org's redirect URL (may differ from the dashboard one). */
     redirectUrl?: string;
+    /** Org IdPs only: the other orgs this IdP is shared with. */
+    sharedWithOrgs?: { orgId: string; orgName: string }[];
 };
 
 export type IdpContextType = {

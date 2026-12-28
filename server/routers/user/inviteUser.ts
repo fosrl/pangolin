@@ -262,6 +262,31 @@ export async function inviteUser(
         }
 
         if (existingInvite.length) {
+            // The new link grants the roles stored on the invite, not the
+            // ones in this request, so check those too
+            const [storedAdminRole] = await db
+                .select({ roleId: roles.roleId })
+                .from(userInviteRoles)
+                .innerJoin(roles, eq(roles.roleId, userInviteRoles.roleId))
+                .where(
+                    and(
+                        eq(
+                            userInviteRoles.inviteId,
+                            existingInvite[0].inviteId
+                        ),
+                        eq(roles.isAdmin, true)
+                    )
+                )
+                .limit(1);
+            if (storedAdminRole && !(await callerIsOrgAdmin(req, orgId))) {
+                return next(
+                    createHttpError(
+                        HttpCode.FORBIDDEN,
+                        "Only an administrator can invite a user into an administrator role"
+                    )
+                );
+            }
+
             const attempts =
                 (await cache.get<number>("regenerateInvite:" + email)) || 0;
             if (attempts >= 3) {

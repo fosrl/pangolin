@@ -25,7 +25,8 @@ import { LogStreamingManager } from "./LogStreamingManager";
 export const logStreamingManager = new LogStreamingManager();
 
 if (build !== "saas") {
-    // this is handled separately in the saas build, so we don't want to start it here
+    // SaaS runs the streamer as its own container (logStreamerServer.ts,
+    // Dockerfile.log-streamer), so the main server must not start it there
     logStreamingManager.start();
 }
 

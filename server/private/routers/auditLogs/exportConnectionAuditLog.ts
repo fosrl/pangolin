@@ -28,6 +28,7 @@ import {
     countConnectionQuery
 } from "./queryConnectionAuditLog";
 import { generateCSV } from "@server/routers/auditLogs/generateCSV";
+import { withUserDisplayNames } from "@server/routers/auditLogs/actorNames";
 import { MAX_EXPORT_LIMIT } from "@server/routers/auditLogs";
 
 registry.registerPath({
@@ -85,7 +86,7 @@ export async function exportConnectionAuditLogs(
 
         const log = await baseQuery.limit(MAX_EXPORT_LIMIT);
 
-        const csvData = generateCSV(log);
+        const csvData = generateCSV(await withUserDisplayNames(log));
 
         res.setHeader("Content-Type", "text/csv; charset=utf-8");
         res.setHeader(

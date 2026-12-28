@@ -1,10 +1,11 @@
 import { Request, Response, NextFunction } from "express";
-import { aiBudgets, apiKeyOrg, db } from "@server/db";
-import { and, eq } from "drizzle-orm";
+import { aiBudgets, db } from "@server/db";
+import { eq } from "drizzle-orm";
 import createHttpError from "http-errors";
 import HttpCode from "@server/types/HttpCode";
-import { getFirstString } from "@server/lib/requestParams";
+import { getFirstString, parseId } from "@server/lib/requestParams";
 import { ownApiKeyOrg } from "@server/lib/requestAuthState";
+import { getApiKeyOrgRows } from "@server/lib/apiKeyOrgAccess";
 
 export async function verifyApiKeyAiBudgetAccess(
     req: Request,
@@ -14,7 +15,7 @@ export async function verifyApiKeyAiBudgetAccess(
     try {
         const apiKey = req.apiKey;
         const budgetIdRaw = getFirstString(req.params.budgetId);
-        const budgetId = Number.parseInt(budgetIdRaw ?? "", 10);
+        const budgetId = parseId(budgetIdRaw);
 
         if (!apiKey) {
             return next(
@@ -51,16 +52,7 @@ export async function verifyApiKeyAiBudgetAccess(
         const orgId = budget.orgId;
 
         if (ownApiKeyOrg(req)?.orgId !== orgId) {
-            const apiKeyOrgRes = await db
-                .select()
-                .from(apiKeyOrg)
-                .where(
-                    and(
-                        eq(apiKeyOrg.apiKeyId, apiKey.apiKeyId),
-                        eq(apiKeyOrg.orgId, orgId)
-                    )
-                )
-                .limit(1);
+            const apiKeyOrgRes = await getApiKeyOrgRows(req, orgId);
             req.apiKeyOrg = apiKeyOrgRes[0];
         }
 

@@ -1,7 +1,7 @@
 import { Request, Response, NextFunction } from "express";
 import { z } from "zod";
-import { db, orgs, userOrgs, users, primaryDb } from "@server/db";
-import { eq, and, inArray, not } from "drizzle-orm";
+import { db, orgs, userOrgs, users, primaryDb, type Client } from "@server/db";
+import { eq, and, inArray } from "drizzle-orm";
 import response from "@server/lib/response";
 import HttpCode from "@server/types/HttpCode";
 import createHttpError from "http-errors";
@@ -14,13 +14,14 @@ import {
 } from "@server/auth/sessions/app";
 import { verifyPassword } from "@server/auth/password";
 import { verifyTotpCode } from "@server/auth/totp";
-import { calculateUserClientsForOrgs } from "@server/lib/calculateUserClientsForOrgs";
+import {
+    cleanUpDeletedUserClients,
+    detachUsers
+} from "@server/lib/userDeletion";
 import { build } from "@server/build";
 import { getOrgTierData } from "#dynamic/lib/billing";
 import { deleteOrgById, sendTerminationMessages } from "@server/lib/deleteOrg";
 import { UserType } from "@server/types/UserTypes";
-import { usageService } from "@server/lib/billing/usageService";
-import { LimitId } from "@server/lib/billing";
 
 const deleteMyAccountBody = z.strictObject({
     password: z.string().optional(),
@@ -213,29 +214,17 @@ export async function deleteMyAccount(
             olmsToTerminate: allOlmsToTerminate
         });
 
-        const otherOrgsTheUserWasIn = await db
-            .select()
-            .from(userOrgs)
-            .where(
-                and(
-                    eq(userOrgs.userId, userId),
-                    not(inArray(userOrgs.orgId, ownedOrgIds))
-                )
-            );
-
+        // Deleting the user cascades to their memberships, clients and
+        // devices in the orgs they don't own: detach them first so grants,
+        // billing usage and sites are cleaned up like removing them from
+        // each org.
+        let deletedClients: Client[] = [];
         await db.transaction(async (trx) => {
+            deletedClients = await detachUsers([userId], trx);
             await trx.delete(users).where(eq(users.userId, userId));
-            // loop through the other orgs and decrement the count
-            for (const userOrg of otherOrgsTheUserWasIn) {
-                await usageService.add(userOrg.orgId, LimitId.USERS, -1, trx);
-            }
         });
 
-        calculateUserClientsForOrgs(userId).catch((e) => {
-            logger.error(
-                `Failed to calculate user clients after deleting account for user ${userId}: ${e}`
-            );
-        });
+        cleanUpDeletedUserClients(deletedClients);
 
         try {
             await invalidateSession(session.sessionId);

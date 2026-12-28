@@ -81,7 +81,7 @@ const ListDomainNamespacesResponseDataSchema = z.object({
 
 registry.registerPath({
     method: "get",
-    path: "/domains/namepaces",
+    path: "/domain/namespaces",
     description: "List all domain namespaces in the system",
     tags: [OpenAPITags.Domain],
     request: {

@@ -11,6 +11,7 @@ export async function cleanUpOldLogs(orgId: string, retentionDays: number) {}
 export function logAiSession(data: {
     sessionId: string;
     capability: AiCapability;
+    upstreamCapability?: AiCapability | null;
     provider: AiProvider;
     requestedModel: string | undefined;
     requestBody: unknown;

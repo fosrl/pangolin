@@ -13,50 +13,84 @@ import { OrgSchema } from "@server/routers/org/types";
 import { createApiSuccessResponses } from "@server/lib/openapi/createApiResponseSchema";
 import { build } from "@server/build";
 import { cache } from "#dynamic/lib/cache";
-import { isLicensedOrSubscribed } from "#dynamic/lib/isLicencedOrSubscribed";
-import { TierFeature, tierMatrix } from "@server/lib/billing/tierMatrix";
+import {
+    enforcePaidFields,
+    hasUpdates,
+    paidField
+} from "@server/lib/billing/paidFields";
+import { TierFeature } from "@server/lib/billing/tierMatrix";
 import { getOrgTierData } from "#dynamic/lib/billing";
-import { pushBlocklistForOrg } from "@server/lib/dnsBlocklist";
+import { pushPoliciesForOrg } from "@server/lib/dnsBlocklist";
 
 const updateOrgParamsSchema = z.strictObject({
     orgId: z.string()
 });
 
+const retentionDays = () =>
+    z
+        .number()
+        .min(build === "saas" ? 0 : -1)
+        .optional();
+
+// a log feature is off when its logs aren't kept
+const logRetention = (feature: TierFeature, label: string) =>
+    paidField(retentionDays(), { feature, label, off: [0, null] });
+
 const updateOrgBodySchema = z
     .strictObject({
         name: z.string().min(1).max(255).optional(),
-        requireTwoFactor: z.boolean().optional(),
-        maxSessionLengthHours: z.number().nullable().optional(),
-        passwordExpiryDays: z.number().nullable().optional(),
-        settingsLogRetentionDaysRequest: z
-            .number()
-            .min(build === "saas" ? 0 : -1)
-            .optional(),
-        settingsLogRetentionDaysAccess: z
-            .number()
-            .min(build === "saas" ? 0 : -1)
-            .optional(),
-        settingsLogRetentionDaysAction: z
-            .number()
-            .min(build === "saas" ? 0 : -1)
-            .optional(),
-        settingsLogRetentionDaysConnection: z
-            .number()
-            .min(build === "saas" ? 0 : -1)
-            .optional(),
-        settingsLogRetentionDaysAISessions: z
-            .number()
-            .min(build === "saas" ? 0 : -1)
-            .optional(),
-        settingsLogRetentionDaysSsh: z
-            .number()
-            .min(build === "saas" ? 0 : -1)
-            .optional(),
-        settingsLogRetentionDaysDns: z
-            .number()
-            .min(build === "saas" ? 0 : -1)
-            .optional(),
-        settingsEnableGlobalNewtAutoUpdate: z.boolean().optional()
+        requireTwoFactor: paidField(z.boolean().optional(), {
+            feature: TierFeature.TwoFactorEnforcement,
+            label: "Two-factor enforcement",
+            off: [false, null]
+        }),
+        maxSessionLengthHours: paidField(z.number().nullable().optional(), {
+            feature: TierFeature.SessionDurationPolicies,
+            label: "Session duration policies",
+            off: [null]
+        }),
+        passwordExpiryDays: paidField(z.number().nullable().optional(), {
+            feature: TierFeature.PasswordExpirationPolicies,
+            label: "Password expiration policies",
+            off: [null]
+        }),
+        settingsLogRetentionDaysRequest: retentionDays(),
+        settingsLogRetentionDaysAccess: logRetention(
+            TierFeature.AccessLogs,
+            "Access logs"
+        ),
+        settingsLogRetentionDaysAction: logRetention(
+            TierFeature.ActionLogs,
+            "Action logs"
+        ),
+        settingsLogRetentionDaysConnection: logRetention(
+            TierFeature.ConnectionLogs,
+            "Connection logs"
+        ),
+        settingsLogRetentionDaysAISessions: logRetention(
+            TierFeature.AISessionLogs,
+            "AI session logs"
+        ),
+        settingsLogRetentionDaysSsh: logRetention(
+            TierFeature.SSHSessionLogs,
+            "SSH session logs"
+        ),
+        settingsLogRetentionDaysDns: logRetention(
+            TierFeature.DnsBlocking,
+            "DNS blocking logs"
+        ),
+        settingsLogRetentionDaysAiGovernance: logRetention(
+            TierFeature.AiGovernance,
+            "AI governance logs"
+        ),
+        approvalEmailsEnabled: z.boolean().optional(),
+        settingsEnableGlobalNewtAutoUpdate: paidField(z.boolean().optional(), {
+            feature: TierFeature.NewtAutoUpdate,
+            label: "Site auto-update",
+            off: [false, null],
+            // keep it off after a downgrade
+            whenUnlicensed: false
+        })
     })
     .refine((data) => Object.keys(data).length > 0, {
         error: "At least one field must be provided for update"
@@ -110,94 +144,30 @@ export async function updateOrg(
 
         const { orgId } = parsedParams.data;
 
-        // Check 2FA enforcement feature
-        const has2FAFeature = await isLicensedOrSubscribed(
-            orgId,
-            tierMatrix[TierFeature.TwoFactorEnforcement]
-        );
-        if (!has2FAFeature) {
-            parsedBody.data.requireTwoFactor = undefined;
+        const [currentOrg] = await db
+            .select()
+            .from(orgs)
+            .where(eq(orgs.orgId, orgId))
+            .limit(1);
+        if (!currentOrg) {
+            return next(
+                createHttpError(
+                    HttpCode.NOT_FOUND,
+                    `Organization with ID ${orgId} not found`
+                )
+            );
         }
 
-        // Check session duration policies feature
-        const hasSessionDurationFeature = await isLicensedOrSubscribed(
+        // refuses paid settings the org isn't licensed for (403 naming the
+        // feature), drops the ones sent unchanged, and keeps site auto-update
+        // off when unlicensed
+        const paidError = await enforcePaidFields(
             orgId,
-            tierMatrix[TierFeature.SessionDurationPolicies]
+            parsedBody.data as Record<string, unknown>,
+            updateOrgBodySchema,
+            currentOrg
         );
-        if (!hasSessionDurationFeature) {
-            parsedBody.data.maxSessionLengthHours = undefined;
-        }
-
-        // Check password expiration policies feature
-        const hasPasswordExpirationFeature = await isLicensedOrSubscribed(
-            orgId,
-            tierMatrix[TierFeature.PasswordExpirationPolicies]
-        );
-        if (!hasPasswordExpirationFeature) {
-            parsedBody.data.passwordExpiryDays = undefined;
-        }
-
-        const hasNewtAutoUpdateFeature = await isLicensedOrSubscribed(
-            orgId,
-            tierMatrix[TierFeature.NewtAutoUpdate]
-        );
-        if (!hasNewtAutoUpdateFeature) {
-            parsedBody.data.settingsEnableGlobalNewtAutoUpdate = false; // force it off
-        }
-
-        // Check access logs feature
-        const hasAccessLogsFeature = await isLicensedOrSubscribed(
-            orgId,
-            tierMatrix[TierFeature.AccessLogs]
-        );
-        if (!hasAccessLogsFeature) {
-            parsedBody.data.settingsLogRetentionDaysAccess = undefined;
-        }
-
-        // Check action logs feature
-        const hasActionLogsFeature = await isLicensedOrSubscribed(
-            orgId,
-            tierMatrix[TierFeature.ActionLogs]
-        );
-        if (!hasActionLogsFeature) {
-            parsedBody.data.settingsLogRetentionDaysAction = undefined;
-        }
-
-        // Check connection logs feature
-        const hasConnectionLogsFeature = await isLicensedOrSubscribed(
-            orgId,
-            tierMatrix[TierFeature.ConnectionLogs]
-        );
-        if (!hasConnectionLogsFeature) {
-            parsedBody.data.settingsLogRetentionDaysConnection = undefined;
-        }
-
-        // Check AI session logs feature
-        const hasAISessionLogsFeature = await isLicensedOrSubscribed(
-            orgId,
-            tierMatrix[TierFeature.AISessionLogs]
-        );
-        if (!hasAISessionLogsFeature) {
-            parsedBody.data.settingsLogRetentionDaysAISessions = undefined;
-        }
-
-        // Check SSH session logs feature
-        const hasSSHSessionLogsFeature = await isLicensedOrSubscribed(
-            orgId,
-            tierMatrix[TierFeature.SSHSessionLogs]
-        );
-        if (!hasSSHSessionLogsFeature) {
-            parsedBody.data.settingsLogRetentionDaysSsh = undefined;
-        }
-
-        // Check DNS blocking feature
-        const hasDnsBlockingFeature = await isLicensedOrSubscribed(
-            orgId,
-            tierMatrix[TierFeature.DnsBlocking]
-        );
-        if (!hasDnsBlockingFeature) {
-            parsedBody.data.settingsLogRetentionDaysDns = undefined;
-        }
+        if (paidError) return next(paidError);
 
         if (build == "saas") {
             const { tier } = await getOrgTierData(orgId);
@@ -305,47 +275,78 @@ export async function updateOrg(
                         )
                     );
                 }
+                if (
+                    parsedBody.data.settingsLogRetentionDaysAiGovernance !==
+                        undefined &&
+                    parsedBody.data.settingsLogRetentionDaysAiGovernance >
+                        maxRetentionDays
+                ) {
+                    return next(
+                        createHttpError(
+                            HttpCode.FORBIDDEN,
+                            `You are not allowed to set log retention days greater than ${maxRetentionDays} with your current subscription`
+                        )
+                    );
+                }
             }
         }
 
         // Devices report DNS queries only while the org keeps them, so turning
         // the DNS log on or off has to reach connected devices.
+        // The same goes for AI governance events.
         let dnsLogWasOn: boolean | null = null;
-        if (parsedBody.data.settingsLogRetentionDaysDns !== undefined) {
+        let aiLogWasOn: boolean | null = null;
+        if (
+            parsedBody.data.settingsLogRetentionDaysDns !== undefined ||
+            parsedBody.data.settingsLogRetentionDaysAiGovernance !== undefined
+        ) {
             const [current] = await db
-                .select({ days: orgs.settingsLogRetentionDaysDns })
+                .select({
+                    dnsDays: orgs.settingsLogRetentionDaysDns,
+                    aiDays: orgs.settingsLogRetentionDaysAiGovernance
+                })
                 .from(orgs)
                 .where(eq(orgs.orgId, orgId))
                 .limit(1);
-            dnsLogWasOn = current ? current.days !== 0 : null;
+            if (current) {
+                dnsLogWasOn = current.dnsDays !== 0;
+                aiLogWasOn = current.aiDays !== 0;
+            }
         }
 
-        const updatedOrg = await db
-            .update(orgs)
-            .set({
-                name: parsedBody.data.name,
-                requireTwoFactor: parsedBody.data.requireTwoFactor,
-                maxSessionLengthHours: parsedBody.data.maxSessionLengthHours,
-                passwordExpiryDays: parsedBody.data.passwordExpiryDays,
-                settingsLogRetentionDaysRequest:
-                    parsedBody.data.settingsLogRetentionDaysRequest,
-                settingsLogRetentionDaysAccess:
-                    parsedBody.data.settingsLogRetentionDaysAccess,
-                settingsLogRetentionDaysAction:
-                    parsedBody.data.settingsLogRetentionDaysAction,
-                settingsLogRetentionDaysConnection:
-                    parsedBody.data.settingsLogRetentionDaysConnection,
-                settingsLogRetentionDaysAISessions:
-                    parsedBody.data.settingsLogRetentionDaysAISessions,
-                settingsLogRetentionDaysSsh:
-                    parsedBody.data.settingsLogRetentionDaysSsh,
-                settingsLogRetentionDaysDns:
-                    parsedBody.data.settingsLogRetentionDaysDns,
-                settingsEnableGlobalNewtAutoUpdate:
-                    parsedBody.data.settingsEnableGlobalNewtAutoUpdate
-            })
-            .where(eq(orgs.orgId, orgId))
-            .returning();
+        const updates = {
+            name: parsedBody.data.name,
+            requireTwoFactor: parsedBody.data.requireTwoFactor,
+            maxSessionLengthHours: parsedBody.data.maxSessionLengthHours,
+            passwordExpiryDays: parsedBody.data.passwordExpiryDays,
+            settingsLogRetentionDaysRequest:
+                parsedBody.data.settingsLogRetentionDaysRequest,
+            settingsLogRetentionDaysAccess:
+                parsedBody.data.settingsLogRetentionDaysAccess,
+            settingsLogRetentionDaysAction:
+                parsedBody.data.settingsLogRetentionDaysAction,
+            settingsLogRetentionDaysConnection:
+                parsedBody.data.settingsLogRetentionDaysConnection,
+            settingsLogRetentionDaysAISessions:
+                parsedBody.data.settingsLogRetentionDaysAISessions,
+            settingsLogRetentionDaysSsh:
+                parsedBody.data.settingsLogRetentionDaysSsh,
+            settingsLogRetentionDaysDns:
+                parsedBody.data.settingsLogRetentionDaysDns,
+            settingsLogRetentionDaysAiGovernance:
+                parsedBody.data.settingsLogRetentionDaysAiGovernance,
+            approvalEmailsEnabled: parsedBody.data.approvalEmailsEnabled,
+            settingsEnableGlobalNewtAutoUpdate:
+                parsedBody.data.settingsEnableGlobalNewtAutoUpdate
+        };
+        // nothing left to change: a no-op, not an empty UPDATE
+        const updatedOrg = hasUpdates(updates)
+            ? await db
+                  .update(orgs)
+                  .set(updates)
+                  .where(eq(orgs.orgId, orgId))
+                  .returning()
+            : [currentOrg];
 
         if (updatedOrg.length === 0) {
             return next(
@@ -363,12 +364,17 @@ export async function updateOrg(
         await cache.del(`org_${orgId}_connectionDays`);
         await cache.del(`org_${orgId}_aiSessionsDays`);
         await cache.del(`org_${orgId}_dnsDays`);
+        await cache.del(`org_${orgId}_aiGovernanceDays`);
 
         if (
-            dnsLogWasOn !== null &&
-            dnsLogWasOn !== (updatedOrg[0].settingsLogRetentionDaysDns !== 0)
+            (dnsLogWasOn !== null &&
+                dnsLogWasOn !==
+                    (updatedOrg[0].settingsLogRetentionDaysDns !== 0)) ||
+            (aiLogWasOn !== null &&
+                aiLogWasOn !==
+                    (updatedOrg[0].settingsLogRetentionDaysAiGovernance !== 0))
         ) {
-            await pushBlocklistForOrg(orgId);
+            await pushPoliciesForOrg(orgId);
         }
 
         // sshCaPrivateKey is encrypted, but it should never leave the server

@@ -48,6 +48,8 @@ export type OidcTestOrgResult = {
     /** Whether the user is currently a member, and how. */
     currentMembership: "none" | "manual" | "autoManaged";
     currentRoleNames: string[];
+    /** Roles an admin added that the role sync would keep. */
+    keptManualRoleNames: string[];
     change: OidcTestOrgChange;
 };
 
@@ -183,13 +185,16 @@ export async function previewIdpLogin({
               )
         : [];
 
-    let currentMemberships: (CurrentMembership & { roleNames: string[] })[] =
-        [];
+    let currentMemberships: (CurrentMembership & {
+        roleNames: string[];
+        manualRoleNames: string[];
+    })[] = [];
     if (existingUser) {
         const memberships = await db
             .select({
                 orgId: userOrgs.orgId,
-                autoManaged: userOrgs.autoManaged
+                autoManaged: userOrgs.autoManaged,
+                allowManualRoles: userOrgs.allowManualRoles
             })
             .from(userOrgs)
             .where(
@@ -204,7 +209,8 @@ export async function previewIdpLogin({
                   .select({
                       orgId: userOrgRoles.orgId,
                       roleId: roles.roleId,
-                      name: roles.name
+                      name: roles.name,
+                      manuallyAssigned: userOrgRoles.manuallyAssigned
                   })
                   .from(userOrgRoles)
                   .innerJoin(roles, eq(roles.roleId, userOrgRoles.roleId))
@@ -220,7 +226,10 @@ export async function previewIdpLogin({
             return {
                 ...m,
                 roleIds: orgRoles.map((r) => r.roleId),
-                roleNames: orgRoles.map((r) => r.name)
+                roleNames: orgRoles.map((r) => r.name),
+                manualRoleNames: orgRoles
+                    .filter((r) => r.manuallyAssigned)
+                    .map((r) => r.name)
             };
         });
     }
@@ -320,6 +329,13 @@ export async function previewIdpLogin({
                     : "manual"
                 : "none",
             currentRoleNames: current?.roleNames ?? [],
+            keptManualRoleNames:
+                change === "updateRoles" &&
+                changes.updateRoles.some(
+                    (u) => u.orgId === e.orgId && u.keepManualRoles
+                )
+                    ? (current?.manualRoleNames ?? [])
+                    : [],
             change
         };
     });

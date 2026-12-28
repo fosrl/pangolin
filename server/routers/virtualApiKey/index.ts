@@ -3,6 +3,7 @@ export * from "./listVirtualApiKeys";
 export * from "./listMyVirtualApiKeys";
 export * from "./getVirtualApiKey";
 export * from "./getMyVirtualApiKey";
+export * from "./rotateMyVirtualApiKey";
 export * from "./updateVirtualApiKey";
 export * from "./deleteVirtualApiKey";
 export * from "./emailIdentityKeys";

@@ -5,6 +5,7 @@ import { and, eq, inArray } from "drizzle-orm";
 import createHttpError from "http-errors";
 import HttpCode from "@server/types/HttpCode";
 import { ownApiKeyOrg } from "@server/lib/requestAuthState";
+import { parseId } from "@server/lib/requestParams";
 
 export async function verifyApiKeySetResourceClients(
     req: Request,
@@ -16,8 +17,7 @@ export async function verifyApiKeySetResourceClients(
         req.params.clientId || req.body.clientId || req.query.clientId;
     const { clientIds } = req.body;
     const allClientIds =
-        clientIds ||
-        (singleClientId ? [parseInt(singleClientId as string)] : []);
+        clientIds || (singleClientId ? [parseId(singleClientId)] : []);
 
     if (!apiKey) {
         return next(
@@ -37,6 +37,10 @@ export async function verifyApiKeySetResourceClients(
                 "Key does not have access to this organization"
             )
         );
+    }
+
+    if (!clientIds && allClientIds.some(Number.isNaN)) {
+        return next(createHttpError(HttpCode.BAD_REQUEST, "Invalid client ID"));
     }
 
     if (allClientIds.length === 0) {

@@ -54,14 +54,15 @@ const bodySchema = z.strictObject({
         .optional()
         .transform((val) =>
             val === undefined ? undefined : val.trim() ? val : null
-        )
+        ),
+    enabled: z.boolean().optional()
 });
 
 registry.registerPath({
     method: "put",
     path: "/org/{orgId}/login-page-branding",
     description:
-        "Create or update the login page branding for an organization. The org title and subtitle are only applied when the server runs in org identity provider mode or on Pangolin Cloud. Custom CSS is only applied on Enterprise builds.",
+        "Create or update the login page branding for an organization. The org title and subtitle are only applied when the server runs in org identity provider mode or on Pangolin Cloud. Custom CSS is only applied on Enterprise builds. Set enabled to false to turn the branding off without deleting it.",
     tags: [OpenAPITags.Org],
     request: {
         params: paramsSchema,

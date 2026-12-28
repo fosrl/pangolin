@@ -11,6 +11,7 @@ import {
     ApiKey,
     ApiKeyOrg,
     AiBudget,
+    AiGuardrail,
     AiModel,
     AiProvider,
     RemoteExitNode,
@@ -22,6 +23,7 @@ import {
     VirtualApiKey
 } from "@server/db";
 import config from "@server/lib/config";
+import type { McpOAuthPrincipal } from "@server/mcp/oauth/provider";
 import { setHostMeta } from "@server/lib/hostMeta";
 import { TraefikConfigManager } from "@server/lib/traefik/TraefikConfigManager";
 import { initCleanup } from "#dynamic/cleanup";
@@ -84,10 +86,17 @@ declare global {
     namespace Express {
         interface Request {
             apiKey?: ApiKey;
+            mcpOAuth?: McpOAuthPrincipal & {
+                username: string;
+                /** email, or username when there is none */
+                userLabel: string;
+            };
             user?: User;
             session: Session;
             userOrg?: UserOrg;
             apiKeyOrg?: ApiKeyOrg;
+            apiKeyServerLevel?: boolean;
+            mcpOrgPolicyError?: string;
             userOrgRoleIds?: number[];
             userOrgId?: string;
             userOrgIds?: string[];
@@ -96,6 +105,7 @@ declare global {
             aiProvider?: AiProvider;
             aiModel?: AiModel;
             aiBudget?: AiBudget;
+            aiGuardrail?: AiGuardrail;
             virtualApiKey?: VirtualApiKey;
             redirect?: Redirect;
             orgPolicyAllowed?: boolean;

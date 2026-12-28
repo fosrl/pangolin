@@ -1,6 +1,6 @@
 "use client";
 
-import { ExternalLink } from "lucide-react";
+import LearnMoreLink from "@app/components/LearnMoreLink";
 import { useTranslations } from "next-intl";
 
 const AUTO_PROVISION_DOCS_URL =
@@ -17,15 +17,7 @@ export default function IdpAutoProvisionUsersDescription({
     return (
         <span className={className}>
             {t("idpAutoProvisionUsersDescription")}{" "}
-            <a
-                href={AUTO_PROVISION_DOCS_URL}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="text-primary hover:underline inline-flex items-center gap-1"
-            >
-                {t("learnMore")}
-                <ExternalLink className="size-3.5 shrink-0" />
-            </a>
+            <LearnMoreLink href={AUTO_PROVISION_DOCS_URL} />
         </span>
     );
 }

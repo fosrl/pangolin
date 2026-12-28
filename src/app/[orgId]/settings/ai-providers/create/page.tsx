@@ -1,6 +1,13 @@
 "use client";
 
 import {
+    AI_PROVIDER_SECTION_DOCS,
+    AI_PROVIDER_TYPE_DOCS
+} from "@app/lib/docsLinks";
+
+import LearnMoreLink from "@app/components/LearnMoreLink";
+
+import {
     ProxyResourceTargetsForm,
     type LocalTarget
 } from "@app/app/[orgId]/settings/resources/public/ProxyResourceTargetsForm";
@@ -19,10 +26,11 @@ import {
     SettingsSubsectionTitle
 } from "@app/components/Settings";
 import HeaderTitle from "@app/components/SettingsSectionTitle";
+import { AiProviderApiKeyFormItem } from "@app/components/AiProviderApiKeyInput";
 import { AiProviderAuthTypeSelect } from "@app/components/AiProviderAuthTypeSelect";
 import { AiProviderCapabilitiesSelect } from "@app/components/AiProviderCapabilitiesSelect";
 import {
-    persistPendingModelBudgets,
+    persistPendingModelSettings,
     type AiProviderModelListItem
 } from "@app/components/AiProviderModelListEditor";
 import { AiProviderModelsLists } from "@app/components/AiProviderModelsLists";
@@ -49,6 +57,7 @@ import { toast } from "@app/hooks/useToast";
 import { createApiClient, formatAxiosError } from "@app/lib/api";
 import {
     aiProviderTypeValues,
+    authTypeUsesJsonCredential,
     createAiProviderCreateFormSchema,
     defaultAuthTypeForProvider,
     defaultCapabilitiesForProvider,
@@ -66,10 +75,11 @@ import type {
 } from "@server/routers/aiProvider/types";
 import { useQuery } from "@tanstack/react-query";
 import type { AxiosResponse } from "axios";
+import { useAiGuardrailAccess } from "@app/components/AiGuardrailsEditor";
 import { useTranslations } from "next-intl";
 import { useParams, useRouter } from "next/navigation";
 import { useMemo, useRef, useState } from "react";
-import { useForm } from "react-hook-form";
+import { useForm, useWatch } from "react-hook-form";
 
 export default function CreateAiProviderPage() {
     const { env } = useEnvContext();
@@ -78,6 +88,7 @@ export default function CreateAiProviderPage() {
     const orgId = params.orgId as string;
     const router = useRouter();
     const t = useTranslations();
+    const guardrailAccess = useAiGuardrailAccess();
     const [loading, setLoading] = useState(false);
     const [headersValid, setHeadersValid] = useState(true);
     const [allowItems, setAllowItems] = useState<AiProviderModelListItem[]>([]);
@@ -98,13 +109,14 @@ export default function CreateAiProviderPage() {
             capabilities: defaultCapabilitiesForProvider("openai"),
             headers: [],
             skipTlsVerification: false,
+            dropUnsupportedParams: true,
             enabled: true
         }
     });
 
     const providerType = form.watch("type");
     const routingMode = form.watch("routingMode");
-    const authType = form.watch("authType");
+    const authType = useWatch({ control: form.control, name: "authType" });
 
     const showUpstream = showsUpstreamUrlField(providerType, routingMode);
     const showRoutingMode = providerType === "custom";
@@ -169,13 +181,22 @@ export default function CreateAiProviderPage() {
             >(`/ai-provider/${providerId}/model`, {
                 modelKey: item.modelKey,
                 name: item.modelKey,
-                listType: item.listType
+                listType: item.listType,
+                ...(item.upstreamModelKey
+                    ? { upstreamModelKey: item.upstreamModelKey }
+                    : {}),
+                ...(item.defaultMaxTokens && item.listType === "allow"
+                    ? { defaultMaxTokens: item.defaultMaxTokens }
+                    : {})
             });
-            await persistPendingModelBudgets({
+            await persistPendingModelSettings({
                 api,
                 orgId,
                 modelId: res.data.data.model.modelId,
-                pendingBudgets: item.pendingBudgets
+                pendingBudgets: item.pendingBudgets,
+                pendingGuardrail: item.pendingGuardrail,
+                guardrailsAllowed: guardrailAccess.allowed,
+                secretsAllowed: guardrailAccess.secretsAllowed
             });
         }
     }
@@ -316,7 +337,10 @@ export default function CreateAiProviderPage() {
                                 {t("aiProviderGeneral")}
                             </SettingsSectionTitle>
                             <SettingsSectionDescription>
-                                {t("aiProviderGeneralDescription")}
+                                {t("aiProviderGeneralDescription")}{" "}
+                                <LearnMoreLink
+                                    href={AI_PROVIDER_TYPE_DOCS[providerType]}
+                                />
                             </SettingsSectionDescription>
                         </SettingsSectionHeader>
 
@@ -495,7 +519,10 @@ export default function CreateAiProviderPage() {
                                 {t("aiProviderNetworkSettings")}
                             </SettingsSectionTitle>
                             <SettingsSectionDescription>
-                                {t("aiProviderNetworkSettingsDescription")}
+                                {t("aiProviderNetworkSettingsDescription")}{" "}
+                                <LearnMoreLink
+                                    href={AI_PROVIDER_SECTION_DOCS.network}
+                                />
                             </SettingsSectionDescription>
                         </SettingsSectionHeader>
 
@@ -584,6 +611,36 @@ export default function CreateAiProviderPage() {
                                                             checked={
                                                                 field.value ??
                                                                 false
+                                                            }
+                                                            onCheckedChange={
+                                                                field.onChange
+                                                            }
+                                                        />
+                                                    </FormControl>
+                                                    <FormMessage />
+                                                </FormItem>
+                                            )}
+                                        />
+                                    </SettingsFormCell>
+
+                                    <SettingsFormCell span="full">
+                                        <FormField
+                                            control={form.control}
+                                            name="dropUnsupportedParams"
+                                            render={({ field }) => (
+                                                <FormItem>
+                                                    <FormControl>
+                                                        <SwitchInput
+                                                            id="drop-unsupported-params"
+                                                            label={t(
+                                                                "aiProviderDropUnsupportedParams"
+                                                            )}
+                                                            description={t(
+                                                                "aiProviderDropUnsupportedParamsDescription"
+                                                            )}
+                                                            checked={
+                                                                field.value ??
+                                                                true
                                                             }
                                                             onCheckedChange={
                                                                 field.onChange
@@ -701,7 +758,12 @@ export default function CreateAiProviderPage() {
                                 {t("aiProviderAuthSettings")}
                             </SettingsSectionTitle>
                             <SettingsSectionDescription>
-                                {t("aiProviderAuthSettingsDescription")}
+                                {t("aiProviderAuthSettingsDescription")}{" "}
+                                <LearnMoreLink
+                                    href={
+                                        AI_PROVIDER_SECTION_DOCS.authentication
+                                    }
+                                />
                             </SettingsSectionDescription>
                         </SettingsSectionHeader>
 
@@ -742,37 +804,28 @@ export default function CreateAiProviderPage() {
                                     </SettingsFormCell>
 
                                     {showApiKey && (
-                                        <SettingsFormCell span="half">
+                                        <SettingsFormCell
+                                            span={
+                                                authTypeUsesJsonCredential(
+                                                    authType
+                                                )
+                                                    ? "full"
+                                                    : "half"
+                                            }
+                                        >
                                             <FormField
                                                 control={form.control}
                                                 name="apiKey"
                                                 render={({ field }) => (
-                                                    <FormItem>
-                                                        <FormLabel>
-                                                            {t(
-                                                                "aiProviderApiKey"
-                                                            )}
-                                                        </FormLabel>
-                                                        <FormControl>
-                                                            <Input
-                                                                type="password"
-                                                                autoComplete="new-password"
-                                                                value={
-                                                                    field.value ??
-                                                                    ""
-                                                                }
-                                                                onChange={
-                                                                    field.onChange
-                                                                }
-                                                            />
-                                                        </FormControl>
-                                                        <FormDescription>
-                                                            {t(
-                                                                "aiProviderApiKeyDescription"
-                                                            )}
-                                                        </FormDescription>
-                                                        <FormMessage />
-                                                    </FormItem>
+                                                    <AiProviderApiKeyFormItem
+                                                        authType={
+                                                            authType ?? "bearer"
+                                                        }
+                                                        value={field.value}
+                                                        onChange={
+                                                            field.onChange
+                                                        }
+                                                    />
                                                 )}
                                             />
                                         </SettingsFormCell>
@@ -788,7 +841,10 @@ export default function CreateAiProviderPage() {
                                 {t("aiProviderModels")}
                             </SettingsSectionTitle>
                             <SettingsSectionDescription>
-                                {t("aiProviderCreateModelsDescription")}
+                                {t("aiProviderCreateModelsDescription")}{" "}
+                                <LearnMoreLink
+                                    href={AI_PROVIDER_SECTION_DOCS.models}
+                                />
                             </SettingsSectionDescription>
                         </SettingsSectionHeader>
 

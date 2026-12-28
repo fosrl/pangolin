@@ -51,8 +51,10 @@ import { z } from "zod";
 import { fromZodError } from "zod-validation-error";
 import { createSelectSchema } from "drizzle-zod";
 
+// Mounted at /org/:orgId/resources and at /site/:siteId/resources
 const listResourcesParamsSchema = z.strictObject({
-    orgId: z.string()
+    orgId: z.string().optional(),
+    siteId: z.coerce.number<string>().int().positive().optional()
 });
 
 const listResourcesSchema = z.strictObject({
@@ -289,6 +291,7 @@ function queryResourcesBase() {
             wildcard: resources.wildcard,
             mode: resources.mode,
             health: resources.health,
+            allowAiTranslation: resources.allowAiTranslation,
             headerAuthId: effectiveHeaderAuthId,
             headerAuthExtendedCompatibility:
                 effectiveHeaderAuthExtendedCompatibility
@@ -429,6 +432,11 @@ const ResourceListItemSchema = createSelectSchema(resources, {
     health: (s) =>
         s.openapi({
             description: "Aggregate health of the resource's targets."
+        }),
+    allowAiTranslation: (s) =>
+        s.openapi({
+            description:
+                "For inference-mode resources: whether the AI gateway serves client API formats an attached provider doesn't speak natively, by translating requests and responses."
         })
 })
     .pick({
@@ -441,7 +449,8 @@ const ResourceListItemSchema = createSelectSchema(resources, {
         proxyPort: true,
         enabled: true,
         wildcard: true,
-        health: true
+        health: true,
+        allowAiTranslation: true
     })
     .extend({
         mode: z
@@ -569,6 +578,36 @@ registry.registerPath({
     responses: createApiSuccessResponses(ListResourcesResponseDataSchema)
 });
 
+registry.registerPath({
+    method: "get",
+    path: "/site/{siteId}/resources",
+    description:
+        "List resources that have at least one target on a site. Takes the same filters as listing an organization's resources.",
+    tags: [OpenAPITags.PublicResourceLegacy],
+    request: {
+        params: z.object({
+            siteId: z.string()
+        }),
+        query: listResourcesSchema.omit({ siteId: true })
+    },
+    responses: createApiSuccessResponses(ListResourcesResponseDataSchema)
+});
+
+registry.registerPath({
+    method: "get",
+    path: "/site/{siteId}/public-resources",
+    description:
+        "List resources that have at least one target on a site. Takes the same filters as listing an organization's resources.",
+    tags: [OpenAPITags.PublicResource],
+    request: {
+        params: z.object({
+            siteId: z.string()
+        }),
+        query: listResourcesSchema.omit({ siteId: true })
+    },
+    responses: createApiSuccessResponses(ListResourcesResponseDataSchema)
+});
+
 export async function listResources(
     req: Request,
     res: Response,
@@ -594,7 +633,6 @@ export async function listResources(
             protocol,
             sort_by,
             order,
-            siteId,
             status,
             labels: labelFilter
         } = parsedQuery.data;
@@ -609,10 +647,26 @@ export async function listResources(
             );
         }
 
-        const orgId =
-            parsedParams.data.orgId ||
-            req.userOrg?.orgId ||
-            req.apiKeyOrg?.orgId;
+        // On /site/:siteId/resources the site comes from the path (the
+        // access middleware has checked it) and decides the org.
+        const siteId = parsedParams.data.siteId ?? parsedQuery.data.siteId;
+        let orgId = parsedParams.data.orgId;
+        if (parsedParams.data.siteId !== undefined) {
+            const [site] = await db
+                .select({ orgId: sites.orgId })
+                .from(sites)
+                .where(eq(sites.siteId, parsedParams.data.siteId))
+                .limit(1);
+            if (!site) {
+                return next(
+                    createHttpError(
+                        HttpCode.NOT_FOUND,
+                        `Site with ID ${parsedParams.data.siteId} not found`
+                    )
+                );
+            }
+            orgId = site.orgId;
+        }
 
         if (!orgId) {
             return next(
@@ -958,6 +1012,7 @@ export async function listResources(
                     domainId: row.domainId,
                     headerAuthId: row.headerAuthId,
                     health: row.health ?? null,
+                    allowAiTranslation: row.allowAiTranslation,
                     targets: [],
                     sites: [],
                     labels: labelsForResources.filter(

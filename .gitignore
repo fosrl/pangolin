@@ -30,6 +30,7 @@ config/config.saas.yml
 config/config.oss.yml
 config/config.enterprise.yml
 config/privateConfig.yml
+config/.mcp-inspector-key
 config/blocklists
 config/postgres
 config/postgres*
@@ -57,3 +58,4 @@ drizzle.config.ts
 server/setup/migrations.ts
 solo.yml
 allowedDevOrigins.json
+.translations

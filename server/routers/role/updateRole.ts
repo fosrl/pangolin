@@ -10,29 +10,23 @@ import HttpCode from "@server/types/HttpCode";
 import createHttpError from "http-errors";
 import logger from "@server/logger";
 import { fromError } from "zod-validation-error";
-import { isLicensedOrSubscribed } from "#dynamic/lib/isLicencedOrSubscribed";
+import { enforcePaidFields, hasUpdates } from "@server/lib/billing/paidFields";
+import { paidRoleFields } from "./roleFields";
 import { OpenAPITags, registry } from "@server/openApi";
 import { RoleSchema } from "@server/routers/role/types";
 import { createApiSuccessResponses } from "@server/lib/openapi/createApiResponseSchema";
-import { tierMatrix } from "@server/lib/billing/tierMatrix";
 import { pushClientIdentitiesForRole } from "@server/lib/clientIdentities";
 
 const updateRoleParamsSchema = z.strictObject({
     roleId: z.coerce.number().int().positive()
 });
 
-const sshSudoModeSchema = z.enum(["none", "full", "commands"]);
-
 const updateRoleBodySchema = z
     .strictObject({
         name: z.string().min(1).max(255).optional(),
         description: z.string().optional(),
-        requireDeviceApproval: z.boolean().optional(),
         allowSsh: z.boolean().optional(),
-        sshSudoMode: sshSudoModeSchema.optional(),
-        sshSudoCommands: z.array(z.string()).optional(),
-        sshCreateHomeDir: z.boolean().optional(),
-        sshUnixGroups: z.array(z.string()).optional()
+        ...paidRoleFields
     })
     .refine((data) => Object.keys(data).length > 0, {
         error: "At least one field must be provided for update"
@@ -123,42 +117,46 @@ export async function updateRole(
             );
         }
 
-        const isLicensedDeviceApprovals = await isLicensedOrSubscribed(
+        // refuses paid fields the org isn't licensed for (403 naming the
+        // feature) and drops the ones sent unchanged
+        const paidError = await enforcePaidFields(
             orgId,
-            tierMatrix.deviceApprovals
+            updateData,
+            updateRoleBodySchema,
+            role[0]
         );
-        if (!isLicensedDeviceApprovals) {
-            updateData.requireDeviceApproval = undefined;
+        if (paidError) return next(paidError);
+
+        if (Array.isArray(updateData.sshSudoCommands)) {
+            updateData.sshSudoCommands = JSON.stringify(
+                updateData.sshSudoCommands
+            );
+        }
+        if (Array.isArray(updateData.sshUnixGroups)) {
+            updateData.sshUnixGroups = JSON.stringify(updateData.sshUnixGroups);
         }
 
-        const isLicensedSshPam = await isLicensedOrSubscribed(
-            orgId,
-            tierMatrix.roleBasedSSHControls
-        );
-        if (!isLicensedSshPam) {
-            delete updateData.sshSudoMode;
-            delete updateData.sshSudoCommands;
-            delete updateData.sshCreateHomeDir;
-            delete updateData.sshUnixGroups;
-        } else {
-            if (Array.isArray(updateData.sshSudoCommands)) {
-                updateData.sshSudoCommands = JSON.stringify(
-                    updateData.sshSudoCommands
-                );
-            }
-            if (Array.isArray(updateData.sshUnixGroups)) {
-                updateData.sshUnixGroups = JSON.stringify(
-                    updateData.sshUnixGroups
-                );
-            }
+        // nothing left to change (e.g. only an admin role's name, or paid
+        // fields sent unchanged): a no-op, not an empty UPDATE
+        if (!hasUpdates(updateData) && allowSsh === undefined) {
+            return response<UpdateRoleResponse>(res, {
+                data: role[0] as UpdateRoleResponse,
+                success: true,
+                error: false,
+                message: "Nothing to update",
+                status: HttpCode.OK
+            });
         }
 
         const updatedRole = await db.transaction(async (trx) => {
-            const result = await trx
-                .update(roles)
-                .set(updateData as typeof roles.$inferInsert)
-                .where(eq(roles.roleId, roleId))
-                .returning();
+            // allowSsh alone changes only roleActions
+            const result = hasUpdates(updateData)
+                ? await trx
+                      .update(roles)
+                      .set(updateData as typeof roles.$inferInsert)
+                      .where(eq(roles.roleId, roleId))
+                      .returning()
+                : [role[0]];
 
             if (result.length === 0) {
                 return null;

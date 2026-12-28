@@ -20,9 +20,24 @@ import { generateId } from "@server/auth/sessions/app";
 import { fromError } from "zod-validation-error";
 import { z } from "zod";
 import { PickRemoteExitNodeDefaultsResponse } from "@server/routers/remoteExitNode/types";
+import { OpenAPITags, registry } from "@server/openApi";
 
 const paramsSchema = z.strictObject({
     orgId: z.string()
+});
+
+registry.registerPath({
+    method: "get",
+    path: "/org/{orgId}/pick-remote-exit-node-defaults",
+    description:
+        "Get a fresh ID and secret for a new remote exit node, to pass when creating it.",
+    tags: [OpenAPITags.RemoteExitNode],
+    request: {
+        params: paramsSchema
+    },
+    responses: {
+        200: { description: "Successful response" }
+    }
 });
 
 export async function pickRemoteExitNodeDefaults(

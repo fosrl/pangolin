@@ -15,6 +15,7 @@ import {
     countRequestQuery
 } from "./queryRequestAuditLog";
 import { generateCSV } from "./generateCSV";
+import { withActorDisplayNames } from "@server/routers/auditLogs/actorNames";
 
 export const MAX_EXPORT_LIMIT = 50_000;
 
@@ -61,12 +62,12 @@ export async function exportRequestAuditLogs(
 
         const data = { ...parsedQuery.data, ...parsedParams.data };
 
-        const [{ count }] = await countRequestQuery(data);
+        const [{ count }] = await countRequestQuery(data, MAX_EXPORT_LIMIT + 1);
         if (count > MAX_EXPORT_LIMIT) {
             return next(
                 createHttpError(
                     HttpCode.BAD_REQUEST,
-                    `Export limit exceeded. Your selection contains ${count} rows, but the maximum is ${MAX_EXPORT_LIMIT} rows. Please select a shorter time range to reduce the data.`
+                    `Export limit exceeded. Your selection contains more than ${MAX_EXPORT_LIMIT} rows. Please select a shorter time range to reduce the data.`
                 )
             );
         }
@@ -75,7 +76,7 @@ export async function exportRequestAuditLogs(
 
         const log = await baseQuery.limit(MAX_EXPORT_LIMIT);
 
-        const csvData = generateCSV(log);
+        const csvData = generateCSV(await withActorDisplayNames(log));
 
         res.setHeader("Content-Type", "text/csv; charset=utf-8");
         res.setHeader(

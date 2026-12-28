@@ -442,6 +442,13 @@ function OrgResultDetails({ org }: { org: OidcTestOrgResult }) {
                                 })}
                             </div>
                         )}
+                        {org.keptManualRoleNames.length > 0 && (
+                            <div className="text-xs text-muted-foreground">
+                                {t("idpTestKeptManualRoles", {
+                                    roles: org.keptManualRoleNames.join(", ")
+                                })}
+                            </div>
+                        )}
                     </InfoSectionContent>
                 </InfoSection>
             </InfoSections>

@@ -32,7 +32,10 @@ export enum TierFeature {
     CustomDnsRecords = "customDnsRecords", // handle downgrade by disabling custom DNS records
     ResourceSessions = "resourceSessions",
     ClientSettings = "clientSettings", // handle downgrade by returning no settings (checked when resolving them)
-    DnsBlocking = "dnsBlocking" // handle downgrade by sending clients an empty blocklist and setting log retention to none
+    DnsBlocking = "dnsBlocking", // handle downgrade by sending clients an empty blocklist and setting log retention to none
+    FixedExitNodes = "fixedExitNodes", // handle downgrade by turning off requireFixedExitNode on the org's sites
+    AiGovernance = "aiGovernance", // regulating AI apps (blocking is free); handle downgrade by dropping regulated apps from the AI policy (checked when resolving it) and turning off the AI governance log
+    AiSecretsDetection = "aiSecretsDetection" // handle downgrade by dropping secrets detection from the AI policy (checked when resolving it)
 }
 
 export const tierMatrix: Record<TierFeature, Tier[]> = {
@@ -82,5 +85,8 @@ export const tierMatrix: Record<TierFeature, Tier[]> = {
     [TierFeature.CustomDnsRecords]: ["tier1", "tier2", "tier3", "enterprise"],
     [TierFeature.ResourceSessions]: ["tier2", "tier3", "enterprise"],
     [TierFeature.ClientSettings]: ["tier3", "enterprise"],
-    [TierFeature.DnsBlocking]: ["tier3", "enterprise"]
+    [TierFeature.DnsBlocking]: ["tier3", "enterprise"],
+    [TierFeature.FixedExitNodes]: ["tier1", "tier2", "tier3", "enterprise"],
+    [TierFeature.AiGovernance]: ["tier3", "enterprise"],
+    [TierFeature.AiSecretsDetection]: ["tier3", "enterprise"]
 };

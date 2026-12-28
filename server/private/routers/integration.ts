@@ -28,6 +28,11 @@ import * as customDnsRecord from "#private/routers/customDnsRecord";
 import * as roleClientSettings from "#private/routers/roleClientSettings";
 import * as loginPage from "#private/routers/loginPage";
 import * as dnsBlocking from "#private/routers/dnsBlocking";
+import * as remoteExitNode from "#private/routers/remoteExitNode";
+import * as aiGovernance from "#private/routers/aiGovernance";
+import * as approval from "#private/routers/approvals";
+import * as domain from "#private/routers/domain";
+import * as idp from "@server/routers/idp";
 import {
     verifyApiKeyHasAction,
     verifyApiKeyDomainAccess,
@@ -40,13 +45,16 @@ import {
     verifyApiKeySiteProvisioningKeyAccess,
     verifyApiKeyResourcePolicyAccess,
     verifyLimits,
-    verifyApiKeyResourceAccess
+    verifyApiKeyResourceAccess,
+    verifyApiKeyCanSetUserOrgRoles
 } from "@server/middlewares";
 import * as user from "#private/routers/user";
 import * as client from "#private/routers/client";
 import {
     verifyValidSubscription,
-    verifyValidLicense
+    verifyValidLicense,
+    verifyApiKeyRemoteExitNodeAccess,
+    verifyApiKeyLoginPageAccess
 } from "#private/middlewares";
 import { ActionsEnum } from "@server/auth/actions";
 import {
@@ -84,9 +92,17 @@ if (build == "saas") {
     );
 
     authenticated.post(
+        "/cert/sync",
+        verifyApiKeyIsRoot,
+        certificates.syncCertificate
+    );
+
+    // old path, for pops builds deployed before the rename; remove once
+    // every pops worker calls /cert/sync
+    authenticated.post(
         "/cert/sync-to-newts",
         verifyApiKeyIsRoot,
-        certificates.syncCertToNewts
+        certificates.syncCertificate
     );
 
     authenticated.post(
@@ -99,6 +115,13 @@ if (build == "saas") {
         `/org/:orgId/send-trial-notification`,
         verifyApiKeyIsRoot,
         org.sendTrialNotification
+    );
+
+    // exit nodes without SMTP relay whitelist codes here (email_relay)
+    authenticated.post(
+        `/resource/:resourceId/send-whitelist-otp`,
+        verifyApiKeyIsRoot,
+        resource.sendWhitelistOtp
     );
 }
 
@@ -427,6 +450,43 @@ authenticated.put(
     siteProvisioning.createSiteProvisioningKey
 );
 
+authenticated.put(
+    "/org/:orgId/remote-exit-node",
+    verifyValidLicense,
+    verifyApiKeyOrgAccess,
+    verifyLimits,
+    verifyApiKeyHasAction(ActionsEnum.createRemoteExitNode),
+    logActionAudit(ActionsEnum.createRemoteExitNode),
+    remoteExitNode.createRemoteExitNode
+);
+
+authenticated.get(
+    "/org/:orgId/remote-exit-nodes",
+    verifyValidLicense,
+    verifyApiKeyOrgAccess,
+    verifyApiKeyHasAction(ActionsEnum.listRemoteExitNode),
+    remoteExitNode.listRemoteExitNodes
+);
+
+authenticated.get(
+    "/org/:orgId/remote-exit-node/:remoteExitNodeId",
+    verifyValidLicense,
+    verifyApiKeyOrgAccess,
+    verifyApiKeyRemoteExitNodeAccess,
+    verifyApiKeyHasAction(ActionsEnum.getRemoteExitNode),
+    remoteExitNode.getRemoteExitNode
+);
+
+authenticated.delete(
+    "/org/:orgId/remote-exit-node/:remoteExitNodeId",
+    verifyValidLicense,
+    verifyApiKeyOrgAccess,
+    verifyApiKeyRemoteExitNodeAccess,
+    verifyApiKeyHasAction(ActionsEnum.deleteRemoteExitNode),
+    logActionAudit(ActionsEnum.deleteRemoteExitNode),
+    remoteExitNode.deleteRemoteExitNode
+);
+
 authenticated.get(
     "/org/:orgId/site-provisioning-keys",
     verifyValidLicense,
@@ -525,6 +585,13 @@ authenticated.get(
     verifyApiKeyOrgAccess,
     verifyApiKeyHasAction(ActionsEnum.listEventStreamingDestinations),
     eventStreamingDestination.listEventStreamingDestinations
+);
+
+authenticated.post(
+    "/org/:orgId/event-streaming-destinations/test",
+    verifyApiKeyOrgAccess,
+    verifyApiKeyHasAction(ActionsEnum.createEventStreamingDestination),
+    eventStreamingDestination.testEventStreamingDestination
 );
 
 authenticated.put(
@@ -777,4 +844,259 @@ authenticated.get(
     verifyApiKeyOrgAccess,
     verifyApiKeyHasAction(ActionsEnum.viewLogs),
     dnsBlocking.queryDnsAnalytics
+);
+
+// AI app governance event log (lists and role settings are in the public router)
+
+authenticated.get(
+    "/org/:orgId/logs/ai-governance",
+    verifyValidLicense,
+    verifyValidSubscription(tierMatrix.aiGovernance),
+    verifyApiKeyOrgAccess,
+    verifyApiKeyHasAction(ActionsEnum.viewLogs),
+    aiGovernance.queryAiGovernanceLogs
+);
+
+authenticated.get(
+    "/org/:orgId/logs/ai-governance/export",
+    verifyValidLicense,
+    verifyValidSubscription(tierMatrix.aiGovernance),
+    verifyValidSubscription(tierMatrix.logExport),
+    verifyApiKeyOrgAccess,
+    verifyApiKeyHasAction(ActionsEnum.exportLogs),
+    logActionAudit(ActionsEnum.exportLogs),
+    aiGovernance.exportAiGovernanceLogs
+);
+
+// Device approvals
+
+authenticated.get(
+    "/org/:orgId/approvals",
+    verifyValidLicense,
+    verifyValidSubscription(tierMatrix.deviceApprovals),
+    verifyApiKeyOrgAccess,
+    verifyApiKeyHasAction(ActionsEnum.listApprovals),
+    approval.listApprovals
+);
+
+authenticated.get(
+    "/org/:orgId/approvals/count",
+    verifyValidLicense,
+    verifyValidSubscription(tierMatrix.deviceApprovals),
+    verifyApiKeyOrgAccess,
+    verifyApiKeyHasAction(ActionsEnum.listApprovals),
+    approval.countApprovals
+);
+
+authenticated.put(
+    "/org/:orgId/approvals/:approvalId",
+    verifyValidLicense,
+    verifyValidSubscription(tierMatrix.deviceApprovals),
+    verifyApiKeyOrgAccess,
+    verifyLimits,
+    verifyApiKeyHasAction(ActionsEnum.updateApprovals),
+    logActionAudit(ActionsEnum.updateApprovals),
+    approval.processPendingApproval
+);
+
+// Custom login page domain
+
+authenticated.get(
+    "/org/:orgId/login-page",
+    verifyValidLicense,
+    verifyApiKeyOrgAccess,
+    verifyApiKeyHasAction(ActionsEnum.getLoginPage),
+    loginPage.getLoginPage
+);
+
+authenticated.put(
+    "/org/:orgId/login-page",
+    verifyValidLicense,
+    verifyValidSubscription(tierMatrix.loginPageDomain),
+    verifyApiKeyOrgAccess,
+    verifyLimits,
+    verifyApiKeyHasAction(ActionsEnum.createLoginPage),
+    logActionAudit(ActionsEnum.createLoginPage),
+    loginPage.createLoginPage
+);
+
+authenticated.post(
+    "/org/:orgId/login-page/:loginPageId",
+    verifyValidLicense,
+    verifyValidSubscription(tierMatrix.loginPageDomain),
+    verifyApiKeyOrgAccess,
+    verifyApiKeyLoginPageAccess,
+    verifyLimits,
+    verifyApiKeyHasAction(ActionsEnum.updateLoginPage),
+    logActionAudit(ActionsEnum.updateLoginPage),
+    loginPage.updateLoginPage
+);
+
+authenticated.delete(
+    "/org/:orgId/login-page/:loginPageId",
+    verifyValidLicense,
+    verifyApiKeyOrgAccess,
+    verifyApiKeyLoginPageAccess,
+    verifyApiKeyHasAction(ActionsEnum.deleteLoginPage),
+    logActionAudit(ActionsEnum.deleteLoginPage),
+    loginPage.deleteLoginPage
+);
+
+// Org IdPs: test sign-in links and directory lookup
+
+authenticated.put(
+    "/org/:orgId/idp/:idpId/oidc/test-links",
+    verifyValidLicense,
+    verifyValidSubscription(tierMatrix.orgOidc),
+    orgIdp.requireOrgIdentityProviderMode,
+    verifyApiKeyOrgAccess,
+    verifyApiKeyIdpAccess,
+    verifyApiKeyHasAction(ActionsEnum.updateIdp),
+    idp.createIdpTestLink
+);
+
+authenticated.get(
+    "/org/:orgId/idp/:idpId/oidc/test-links",
+    verifyValidLicense,
+    verifyValidSubscription(tierMatrix.orgOidc),
+    orgIdp.requireOrgIdentityProviderMode,
+    verifyApiKeyOrgAccess,
+    verifyApiKeyIdpAccess,
+    verifyApiKeyHasAction(ActionsEnum.updateIdp),
+    idp.listIdpTestLinks
+);
+
+authenticated.get(
+    "/org/:orgId/idp/:idpId/oidc/test-results/latest",
+    verifyValidLicense,
+    verifyValidSubscription(tierMatrix.orgOidc),
+    orgIdp.requireOrgIdentityProviderMode,
+    verifyApiKeyOrgAccess,
+    verifyApiKeyIdpAccess,
+    verifyApiKeyHasAction(ActionsEnum.updateIdp),
+    idp.getLatestIdpTestResult
+);
+
+authenticated.get(
+    "/org/:orgId/idp/:idpId/oidc/test-links/:linkId",
+    verifyValidLicense,
+    verifyValidSubscription(tierMatrix.orgOidc),
+    orgIdp.requireOrgIdentityProviderMode,
+    verifyApiKeyOrgAccess,
+    verifyApiKeyIdpAccess,
+    verifyApiKeyHasAction(ActionsEnum.updateIdp),
+    idp.getIdpTestLink
+);
+
+authenticated.delete(
+    "/org/:orgId/idp/:idpId/oidc/test-links/:linkId",
+    verifyValidLicense,
+    verifyValidSubscription(tierMatrix.orgOidc),
+    orgIdp.requireOrgIdentityProviderMode,
+    verifyApiKeyOrgAccess,
+    verifyApiKeyIdpAccess,
+    verifyApiKeyHasAction(ActionsEnum.updateIdp),
+    idp.deleteIdpTestLink
+);
+
+authenticated.get(
+    "/org/:orgId/idp/:idpId/directory-user",
+    verifyValidLicense,
+    verifyValidSubscription(tierMatrix.idpAPIIntegration),
+    verifyApiKeyOrgAccess,
+    verifyApiKeyIdpAccess,
+    verifyApiKeyHasAction(ActionsEnum.createOrgUser),
+    orgIdp.lookupOrgIdpDirectoryUser
+);
+
+// Users
+
+authenticated.post(
+    "/user/:userId/org/:orgId/roles",
+    verifyApiKeyOrgAccess,
+    verifyApiKeyUserAccess,
+    verifyLimits,
+    verifyApiKeyCanSetUserOrgRoles(),
+    logActionAudit(ActionsEnum.setUserOrgRoles),
+    user.setUserOrgRoles
+);
+
+// Remote exit nodes
+
+authenticated.get(
+    "/org/:orgId/pick-remote-exit-node-defaults",
+    verifyValidLicense,
+    verifyApiKeyOrgAccess,
+    verifyApiKeyHasAction(ActionsEnum.createRemoteExitNode),
+    remoteExitNode.pickRemoteExitNodeDefaults
+);
+
+authenticated.get(
+    "/org/:orgId/remote-exit-node/:remoteExitNodeId/resources",
+    verifyValidLicense,
+    verifyApiKeyOrgAccess,
+    verifyApiKeyRemoteExitNodeAccess,
+    verifyApiKeyHasAction(ActionsEnum.getRemoteExitNode),
+    remoteExitNode.listRemoteExitNodeResources
+);
+
+authenticated.post(
+    "/org/:orgId/remote-exit-node/:remoteExitNodeId/resources",
+    verifyValidLicense,
+    verifyApiKeyOrgAccess,
+    verifyApiKeyRemoteExitNodeAccess,
+    verifyApiKeyHasAction(ActionsEnum.updateRemoteExitNode),
+    logActionAudit(ActionsEnum.updateRemoteExitNode),
+    remoteExitNode.setRemoteExitNodeResources
+);
+
+authenticated.get(
+    "/org/:orgId/remote-exit-node/:remoteExitNodeId/preference-labels",
+    verifyValidLicense,
+    verifyApiKeyOrgAccess,
+    verifyApiKeyRemoteExitNodeAccess,
+    verifyApiKeyHasAction(ActionsEnum.getRemoteExitNode),
+    remoteExitNode.listRemoteExitNodePreferenceLabels
+);
+
+authenticated.post(
+    "/org/:orgId/remote-exit-node/:remoteExitNodeId/preference-labels",
+    verifyValidLicense,
+    verifyApiKeyOrgAccess,
+    verifyApiKeyRemoteExitNodeAccess,
+    verifyApiKeyHasAction(ActionsEnum.updateRemoteExitNode),
+    logActionAudit(ActionsEnum.updateRemoteExitNode),
+    remoteExitNode.setRemoteExitNodePreferenceLabels
+);
+
+// Alerts and monitoring
+
+authenticated.post(
+    "/org/:orgId/test-alert-rule",
+    verifyValidLicense,
+    verifyApiKeyOrgAccess,
+    verifyApiKeyHasAction(ActionsEnum.testAlertRule),
+    alertRule.testAlertRule
+);
+
+authenticated.get(
+    "/org/:orgId/health-check-status-histories",
+    verifyValidLicense,
+    verifyApiKeyOrgAccess,
+    verifyApiKeyHasAction(ActionsEnum.getTarget),
+    healthChecks.getBatchedHealthCheckStatusHistory
+);
+
+// Free Cloud subdomains
+
+authenticated.get(
+    "/domain/namespaces",
+    verifyValidLicense,
+    domain.listDomainNamespaces
+);
+
+authenticated.get(
+    "/domain/check-namespace-availability",
+    verifyValidLicense,
+    domain.checkDomainNamespaceAvailability
 );

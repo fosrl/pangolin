@@ -26,6 +26,7 @@ import { useEnvContext } from "@app/hooks/useEnvContext";
 import { toast } from "@app/hooks/useToast";
 import { build } from "@server/build";
 import { useTranslations } from "next-intl";
+import { useTestEventStreamingDestination } from "@app/hooks/useTestEventStreamingDestination";
 
 // ── Types ──────────────────────────────────────────────────────────────────────
 
@@ -178,6 +179,7 @@ export function HttpDestinationCredenza({
     const t = useTranslations();
 
     const [saving, setSaving] = useState(false);
+    const { testing, sendTestEvent } = useTestEventStreamingDestination(orgId);
     const [cfg, setCfg] = useState<HttpConfig>(defaultHttpConfig());
     const [sendAccessLogs, setSendAccessLogs] = useState(false);
     const [sendActionLogs, setSendActionLogs] = useState(false);
@@ -881,6 +883,15 @@ export function HttpDestinationCredenza({
                             {t("cancel")}
                         </Button>
                     </CredenzaClose>
+                    <Button
+                        type="button"
+                        variant="outline"
+                        onClick={() => sendTestEvent("http", cfg)}
+                        loading={testing}
+                        disabled={!isValid || testing || saving}
+                    >
+                        {t("streamingSendTestEvent")}
+                    </Button>
                     <Button
                         type="button"
                         onClick={handleSave}

@@ -4,6 +4,11 @@ import { createSelectSchema } from "drizzle-zod";
 import { siteResources } from "@server/db";
 
 export const SiteResourceSchema = createSelectSchema(siteResources, {
+    allowAiTranslation: (s) =>
+        s.openapi({
+            description:
+                "For inference-mode resources: whether the AI gateway serves client API formats an attached provider doesn't speak natively, by translating requests and responses."
+        }),
     alias: (s) =>
         s.openapi({
             description:
@@ -50,6 +55,11 @@ export const SiteResourceSchema = createSelectSchema(siteResources, {
         }),
     fullDomain: (s) =>
         s.openapi({ description: "Full domain name used for http mode." }),
+    jit: (s) =>
+        s.openapi({
+            description:
+                "Whether clients connect to this resource's sites just in time (on first use) instead of at connect."
+        }),
     mode: z
         .enum(["host", "cidr", "http", "ssh", "inference", "gateway"])
         .openapi({

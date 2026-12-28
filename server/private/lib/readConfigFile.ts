@@ -182,12 +182,44 @@ export const privateConfigSchema = z
                     .default("http://gerbil:3004")
             })
             .prefault({}),
+        // SaaS runs event streaming in its own container
+        // (Dockerfile.log-streamer). The server forwards "send test event"
+        // requests from the dashboard to it here.
+        log_streamer: z
+            .object({
+                reachable_at: z
+                    .string()
+                    .optional()
+                    .default("http://log-streamer:8054")
+            })
+            .prefault({}),
+        // For instances without SMTP (exit nodes serving login pages): ask
+        // the main server to send email through its integration API.
+        // api_key must be a root API key.
+        email_relay: z
+            .object({
+                integration_api_url: z.url(), // e.g. https://api.example.com/v1
+                api_key: z
+                    .string()
+                    .optional()
+                    .transform(getEnvOrYaml("EMAIL_RELAY_API_KEY"))
+                    .pipe(z.string().min(1))
+            })
+            .optional(),
         flags: z
             .object({
                 enable_redis: z.boolean().optional().default(false),
                 // Handle devices connected through the standalone WebSocket
                 // gateway (Dockerfile.ws). Needs redis.regional_redis.
                 enable_ws_gateway: z.boolean().optional().default(false),
+                // Serve no device WebSockets on this node: no upgrade handler,
+                // no subscription to the cross-node websocket_messages channel
+                // and no gateway bridge. Messages for devices are still
+                // published to Redis, so the nodes they are connected to
+                // deliver them. For nodes no device connects to, such as
+                // remote pops, which would otherwise receive every node's
+                // device traffic over Redis only to drop it.
+                disable_ws_server: z.boolean().optional().default(false),
                 use_pangolin_dns: z.boolean().optional().default(false),
                 use_org_only_idp: z.boolean().optional(),
                 // @deprecated Moved to the public config file as
@@ -342,6 +374,18 @@ export const privateConfigSchema = z
                         hide_powered_by: z.boolean().optional(),
                         title_text: z.string().optional(),
                         subtitle_text: z.string().optional()
+                    })
+                    .optional(),
+                error_pages: z
+                    .object({
+                        show_logo: z.boolean().optional(),
+                        hide_powered_by: z.boolean().optional(),
+                        support: z
+                            .object({
+                                text: z.string().min(1),
+                                href: z.string().optional()
+                            })
+                            .optional()
                     })
                     .optional(),
                 emails: z

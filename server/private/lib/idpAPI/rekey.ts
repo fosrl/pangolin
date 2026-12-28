@@ -27,6 +27,7 @@ import {
     supportsApiIntegration,
     usesLegacyIdentifier
 } from "@app/lib/idpApiConfig";
+import { pushClientIdentitiesForUser } from "@server/lib/clientIdentities";
 import logger from "@server/logger";
 import { and, count, eq, ne } from "drizzle-orm";
 import HttpCode from "@server/types/HttpCode";
@@ -294,6 +295,12 @@ async function computeRekey(idpId: number): Promise<ComputedRekey> {
         }
         provider = loaded;
         directory = await provider.fetchAllDirectoryUsers();
+        // an unread user would be planned as `notFound` and miss the migration
+        if (directory.failedUserCount > 0) {
+            throw new Error(
+                `${directory.failedUserCount} directory user(s) couldn't be read`
+            );
+        }
     } catch (e) {
         const message = e instanceof Error ? e.message : String(e);
         logger.warn(
@@ -574,10 +581,11 @@ export async function applyIdpRekey(
         return computed;
     }
 
+    const movedUserIds: string[] = [];
     await db.transaction(async (trx) => {
         for (const u of computed.planned) {
             if (u.status !== "migrate" || !u.newUsername) continue;
-            await trx
+            const moved = await trx
                 .update(users)
                 .set({ username: u.newUsername })
                 .where(
@@ -587,13 +595,25 @@ export async function applyIdpRekey(
                         // skipped if the user changed since the plan
                         eq(users.username, u.username)
                     )
-                );
+                )
+                .returning({ userId: users.userId });
+            movedUserIds.push(...moved.map((m) => m.userId));
         }
         await trx
             .update(idpOidcConfig)
             .set({ identifierPath: computed.newIdentifierPath })
             .where(eq(idpOidcConfig.idpId, idpId));
     });
+
+    // the username is forwarded as a Remote-* header
+    for (const userId of movedUserIds) {
+        pushClientIdentitiesForUser(userId).catch((error) => {
+            logger.error(
+                `Error pushing client identities for user ${userId} after identifier migration`,
+                { error }
+            );
+        });
+    }
 
     logger.info(
         `Identifier migration: IdP ${idpId} now identifies users by \`${computed.newIdentifierPath}\` (was \`${computed.currentIdentifierPath}\`): ${computed.counts.migrate} user(s) moved, ${computed.counts.notFound} not found in the directory, ${computed.counts.conflicts} conflict(s)`

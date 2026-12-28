@@ -1,30 +1,14 @@
 "use client";
 
-import {
-    Credenza,
-    CredenzaBody,
-    CredenzaClose,
-    CredenzaContent,
-    CredenzaDescription,
-    CredenzaFooter,
-    CredenzaHeader,
-    CredenzaTitle
-} from "@app/components/Credenza";
-import {
-    InfoSection,
-    InfoSectionContent,
-    InfoSectionTitle,
-    InfoSections
-} from "@app/components/InfoSection";
 import { OptionSelect } from "@app/components/OptionSelect";
 import { PaidFeaturesAlert } from "@app/components/PaidFeaturesAlert";
 import {
-    SettingsSubsectionDescription,
-    SettingsSubsectionHeader,
-    SettingsSubsectionTitle
-} from "@app/components/Settings";
+    SettingsGroupCredenza,
+    SettingsSummaryGroup
+} from "@app/components/SettingsSummaryGroup";
 import { SwitchInput } from "@app/components/SwitchInput";
 import { Button } from "@app/components/ui/button";
+import { Checkbox } from "@app/components/ui/checkbox";
 import {
     Form,
     FormControl,
@@ -43,20 +27,26 @@ import {
     SelectTrigger,
     SelectValue
 } from "@app/components/ui/select";
-import { Textarea } from "@app/components/ui/textarea";
 import { createApiClient } from "@app/lib/api";
 import { cn } from "@app/lib/cn";
 import { orgQueries } from "@app/lib/queries";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { tierMatrix } from "@server/lib/billing/tierMatrix";
+import {
+    matchDomainPattern,
+    toMatchDomainRoute,
+    type MatchDomainEntry
+} from "@server/lib/matchDomains";
 import type { RoleClientSettingsValues } from "@server/routers/role/types";
 import type { ListAllSiteResourcesByOrgResponse } from "@server/routers/siteResource";
 import { useQuery } from "@tanstack/react-query";
-import { ExternalLink } from "lucide-react";
+import { ExternalLink, Plus, Trash2 } from "lucide-react";
 import { useTranslations } from "next-intl";
-import { useState, type FormEvent, type ReactNode } from "react";
+import { useState, type FormEvent } from "react";
 import {
+    useFieldArray,
     useForm,
+    useFormState,
     useWatch,
     type FieldValues,
     type Path,
@@ -127,6 +117,8 @@ function fromDnsChoice(choice: string, custom: string): string | null {
     if (choice === DNS_CUSTOM) return custom.trim() || null;
     return choice;
 }
+const MATCH_DOMAINS_DOCS_URL =
+    "https://docs.pangolin.net/manage/clients/server-side-settings#match-and-route-names";
 const CLIENT_SETTINGS_DOCS_URL =
     "https://docs.pangolin.net/manage/clients/platforms#shared-preferences-all-platforms";
 const managedBooleanSchema = z.enum(["unmanaged", "on", "off"]);
@@ -195,7 +187,7 @@ export function RoleClientSettingsFields({
                   (g) => g.siteResourceId === value.exitNodeSiteResourceId
               )?.name ?? String(value.exitNodeSiteResourceId));
 
-    const matchDomains = value.matchDomains?.filter((d) => d.trim()) ?? [];
+    const matchDomains = value.matchDomains ?? [];
 
     return (
         <div className="space-y-6">
@@ -211,7 +203,7 @@ export function RoleClientSettingsFields({
             />
 
             <div className="flex flex-col gap-6">
-                <SettingsCard
+                <SettingsSummaryGroup
                     title={t("clientSettingsSectionDns")}
                     description={t("clientSettingsSectionDnsDescription")}
                     disabled={cardsDisabled}
@@ -235,16 +227,19 @@ export function RoleClientSettingsFields({
                         },
                         {
                             label: t("clientSettingsMatchDomains"),
-                            value: matchDomains.length
-                                ? t("clientSettingsMatchDomainsCount", {
-                                      count: matchDomains.length
-                                  })
-                                : t("clientSettingsUnmanaged")
+                            value:
+                                matchDomains.length === 0
+                                    ? t("clientSettingsUnmanaged")
+                                    : matchDomains.length === 1
+                                      ? matchDomainPattern(matchDomains[0])
+                                      : t("clientSettingsMatchDomainsCount", {
+                                            count: matchDomains.length
+                                        })
                         }
                     ]}
                 />
 
-                <SettingsCard
+                <SettingsSummaryGroup
                     title={t("clientSettingsSectionExitNode")}
                     description={t("clientSettingsSectionExitNodeDescription")}
                     disabled={cardsDisabled}
@@ -271,7 +266,7 @@ export function RoleClientSettingsFields({
                     ]}
                 />
 
-                <SettingsCard
+                <SettingsSummaryGroup
                     title={t("clientSettingsSectionAdvanced")}
                     description={t("clientSettingsSectionAdvancedDescription")}
                     disabled={cardsDisabled}
@@ -315,51 +310,6 @@ export function RoleClientSettingsFields({
     );
 }
 
-function SettingsCard({
-    title,
-    description,
-    rows,
-    disabled,
-    onEdit
-}: {
-    title: string;
-    description: string;
-    rows: { label: string; value: string }[];
-    disabled: boolean;
-    onEdit: () => void;
-}) {
-    const t = useTranslations();
-    return (
-        <div className={cn("flex flex-col gap-2", disabled && "opacity-60")}>
-            <SettingsSubsectionHeader>
-                <SettingsSubsectionTitle>{title}</SettingsSubsectionTitle>
-                <SettingsSubsectionDescription>
-                    {description}
-                </SettingsSubsectionDescription>
-            </SettingsSubsectionHeader>
-            <InfoSections cols={3} size="sm">
-                {rows.map((row) => (
-                    <InfoSection key={row.label}>
-                        <InfoSectionTitle>{row.label}</InfoSectionTitle>
-                        <InfoSectionContent>{row.value}</InfoSectionContent>
-                    </InfoSection>
-                ))}
-            </InfoSections>
-            <div className="pt-2">
-                <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    disabled={disabled}
-                    onClick={onEdit}
-                >
-                    {t("edit")}
-                </Button>
-            </div>
-        </div>
-    );
-}
-
 type SectionCredenzaProps = {
     value: RoleClientSettingsValues;
     onApply: (changes: Partial<RoleClientSettingsValues>) => void;
@@ -378,51 +328,11 @@ function isolatedSubmit<T extends FieldValues>(
     };
 }
 
-function SectionCredenza({
-    formId,
-    title,
-    description,
-    onClose,
-    children
-}: {
-    formId: string;
-    title: string;
-    description: string;
-    onClose: () => void;
-    children: ReactNode;
-}) {
-    const t = useTranslations();
+function SectionCredenza(
+    props: Omit<Parameters<typeof SettingsGroupCredenza>[0], "docsUrl">
+) {
     return (
-        <Credenza open onOpenChange={(open) => !open && onClose()}>
-            <CredenzaContent>
-                <CredenzaHeader>
-                    <CredenzaTitle>{title}</CredenzaTitle>
-                    <CredenzaDescription>
-                        {description}{" "}
-                        <a
-                            href={CLIENT_SETTINGS_DOCS_URL}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="text-primary hover:underline inline-flex items-center gap-1"
-                        >
-                            {t("learnMore")}
-                            <ExternalLink className="size-3.5 shrink-0" />
-                        </a>
-                    </CredenzaDescription>
-                </CredenzaHeader>
-                <CredenzaBody>{children}</CredenzaBody>
-                <CredenzaFooter>
-                    <CredenzaClose asChild>
-                        <Button type="button" variant="outline">
-                            {t("cancel")}
-                        </Button>
-                    </CredenzaClose>
-                    <Button type="submit" form={formId}>
-                        {t("done")}
-                    </Button>
-                </CredenzaFooter>
-            </CredenzaContent>
-        </Credenza>
+        <SettingsGroupCredenza {...props} docsUrl={CLIENT_SETTINGS_DOCS_URL} />
     );
 }
 
@@ -484,9 +394,43 @@ function DnsSettingsCredenza({
             primaryDnsCustom: z.string().trim(),
             secondaryDnsChoice: z.string(),
             secondaryDnsCustom: z.string().trim(),
-            matchDomains: z.string()
+            matchDomains: z.array(
+                z.object({
+                    domain: z.string().trim(),
+                    servers: z.string().trim(),
+                    overTunnel: z.boolean(),
+                    tunnel: z.boolean().nullable()
+                })
+            )
         })
         .superRefine((values, ctx) => {
+            values.matchDomains.forEach((entry, index) => {
+                if (isBlankMatchDomain(entry)) return;
+                if (!entry.domain) {
+                    ctx.addIssue({
+                        code: "custom",
+                        path: ["matchDomains", index, "domain"],
+                        message: t("clientSettingsMatchDomainRequired")
+                    });
+                }
+                const servers = splitServers(entry.servers);
+                if (!servers.every(isIp)) {
+                    ctx.addIssue({
+                        code: "custom",
+                        path: ["matchDomains", index, "servers"],
+                        message: t("clientSettingsMatchDomainServersInvalid")
+                    });
+                } else if (
+                    entry.overTunnel &&
+                    !servers.every((s) => z.ipv4().safeParse(s).success)
+                ) {
+                    ctx.addIssue({
+                        code: "custom",
+                        path: ["matchDomains", index, "servers"],
+                        message: t("clientSettingsMatchDomainServersIpv4")
+                    });
+                }
+            });
             for (const key of ["primaryDns", "secondaryDns"] as const) {
                 if (
                     values[`${key}Choice`] === DNS_CUSTOM &&
@@ -514,15 +458,19 @@ function DnsSettingsCredenza({
             primaryDnsCustom: primary.custom,
             secondaryDnsChoice: secondary.choice,
             secondaryDnsCustom: secondary.custom,
-            matchDomains: value.matchDomains?.join("\n") ?? ""
+            matchDomains: (value.matchDomains ?? []).map(toMatchDomainRow)
         }
+    });
+
+    const matchDomainRows = useFieldArray({
+        control: form.control,
+        name: "matchDomains"
     });
 
     function onSubmit(values: Values) {
         const matchDomains = values.matchDomains
-            .split(/\r?\n/)
-            .map((d) => d.trim())
-            .filter(Boolean);
+            .filter((entry) => !isBlankMatchDomain(entry))
+            .map(fromMatchDomainRow);
         onApply({
             overrideDns: fromManagedBoolean(values.overrideDns),
             tunnelDns: fromManagedBoolean(values.tunnelDns),
@@ -545,6 +493,7 @@ function DnsSettingsCredenza({
             formId={formId}
             title={t("clientSettingsSectionDns")}
             description={t("clientSettingsSectionDnsDescription")}
+            className="sm:max-w-2xl"
             onClose={onClose}
         >
             <Form {...form}>
@@ -579,33 +528,226 @@ function DnsSettingsCredenza({
                             label={t("clientSettingsSecondaryDns")}
                         />
                     </div>
-                    <FormField
-                        control={form.control}
-                        name="matchDomains"
-                        render={({ field }) => (
-                            <FormItem>
-                                <FormLabel>
-                                    {t("clientSettingsMatchDomains")}
-                                </FormLabel>
-                                <FormControl>
-                                    <Textarea
-                                        {...field}
-                                        className="h-24 min-h-24"
-                                        placeholder={t(
-                                            "clientSettingsUnmanaged"
-                                        )}
+                    <div className="space-y-3">
+                        <div className="space-y-1">
+                            <FormLabel>
+                                {t("clientSettingsMatchDomains")}
+                            </FormLabel>
+                            <p className="text-sm text-muted-foreground">
+                                {t("clientSettingsMatchDomainsDescription")}{" "}
+                                <a
+                                    href={MATCH_DOMAINS_DOCS_URL}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className="text-primary hover:underline inline-flex items-center gap-1"
+                                >
+                                    {t("learnMore")}
+                                    <ExternalLink className="size-3.5 shrink-0" />
+                                </a>
+                            </p>
+                        </div>
+                        {matchDomainRows.fields.length > 0 && (
+                            <div className="space-y-2">
+                                {matchDomainRows.fields.map((row, index) => (
+                                    <MatchDomainRowFields
+                                        key={row.id}
+                                        form={form}
+                                        index={index}
+                                        onRemove={() =>
+                                            matchDomainRows.remove(index)
+                                        }
                                     />
-                                </FormControl>
-                                <FormDescription>
-                                    {t("clientSettingsMatchDomainsDescription")}
-                                </FormDescription>
-                                <FormMessage />
-                            </FormItem>
+                                ))}
+                            </div>
                         )}
-                    />
+                        <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            onClick={() =>
+                                matchDomainRows.append({
+                                    domain: "",
+                                    servers: "",
+                                    overTunnel: false,
+                                    tunnel: null
+                                })
+                            }
+                        >
+                            <Plus className="size-4" />
+                            {t("clientSettingsMatchDomainAdd")}
+                        </Button>
+                    </div>
                 </form>
             </Form>
         </SectionCredenza>
+    );
+}
+
+// A match domain row being edited. Send Over Tunnel is a checkbox, as in the
+// client: checked sends lookups to the name's servers through the tunnel
+// (tunnel true), unchecked follows DNS Over Tunnel (tunnel unset). Over the
+// local network (tunnel false) can only be set through the API, so a row
+// keeps a stored false while the box stays unchecked.
+type MatchDomainRow = {
+    domain: string;
+    servers: string;
+    overTunnel: boolean;
+    tunnel: boolean | null;
+};
+
+function splitServers(servers: string): string[] {
+    return servers
+        .split(/[\s,]+/)
+        .map((s) => s.trim())
+        .filter(Boolean);
+}
+
+function isBlankMatchDomain(row: MatchDomainRow): boolean {
+    return !row.domain.trim() && !row.servers.trim();
+}
+
+function toMatchDomainRow(entry: MatchDomainEntry): MatchDomainRow {
+    const route = toMatchDomainRoute(entry);
+    return {
+        domain: route.domain,
+        servers: route.servers?.join(", ") ?? "",
+        overTunnel: route.tunnel === true,
+        tunnel: route.tunnel ?? null
+    };
+}
+
+// Entries without servers or a Send Over Tunnel setting are saved as plain
+// names, the format older API integrations read. Send Over Tunnel only applies
+// to the name's own servers, so it's dropped when there are none.
+function fromMatchDomainRow(row: MatchDomainRow): MatchDomainEntry {
+    const servers = splitServers(row.servers);
+    const tunnel = !servers.length
+        ? null
+        : row.overTunnel
+          ? true
+          : row.tunnel === false
+            ? false
+            : null;
+    if (!servers.length && tunnel === null) return row.domain.trim();
+    return {
+        domain: row.domain.trim(),
+        ...(servers.length ? { servers } : {}),
+        ...(tunnel !== null ? { tunnel } : {})
+    };
+}
+
+// One name on a single line, laid out like the AI budget rows: the name and
+// its DNS servers share one bordered field, then Send Over Tunnel and remove.
+function MatchDomainRowFields<
+    T extends FieldValues & { matchDomains: MatchDomainRow[] }
+>({
+    form,
+    index,
+    onRemove
+}: {
+    form: UseFormReturn<T>;
+    index: number;
+    onRemove: () => void;
+}) {
+    const t = useTranslations();
+    const name = (field: keyof MatchDomainRow) =>
+        `matchDomains.${index}.${field}` as Path<T>;
+    const servers = useWatch({ control: form.control, name: name("servers") });
+    const hasServers = splitServers(String(servers ?? "")).length > 0;
+
+    const formState = useFormState({
+        control: form.control,
+        name: [name("domain"), name("servers")]
+    });
+    const domainError = form.getFieldState(name("domain"), formState).error;
+    const serversError = form.getFieldState(name("servers"), formState).error;
+    const tunnelId = `match-domain-${index}-tunnel`;
+
+    const segmentClassName =
+        "h-full min-w-0 flex-1 rounded-none border-0 text-sm shadow-none focus-visible:border-transparent focus-visible:ring-0";
+
+    return (
+        <div className="space-y-1">
+            <div className="flex items-center gap-1 sm:gap-2">
+                <div
+                    className={cn(
+                        "flex h-9 min-w-0 flex-1 overflow-hidden rounded-md border border-input",
+                        "focus-within:border-ring",
+                        (domainError || serversError) && "border-destructive"
+                    )}
+                >
+                    <FormField
+                        control={form.control}
+                        name={name("domain")}
+                        render={({ field }) => (
+                            <Input
+                                {...field}
+                                aria-label={t(
+                                    "clientSettingsMatchDomainDomain"
+                                )}
+                                aria-invalid={!!domainError}
+                                className={segmentClassName}
+                            />
+                        )}
+                    />
+                    <div className="w-px shrink-0 bg-border" aria-hidden />
+                    <FormField
+                        control={form.control}
+                        name={name("servers")}
+                        render={({ field }) => (
+                            <Input
+                                {...field}
+                                aria-label={t(
+                                    "clientSettingsMatchDomainServers"
+                                )}
+                                aria-invalid={!!serversError}
+                                placeholder={t(
+                                    "clientSettingsMatchDomainServersPlaceholder"
+                                )}
+                                className={segmentClassName}
+                            />
+                        )}
+                    />
+                </div>
+                <FormField
+                    control={form.control}
+                    name={name("overTunnel")}
+                    render={({ field }) => (
+                        <div className="flex h-9 shrink-0 items-center gap-2">
+                            <Checkbox
+                                id={tunnelId}
+                                checked={hasServers && field.value === true}
+                                onCheckedChange={(checked) =>
+                                    field.onChange(checked === true)
+                                }
+                                disabled={!hasServers}
+                            />
+                            <label
+                                htmlFor={tunnelId}
+                                className="whitespace-nowrap text-sm peer-disabled:cursor-not-allowed peer-disabled:opacity-70"
+                            >
+                                {t("clientSettingsMatchDomainTunnel")}
+                            </label>
+                        </div>
+                    )}
+                />
+                <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon"
+                    className="shrink-0"
+                    aria-label={t("clientSettingsMatchDomainRemove")}
+                    onClick={onRemove}
+                >
+                    <Trash2 className="size-4" />
+                </Button>
+            </div>
+            {(domainError || serversError) && (
+                <p className="text-destructive text-sm">
+                    {domainError?.message ?? serversError?.message}
+                </p>
+            )}
+        </div>
     );
 }
 

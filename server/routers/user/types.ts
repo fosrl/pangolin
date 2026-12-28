@@ -19,12 +19,17 @@ export type SetUserOrgRolesBody = {
     roleIds: number[];
 };
 
+const allowManualRolesDescription =
+    "With autoManaged: whether admins can add roles on top of the ones the identity provider assigns. Sync keeps those roles.";
+
 export const UserOrgSchema = createSelectSchema(userOrgs, {
     autoManaged: (s) =>
         s.openapi({
             description:
                 "Whether an identity provider manages the user's membership and roles in the organization."
         }),
+    allowManualRoles: (s) =>
+        s.openapi({ description: allowManualRolesDescription }),
     isOwner: (s) =>
         s.openapi({ description: "Whether the user owns the organization." }),
     orgId: (s) => s.openapi({ description: "ID of the organization." }),
@@ -38,7 +43,12 @@ export const UserOrgSchema = createSelectSchema(userOrgs, {
 export const UserOrgRoleSchema = createSelectSchema(userOrgRoles, {
     orgId: (s) => s.openapi({ description: "ID of the organization." }),
     roleId: (s) => s.openapi({ description: "Numeric ID of the role." }),
-    userId: (s) => s.openapi({ description: "ID of the user." })
+    userId: (s) => s.openapi({ description: "ID of the user." }),
+    manuallyAssigned: (s) =>
+        s.openapi({
+            description:
+                "Whether an admin assigned the role, rather than the identity provider."
+        })
 });
 
 export const UserSummarySchema = createSelectSchema(users, {
@@ -91,8 +101,15 @@ export const OrgUserSchema = createSelectSchema(users, {
                 s.openapi({
                     description:
                         "Whether an identity provider manages the user's membership and roles in the organization."
-                })
-        }).pick({ orgId: true, isOwner: true, autoManaged: true }).shape
+                }),
+            allowManualRoles: (s) =>
+                s.openapi({ description: allowManualRolesDescription })
+        }).pick({
+            orgId: true,
+            isOwner: true,
+            autoManaged: true,
+            allowManualRoles: true
+        }).shape
     )
     .extend({
         userId: z
@@ -145,6 +162,10 @@ export const OrgUserSchema = createSelectSchema(users, {
                     name: z.string().openapi({ description: "Role name." }),
                     isAdmin: z.boolean().openapi({
                         description: "Whether this is the built-in admin role."
+                    }),
+                    manuallyAssigned: z.boolean().openapi({
+                        description:
+                            "Whether an admin assigned the role, rather than the identity provider."
                     })
                 })
             )

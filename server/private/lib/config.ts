@@ -22,6 +22,7 @@ import {
 import config from "@server/lib/config";
 import { readConfigFile as readPublicConfigFile } from "@server/lib/readConfigFile";
 import logger from "@server/logger";
+import { build } from "@server/build";
 
 export class PrivateConfig {
     private rawPrivateConfig!: z.infer<typeof privateConfigSchema>;

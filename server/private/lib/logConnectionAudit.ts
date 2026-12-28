@@ -15,6 +15,11 @@ import { logsDb, connectionAuditLog } from "@server/db";
 import logger from "@server/logger";
 import { and, eq, lt } from "drizzle-orm";
 import { calculateCutoffTimestamp } from "@server/lib/logRetention";
+import {
+    capBuffer,
+    insertIsolatingBadRows
+} from "#private/lib/connectionLogBatch";
+import { describeDbError } from "@server/lib/dbRetry";
 
 // ---------------------------------------------------------------------------
 // Retry configuration for deadlock handling
@@ -109,8 +114,9 @@ async function withDeadlockRetry<T>(
  *
  * Swaps out the buffer before writing so that any records added during the
  * flush are captured in the new buffer rather than being lost. Entries that
- * fail to write are re-queued back into the buffer so they will be retried
- * on the next flush.
+ * fail to write because of a transient error are re-queued so they will be
+ * retried on the next flush. Entries the database permanently rejects are
+ * dropped so they can't block the rest of the buffer.
  *
  * This function is exported so that the application's graceful-shutdown
  * cleanup handler can call it before the process exits.
@@ -131,35 +137,45 @@ export async function flushConnectionLogToDb(): Promise<void> {
     for (let i = 0; i < snapshot.length; i += INSERT_BATCH_SIZE) {
         const batch = snapshot.slice(i, i + INSERT_BATCH_SIZE);
 
-        try {
-            await withDeadlockRetry(async () => {
-                await logsDb.insert(connectionAuditLog).values(batch);
-            }, `flush connection log batch (${batch.length} records)`);
-        } catch (error) {
-            logger.error(
-                `Failed to flush connection log batch of ${batch.length} records:`,
-                error
+        // A row that Postgres will never accept (for example a foreign key to
+        // a site resource deleted after the record was buffered) must not
+        // block the rest of the batch, so bad rows are split out and dropped.
+        const { rejected, retry, transientError } =
+            await insertIsolatingBadRows(batch, (rows) =>
+                withDeadlockRetry(async () => {
+                    await logsDb.insert(connectionAuditLog).values(rows);
+                }, `flush connection log batch (${rows.length} records)`)
             );
 
-            // Re-queue the failed batch so it is retried on the next flush
-            buffer = [...batch, ...buffer];
+        if (rejected.length > 0) {
+            logger.warn(
+                `Dropped ${rejected.length} connection log record(s) rejected by the database ` +
+                    `(siteResourceIds: ${[...new Set(rejected.map((r) => r.siteResourceId))].join(", ")})`
+            );
+        }
 
-            // Cap buffer to prevent unbounded growth if the DB is unreachable
-            const hardLimit = MAX_BUFFERED_RECORDS * 5;
-            if (buffer.length > hardLimit) {
-                const dropped = buffer.length - hardLimit;
-                buffer = buffer.slice(0, hardLimit);
+        if (retry.length > 0) {
+            logger.error(
+                `Failed to flush ${retry.length} connection log record(s), will retry: ${describeDbError(transientError)}`,
+                transientError
+            );
+
+            // Re-queue only the rows that were not written, followed by the
+            // rest of this snapshot, ahead of anything added during the flush.
+            const remaining = snapshot.slice(i + INSERT_BATCH_SIZE);
+            const capped = capBuffer(
+                [...retry, ...remaining, ...buffer],
+                MAX_BUFFERED_RECORDS * 5
+            );
+            buffer = capped.buffer;
+            if (capped.dropped > 0) {
                 logger.warn(
-                    `Connection log buffer overflow, dropped ${dropped} oldest records`
+                    `Connection log buffer overflow, dropped ${capped.dropped} oldest records`
                 );
             }
 
-            // Stop processing further batches from this snapshot - they will
-            // be picked up via the re-queued records on the next flush.
-            const remaining = snapshot.slice(i + INSERT_BATCH_SIZE);
-            if (remaining.length > 0) {
-                buffer = [...remaining, ...buffer];
-            }
+            // Later batches are in the buffer again and will be picked up on
+            // the next flush.
             break;
         }
     }

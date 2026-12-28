@@ -99,6 +99,13 @@ export function logActionAudit(action: ActionsEnum) {
                 actor = apiKey.name;
                 actorId = apiKey.apiKeyId;
             }
+            const mcpOAuth = req.mcpOAuth;
+            if (mcpOAuth) {
+                // an MCP client acting as a user: record the user
+                actorType = "user";
+                actor = mcpOAuth.username;
+                actorId = mcpOAuth.userId;
+            }
 
             if (!orgId) {
                 logger.warn("logActionAudit: No organization context found");
