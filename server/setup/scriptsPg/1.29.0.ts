@@ -92,6 +92,62 @@ export default async function migration() {
             );
         `);
 
+        await db.execute(sql`
+            CREATE TABLE "mcpOAuthClients" (
+                "clientId" varchar PRIMARY KEY NOT NULL,
+                "clientName" text,
+                "metadata" text NOT NULL,
+                "createdAt" bigint NOT NULL
+            );
+        `);
+
+        await db.execute(sql`
+            CREATE TABLE "mcpOAuthAuthorizationRequests" (
+                "requestId" varchar PRIMARY KEY NOT NULL,
+                "clientId" varchar NOT NULL,
+                "redirectUri" text NOT NULL,
+                "codeChallenge" text NOT NULL,
+                "state" text,
+                "scope" text,
+                "resource" text,
+                "expiresAt" bigint NOT NULL
+            );
+        `);
+
+        await db.execute(sql`
+            CREATE TABLE "mcpOAuthGrants" (
+                "grantId" varchar PRIMARY KEY NOT NULL,
+                "clientId" varchar NOT NULL,
+                "userId" varchar NOT NULL,
+                "readOnly" boolean DEFAULT false NOT NULL,
+                "serverAdmin" boolean DEFAULT false NOT NULL,
+                "resource" text,
+                "createdAt" bigint NOT NULL,
+                "lastUsedAt" bigint,
+                "signedInAt" bigint
+            );
+        `);
+
+        await db.execute(sql`
+            CREATE TABLE "mcpOAuthCodes" (
+                "codeHash" varchar PRIMARY KEY NOT NULL,
+                "grantId" varchar NOT NULL,
+                "redirectUri" text NOT NULL,
+                "codeChallenge" text NOT NULL,
+                "expiresAt" bigint NOT NULL
+            );
+        `);
+
+        await db.execute(sql`
+            CREATE TABLE "mcpOAuthTokens" (
+                "tokenHash" varchar PRIMARY KEY NOT NULL,
+                "grantId" varchar NOT NULL,
+                "type" varchar NOT NULL,
+                "expiresAt" bigint NOT NULL,
+                "usedAt" bigint
+            );
+        `);
+
         await db.execute(
             sql`ALTER TABLE "aiSessionLog" ADD COLUMN "upstreamCapability" varchar;`
         );
@@ -220,6 +276,21 @@ export default async function migration() {
         await db.execute(
             sql`ALTER TABLE "sessionIdpTokens" ADD CONSTRAINT "sessionIdpTokens_idpId_idp_idpId_fk" FOREIGN KEY ("idpId") REFERENCES "public"."idp"("idpId") ON DELETE cascade ON UPDATE no action;`
         );
+        await db.execute(
+            sql`ALTER TABLE "mcpOAuthAuthorizationRequests" ADD CONSTRAINT "mcpOAuthAuthorizationRequests_clientId_mcpOAuthClients_clientId_fk" FOREIGN KEY ("clientId") REFERENCES "public"."mcpOAuthClients"("clientId") ON DELETE cascade ON UPDATE no action;`
+        );
+        await db.execute(
+            sql`ALTER TABLE "mcpOAuthGrants" ADD CONSTRAINT "mcpOAuthGrants_clientId_mcpOAuthClients_clientId_fk" FOREIGN KEY ("clientId") REFERENCES "public"."mcpOAuthClients"("clientId") ON DELETE cascade ON UPDATE no action;`
+        );
+        await db.execute(
+            sql`ALTER TABLE "mcpOAuthGrants" ADD CONSTRAINT "mcpOAuthGrants_userId_user_id_fk" FOREIGN KEY ("userId") REFERENCES "public"."user"("id") ON DELETE cascade ON UPDATE no action;`
+        );
+        await db.execute(
+            sql`ALTER TABLE "mcpOAuthCodes" ADD CONSTRAINT "mcpOAuthCodes_grantId_mcpOAuthGrants_grantId_fk" FOREIGN KEY ("grantId") REFERENCES "public"."mcpOAuthGrants"("grantId") ON DELETE cascade ON UPDATE no action;`
+        );
+        await db.execute(
+            sql`ALTER TABLE "mcpOAuthTokens" ADD CONSTRAINT "mcpOAuthTokens_grantId_mcpOAuthGrants_grantId_fk" FOREIGN KEY ("grantId") REFERENCES "public"."mcpOAuthGrants"("grantId") ON DELETE cascade ON UPDATE no action;`
+        );
 
         await db.execute(
             sql`CREATE INDEX "idx_aiGovernanceLog_timestamp" ON "aiGovernanceLog" USING btree ("timestamp");`
@@ -238,6 +309,12 @@ export default async function migration() {
         );
         await db.execute(
             sql`CREATE INDEX "idx_roleAiAppLists_list" ON "roleAiAppLists" USING btree ("aiAppListId");`
+        );
+        await db.execute(
+            sql`CREATE INDEX "idx_mcpOAuthGrants_userId" ON "mcpOAuthGrants" USING btree ("userId");`
+        );
+        await db.execute(
+            sql`CREATE INDEX "idx_mcpOAuthTokens_grantId" ON "mcpOAuthTokens" USING btree ("grantId");`
         );
         // Postgres only. Some installs already added these by hand for slow
         // queries, so don't fail when they exist.
