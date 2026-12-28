@@ -22,8 +22,14 @@ export function isTransientError(error: any): boolean {
         message.includes("connection terminated") ||
         message.includes("timeout exceeded when trying to connect") ||
         causeMessage.includes("connection terminated unexpectedly") ||
-        causeMessage.includes("connection timeout")
+        causeMessage.includes("connection timeout") ||
+        causeMessage.includes("timeout exceeded when trying to connect")
     ) {
+        return true;
+    }
+
+    // PostgreSQL shutting down, crashed or still starting up
+    if (code === "57P01" || code === "57P02" || code === "57P03") {
         return true;
     }
 
