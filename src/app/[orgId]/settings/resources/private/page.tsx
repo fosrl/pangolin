@@ -5,6 +5,8 @@ import SettingsSectionTitle from "@app/components/SettingsSectionTitle";
 import { internal } from "@app/lib/api";
 import { authCookieHeader } from "@app/lib/api/cookies";
 import { getCachedOrg } from "@app/lib/api/getCachedOrg";
+import { RESOURCE_TABLE_IDS } from "@app/lib/tablePageSize";
+import { applyStoredTablePageSize } from "@app/lib/tablePageSize.server";
 import OrgProvider from "@app/providers/OrgProvider";
 import type { GetBatchedCertificateResponse } from "@server/routers/certificates/types";
 import type { ListAllSiteResourcesByOrgResponse } from "@server/routers/siteResource";
@@ -29,6 +31,7 @@ export default async function ClientResourcesPage(
     const t = await getTranslations();
     const searchParams = new URLSearchParams(await props.searchParams);
     searchParams.set("status", "approved");
+    await applyStoredTablePageSize(RESOURCE_TABLE_IDS.PRIVATE, searchParams);
 
     let siteResources: ListAllSiteResourcesByOrgResponse["siteResources"] = [];
     let pagination: ListAllSiteResourcesByOrgResponse["pagination"] = {
