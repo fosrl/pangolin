@@ -2,7 +2,7 @@ import { Request, Response, NextFunction } from "express";
 import { z } from "zod";
 import { db } from "@server/db";
 import { roleResources, roles, rolePolicies, resources } from "@server/db";
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import response from "@server/lib/response";
 import HttpCode from "@server/types/HttpCode";
 import createHttpError from "http-errors";
@@ -16,7 +16,7 @@ const listResourceRolesSchema = z.strictObject({
     resourceId: z.coerce.number().int().positive()
 });
 
-async function query(resourceId: number) {
+async function query(resourceId: number, orgId: string) {
     return await db
         .select({
             roleId: roles.roleId,
@@ -26,10 +26,15 @@ async function query(resourceId: number) {
         })
         .from(roleResources)
         .innerJoin(roles, eq(roleResources.roleId, roles.roleId))
-        .where(eq(roleResources.resourceId, resourceId));
+        .where(
+            and(
+                eq(roleResources.resourceId, resourceId),
+                eq(roles.orgId, orgId)
+            )
+        );
 }
 
-async function queryInlinePolicy(policyId: number) {
+async function queryInlinePolicy(policyId: number, orgId: string) {
     return await db
         .select({
             roleId: roles.roleId,
@@ -39,7 +44,12 @@ async function queryInlinePolicy(policyId: number) {
         })
         .from(rolePolicies)
         .innerJoin(roles, eq(rolePolicies.roleId, roles.roleId))
-        .where(eq(rolePolicies.resourcePolicyId, policyId));
+        .where(
+            and(
+                eq(rolePolicies.resourcePolicyId, policyId),
+                eq(roles.orgId, orgId)
+            )
+        );
 }
 
 export type ListResourceRolesResponse = z.infer<
@@ -107,8 +117,11 @@ export async function listResourceRoles(
             resource.defaultResourcePolicyId !== null;
 
         const resourceRolesList = isInlinePolicy
-            ? await queryInlinePolicy(resource.defaultResourcePolicyId!)
-            : await query(resourceId);
+            ? await queryInlinePolicy(
+                  resource.defaultResourcePolicyId!,
+                  resource.orgId
+              )
+            : await query(resourceId, resource.orgId);
 
         return response<ListResourceRolesResponse>(res, {
             data: {
