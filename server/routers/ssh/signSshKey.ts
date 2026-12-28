@@ -30,7 +30,11 @@ import { fromError } from "zod-validation-error";
 import { and, eq, inArray, isNull, or } from "drizzle-orm";
 import { canUserAccessResource } from "@server/auth/canUserAccessResource";
 import { canUserAccessSiteResource } from "@server/auth/canUserAccessSiteResource";
-import { signPublicKey, getOrgCAKeys } from "@server/lib/sshCA";
+import {
+    signPublicKey,
+    getOrgCAKeys,
+    InvalidPublicKeyError
+} from "@server/lib/sshCA";
 import config from "@server/lib/config";
 import { sendToClient } from "#dynamic/routers/ws";
 import { ActionsEnum } from "@server/auth/actions";
@@ -570,12 +574,24 @@ export async function signSshKey(
             const validFor = 300n;
             expiresIn = Number(validFor); // seconds
 
-            cert = signPublicKey(caKeys.privateKeyPem, publicKey, {
-                keyId: `${usernameToUse}@${resource.niceId}`,
-                validPrincipals: [usernameToUse, resource.niceId],
-                validAfter: now - 60n, // Start 1 min ago for clock skew
-                validBefore: now + validFor
-            });
+            try {
+                cert = signPublicKey(caKeys.privateKeyPem, publicKey, {
+                    keyId: `${usernameToUse}@${resource.niceId}`,
+                    validPrincipals: [usernameToUse, resource.niceId],
+                    validAfter: now - 60n, // Start 1 min ago for clock skew
+                    validBefore: now + validFor
+                });
+            } catch (error) {
+                if (error instanceof InvalidPublicKeyError) {
+                    return next(
+                        createHttpError(
+                            HttpCode.BAD_REQUEST,
+                            `Invalid SSH public key: ${error.message}`
+                        )
+                    );
+                }
+                throw error;
+            }
 
             messageIds = [];
             for (const siteId of siteIds) {
