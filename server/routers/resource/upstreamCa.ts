@@ -1,6 +1,10 @@
 import { db, resources, resourceUpstreamCa } from "@server/db";
 import { eq } from "drizzle-orm";
 import logger from "@server/logger";
+import {
+    getExitNodeScopeForResources,
+    notifyTraefikConfigChanged
+} from "@server/lib/traefik/configUpdates";
 import { OpenAPITags, registry } from "@server/openApi";
 import { z } from "zod";
 import {
@@ -100,11 +104,19 @@ const upstreamCaStore: UpstreamCaStore = {
                 target: resourceUpstreamCa.resourceId,
                 set: { certificatePem }
             });
+        notifyTraefikConfigChanged(
+            getExitNodeScopeForResources([resourceId]),
+            `resource ${resourceId} upstream CA saved`
+        );
     },
     async deleteCertificate(resourceId) {
         await db
             .delete(resourceUpstreamCa)
             .where(eq(resourceUpstreamCa.resourceId, resourceId));
+        notifyTraefikConfigChanged(
+            getExitNodeScopeForResources([resourceId]),
+            `resource ${resourceId} upstream CA removed`
+        );
     }
 };
 

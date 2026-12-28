@@ -470,6 +470,7 @@ export async function buildPublicResourceBlueprintConfig(
     }
     if (resource.verifyUpstreamTls) {
         resourceConfig["verify-upstream-tls"] = true;
+    }
     if (resource.requestLogging === false) {
         resourceConfig["request-logging"] = false;
     }
@@ -528,9 +529,8 @@ export async function buildPublicResourceBlueprintConfig(
     }
 
     // Auth / rules / shared policy
-    const { policy, auth, rules, notes } = await buildPublicAuthAndRules(
-        resource
-    );
+    const { policy, auth, rules, notes } =
+        await buildPublicAuthAndRules(resource);
 
     if (mode === "http") {
         const [upstreamCa] = await db
@@ -547,8 +547,6 @@ export async function buildPublicResourceBlueprintConfig(
             );
         }
     }
-    const { policy, auth, rules, notes } =
-        await buildPublicAuthAndRules(resource);
     if (policy) {
         resourceConfig.policy = policy;
     }

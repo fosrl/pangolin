@@ -4747,7 +4747,6 @@
     "dnsAnalyticsList": "List",
     "dnsAnalyticsAllLists": "All lists",
     "logRetentionDnsLabel": "DNS Query Log Retention",
-    "dnsBlockingBannerButton": "Enable on Roles",
     "upstreamCaTitle": "Custom upstream root CA",
     "upstreamCaDescription": "Configure CA certificates trusted for this resource's HTTPS upstream. When set, this bundle replaces the system trust roots for this upstream.",
     "upstreamCaConfigured": "A custom CA certificate is configured.",
@@ -4767,7 +4766,7 @@
     "upstreamCaTooLarge": "The certificate file exceeds 100 KB.",
     "upstreamCaOnlyWhenVerified": "This CA is used only when upstream TLS verification is enabled.",
     "upstreamCaLoading": "Loading...",
-    "upstreamCaRetry": "Retry"
+    "upstreamCaRetry": "Retry",
     "logRetentionAiGovernanceLabel": "AI Governance Log Retention",
     "dnsBlockingBannerButton": "Enable on Roles",
     "sidebarAiAppLists": "Governance",
