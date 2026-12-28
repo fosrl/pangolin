@@ -29,6 +29,7 @@ import {
     waitForSiteResourceRebuildIdle
 } from "@server/lib/rebuildClientAssociations";
 import logger from "@server/logger";
+import { areAllInOrg } from "@server/lib/orgMembers";
 import HttpCode from "@server/types/HttpCode";
 import { NextFunction, Request, Response } from "express";
 import createHttpError from "http-errors";
@@ -397,6 +398,15 @@ export async function updateSiteResource(
                 createHttpError(
                     HttpCode.TOO_MANY_REQUESTS,
                     "Too many concurrent rebuild operations for this organization. Please retry after a moment."
+                )
+            );
+        }
+
+        if (!(await areAllInOrg(org.orgId, { roleIds, userIds, clientIds }))) {
+            return next(
+                createHttpError(
+                    HttpCode.BAD_REQUEST,
+                    "Roles, users and clients must belong to this organization"
                 )
             );
         }

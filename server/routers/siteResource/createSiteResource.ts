@@ -24,6 +24,7 @@ import {
 } from "@server/lib/rebuildClientAssociations";
 import response from "@server/lib/response";
 import logger from "@server/logger";
+import { areAllInOrg } from "@server/lib/orgMembers";
 import { OpenAPITags, registry } from "@server/openApi";
 import {
     PrivateResourceIdParamsSchema,
@@ -423,6 +424,15 @@ export async function createSiteResource(
                     )
                 );
             }
+        }
+
+        if (!(await areAllInOrg(orgId, { roleIds, userIds, clientIds }))) {
+            return next(
+                createHttpError(
+                    HttpCode.BAD_REQUEST,
+                    "Roles, users and clients must belong to this organization"
+                )
+            );
         }
 
         // Verify the site exists and belongs to the org
