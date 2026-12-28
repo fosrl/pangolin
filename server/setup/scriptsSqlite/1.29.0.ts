@@ -220,6 +220,7 @@ export default async function migration() {
             db.prepare(
                 `ALTER TABLE 'sites' ADD 'requireFixedExitNode' integer DEFAULT false NOT NULL;`
             ).run();
+            db.prepare(`ALTER TABLE 'sites' ADD 'bandwidthLimit' text;`).run();
             db.prepare(`ALTER TABLE 'targets' ADD 'name' text;`).run();
             db.prepare(
                 `CREATE UNIQUE INDEX 'idx_targets_resourceid_siteid_name' ON 'targets' ('resourceId','siteId','name');`

@@ -161,6 +161,9 @@ export default async function migration() {
         await db.execute(
             sql`ALTER TABLE "sites" ADD COLUMN "requireFixedExitNode" boolean DEFAULT false NOT NULL;`
         );
+        await db.execute(
+            sql`ALTER TABLE "sites" ADD COLUMN "bandwidthLimit" varchar;`
+        );
         await db.execute(sql`ALTER TABLE "targets" ADD COLUMN "name" varchar;`);
         await db.execute(
             sql`ALTER TABLE "userOrgRoles" ADD COLUMN "manuallyAssigned" boolean DEFAULT false NOT NULL;`
