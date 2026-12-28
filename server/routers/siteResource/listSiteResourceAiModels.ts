@@ -43,6 +43,20 @@ registry.registerPath({
     path: "/site-resource/{siteResourceId}/ai-models",
     description:
         "List the models this site resource has selected from its select-mode providers' allow/block lists. Providers in inherit mode are not represented here; they use their own lists.",
+    tags: [OpenAPITags.PrivateResourceLegacy],
+    request: {
+        params: listSiteResourceAiModelsParamsSchema
+    },
+    responses: createApiSuccessResponses(
+        ListSiteResourceAiModelsResponseDataSchema
+    )
+});
+
+registry.registerPath({
+    method: "get",
+    path: "/private-resource/{siteResourceId}/ai-models",
+    description:
+        "List the models this site resource has selected from its select-mode providers' allow/block lists. Providers in inherit mode are not represented here; they use their own lists.",
     tags: [OpenAPITags.PrivateResource],
     request: {
         params: listSiteResourceAiModelsParamsSchema

@@ -171,6 +171,9 @@ export const sites = sqliteTable(
         })
             .notNull()
             .default(false),
+        // Per-site traffic shaping rate on the exit node as a tc rate (e.g.
+        // "10mbit"). Null uses gerbil's --bandwidth-limit default.
+        bandwidthLimit: text("bandwidthLimit"),
         status: text("status")
             .$type<"pending" | "approved">()
             .default("approved")
@@ -1252,9 +1255,11 @@ export const roleDnsBlocking = sqliteTable("roleDnsBlocking", {
     categories: text("categories").notNull().default("[]") // JSON array of category ids
 });
 
-// AI app governance. A list either blocks its apps or regulates them with
-// guardrails, and can send regulated API traffic through an inference
-// (AI gateway) site resource instead of straight to the provider.
+// AI app governance. A list either blocks its apps or regulates them (the
+// guardrails come from the role's aiGuardrails row), and can send regulated
+// API traffic through an inference (AI gateway) site resource instead of
+// straight to the provider. The role page manages one block list and up to two
+// regulate lists (device and gateway) per role.
 export const aiAppLists = sqliteTable(
     "aiAppLists",
     {
@@ -1269,16 +1274,6 @@ export const aiAppLists = sqliteTable(
         // "block" or "regulate", fixed when the list is created
         mode: text("mode").$type<"block" | "regulate">().notNull(),
         apps: text("apps").notNull().default("[]"), // JSON array of catalog app ids
-        secretsEnabled: integer("secretsEnabled", { mode: "boolean" })
-            .notNull()
-            .default(false),
-        secretsAction: text("secretsAction")
-            .$type<"block" | "redact" | "detect">()
-            .notNull()
-            .default("block"),
-        // JSON array of AiPiiDetector: the built-in PII detectors turned on
-        piiDetectors: text("piiDetectors").notNull().default("[]"),
-        regexRules: text("regexRules").notNull().default("[]"), // JSON array of AiRegexRule
         routing: text("routing")
             .$type<"device" | "gateway">()
             .notNull()
@@ -2143,6 +2138,84 @@ export const deviceWebAuthCodes = sqliteTable("deviceWebAuthCodes", {
     approvingSessionId: text("approvingSessionId")
 });
 
+export const mcpOAuthClients = sqliteTable("mcpOAuthClients", {
+    clientId: text("clientId").primaryKey(),
+    clientName: text("clientName"),
+    // the registered client metadata (RFC 7591) as JSON
+    metadata: text("metadata").notNull(),
+    createdAt: integer("createdAt").notNull()
+});
+
+export const mcpOAuthAuthorizationRequests = sqliteTable(
+    "mcpOAuthAuthorizationRequests",
+    {
+        requestId: text("requestId").primaryKey(),
+        clientId: text("clientId")
+            .notNull()
+            .references(() => mcpOAuthClients.clientId, {
+                onDelete: "cascade"
+            }),
+        redirectUri: text("redirectUri").notNull(),
+        codeChallenge: text("codeChallenge").notNull(),
+        state: text("state"),
+        scope: text("scope"),
+        resource: text("resource"),
+        expiresAt: integer("expiresAt").notNull()
+    }
+);
+
+export const mcpOAuthGrants = sqliteTable(
+    "mcpOAuthGrants",
+    {
+        grantId: text("grantId").primaryKey(),
+        clientId: text("clientId")
+            .notNull()
+            .references(() => mcpOAuthClients.clientId, {
+                onDelete: "cascade"
+            }),
+        userId: text("userId")
+            .notNull()
+            .references(() => users.userId, { onDelete: "cascade" }),
+        readOnly: integer("readOnly", { mode: "boolean" })
+            .notNull()
+            .default(false),
+        serverAdmin: integer("serverAdmin", { mode: "boolean" })
+            .notNull()
+            .default(false),
+        resource: text("resource"),
+        createdAt: integer("createdAt").notNull(),
+        lastUsedAt: integer("lastUsedAt"),
+        signedInAt: integer("signedInAt")
+    },
+    (table) => [index("idx_mcpOAuthGrants_userId").on(table.userId)]
+);
+
+export const mcpOAuthCodes = sqliteTable("mcpOAuthCodes", {
+    codeHash: text("codeHash").primaryKey(),
+    grantId: text("grantId")
+        .notNull()
+        .references(() => mcpOAuthGrants.grantId, { onDelete: "cascade" }),
+    redirectUri: text("redirectUri").notNull(),
+    codeChallenge: text("codeChallenge").notNull(),
+    expiresAt: integer("expiresAt").notNull()
+});
+
+export const mcpOAuthTokens = sqliteTable(
+    "mcpOAuthTokens",
+    {
+        tokenHash: text("tokenHash").primaryKey(),
+        grantId: text("grantId")
+            .notNull()
+            .references(() => mcpOAuthGrants.grantId, { onDelete: "cascade" }),
+        type: text("type").$type<"access" | "refresh">().notNull(),
+        expiresAt: integer("expiresAt").notNull(),
+        // set when a refresh token is exchanged; presenting it again revokes
+        // the grant (refresh token reuse)
+        usedAt: integer("usedAt")
+    },
+    (table) => [index("idx_mcpOAuthTokens_grantId").on(table.grantId)]
+);
+
 export const roundTripMessageTracker = sqliteTable("roundTripMessageTracker", {
     messageId: integer("messageId").primaryKey({ autoIncrement: true }),
     wsClientId: text("clientId"),
@@ -2332,6 +2405,66 @@ export const aiBudgets = sqliteTable(
             t.unit,
             t.period
         )
+    ]
+);
+
+// Guardrails (secrets detection, PII detectors, custom regex rules) for one
+// scope, set up like aiBudgets: org-wide when no scope column is set, else
+// exactly one of them. At most one row per scope. Devices enforce the merged
+// guardrails of their user's roles; the other scopes are for the AI gateway.
+export const aiGuardrails = sqliteTable(
+    "aiGuardrails",
+    {
+        guardrailId: integer("guardrailId").primaryKey({ autoIncrement: true }),
+        orgId: text("orgId")
+            .notNull()
+            .references(() => orgs.orgId, { onDelete: "cascade" }),
+        providerId: integer("providerId").references(
+            () => aiProviders.providerId,
+            { onDelete: "cascade" }
+        ),
+        modelId: integer("modelId").references(() => aiModels.modelId, {
+            onDelete: "cascade"
+        }),
+        resourceId: integer("resourceId").references(
+            () => resources.resourceId,
+            { onDelete: "cascade" }
+        ),
+        siteResourceId: integer("siteResourceId").references(
+            () => siteResources.siteResourceId,
+            { onDelete: "cascade" }
+        ),
+        roleId: integer("roleId").references(() => roles.roleId, {
+            onDelete: "cascade"
+        }),
+        virtualApiKeyId: text("virtualApiKeyId").references(
+            () => virtualApiKeys.virtualApiKeyId,
+            { onDelete: "cascade" }
+        ),
+        secretsEnabled: integer("secretsEnabled", { mode: "boolean" })
+            .notNull()
+            .default(false),
+        secretsAction: text("secretsAction")
+            .$type<"block" | "redact" | "detect">()
+            .notNull()
+            .default("block"),
+        // JSON array of AiPiiDetector: the built-in PII detectors turned on
+        piiDetectors: text("piiDetectors").notNull().default("[]"),
+        regexRules: text("regexRules").notNull().default("[]"), // JSON array of AiRegexRule
+        enabled: integer("enabled", { mode: "boolean" })
+            .notNull()
+            .default(true),
+        createdAt: integer("createdAt").notNull(),
+        updatedAt: integer("updatedAt").notNull()
+    },
+    (t) => [
+        index("idx_aiGuardrails_orgId").on(t.orgId),
+        unique("ai_guardrail_provider_uniq").on(t.providerId),
+        unique("ai_guardrail_model_uniq").on(t.modelId),
+        unique("ai_guardrail_resource_uniq").on(t.resourceId),
+        unique("ai_guardrail_site_resource_uniq").on(t.siteResourceId),
+        unique("ai_guardrail_role_uniq").on(t.roleId),
+        unique("ai_guardrail_virtual_api_key_uniq").on(t.virtualApiKeyId)
     ]
 );
 
@@ -2584,6 +2717,8 @@ export type SecurityKey = InferSelectModel<typeof securityKeys>;
 export type WebauthnChallenge = InferSelectModel<typeof webauthnChallenge>;
 export type RequestAuditLog = InferSelectModel<typeof requestAuditLog>;
 export type DeviceWebAuthCode = InferSelectModel<typeof deviceWebAuthCodes>;
+export type McpOAuthClient = InferSelectModel<typeof mcpOAuthClients>;
+export type McpOAuthGrant = InferSelectModel<typeof mcpOAuthGrants>;
 export type RoundTripMessageTracker = InferSelectModel<
     typeof roundTripMessageTracker
 >;
@@ -2606,6 +2741,7 @@ export type Redirect = InferSelectModel<typeof redirects>;
 export type AiProvider = InferSelectModel<typeof aiProviders>;
 export type AiModel = InferSelectModel<typeof aiModels>;
 export type AiBudget = InferSelectModel<typeof aiBudgets>;
+export type AiGuardrail = InferSelectModel<typeof aiGuardrails>;
 export type AiUsageRecord = InferSelectModel<typeof aiUsageRecords>;
 export type AiBudgetBreachEvent = InferSelectModel<typeof aiBudgetBreachEvents>;
 export type ResourceAiProvider = InferSelectModel<typeof resourceAiProviders>;

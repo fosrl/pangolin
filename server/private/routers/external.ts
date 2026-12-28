@@ -427,30 +427,6 @@ if (build === "saas") {
         misc.sendSupportEmail
     );
 
-    // "Ask Pangolin AI" in the dashboard sidebar; configured by the
-    // `ai_assistant` section of the private config file
-    authenticated.post(
-        "/ai-assistant/chat",
-        rateLimit({
-            windowMs: 60 * 1000,
-            max: () =>
-                privateConfig.getRawPrivateConfig().ai_assistant
-                    ?.rate_limit_per_minute ?? 10,
-            keyGenerator: (req) =>
-                `aiAssistantChat:${req.user?.userId || ipKeyGenerator(req.ip || "")}`,
-            handler: (req, res, next) => {
-                return next(
-                    createHttpError(
-                        HttpCode.TOO_MANY_REQUESTS,
-                        "Too many questions. Please wait a minute and try again."
-                    )
-                );
-            },
-            store: createStore()
-        }),
-        misc.askAiAssistant
-    );
-
     // thumbs up/down on an "Ask Pangolin AI" answer
     authenticated.post(
         "/ai-assistant/feedback",

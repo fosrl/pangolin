@@ -21,6 +21,7 @@ to the detailed docs so you don't have to search for where things live.
 | Writing and running tests, tests that touch the DB | `docs/testing.md` |
 | Changing what goes onto an exit node's Traefik config, signalling nodes to reload | `docs/traefik-config-sync.md` |
 | Translating `messages/*.json` (scripts, runbook) | `docs/translations.md` |
+| MCP server for AI agents (`server/mcp/`): tools, adding one, tests | `docs/mcp.md` |
 
 ## Hard rules
 
@@ -69,6 +70,21 @@ to the detailed docs so you don't have to search for where things live.
 - A change to org membership, roles, a user's name, email or username, or clients must also update the devices: call the follow-up helpers listed in `docs/client-device-sync.md`, after commit. IdP login, directory sync and rekey must make the same calls as the CRUD routes.
 - Add and remove members only through `assignUserToOrg` / `removeUserFromOrg`. Delete users only through `server/lib/userDeletion.ts`, never by deleting the row alone.
 - Change a user's roles only through `planAdminRoleEdit` / `planSyncedRoles` + `applyRoleRowChanges`, never by deleting and re-inserting `userOrgRoles` rows: each row records whether an admin or the IdP added it. See `docs/role-management.md`.
+
+### MCP server
+- MCP tools (`server/mcp/`) call integration API routes through an `ApiCaller`, never the database or route handlers, so permissions, limits and audit logging stay in one place. Take tool input fields from the routes' schemas (`catalog.field`, `operationTool`) rather than retyping them.
+- When you add or change an integration API route, check whether an MCP tool should cover it or needs updating. See `docs/mcp.md`.
+- **Keep the MCP tools in step with the product.** When a feature adds an option, a type or a mode, update the tools and their hand-written text in the same change: tool descriptions, field `.describe()` text, enums and lists typed in `defineTool` inputs, docs links (`DOCS`), and `server/mcp/instructions.ts`. Field schemas taken from routes update themselves; anything written by hand doesn't. Examples:
+  - A new identity provider type: add a tool or extend the IdP tools in `server/mcp/tools/identityProviders.ts`, list it in their descriptions, and add its docs link.
+  - A new resource mode, site type, log type or setting: mention it wherever a tool description lists the existing ones.
+  - A new main dashboard section (a top-level settings page): add it to `DASHBOARD_PAGES` in `src/lib/aiAssistantNavigation.ts` so the AI assistant can open it.
+  - A renamed or removed option: remove it from every description that names it, so agents aren't sent after something that's gone.
+- Name MCP tools `<verb>_<thing>`. Read tools use a read verb (`get`, `list`, `query`, `search`, `describe`, `export`, `lookup`, `test`), and tools that change things never do: the dashboard assistant relies on it, and `server/mcp/tools.test.ts` checks it.
+- Before you finish, search `server/mcp/` for the names of the feature's siblings (e.g. `azure`, `okta` for a new IdP) to find every list that should now include it.
+
+### Paid features
+- Every body field that needs a paid feature (Enterprise Edition or a paid Cloud plan) must be wrapped in `paidField(...)` in the route's zod schema, the one passed to `registry.registerPath`. That wrapper is what puts the "Paid feature (...)" note in the field's description, so it shows in the API docs (`/api/v1/docs`) and in MCP tool inputs. A field gated only in the handler, or only described by hand, has no note. Then call `enforcePaidFields` in the handler (`docs/crud-endpoints.md` § 6b).
+- This applies when you add a paid field, when you gate an existing field, and when you add a route (or blueprint field) that takes a field some other route already marks paid. Never strip paid fields silently or keep them in a separate list.
 
 ### API verb convention
 `PUT` = create, `POST` = update. Don't "fix" this.

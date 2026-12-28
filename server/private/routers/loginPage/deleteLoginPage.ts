@@ -25,6 +25,7 @@ import {
     exitNodeScopeOf,
     notifyTraefikConfigChanged
 } from "@server/lib/traefik/configUpdates";
+import { OpenAPITags, registry } from "@server/openApi";
 
 const paramsSchema = z
     .object({
@@ -32,6 +33,20 @@ const paramsSchema = z
         loginPageId: z.coerce.number<number>()
     })
     .strict();
+
+registry.registerPath({
+    method: "delete",
+    path: "/org/{orgId}/login-page/{loginPageId}",
+    description:
+        "Remove the organization's custom login page; users sign in on the server's domain again.",
+    tags: [OpenAPITags.LoginPage],
+    request: {
+        params: paramsSchema
+    },
+    responses: {
+        200: { description: "Successful response" }
+    }
+});
 
 export async function deleteLoginPage(
     req: Request,

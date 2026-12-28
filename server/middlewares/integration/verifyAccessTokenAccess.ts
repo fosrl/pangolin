@@ -1,11 +1,12 @@
 import { Request, Response, NextFunction } from "express";
 import { db } from "@server/db";
 import { resourceAccessToken, resources, apiKeyOrg } from "@server/db";
-import { and, eq } from "drizzle-orm";
+import { eq } from "drizzle-orm";
 import createHttpError from "http-errors";
 import HttpCode from "@server/types/HttpCode";
 import { getFirstString } from "@server/lib/requestParams";
 import { ownApiKeyOrg } from "@server/lib/requestAuthState";
+import { getApiKeyOrgRows } from "@server/lib/apiKeyOrgAccess";
 
 export async function verifyApiKeyAccessTokenAccess(
     req: Request,
@@ -85,16 +86,7 @@ export async function verifyApiKeyAccessTokenAccess(
 
         // Verify that the API key is linked to the resource's organization
         if (!ownApiKeyOrg(req)) {
-            const apiKeyOrgResult = await db
-                .select()
-                .from(apiKeyOrg)
-                .where(
-                    and(
-                        eq(apiKeyOrg.apiKeyId, apiKey.apiKeyId),
-                        eq(apiKeyOrg.orgId, resource.orgId)
-                    )
-                )
-                .limit(1);
+            const apiKeyOrgResult = await getApiKeyOrgRows(req, resource.orgId);
 
             if (apiKeyOrgResult.length > 0) {
                 req.apiKeyOrg = apiKeyOrgResult[0];

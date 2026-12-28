@@ -8,9 +8,25 @@ import HttpCode from "@server/types/HttpCode";
 import createHttpError from "http-errors";
 import logger from "@server/logger";
 import { fromError } from "zod-validation-error";
+import { OpenAPITags, registry } from "@server/openApi";
 
 const getOrgSchema = z.strictObject({
     orgId: z.string()
+});
+
+registry.registerPath({
+    method: "get",
+    path: "/org/checkId",
+    description:
+        "Check whether an organization ID is taken. Responds 200 when an organization with this ID exists and 404 when the ID is available. Requires a root API key.",
+    tags: [OpenAPITags.Org],
+    request: {
+        query: getOrgSchema
+    },
+    responses: {
+        200: { description: "The organization ID is taken." },
+        404: { description: "The organization ID is available." }
+    }
 });
 
 export async function checkId(

@@ -14,6 +14,7 @@ import { NextFunction, Request, Response } from "express";
 import createHttpError from "http-errors";
 import { z } from "zod";
 import { fromError } from "zod-validation-error";
+import { OpenAPITags, registry } from "@server/openApi";
 
 const getCertificateParamSchema = z.strictObject({
     orgId: z.string()
@@ -162,6 +163,21 @@ async function query(orgId: string, domainList: string[]) {
 
     return certificateMap;
 }
+
+registry.registerPath({
+    method: "get",
+    path: "/org/{orgId}/batched-certificates",
+    description:
+        "Get the certificate status of several domains at once (exact, then parent wildcard). Repeat `domains` for each full domain name.",
+    tags: [OpenAPITags.Certificate],
+    request: {
+        params: getCertificateParamSchema,
+        query: getCertificateQuerySchema
+    },
+    responses: {
+        200: { description: "Successful response" }
+    }
+});
 
 export async function getBatchedCertificates(
     req: Request,

@@ -414,51 +414,6 @@ export const privateConfigSchema = z
                 // s3Region: z.string().default("us-east-1"),
                 // localFilePath: z.string().optional()
             })
-            .optional(),
-        // "Ask Pangolin AI" help assistant in the dashboard sidebar (SaaS
-        // only). Leave the section out to show only the email support form.
-        ai_assistant: z
-            .object({
-                enabled: z.boolean().optional().default(true),
-                provider: z.enum([
-                    "anthropic",
-                    "openai",
-                    "google",
-                    "openai-compatible"
-                ]),
-                model: z.string().min(1),
-                api_key: z
-                    .string()
-                    .optional()
-                    .transform(getEnvOrYaml("AI_ASSISTANT_API_KEY")),
-                // required for openai-compatible (OpenRouter, vLLM, a
-                // Pangolin AI Gateway resource, ...)
-                base_url: z.string().url().optional(),
-                // MCP servers the assistant uses for answers: the docs
-                // (search, pages, release notes) and the website (pricing,
-                // plan features, articles)
-                docs_mcp_url: z
-                    .string()
-                    .url()
-                    .optional()
-                    .default("https://docs.pangolin.net/mcp"),
-                website_mcp_url: z
-                    .string()
-                    .url()
-                    .optional()
-                    .default("https://pangolin.net/mcp"),
-                max_steps: z.int().positive().optional().default(8),
-                rate_limit_per_minute: z.int().positive().optional().default(10)
-            })
-            .refine(
-                (data) =>
-                    data.provider !== "openai-compatible" || !!data.base_url,
-                {
-                    message:
-                        "ai_assistant.base_url is required when provider is openai-compatible",
-                    path: ["base_url"]
-                }
-            )
             .optional()
     })
     .transform((data) => {

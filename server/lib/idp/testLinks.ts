@@ -92,7 +92,7 @@ export async function createTestLink({
 }: {
     idpId: number;
     orgId: string | null;
-    createdBy: string;
+    createdBy: string | null;
     label: string | null;
 }): Promise<{ linkId: string; token: string; expiresAt: number }> {
     const secret = generateIdFromEntropySize(25);

@@ -82,6 +82,16 @@ export function attachPoolErrorHandlers(
     });
 
     pool.on("connect", (client) => {
+        // pg-pool only listens for errors while a client is idle: it removes
+        // its listener when the client is checked out. A checked-out client
+        // (e.g. in a transaction) whose connection resets then emits 'error'
+        // with no listener, and Node treats that as an uncaught exception
+        // and the process exits. The query in flight still rejects on its
+        // own, and the pool drops the broken client when it is released.
+        client.on("error", (err) => {
+            console.error(`Error on ${label} database client: ${err.message}`);
+        });
+
         if (queryTimeoutMs) {
             endClientOnQueryTimeout(client, label);
         }

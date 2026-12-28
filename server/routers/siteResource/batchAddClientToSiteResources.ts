@@ -1,13 +1,6 @@
 import { Request, Response, NextFunction } from "express";
 import { z } from "zod";
-import {
-    db,
-    clients,
-    clientSiteResources,
-    siteResources,
-    apiKeyOrg,
-    primaryDb
-} from "@server/db";
+import { db, clients, clientSiteResources, siteResources } from "@server/db";
 import response from "@server/lib/response";
 import HttpCode from "@server/types/HttpCode";
 import createHttpError from "http-errors";
@@ -20,6 +13,7 @@ import {
     rebuildClientAssociationsFromClient,
     isOrgRebuildRateLimited
 } from "@server/lib/rebuildClientAssociations";
+import { getApiKeyOrgRows } from "@server/lib/apiKeyOrgAccess";
 
 const batchAddClientToSiteResourcesParamsSchema = z
     .object({
@@ -164,16 +158,7 @@ export async function batchAddClientToSiteResources(
                 );
             }
             const orgId = orgIds[0];
-            const [apiKeyOrgRow] = await db
-                .select()
-                .from(apiKeyOrg)
-                .where(
-                    and(
-                        eq(apiKeyOrg.apiKeyId, apiKey.apiKeyId),
-                        eq(apiKeyOrg.orgId, orgId)
-                    )
-                )
-                .limit(1);
+            const [apiKeyOrgRow] = await getApiKeyOrgRows(req, orgId);
 
             if (!apiKeyOrgRow) {
                 return next(

@@ -6,6 +6,7 @@ import { response as sendResponse } from "@server/lib/response";
 import { build } from "@server/build";
 import { APP_VERSION } from "@server/lib/consts";
 import license from "#dynamic/license/license";
+import { OpenAPITags, registry } from "@server/openApi";
 
 export type GetServerInfoResponse = {
     version: string;
@@ -14,6 +15,17 @@ export type GetServerInfoResponse = {
     enterpriseLicenseValid: boolean;
     enterpriseLicenseType: string | null;
 };
+
+registry.registerPath({
+    method: "get",
+    path: "/server-info",
+    description:
+        "Get the server's version and edition (oss, enterprise or saas) and whether an Enterprise license is active. Use it to tell which features the server supports.",
+    tags: [OpenAPITags.Server],
+    responses: {
+        200: { description: "Successful response" }
+    }
+});
 
 export async function getServerInfo(
     req: Request,
@@ -30,7 +42,10 @@ export async function getServerInfo(
                 enterpriseLicenseValid = licenseStatus.isLicenseValid;
                 enterpriseLicenseType = licenseStatus.tier || null;
             } catch (error) {
-                logger.warn("Failed to check enterprise license status:", error);
+                logger.warn(
+                    "Failed to check enterprise license status:",
+                    error
+                );
             }
         }
 

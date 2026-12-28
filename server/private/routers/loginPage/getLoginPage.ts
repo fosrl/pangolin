@@ -21,6 +21,7 @@ import createHttpError from "http-errors";
 import logger from "@server/logger";
 import { fromError } from "zod-validation-error";
 import { GetLoginPageResponse } from "@server/routers/loginPage/types";
+import { OpenAPITags, registry } from "@server/openApi";
 
 const paramsSchema = z.strictObject({
     orgId: z.string()
@@ -38,6 +39,20 @@ async function query(orgId: string) {
         .limit(1);
     return res?.loginPage;
 }
+
+registry.registerPath({
+    method: "get",
+    path: "/org/{orgId}/login-page",
+    description:
+        "Get the organization's custom login page: the domain its users sign in on.",
+    tags: [OpenAPITags.LoginPage],
+    request: {
+        params: paramsSchema
+    },
+    responses: {
+        200: { description: "Successful response" }
+    }
+});
 
 export async function getLoginPage(
     req: Request,

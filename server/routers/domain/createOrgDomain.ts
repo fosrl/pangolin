@@ -22,6 +22,8 @@ import { isSecondLevelDomain, isValidDomain } from "@server/lib/validators";
 import { build } from "@server/build";
 import config from "@server/lib/config";
 import { createNs, createCname } from "#dynamic/lib/dns/generateDomains";
+import { OpenAPITags, registry } from "@server/openApi";
+import { createApiSuccessResponses } from "@server/lib/openapi/createApiResponseSchema";
 
 const paramsSchema = z.strictObject({
     orgId: z.string()
@@ -32,6 +34,37 @@ const bodySchema = z.strictObject({
     baseDomain: subdomainSchema,
     certResolver: z.string().optional().nullable(),
     preferWildcardCert: z.boolean().optional().nullable() // optional, only for wildcard
+});
+
+const dnsRecordSchema = z.object({ baseDomain: z.string(), value: z.string() });
+
+const createDomainResponseSchema = z.object({
+    domainId: z.string(),
+    nsRecords: z.array(z.string()).optional(),
+    cnameRecords: z.array(dnsRecordSchema).optional(),
+    aRecords: z.array(dnsRecordSchema).optional(),
+    txtRecords: z.array(dnsRecordSchema).optional(),
+    certResolver: z.string().nullable().optional(),
+    preferWildcardCert: z.boolean().nullable().optional()
+});
+
+registry.registerPath({
+    method: "put",
+    path: "/org/{orgId}/domain",
+    description:
+        "Add a domain to an organization. Returns the DNS records to create at the domain's DNS provider before the domain can be verified and used.",
+    tags: [OpenAPITags.Domain],
+    request: {
+        params: paramsSchema,
+        body: {
+            content: {
+                "application/json": {
+                    schema: bodySchema
+                }
+            }
+        }
+    },
+    responses: createApiSuccessResponses(createDomainResponseSchema, 201)
 });
 
 export type CreateDomainResponse = {

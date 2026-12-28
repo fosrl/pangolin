@@ -813,7 +813,12 @@ export const aiGovernanceLog = sqliteTable(
             .references(() => orgs.orgId, { onDelete: "cascade" }),
         clientId: integer("clientId"),
         userId: text("userId"),
-        appId: text("appId").notNull(),
+        // Null for requests the AI gateway's guardrails acted on
+        appId: text("appId"),
+        // Set for AI gateway requests: the gateway and the key used, if any
+        resourceId: integer("resourceId"),
+        siteResourceId: integer("siteResourceId"),
+        virtualApiKeyId: text("virtualApiKeyId"),
         // "allowed" | "blocked" | "redacted" | "detected" | "pending" | "upstream"
         action: text("action").notNull(),
         rules: text("rules"), // JSON array of rule names that matched

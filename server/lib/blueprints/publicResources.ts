@@ -1,4 +1,5 @@
 import { isLicensedOrSubscribed } from "#dynamic/lib/isLicencedOrSubscribed";
+import { paidFeatureError } from "@server/lib/billing/paidFields";
 import { createCertificate } from "@server/routers/certificates/createCertificate";
 import { hashPassword } from "@server/auth/password";
 import { generateId } from "@server/auth/sessions/app";
@@ -69,6 +70,7 @@ import { LimitId } from "../billing";
 import { usageService } from "../billing/usageService";
 import { syncInferenceAiConfig } from "./aiProviders";
 import { syncAiBudgets } from "./aiBudgets";
+import { syncAiGuardrails } from "./aiGuardrails";
 import { clearMtls, syncMtlsCertificates } from "../mtls";
 import { checkReservedHost } from "@server/lib/reservedHosts";
 import { localSiteTargetError } from "@server/lib/localSiteTargets";
@@ -325,9 +327,7 @@ export async function updatePublicResources(
                 tierMatrix.resourcePolicies
             );
             if (!isLicensed) {
-                throw new Error(
-                    "Your current subscription does not support shared resource policies. Please upgrade to access this feature."
-                );
+                throw new Error(paidFeatureError("Resource policies").message);
             }
         }
 
@@ -345,7 +345,7 @@ export async function updatePublicResources(
                     );
                     if (!isLicensed) {
                         throw new Error(
-                            "Wildcard subdomains are not supported on your current plan. Please upgrade to access this feature."
+                            paidFeatureError("Wildcard subdomains").message
                         );
                     }
                 }
@@ -375,13 +375,11 @@ export async function updatePublicResources(
             } else {
                 // Update existing resource
 
-                const isLicensed = await isLicensedOrSubscribed(
+                await enforceBlueprintMaintenance(
                     orgId,
-                    tierMatrix.maintenancePage
+                    resourceData,
+                    existingResource.maintenanceModeEnabled
                 );
-                if (!isLicensed) {
-                    resourceData.maintenance = undefined;
-                }
 
                 // Look up the admin role (needed for inline policy creation)
                 const [adminRole] = await trx
@@ -819,6 +817,14 @@ export async function updatePublicResources(
                     scope: "public",
                     resourceId: existingResource.resourceId,
                     budgets: resourceData["ai-budget"] || []
+                });
+
+                await syncAiGuardrails({
+                    orgId,
+                    trx,
+                    scope: "public",
+                    resourceId: existingResource.resourceId,
+                    guardrails: resourceData["ai-guardrails"]
                 });
             }
 
@@ -1295,7 +1301,7 @@ export async function updatePublicResources(
                     );
                     if (!isLicensed) {
                         throw new Error(
-                            "Wildcard subdomains are not supported on your current plan. Please upgrade to access this feature."
+                            paidFeatureError("Wildcard subdomains").message
                         );
                     }
                 }
@@ -1316,13 +1322,7 @@ export async function updatePublicResources(
                 );
             }
 
-            const isLicensed = await isLicensedOrSubscribed(
-                orgId,
-                tierMatrix.maintenancePage
-            );
-            if (!isLicensed) {
-                resourceData.maintenance = undefined;
-            }
+            await enforceBlueprintMaintenance(orgId, resourceData, false);
 
             // Look up admin role (needed for inline policy and roleResources)
             const [adminRole] = await trx
@@ -1489,6 +1489,14 @@ export async function updatePublicResources(
                 scope: "public",
                 resourceId: newResource.resourceId,
                 budgets: resourceData["ai-budget"] || []
+            });
+
+            await syncAiGuardrails({
+                orgId,
+                trx,
+                scope: "public",
+                resourceId: newResource.resourceId,
+                guardrails: resourceData["ai-guardrails"]
             });
 
             await trx.insert(roleResources).values({
@@ -2363,9 +2371,7 @@ async function enforceDomainNamespacePaywall(
         .limit(1);
 
     if (namespaceDomain) {
-        throw new Error(
-            "Your current subscription does not support custom domain namespaces. Please upgrade to access this feature."
-        );
+        throw new Error(paidFeatureError("Custom domain namespaces").message);
     }
 }
 
@@ -2512,4 +2518,21 @@ async function getDomainId(
         domainId: domainSelection.domainId,
         wildcard: isWildcardFullDomain
     };
+}
+
+async function enforceBlueprintMaintenance(
+    orgId: string,
+    resourceData: { maintenance?: { enabled?: boolean | null } | null },
+    enabledNow: boolean | null
+) {
+    if (!resourceData.maintenance) return;
+    const isLicensed = await isLicensedOrSubscribed(
+        orgId,
+        tierMatrix.maintenancePage
+    );
+    if (isLicensed) return;
+    if (resourceData.maintenance.enabled === true && enabledNow !== true) {
+        throw new Error(paidFeatureError("Maintenance page").message);
+    }
+    resourceData.maintenance = undefined;
 }

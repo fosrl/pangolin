@@ -29,6 +29,20 @@ registry.registerPath({
     path: "/resource/{resourceId}/ai-providers",
     description:
         "List AI providers attached to an inference resource, including each attachment's accessMode.",
+    tags: [OpenAPITags.PublicResourceLegacy],
+    request: {
+        params: listResourceAiProvidersParamsSchema
+    },
+    responses: createApiSuccessResponses(
+        ListResourceAiProvidersResponseDataSchema
+    )
+});
+
+registry.registerPath({
+    method: "get",
+    path: "/public-resource/{resourceId}/ai-providers",
+    description:
+        "List AI providers attached to an inference resource, including each attachment's accessMode.",
     tags: [OpenAPITags.PublicResource],
     request: {
         params: listResourceAiProvidersParamsSchema

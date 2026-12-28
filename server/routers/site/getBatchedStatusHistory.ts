@@ -9,6 +9,7 @@ import { NextFunction, Request, Response } from "express";
 import createHttpError from "http-errors";
 import { z } from "zod";
 import { fromError } from "zod-validation-error";
+import { OpenAPITags, registry } from "@server/openApi";
 
 const orgParamsSchema = z.object({
     orgId: z.string().nonempty()
@@ -43,6 +44,21 @@ const siteIdParamsSchema = z.object({
         .openapi({
             description: "Filter by siteIds (repeat query param)"
         })
+});
+
+registry.registerPath({
+    method: "get",
+    path: "/org/{orgId}/site-status-histories",
+    description:
+        "Get the online/offline history of several sites of an organization at once, keyed by site ID. Repeat `siteIds` for each site. Each day has its uptime percentage and downtime windows. `days` defaults to 90 (max 365); `tzOffsetMinutes` shifts day boundaries to the caller's time zone.",
+    tags: [OpenAPITags.Site],
+    request: {
+        params: orgParamsSchema,
+        query: siteIdParamsSchema
+    },
+    responses: {
+        200: { description: "Successful response" }
+    }
 });
 
 export async function getBatchedSiteStatusHistory(

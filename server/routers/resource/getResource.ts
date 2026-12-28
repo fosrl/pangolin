@@ -93,6 +93,21 @@ registry.registerPath({
 
 registry.registerPath({
     method: "get",
+    path: "/org/{orgId}/public-resource/{niceId}",
+    description:
+        "Get a resource by orgId and niceId. NiceId is a readable ID for the resource and unique on a per org basis.",
+    tags: [OpenAPITags.PublicResource],
+    request: {
+        params: z.object({
+            orgId: z.string(),
+            niceId: z.string()
+        })
+    },
+    responses: createApiSuccessResponses(GetResourceResponseDataSchema)
+});
+
+registry.registerPath({
+    method: "get",
     path: "/resource/{resourceId}",
     description: "Get a resource by resourceId.",
     tags: [OpenAPITags.PublicResourceLegacy],

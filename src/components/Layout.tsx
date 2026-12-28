@@ -15,6 +15,7 @@ import { LayoutHeader } from "@app/components/LayoutHeader";
 import { LayoutMobileMenu } from "@app/components/LayoutMobileMenu";
 import { cookies } from "next/headers";
 import { CommandPaletteProvider } from "./command-palette/CommandPalette";
+import { RemountOnAiChange } from "@app/components/RemountOnAiChange";
 
 interface LayoutProps {
     children: React.ReactNode;
@@ -123,7 +124,9 @@ export async function Layout({
                                     showHeader && "md:pt-14" // Add top padding only on desktop to account for fixed header
                                 )}
                             >
-                                {children}
+                                <RemountOnAiChange>
+                                    {children}
+                                </RemountOnAiChange>
                             </div>
                         </main>
                     </div>

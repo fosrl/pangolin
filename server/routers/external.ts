@@ -8,6 +8,9 @@ import * as domain from "./domain";
 import * as target from "./target";
 import * as user from "./user";
 import * as auth from "./auth";
+import * as mcpOAuth from "./mcpOAuth";
+import * as aiAssistant from "./aiAssistant";
+import { getAiAssistantConfig } from "@server/lib/aiAssistant/settings";
 import * as role from "./role";
 import * as dnsBlocking from "./dnsBlocking";
 import * as aiGovernance from "./aiGovernance";
@@ -53,6 +56,7 @@ import {
     verifyAiProviderAccess,
     verifyAiModelAccess,
     verifyAiBudgetAccess,
+    verifyAiGuardrailAccess,
     verifyVirtualApiKeyAccess,
     verifyCertificateAccess
 } from "@server/middlewares";
@@ -67,6 +71,7 @@ import * as labels from "@server/routers/labels";
 import * as aiProvider from "@server/routers/aiProvider";
 import * as redirect from "@server/routers/redirect";
 import * as aiBudget from "@server/routers/aiBudget";
+import * as aiGuardrail from "@server/routers/aiGuardrail";
 import * as virtualApiKey from "@server/routers/virtualApiKey";
 import * as certificates from "@server/routers/certificates";
 
@@ -84,6 +89,26 @@ unauthenticated.get("/", (_, res) => {
 // Authenticated Root routes
 export const authenticated = Router();
 authenticated.use(verifySessionUserMiddleware);
+
+authenticated.post(
+    "/ai-assistant/chat",
+    rateLimit({
+        windowMs: 60 * 1000,
+        max: () => getAiAssistantConfig()?.rate_limit_per_minute ?? 10,
+        keyGenerator: (req) =>
+            `aiAssistantChat:${req.user?.userId || ipKeyGenerator(req.ip || "")}`,
+        handler: (req, res, next) => {
+            return next(
+                createHttpError(
+                    HttpCode.TOO_MANY_REQUESTS,
+                    "Too many messages. Please wait a minute and try again."
+                )
+            );
+        },
+        store: createStore()
+    }),
+    aiAssistant.aiAssistantChat
+);
 
 authenticated.get("/pick-org-defaults", org.pickOrgDefaults);
 authenticated.get("/org/checkId", org.checkId);
@@ -583,6 +608,7 @@ authenticated.put(
 
 authenticated.get(
     "/site/:siteId/resources",
+    verifySiteAccess,
     verifyUserHasAction(ActionsEnum.listResources),
     resource.listResources
 );
@@ -954,7 +980,15 @@ authenticated.post(
 );
 
 // AI app governance: app lists and per-role settings. Blocking apps is free;
-// regulate lists check the org's license when they are saved.
+// regulate lists check the org's license when they are saved. The role page
+// manages the lists through /role/:roleId/ai-governance.
+
+authenticated.get(
+    "/org/:orgId/ai-governance/overview",
+    verifyOrgAccess,
+    verifyUserHasAction(ActionsEnum.getAiGovernanceOverview),
+    aiGovernance.getAiGovernanceOverview
+);
 
 authenticated.get(
     "/org/:orgId/ai-app-lists",
@@ -2117,6 +2151,92 @@ authenticated.get(
     aiBudget.listAiBudgetsForVirtualApiKey
 );
 
+authenticated.put(
+    "/org/:orgId/ai-guardrail",
+    verifyOrgAccess,
+    verifyUserHasAction(ActionsEnum.createAiGuardrail),
+    logActionAudit(ActionsEnum.createAiGuardrail),
+    aiGuardrail.createAiGuardrail
+);
+
+authenticated.get(
+    "/org/:orgId/ai-guardrails",
+    verifyOrgAccess,
+    verifyUserHasAction(ActionsEnum.listAiGuardrails),
+    aiGuardrail.listAiGuardrails
+);
+
+authenticated.get(
+    "/ai-guardrail/:guardrailId",
+    verifyAiGuardrailAccess,
+    verifyUserHasAction(ActionsEnum.getAiGuardrail),
+    aiGuardrail.getAiGuardrail
+);
+
+authenticated.post(
+    "/ai-guardrail/:guardrailId",
+    verifyAiGuardrailAccess,
+    verifyUserHasAction(ActionsEnum.updateAiGuardrail),
+    logActionAudit(ActionsEnum.updateAiGuardrail),
+    aiGuardrail.updateAiGuardrail
+);
+
+authenticated.delete(
+    "/ai-guardrail/:guardrailId",
+    verifyAiGuardrailAccess,
+    verifyUserHasAction(ActionsEnum.deleteAiGuardrail),
+    logActionAudit(ActionsEnum.deleteAiGuardrail),
+    aiGuardrail.deleteAiGuardrail
+);
+
+authenticated.get(
+    "/ai-provider/:providerId/ai-guardrails",
+    verifyAiProviderAccess,
+    verifyUserHasAction(ActionsEnum.listAiGuardrails),
+    aiGuardrail.listAiGuardrailsForProvider
+);
+
+authenticated.get(
+    "/ai-model/:modelId/ai-guardrails",
+    verifyAiModelAccess,
+    verifyUserHasAction(ActionsEnum.listAiGuardrails),
+    aiGuardrail.listAiGuardrailsForModel
+);
+
+authenticated.get(
+    [
+        "/resource/:resourceId/ai-guardrails",
+        "/public-resource/:resourceId/ai-guardrails"
+    ],
+    verifyResourceAccess,
+    verifyUserHasAction(ActionsEnum.listAiGuardrails),
+    aiGuardrail.listAiGuardrailsForResource
+);
+
+authenticated.get(
+    [
+        "/site-resource/:siteResourceId/ai-guardrails",
+        "/private-resource/:siteResourceId/ai-guardrails"
+    ],
+    verifySiteResourceAccess,
+    verifyUserHasAction(ActionsEnum.listAiGuardrails),
+    aiGuardrail.listAiGuardrailsForSiteResource
+);
+
+authenticated.get(
+    "/role/:roleId/ai-guardrails",
+    verifyRoleAccess,
+    verifyUserHasAction(ActionsEnum.listAiGuardrails),
+    aiGuardrail.listAiGuardrailsForRole
+);
+
+authenticated.get(
+    "/virtual-api-key/:virtualApiKeyId/ai-guardrails",
+    verifyVirtualApiKeyAccess,
+    verifyUserHasAction(ActionsEnum.listAiGuardrails),
+    aiGuardrail.listAiGuardrailsForVirtualApiKey
+);
+
 authenticated.get(
     "/org/:orgId/labels",
     verifyOrgAccess,
@@ -2705,4 +2825,29 @@ authenticated.post(
         store: createStore()
     }),
     auth.verifyDeviceWebAuth
+);
+
+// MCP OAuth consent page (/auth/mcp/authorize/[requestId])
+authenticated.get(
+    "/mcp-oauth/request/:requestId",
+    mcpOAuth.getMcpAuthorizationRequestHandler
+);
+authenticated.post(
+    "/mcp-oauth/request/:requestId/approve",
+    mcpOAuth.approveMcpAuthorizationRequestHandler
+);
+authenticated.post(
+    "/mcp-oauth/request/:requestId/deny",
+    mcpOAuth.denyMcpAuthorizationRequestHandler
+);
+// Connected agents in the user's profile: their own MCP grants
+authenticated.get(
+    "/user/:userId/mcp-grants",
+    verifyIsLoggedInUser,
+    mcpOAuth.listUserMcpGrantsHandler
+);
+authenticated.delete(
+    "/user/:userId/mcp-grant/:grantId",
+    verifyIsLoggedInUser,
+    mcpOAuth.revokeUserMcpGrantHandler
 );

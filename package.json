@@ -40,6 +40,7 @@
         "test": "tsx --test --test-concurrency=1 --test-force-exit --import ./test/setup.ts \"server/**/*.test.ts\" \"src/**/*.test.ts\"",
         "test:watch": "tsx --test --test-concurrency=1 --test-force-exit --import ./test/setup.ts --watch \"server/**/*.test.ts\" \"src/**/*.test.ts\"",
         "test:file": "tsx --test --test-concurrency=1 --test-force-exit --import ./test/setup.ts",
+        "mcp:inspect": "tsx scripts/mcpInspector.ts",
         "test:integration": "tsx --test --test-concurrency=1 --test-force-exit --import ./test/setup.ts \"server/**/*.itest.ts\"",
         "test:ai-gateway": "node test/ai-gateway/smoke.mjs",
         "test:ai-gateway:sdk": "npm install --prefix test/ai-gateway --no-audit --no-fund --silent && node test/ai-gateway/ai-sdk.mjs"
@@ -57,6 +58,7 @@
         "@devolutions/iron-remote-desktop-rdp": "https://static.pangolin.net/packages/devolutions-iron-remote-desktop-rdp-0.0.4.tgz",
         "@headlessui/react": "2.2.10",
         "@hookform/resolvers": "7.0.10",
+        "@modelcontextprotocol/sdk": "1.32.3",
         "@monaco-editor/react": "4.7.0",
         "@node-rs/argon2": "2.2.2",
         "@novnc/novnc": "^1.7.0",

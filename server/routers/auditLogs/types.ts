@@ -19,6 +19,34 @@ function idName<T extends z.ZodTypeAny>(idType: T) {
     });
 }
 
+const actorDisplayName = z.string().nullable().openapi({
+    description:
+        "Current display name of the actor: a user's email, name or username, or the API key name."
+});
+
+const userDisplayName = z.string().nullable().openapi({
+    description:
+        "Current display name of the user: their email, name or username."
+});
+
+const actorFilterAttributes = {
+    actors: z.array(z.string()).openapi({
+        description: "Values for the actor filter."
+    }),
+    actorOptions: z
+        .array(
+            z.object({
+                id: z.string(),
+                type: z.string().nullable(),
+                name: z.string()
+            })
+        )
+        .openapi({
+            description:
+                "Actors with their display name. Use the ID with the actorId filter."
+        })
+};
+
 const ActionAuditLogEntrySchema = createSelectSchema(actionAuditLog, {
     orgId: (s) => s.openapi({ description: "ID of the organization." }),
     action: (s) => s.openapi({ description: "The action that was performed." }),
@@ -32,21 +60,27 @@ const ActionAuditLogEntrySchema = createSelectSchema(actionAuditLog, {
             description:
                 "Additional details about the action, as a JSON string."
         }),
-    actor: (s) => s.openapi({ description: "Display name of the actor." })
-}).pick({
-    orgId: true,
-    action: true,
-    actorType: true,
-    actorId: true,
-    metadata: true,
-    timestamp: true,
-    actor: true
-});
+    actor: (s) =>
+        s.openapi({
+            description:
+                "Username or API key name saved when the entry was logged."
+        })
+})
+    .pick({
+        orgId: true,
+        action: true,
+        actorType: true,
+        actorId: true,
+        metadata: true,
+        timestamp: true,
+        actor: true
+    })
+    .extend({ actorDisplayName });
 
 export const ActionAuditLogSchema = z.object({
     log: z.array(ActionAuditLogEntrySchema),
     pagination: LimitOffsetPaginationSchema,
-    filterAttributes: z.object({ actors: z.array(z.string()) }).openapi({
+    filterAttributes: z.object(actorFilterAttributes).openapi({
         description: "Distinct values that can be used to filter the log."
     })
 });
@@ -63,7 +97,11 @@ const RequestAuditLogEntrySchema = createSelectSchema(requestAuditLog, {
     orgId: (s) => s.openapi({ description: "ID of the organization." }),
     actorType: (s) =>
         s.openapi({ description: "Kind of actor that made the request." }),
-    actor: (s) => s.openapi({ description: "Display name of the actor." }),
+    actor: (s) =>
+        s.openapi({
+            description:
+                "Username or API key name saved when the entry was logged."
+        }),
     actorId: (s) => s.openapi({ description: "ID of the actor." }),
     resourceId: (s) =>
         s.openapi({
@@ -117,6 +155,7 @@ const RequestAuditLogEntrySchema = createSelectSchema(requestAuditLog, {
         tls: true
     })
     .extend({
+        actorDisplayName,
         resourceNiceId: z
             .string()
             .nullable()
@@ -131,7 +170,7 @@ export const RequestAuditLogSchema = z.object({
     log: z.array(RequestAuditLogEntrySchema),
     pagination: LimitOffsetPaginationSchema,
     filterAttributes: z.object({
-        actors: z.array(z.string()),
+        ...actorFilterAttributes,
         resources: z.array(idName(z.number().int())),
         locations: z.array(z.string()),
         hosts: z.array(z.string()),
@@ -162,7 +201,11 @@ const AccessAuditLogEntrySchema = createSelectSchema(accessAuditLog, {
             description:
                 "How access was attempted, for example password, pincode, whitelist or sso."
         }),
-    actor: (s) => s.openapi({ description: "Display name of the actor." })
+    actor: (s) =>
+        s.openapi({
+            description:
+                "Username or API key name saved when the entry was logged."
+        })
 })
     .pick({
         orgId: true,
@@ -180,6 +223,7 @@ const AccessAuditLogEntrySchema = createSelectSchema(accessAuditLog, {
         actor: true
     })
     .extend({
+        actorDisplayName,
         resourceName: z
             .string()
             .nullable()
@@ -194,14 +238,18 @@ export const AccessAuditLogSchema = z.object({
     log: z.array(AccessAuditLogEntrySchema),
     pagination: LimitOffsetPaginationSchema,
     filterAttributes: z.object({
-        actors: z.array(z.string()),
+        ...actorFilterAttributes,
         resources: z.array(idName(z.number().int())),
         locations: z.array(z.string())
     })
 });
 export type QueryAccessAuditLogResponse = z.infer<typeof AccessAuditLogSchema>;
 
-const idEmail = z.object({ id: z.string(), email: z.string().nullable() });
+const userOption = z.object({
+    id: z.string(),
+    email: z.string().nullable(),
+    displayName: z.string()
+});
 
 const ConnectionAuditLogEntrySchema = createSelectSchema(connectionAuditLog, {
     sessionId: (s) =>
@@ -256,6 +304,7 @@ const ConnectionAuditLogEntrySchema = createSelectSchema(connectionAuditLog, {
         bytesRx: true
     })
     .extend({
+        userDisplayName,
         resourceName: z
             .string()
             .nullable()
@@ -296,7 +345,7 @@ export const ConnectionAuditLogSchema = z.object({
         destAddrs: z.array(z.string()),
         clients: z.array(z.object({ id: z.number().int(), name: z.string() })),
         resources: z.array(idName(z.number().int())),
-        users: z.array(idEmail)
+        users: z.array(userOption)
     })
 });
 export type QueryConnectionAuditLogResponse = z.infer<
@@ -362,6 +411,7 @@ const SshSessionLogEntrySchema = createSelectSchema(sshSessionLog, {
         endedAt: true
     })
     .extend({
+        userDisplayName,
         resourceType: z.enum(["site", "public"]).nullable().openapi({
             description:
                 "site for a private resource, public for a public resource."
@@ -411,7 +461,7 @@ export const SshSessionLogSchema = z.object({
         ),
         sites: z.array(idName(z.number().int())),
         clients: z.array(z.object({ id: z.number().int(), name: z.string() })),
-        users: z.array(idEmail),
+        users: z.array(userOption),
         usernames: z.array(z.string())
     })
 });
@@ -516,6 +566,7 @@ const AiSessionLogEntrySchema = createSelectSchema(aiSessionLog, {
         createdAt: true
     })
     .extend({
+        userDisplayName,
         providerName: z
             .string()
             .nullable()
@@ -558,7 +609,7 @@ export const AiSessionLogSchema = z.object({
     filterAttributes: z.object({
         providers: z.array(idName(z.number().int())),
         resources: z.array(idName(z.number().int())),
-        users: z.array(idEmail),
+        users: z.array(userOption),
         virtualApiKeys: z.array(
             z.object({
                 id: z.string(),

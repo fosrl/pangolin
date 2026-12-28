@@ -21,6 +21,7 @@ import type { Request, Response, NextFunction } from "express";
 import { approvals, db, type Approval } from "@server/db";
 import { eq, sql, and, inArray } from "drizzle-orm";
 import response from "@server/lib/response";
+import { OpenAPITags, registry } from "@server/openApi";
 
 const paramsSchema = z.strictObject({
     orgId: z.string()
@@ -37,6 +38,24 @@ const querySchema = z.strictObject({
 export type CountApprovalsResponse = {
     count: number;
 };
+
+registry.registerPath({
+    method: "get",
+    path: "/org/{orgId}/approvals/count",
+    description: "Count device approval requests, e.g. how many are pending.",
+    tags: [OpenAPITags.Approval],
+    request: {
+        params: paramsSchema,
+        query: z.object({
+            approvalState: z
+                .enum(["pending", "approved", "denied", "all"])
+                .optional()
+        })
+    },
+    responses: {
+        200: { description: "Successful response" }
+    }
+});
 
 export async function countApprovals(
     req: Request,

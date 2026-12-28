@@ -183,6 +183,21 @@ registry.registerPath({
 
 registry.registerPath({
     method: "get",
+    path: "/org/{orgId}/public-resource-policy/{niceId}",
+    description:
+        "Get a resource policy by orgId and niceId. NiceId is a readable ID for the resource and unique on a per org basis.",
+    tags: [OpenAPITags.PublicResourcePolicy],
+    request: {
+        params: z.object({
+            orgId: z.string(),
+            niceId: z.string()
+        })
+    },
+    responses: createApiSuccessResponses(ResourcePolicyDetailSchema)
+});
+
+registry.registerPath({
+    method: "get",
     path: "/resource-policy/{resourcePolicyId}",
     description: "Get a resource policy by its resourcePolicyId.",
     tags: [OpenAPITags.PublicResourcePolicyLegacy],

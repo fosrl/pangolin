@@ -18,3 +18,4 @@ export * from "./verifyLoginPageAccess";
 export * from "./logActionAudit";
 export * from "./verifySubscription";
 export * from "./verifyValidLicense";
+export * from "./verifyApiKeyLoginPageAccess";

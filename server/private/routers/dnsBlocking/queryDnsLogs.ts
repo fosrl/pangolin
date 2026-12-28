@@ -42,6 +42,7 @@ import {
     type SQL
 } from "drizzle-orm";
 import { getSevenDaysAgo } from "@app/lib/getSevenDaysAgo";
+import { getUserNames } from "@server/lib/userDisplayNames";
 import { generateCSV } from "@server/routers/auditLogs/generateCSV";
 import { MAX_EXPORT_LIMIT } from "@server/routers/auditLogs";
 import { DNS_BLOCK_CATEGORIES } from "@server/lib/dnsBlocklist/categories";
@@ -236,17 +237,10 @@ function parseRequest<T extends z.ZodTypeAny>(
     };
 }
 
-// Emails and device names live in the main database, which may differ from the
+// User and device names live in the main database, which may differ from the
 // logs one.
 async function lookupNames(userIds: string[], clientIds: number[]) {
-    const uniqueUsers = [...new Set(userIds)];
     const uniqueClients = [...new Set(clientIds)];
-    const userRows = uniqueUsers.length
-        ? await primaryDb
-              .select({ userId: users.userId, email: users.email })
-              .from(users)
-              .where(inArray(users.userId, uniqueUsers))
-        : [];
     const clientRows = uniqueClients.length
         ? await primaryDb
               .select({
@@ -258,7 +252,7 @@ async function lookupNames(userIds: string[], clientIds: number[]) {
               .where(inArray(clients.clientId, uniqueClients))
         : [];
     return {
-        users: new Map(userRows.map((u) => [u.userId, u.email])),
+        users: await getUserNames(userIds),
         clients: new Map(clientRows.map((c) => [c.clientId, c]))
     };
 }
@@ -300,8 +294,17 @@ async function queryFilterAttributes(
         domains: domainRows.map((r) => r.domain),
         lists: await listRefsForOrg(orgId),
         users: userIds
-            .map((id) => ({ id, email: names.users.get(id) ?? null }))
-            .sort((a, b) => (a.email ?? a.id).localeCompare(b.email ?? b.id)),
+            .map((id) => {
+                const user = names.users.get(id);
+                return {
+                    id,
+                    email: user?.email ?? null,
+                    displayName: user?.displayName ?? null
+                };
+            })
+            .sort((a, b) =>
+                (a.displayName ?? a.id).localeCompare(b.displayName ?? b.id)
+            ),
         clients: clientIds
             .filter((id) => names.clients.has(id))
             .map((id) => ({ id, name: names.clients.get(id)!.name }))
@@ -345,10 +348,12 @@ async function enrichLogRows(
     return rows.map((r) => {
         const client =
             r.clientId !== null ? names.clients.get(r.clientId) : undefined;
+        const user = r.userId ? names.users.get(r.userId) : undefined;
         return {
             ...r,
             action: r.action === "allowed" ? "allowed" : "blocked",
-            userEmail: r.userId ? (names.users.get(r.userId) ?? null) : null,
+            userEmail: user?.email ?? null,
+            userDisplayName: user?.displayName ?? null,
             clientName: client?.name ?? null,
             clientNiceId: client?.niceId ?? null,
             lists: lists.get(r.id) ?? []
@@ -456,7 +461,8 @@ export async function exportDnsQueryLogs(
                 userEmail: r.userEmail,
                 clientId: r.clientId,
                 clientName: r.clientName,
-                lists: r.lists.map((k) => listNames.get(k) ?? k).join("; ")
+                lists: r.lists.map((k) => listNames.get(k) ?? k).join("; "),
+                userDisplayName: r.userDisplayName
             }))
         );
 
@@ -610,7 +616,9 @@ export async function queryDnsAnalytics(
                     .filter((r) => r.userId !== null)
                     .map((r) => ({
                         userId: r.userId!,
-                        email: names.users.get(r.userId!) ?? null,
+                        email: names.users.get(r.userId!)?.email ?? null,
+                        displayName:
+                            names.users.get(r.userId!)?.displayName ?? null,
                         total: r.total,
                         blocked: r.blocked
                     })),

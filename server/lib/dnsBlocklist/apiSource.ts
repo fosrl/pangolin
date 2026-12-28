@@ -220,7 +220,7 @@ export class ApiBlocklistSource implements BlocklistSource {
 
         const domains = parseDomains(res.data);
         this.lists.set(category, { version, domains });
-        logger.info(
+        logger.debug(
             `Loaded ${domains.size} domains for DNS block category ${category}`
         );
     }

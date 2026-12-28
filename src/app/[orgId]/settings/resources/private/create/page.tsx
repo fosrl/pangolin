@@ -82,6 +82,8 @@ export default function CreatePrivateResourcePage() {
     const [isSubmitting, startTransition] = useTransition();
 
     const siteIdParam = searchParams.get("siteId");
+    // ?mode=inference starts on the AI gateway mode (AI governance add menu).
+    const startAsGateway = searchParams.get("mode") === "inference";
     const siteIdNumber =
         siteIdParam && Number.isInteger(Number(siteIdParam))
             ? Number(siteIdParam)
@@ -100,8 +102,9 @@ export default function CreatePrivateResourcePage() {
         defaultValues: {
             name: "",
             siteIds: [],
-            mode: "host",
-            destination: "",
+            // Same values the mode picker sets when switching to inference.
+            mode: startAsGateway ? "inference" : "host",
+            destination: startAsGateway ? null : "",
             alias: null,
             cidrAlias: null,
             destinationPort: null,

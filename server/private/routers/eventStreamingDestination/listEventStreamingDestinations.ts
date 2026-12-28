@@ -90,7 +90,7 @@ async function query(orgId: string, limit: number, offset: number) {
 
 registry.registerPath({
     method: "get",
-    path: "/org/{orgId}/event-streaming-destination",
+    path: "/org/{orgId}/event-streaming-destinations",
     description:
         "List all event streaming destinations for a specific organization.",
     tags: [OpenAPITags.EventStreamingDestination],

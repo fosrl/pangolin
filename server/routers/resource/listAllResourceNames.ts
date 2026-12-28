@@ -37,7 +37,7 @@ const ListResourceNamesResponseDataSchema = z.array(
 
 registry.registerPath({
     method: "get",
-    path: "/org/{orgId}/resources-names",
+    path: "/org/{orgId}/resource-names",
     description: "List all resource names for an organization.",
     tags: [OpenAPITags.PublicResourceLegacy],
     request: {

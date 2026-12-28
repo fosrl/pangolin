@@ -27,6 +27,10 @@ import { QueryActionAuditLogResponse } from "@server/routers/auditLogs/types";
 import response from "@server/lib/response";
 import logger from "@server/logger";
 import { getSevenDaysAgo } from "@app/lib/getSevenDaysAgo";
+import {
+    getActorFilterAttributes,
+    withActorDisplayNames
+} from "@server/routers/auditLogs/actorNames";
 
 export const queryActionAuditLogsQuery = z.object({
     // iso string just validate its a parseable date
@@ -135,7 +139,9 @@ async function queryUniqueFilterAttributes(
     // Get unique actors
     const uniqueActors = await logsDb
         .selectDistinct({
-            actor: actionAuditLog.actor
+            actor: actionAuditLog.actor,
+            actorType: actionAuditLog.actorType,
+            actorId: actionAuditLog.actorId
         })
         .from(actionAuditLog)
         .where(baseConditions);
@@ -148,9 +154,7 @@ async function queryUniqueFilterAttributes(
         .where(baseConditions);
 
     return {
-        actors: uniqueActors
-            .map((row) => row.actor)
-            .filter((actor): actor is string => actor !== null),
+        ...(await getActorFilterAttributes(uniqueActors)),
         actions: uniqueActions
             .map((row) => row.action)
             .filter((action): action is string => action !== null)
@@ -198,7 +202,9 @@ export async function queryActionAuditLogs(
 
         const baseQuery = queryAction(data);
 
-        const log = await baseQuery.limit(data.limit).offset(data.offset);
+        const log = await withActorDisplayNames(
+            await baseQuery.limit(data.limit).offset(data.offset)
+        );
 
         const totalCountResult = await countActionQuery(data);
         const totalCount = totalCountResult[0].count;

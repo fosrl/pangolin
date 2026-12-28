@@ -23,11 +23,16 @@ import {
     type AiPiiDetector,
     type AiRegexRule
 } from "@app/lib/aiAppCatalog";
-import { parseListPii, parseListRules } from "@server/lib/aiGovernance/lists";
+import {
+    parsePiiDetectors,
+    parseRegexRules
+} from "@server/lib/aiGovernance/guardrails";
 import type {
     AiPolicyAppAction,
+    AiPolicyGuardrails,
     AiPolicyRegexRule,
     CollectedLists,
+    PolicyGuardrail,
     RegulatedApp
 } from "@server/lib/aiGovernance/policy";
 
@@ -45,7 +50,7 @@ function addRule(
     into.set(key, {
         ...existing,
         action: strictestAction(existing.action, rule.action),
-        // An allowed value only exempts a match when every list allows it.
+        // An allowed value only exempts a match when every guardrail allows it.
         allowedValues: existing.allowedValues.filter((v) =>
             rule.allowedValues.some((o) => o.toLowerCase() === v.toLowerCase())
         )
@@ -76,17 +81,52 @@ export type RegulateOptions = {
 };
 
 /**
- * What each regulated app gets. An app regulated by several lists gets the
- * union of their guardrails (secrets on if any list turns it on, the
- * strictest action of each rule). Blocked apps are left out; a block list
- * beats a regulate list.
+ * The union of several guardrails: secrets on if any turns it on, with the
+ * strictest action, and every detector and rule, with the strictest action
+ * where two match the same pattern.
+ */
+export function mergeGuardrails(
+    guardrails: PolicyGuardrail[],
+    options: RegulateOptions
+): AiPolicyGuardrails {
+    let secrets: AiGuardrailAction | null = null;
+    const pii: AiPolicyRegexRule[] = [];
+    const custom: AiRegexRule[] = [];
+    for (const guardrail of guardrails) {
+        if (options.secretsDetection && guardrail.secretsEnabled) {
+            secrets = secrets
+                ? strictestAction(secrets, guardrail.secretsAction)
+                : guardrail.secretsAction;
+        }
+        pii.push(...parsePiiDetectors(guardrail.piiDetectors).map(piiRule));
+        custom.push(...parseRegexRules(guardrail.regexRules));
+    }
+
+    // Built-in detectors first, so a custom rule with the same pattern
+    // merges into the detector and keeps its validation.
+    const regex = new Map<string, AiPolicyRegexRule>();
+    for (const rule of pii) addRule(regex, rule);
+    for (const rule of custom) addRule(regex, rule);
+
+    return {
+        secrets: secrets ? { action: secrets } : null,
+        regex: [...regex.values()]
+    };
+}
+
+/**
+ * What each regulated app gets. Every regulated app gets the same guardrails:
+ * the merge of the device's role guardrails (see mergeGuardrails). Blocked
+ * apps are left out; a block list beats a regulate list.
  *
+ * @param guardrails The guardrails of the device user's roles.
  * @param gateways URL of each gateway site resource the client can reach.
  * @param decisions Latest approval decision per app for the device's user.
  * @param hasUser Whether the device belongs to a user (approvals are per user).
  */
 export function buildRegulatedApps(
     collected: CollectedLists,
+    guardrails: PolicyGuardrail[],
     gateways: Map<number, string>,
     decisions: Map<string, ApprovalDecision>,
     hasUser: boolean,
@@ -94,6 +134,7 @@ export function buildRegulatedApps(
 ): Map<string, RegulatedApp> {
     const { blocked, regulated, needsApproval } = collected;
     const result = new Map<string, RegulatedApp>();
+    const merged = mergeGuardrails(guardrails, options);
 
     for (const app of AI_APP_CATALOG) {
         const lists = regulated.get(app.id);
@@ -122,19 +163,9 @@ export function buildRegulatedApps(
             continue;
         }
 
-        let secrets: AiGuardrailAction | null = null;
-        const pii: AiPolicyRegexRule[] = [];
-        const custom: AiRegexRule[] = [];
         let upstream: { url: string; routes: AiAppUpstreamRoute[] } | null =
             null;
         for (const list of lists) {
-            if (options.secretsDetection && list.secretsEnabled) {
-                secrets = secrets
-                    ? strictestAction(secrets, list.secretsAction)
-                    : list.secretsAction;
-            }
-            pii.push(...parseListPii(list.piiDetectors).map(piiRule));
-            custom.push(...parseListRules(list.regexRules));
             // The first list that routes through a gateway this client can
             // reach wins. Otherwise the app is governed on the device.
             if (
@@ -148,19 +179,10 @@ export function buildRegulatedApps(
             }
         }
 
-        // Built-in detectors first, so a custom rule with the same pattern
-        // merges into the detector and keeps its validation.
-        const regex = new Map<string, AiPolicyRegexRule>();
-        for (const rule of pii) addRule(regex, rule);
-        for (const rule of custom) addRule(regex, rule);
-
         result.set(app.id, {
             action,
             inspectPaths: app.inspectPaths,
-            guardrails: {
-                secrets: secrets ? { action: secrets } : null,
-                regex: [...regex.values()]
-            },
+            guardrails: merged,
             ...(upstream ? { upstream } : {})
         });
     }

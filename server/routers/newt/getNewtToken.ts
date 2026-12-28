@@ -72,7 +72,7 @@ export async function getNewtToken(
             return next(
                 createHttpError(
                     HttpCode.BAD_REQUEST,
-                    "No newt found with that newtId"
+                    "No site found with that ID. Did you create the site first?"
                 )
             );
         }
@@ -86,7 +86,7 @@ export async function getNewtToken(
         if (!validSecret) {
             if (config.getRawConfig().app.log_failed_attempts) {
                 logger.info(
-                    `Newt id or secret is incorrect. Newt: ID ${newtId}. IP: ${req.ip}.`
+                    `Site ID or secret is incorrect. Site: ID ${newtId}. IP: ${req.ip}.`
                 );
             }
             return next(

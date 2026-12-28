@@ -5,6 +5,8 @@ import path from "path";
 import logger from "@server/logger";
 import config from "@server/lib/config";
 import { stripDuplicateSesions } from "./middlewares/stripDuplicateSessions";
+import { createMcpOAuthMetadataRouter } from "./mcp/oauth/router";
+import { MCP_DASHBOARD_PATH } from "./mcp/oauth/urls";
 
 const nextPort = config.getRawConfig().server.next_port;
 
@@ -40,6 +42,10 @@ export async function createNextServer() {
     const nextServer = express();
 
     nextServer.use(stripDuplicateSesions);
+
+    if (config.getRawConfig().mcp.enabled) {
+        nextServer.use(createMcpOAuthMetadataRouter(MCP_DASHBOARD_PATH));
+    }
 
     nextServer.all("/{*splat}", (req, res) => {
         return handle(req, res);

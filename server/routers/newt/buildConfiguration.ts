@@ -11,6 +11,7 @@ import {
     Site,
     siteNetworks,
     siteResources,
+    sites,
     targetHealthCheck,
     targets
 } from "@server/db";
@@ -328,6 +329,13 @@ export async function buildTargetConfigurationForNewtClient(
             hcUnhealthyThreshold: targetHealthCheck.hcUnhealthyThreshold
         })
         .from(targetHealthCheck)
+        .innerJoin(
+            sites,
+            and(
+                eq(targetHealthCheck.siteId, sites.siteId),
+                eq(targetHealthCheck.orgId, sites.orgId)
+            )
+        )
         .where(eq(targetHealthCheck.siteId, siteId));
 
     // Get all enabled targets with their resource mode information

@@ -245,4 +245,14 @@ p {
     html[data-ai-open] .dashboard-shell {
         padding-right: var(--ai-panel-width);
     }
+
+    /* follow the pointer while the panel is resized */
+    html[data-ai-resizing] .dashboard-shell {
+        transition: none;
+    }
+}
+
+html[data-ai-resizing] {
+    cursor: col-resize;
+    user-select: none;
 }

@@ -83,8 +83,14 @@ export function pullEnv(): Env {
                 process.env.FLAGS_DISABLE_LOGIN_ORG_NAMES === "true"
                     ? true
                     : false,
-            aiAssistantEnabled:
-                build === "saas" && process.env.AI_ASSISTANT_ENABLED === "true"
+            aiAssistantEnabled: process.env.AI_ASSISTANT_ENABLED === "true",
+            mcpEnabled: process.env.MCP_ENABLED === "true",
+            aiAssistantApprovals: aiAssistantApprovals(
+                process.env.AI_ASSISTANT_APPROVALS
+            ),
+            aiAssistantSuggestions:
+                process.env.AI_ASSISTANT_SUGGESTIONS !== "false",
+            aiAssistantReadOnly: process.env.AI_ASSISTANT_READ_ONLY === "true"
         },
 
         branding: {
@@ -138,4 +144,11 @@ export function pullEnv(): Env {
             footer: process.env.BRANDING_FOOTER as string
         }
     };
+}
+
+/** unknown values ask for approval, the safe side */
+function aiAssistantApprovals(
+    value: string | undefined
+): "always" | "user_choice" | "never" {
+    return value === "user_choice" || value === "never" ? value : "always";
 }

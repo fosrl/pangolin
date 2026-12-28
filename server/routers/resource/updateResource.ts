@@ -47,7 +47,13 @@ import {
 } from "@server/lib/domainUtils";
 import { build } from "@server/build";
 import { isLicensedOrSubscribed } from "#dynamic/lib/isLicencedOrSubscribed";
-import { tierMatrix } from "@server/lib/billing/tierMatrix";
+import { TierFeature, tierMatrix } from "@server/lib/billing/tierMatrix";
+import {
+    enforcePaidFields,
+    hasUpdates,
+    paidFeatureError,
+    paidField
+} from "@server/lib/billing/paidFields";
 import { isSubscribed } from "#dynamic/lib/isSubscribed";
 import { applyInlinePolicyFields } from "./inlinePolicyFields";
 import {
@@ -78,6 +84,28 @@ function notifyResourceUpdated(resourceId: number) {
 const updateResourceParamsSchema = z.strictObject({
     resourceId: z.coerce.number().int().positive()
 });
+
+const maintenancePage = {
+    feature: TierFeature.MaintenancePage,
+    label: "Maintenance page"
+} as const;
+
+// null detaches the policy, which is always allowed
+const resourcePolicyIdField = () =>
+    paidField(
+        z
+            .number()
+            .nullable()
+            .optional()
+            .describe(
+                "ID of the resource policy to apply to this resource. Set to null to remove the resource policy and fall back to the inline policy settings."
+            ),
+        {
+            feature: TierFeature.ResourcePolicies,
+            label: "Resource policies",
+            off: [null]
+        }
+    );
 
 const updateHttpResourceBodySchema = z
     .strictObject({
@@ -113,12 +141,19 @@ const updateHttpResourceBodySchema = z
                 "When no shared resource policy is assigned (resourcePolicyId is null), updates the resource's inline policy. When a shared policy is assigned, this value overrides the shared policy for this resource."
             ),
         domainId: z.string().optional(),
-        matchBaseDomain: z
-            .boolean()
-            .optional()
-            .describe(
-                "For HTTP resources with a wildcard subdomain: also serve the host the wildcard sits under, so *.apps.example.com also matches apps.example.com."
-            ),
+        matchBaseDomain: paidField(
+            z
+                .boolean()
+                .optional()
+                .describe(
+                    "For HTTP resources with a wildcard subdomain: also serve the host the wildcard sits under, so *.apps.example.com also matches apps.example.com."
+                ),
+            {
+                feature: TierFeature.WildcardSubdomain,
+                label: "Wildcard subdomains",
+                off: [false, null]
+            }
+        ),
         enabled: z.boolean().optional(),
         stickySession: z.boolean().optional(),
         loadBalancingStrategy: z
@@ -156,11 +191,26 @@ const updateHttpResourceBodySchema = z
             .nullable()
             .optional(),
         // Maintenance mode fields
-        maintenanceModeEnabled: z.boolean().optional(),
-        maintenanceModeType: z.enum(["forced", "automatic"]).optional(),
-        maintenanceTitle: z.string().max(255).nullable().optional(),
-        maintenanceMessage: z.string().max(2000).nullable().optional(),
-        maintenanceEstimatedTime: z.string().max(100).nullable().optional(),
+        maintenanceModeEnabled: paidField(z.boolean().optional(), {
+            ...maintenancePage,
+            off: [false, null]
+        }),
+        maintenanceModeType: paidField(
+            z.enum(["forced", "automatic"]).optional(),
+            { ...maintenancePage, off: [null] }
+        ),
+        maintenanceTitle: paidField(z.string().max(255).nullable().optional(), {
+            ...maintenancePage,
+            off: [null]
+        }),
+        maintenanceMessage: paidField(
+            z.string().max(2000).nullable().optional(),
+            { ...maintenancePage, off: [null] }
+        ),
+        maintenanceEstimatedTime: paidField(
+            z.string().max(100).nullable().optional(),
+            { ...maintenancePage, off: [null] }
+        ),
         mtlsEnabled: z
             .boolean()
             .optional()
@@ -185,13 +235,7 @@ const updateHttpResourceBodySchema = z
             .describe(
                 "For inference-mode resources: let the AI gateway serve client API formats an attached provider doesn't speak natively, by translating requests and responses."
             ),
-        resourcePolicyId: z
-            .number()
-            .nullable()
-            .optional()
-            .describe(
-                "ID of the resource policy to apply to this resource. Set to null to remove the resource policy and fall back to the inline policy settings."
-            )
+        resourcePolicyId: resourcePolicyIdField()
     })
     .refine((data) => Object.keys(data).length > 0, {
         error: "At least one field must be provided for update"
@@ -290,7 +334,7 @@ const updateRawResourceBodySchema = z
         enabled: z.boolean().optional(),
         proxyProtocol: z.boolean().optional(),
         proxyProtocolVersion: z.int().min(1).optional(),
-        resourcePolicyId: z.number().nullable().optional()
+        resourcePolicyId: resourcePolicyIdField()
     })
     .refine((data) => Object.keys(data).length > 0, {
         error: "At least one field must be provided for update"
@@ -526,21 +570,17 @@ async function updateHttpResource(
 
     const updateData = parsedBody.data;
 
-    const isLicensed = await isLicensedOrSubscribed(
+    // refuses paid fields the org isn't licensed for (403 naming the
+    // feature) and drops the ones sent unchanged
+    const paidError = await enforcePaidFields(
         resource.orgId,
-        tierMatrix.wildcardSubdomain
+        updateData as Record<string, unknown>,
+        updateHttpResourceBodySchema,
+        resource
     );
+    if (paidError) return next(paidError);
 
     if (updateData.resourcePolicyId != null) {
-        if (!isLicensed) {
-            return next(
-                createHttpError(
-                    HttpCode.FORBIDDEN,
-                    "Resource policies are not supported on your current plan. Please upgrade to access this feature."
-                )
-            );
-        }
-
         const existingPolicy = await getAssignableResourcePolicy(
             updateData.resourcePolicyId,
             resource.orgId
@@ -650,13 +690,12 @@ async function updateHttpResource(
 
     // Wildcard subdomains are a paid feature
     if (updateData.subdomain && updateData.subdomain.includes("*")) {
-        if (!isLicensed) {
-            return next(
-                createHttpError(
-                    HttpCode.FORBIDDEN,
-                    "Wildcard subdomains are not supported on your current plan. Please upgrade to access this feature."
-                )
-            );
+        const isWildcardLicensed = await isLicensedOrSubscribed(
+            resource.orgId,
+            tierMatrix[TierFeature.WildcardSubdomain]
+        );
+        if (!isWildcardLicensed) {
+            return next(paidFeatureError("Wildcard subdomains"));
         }
     }
 
@@ -666,15 +705,6 @@ async function updateHttpResource(
                 createHttpError(
                     HttpCode.BAD_REQUEST,
                     "Matching the base domain is only supported on HTTP resources."
-                )
-            );
-        }
-
-        if (!isLicensed) {
-            return next(
-                createHttpError(
-                    HttpCode.FORBIDDEN,
-                    "Wildcard subdomains are not supported on your current plan. Please upgrade to access this feature."
                 )
             );
         }
@@ -701,12 +731,7 @@ async function updateHttpResource(
                     .limit(1);
 
                 if (domain.length > 0) {
-                    return next(
-                        createHttpError(
-                            HttpCode.BAD_REQUEST,
-                            "Your current subscription does not support custom domain namespaces. Please upgrade to access this feature."
-                        )
-                    );
+                    return next(paidFeatureError("Custom domain namespaces"));
                 }
             }
         }
@@ -860,14 +885,6 @@ async function updateHttpResource(
     updateData.requestHeaders = undefined;
     updateData.responseHeaders = undefined;
 
-    if (!isLicensed) {
-        updateData.maintenanceModeEnabled = undefined;
-        updateData.maintenanceModeType = undefined;
-        updateData.maintenanceTitle = undefined;
-        updateData.maintenanceMessage = undefined;
-        updateData.maintenanceEstimatedTime = undefined;
-    }
-
     const isInlinePolicy =
         resource.resourcePolicyId === null &&
         resource.defaultResourcePolicyId !== null;
@@ -942,11 +959,20 @@ async function updateHttpResource(
         });
     }
 
-    const updatedResource = await db
-        .update(resources)
-        .set({ ...updateData, requestHeaders, responseHeaders })
-        .where(eq(resources.resourceId, resource.resourceId))
-        .returning();
+    const resourceUpdate = { ...updateData, requestHeaders, responseHeaders };
+    // nothing left to change (e.g. paid fields sent unchanged): a no-op, not
+    // an empty UPDATE
+    const updatedResource = hasUpdates(resourceUpdate)
+        ? await db
+              .update(resources)
+              .set(resourceUpdate)
+              .where(eq(resources.resourceId, resource.resourceId))
+              .returning()
+        : await db
+              .select()
+              .from(resources)
+              .where(eq(resources.resourceId, resource.resourceId))
+              .limit(1);
 
     if (updateData.requestLogging !== undefined) {
         await invalidateResourceRequestLoggingCache(resource.resourceId);
@@ -999,20 +1025,15 @@ async function updateRawResource(
     const updateData = parsedBody.data;
     let updatedResource: Resource | null = null;
 
-    if (updateData.resourcePolicyId != null) {
-        const isLicensed = await isLicensedOrSubscribed(
-            resource.orgId,
-            tierMatrix.resourcePolicies
-        );
-        if (!isLicensed) {
-            return next(
-                createHttpError(
-                    HttpCode.FORBIDDEN,
-                    "Resource policies are not supported on your current plan. Please upgrade to access this feature."
-                )
-            );
-        }
+    const paidError = await enforcePaidFields(
+        resource.orgId,
+        updateData as Record<string, unknown>,
+        updateRawResourceBodySchema,
+        resource
+    );
+    if (paidError) return next(paidError);
 
+    if (updateData.resourcePolicyId != null) {
         const existingPolicy = await getAssignableResourcePolicy(
             updateData.resourcePolicyId,
             resource.orgId

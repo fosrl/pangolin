@@ -7,10 +7,24 @@ import createHttpError from "http-errors";
 import logger from "@server/logger";
 import { fromError } from "zod-validation-error";
 import { and, eq } from "drizzle-orm";
+import { OpenAPITags, registry } from "@server/openApi";
+import { createApiSuccessResponses } from "@server/lib/openapi/createApiResponseSchema";
 
 const paramsSchema = z.strictObject({
     domainId: z.string(),
     orgId: z.string()
+});
+
+registry.registerPath({
+    method: "post",
+    path: "/org/{orgId}/domain/{domainId}/restart",
+    description:
+        "Restart verification of a domain, e.g. after fixing its DNS records.",
+    tags: [OpenAPITags.Domain],
+    request: {
+        params: paramsSchema
+    },
+    responses: createApiSuccessResponses(z.object({ success: z.boolean() }))
 });
 
 export type RestartOrgDomainResponse = {

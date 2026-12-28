@@ -323,7 +323,8 @@ export const handleNewtRegisterMessage: MessageHandler = async (context) => {
         // add the peer to the exit node
         await addPeer(exitNodeIdToQuery, {
             publicKey: publicKey,
-            allowedIps: [siteSubnet]
+            allowedIps: [siteSubnet],
+            bandwidthLimit: oldSite.bandwidthLimit
         });
     } catch (error) {
         logger.error(`Failed to add peer to exit node: ${error}`);

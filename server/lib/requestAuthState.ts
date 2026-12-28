@@ -10,7 +10,9 @@ const AUTH_STATE_KEYS = [
     "userOrgRoleIds",
     "userOrgId",
     "userOrgIds",
-    "orgPolicyAllowed"
+    "orgPolicyAllowed",
+    "apiKeyServerLevel",
+    "mcpOrgPolicyError"
 ] as const;
 
 // Give the request its own (undefined) copy of every cached auth field so a

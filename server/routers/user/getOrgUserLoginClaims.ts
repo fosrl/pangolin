@@ -12,6 +12,7 @@ import { NextFunction, Request, Response } from "express";
 import createHttpError from "http-errors";
 import { z } from "zod";
 import { fromError } from "zod-validation-error";
+import { OpenAPITags, registry } from "@server/openApi";
 
 const paramsSchema = z
     .object({
@@ -38,6 +39,20 @@ export type GetOrgUserLoginClaimsResponse = {
  * The claims of an OIDC user's last login (when their IdP stores them), and
  * what this org's current mappings make of them.
  */
+registry.registerPath({
+    method: "get",
+    path: "/org/{orgId}/user/{userId}/login-claims",
+    description:
+        "Get the claims from a user's last sign-in through an OIDC identity provider, run through the organization's current role and org mappings. Use it to debug why a user got the wrong role. Empty when the IdP doesn't store login claims.",
+    tags: [OpenAPITags.User],
+    request: {
+        params: paramsSchema
+    },
+    responses: {
+        200: { description: "Successful response" }
+    }
+});
+
 export async function getOrgUserLoginClaims(
     req: Request,
     res: Response,

@@ -21,6 +21,7 @@ import {
 import {
     assemblePolicyApps,
     collectLists,
+    type PolicyGuardrail,
     type PolicyList,
     type RoleListRow
 } from "@server/lib/aiGovernance/policy";
@@ -35,14 +36,27 @@ function list(
     return {
         aiAppListId: nextId++,
         mode: "regulate",
-        secretsEnabled: false,
-        secretsAction: "block",
-        piiDetectors: "[]",
-        regexRules: "[]",
         routing: "device",
         gatewaySiteResourceId: null,
         ...rest,
         apps: JSON.stringify(apps)
+    };
+}
+
+/** A role's guardrails, as stored in aiGuardrails. */
+function guard(
+    overrides: Partial<Omit<PolicyGuardrail, "piiDetectors" | "regexRules">> & {
+        piiDetectors?: unknown[];
+        regexRules?: unknown[];
+    } = {}
+): PolicyGuardrail {
+    const { piiDetectors = [], regexRules = [], ...rest } = overrides;
+    return {
+        secretsEnabled: false,
+        secretsAction: "block",
+        ...rest,
+        piiDetectors: JSON.stringify(piiDetectors),
+        regexRules: JSON.stringify(regexRules)
     };
 }
 
@@ -66,6 +80,7 @@ function rule(overrides: Partial<AiRegexRule>): AiRegexRule {
 function build(
     rows: RoleListRow[],
     opts: {
+        guardrails?: PolicyGuardrail[];
         gateways?: Map<number, string>;
         decisions?: Map<string, ApprovalDecision>;
         hasUser?: boolean;
@@ -77,6 +92,7 @@ function build(
         collected.blocked,
         buildRegulatedApps(
             collected,
+            opts.guardrails ?? [],
             opts.gateways ?? new Map(),
             opts.decisions ?? new Map(),
             opts.hasUser ?? true,
@@ -111,34 +127,57 @@ describe("AI policy", () => {
         ]);
         assert.equal(app(apps, "claude-web")?.action, "block");
         assert.equal(app(apps, "claude-desktop")?.action, "allow");
-        // Cursor shares no host with claude-web, so it is left out.
+        // Grok Build (cursor) shares no host with claude-web, so it is left out.
         assert.equal(app(apps, "cursor"), undefined);
     });
 
-    test("regulate lists for the same app are combined", () => {
-        const apps = build([
-            row(
-                list({
-                    apps: ["codex-cli"],
-                    regexRules: JSON.stringify([
+    test("every regulated app gets the role guardrails", () => {
+        const apps = build(
+            [
+                row(list({ apps: ["codex-cli"] })),
+                row(list({ apps: ["opencode"] }), false, 2)
+            ],
+            {
+                guardrails: [
+                    guard({ regexRules: [rule({ name: "a", pattern: "x" })] })
+                ]
+            }
+        );
+        for (const id of ["codex-cli", "opencode"]) {
+            assert.equal(app(apps, id)?.action, "regulate");
+            assert.deepEqual(
+                app(apps, id)?.guardrails?.regex.map((r) => r.pattern),
+                ["x"]
+            );
+        }
+    });
+
+    test("a regulated app with no role guardrails gets none", () => {
+        const apps = build([row(list({ apps: ["codex-cli"] }))]);
+        assert.deepEqual(app(apps, "codex-cli")?.guardrails, {
+            secrets: null,
+            regex: []
+        });
+    });
+
+    test("guardrails of several roles are combined", () => {
+        const apps = build([row(list({ apps: ["codex-cli"] }))], {
+            guardrails: [
+                guard({
+                    regexRules: [
                         rule({ name: "a", pattern: "x", action: "detect" }),
                         rule({ name: "b", pattern: "y" })
-                    ])
-                })
-            ),
-            row(
-                list({
-                    apps: ["codex-cli"],
+                    ]
+                }),
+                guard({
                     secretsEnabled: true,
                     secretsAction: "redact",
-                    regexRules: JSON.stringify([
+                    regexRules: [
                         rule({ name: "a2", pattern: "x", action: "block" })
-                    ])
-                }),
-                false,
-                2
-            )
-        ]);
+                    ]
+                })
+            ]
+        });
         const codex = app(apps, "codex-cli");
         assert.equal(codex?.action, "regulate");
         assert.deepEqual(codex?.guardrails?.secrets, { action: "redact" });
@@ -147,85 +186,61 @@ describe("AI policy", () => {
         assert.equal(rules.find((r) => r.pattern === "x")?.action, "block");
     });
 
-    test("secrets action takes the strictest across lists", () => {
-        const apps = build([
-            row(
-                list({
-                    apps: ["opencode"],
-                    secretsEnabled: true,
-                    secretsAction: "detect"
-                })
-            ),
-            row(
-                list({
-                    apps: ["opencode"],
-                    secretsEnabled: true,
-                    secretsAction: "block"
-                }),
-                false,
-                2
-            )
-        ]);
+    test("secrets action takes the strictest across roles", () => {
+        const apps = build([row(list({ apps: ["opencode"] }))], {
+            guardrails: [
+                guard({ secretsEnabled: true, secretsAction: "detect" }),
+                guard({ secretsEnabled: true, secretsAction: "block" }),
+                // Turned off, so its action doesn't count.
+                guard({ secretsEnabled: false, secretsAction: "redact" })
+            ]
+        });
         assert.deepEqual(app(apps, "opencode")?.guardrails?.secrets, {
             action: "block"
         });
     });
 
-    test("a merged rule only keeps values every list allows", () => {
-        const apps = build([
-            row(
-                list({
-                    apps: ["claude-code"],
-                    regexRules: JSON.stringify([
+    test("a merged rule only keeps values every role allows", () => {
+        const apps = build([row(list({ apps: ["claude-code"] }))], {
+            guardrails: [
+                guard({
+                    regexRules: [
                         rule({ allowedValues: ["a@x.com", "b@x.com"] })
-                    ])
-                })
-            ),
-            row(
-                list({
-                    apps: ["claude-code"],
-                    regexRules: JSON.stringify([
-                        rule({ allowedValues: ["B@X.com"] })
-                    ])
+                    ]
                 }),
-                false,
-                2
-            )
-        ]);
+                guard({ regexRules: [rule({ allowedValues: ["B@X.com"] })] })
+            ]
+        });
         const rules = app(apps, "claude-code")?.guardrails?.regex ?? [];
         assert.deepEqual(rules[0].allowedValues, ["b@x.com"]);
     });
 
-    test("PII detectors are sent as rules, merged across lists", () => {
-        const apps = build([
-            row(
-                list({
-                    apps: ["claude-code"],
-                    piiDetectors: JSON.stringify([
+    test("PII detectors are sent as rules, merged across roles", () => {
+        const apps = build([row(list({ apps: ["claude-code"] }))], {
+            guardrails: [
+                guard({
+                    piiDetectors: [
                         { type: "EMAIL", action: "redact" },
                         { type: "CREDIT_CARD", action: "detect" }
-                    ])
-                })
-            ),
-            row(
-                list({
-                    apps: ["claude-code"],
-                    piiDetectors: JSON.stringify([
+                    ]
+                }),
+                guard({
+                    piiDetectors: [
                         { type: "EMAIL", action: "block" },
                         { type: "NOT_A_TYPE", action: "block" }
-                    ]),
+                    ],
                     // Same pattern as the email detector: merged into it.
-                    regexRules: JSON.stringify([
+                    regexRules: [
                         rule({
                             name: "mine",
                             pattern: AI_PII_DEFINITIONS.EMAIL.pattern,
                             flags: AI_PII_DEFINITIONS.EMAIL.flags,
                             action: "detect"
                         })
-                    ])
+                    ]
                 })
-            )
-        ]);
+            ]
+        });
         const rules = app(apps, "claude-code")?.guardrails?.regex ?? [];
         assert.deepEqual(
             rules.map((r) => [r.entityType, r.action, r.validate]),
@@ -238,11 +253,10 @@ describe("AI policy", () => {
     });
 
     test("a PII detector can use its own pattern and allowed values", () => {
-        const apps = build([
-            row(
-                list({
-                    apps: ["claude-code"],
-                    piiDetectors: JSON.stringify([
+        const apps = build([row(list({ apps: ["claude-code"] }))], {
+            guardrails: [
+                guard({
+                    piiDetectors: [
                         {
                             type: "CREDIT_CARD",
                             action: "block",
@@ -251,10 +265,10 @@ describe("AI policy", () => {
                         },
                         // Lookarounds aren't RE2, so this detector is dropped.
                         { type: "EMAIL", action: "block", pattern: "(?=x)" }
-                    ])
+                    ]
                 })
-            )
-        ]);
+            ]
+        });
         const rules = app(apps, "claude-code")?.guardrails?.regex ?? [];
         assert.equal(rules.length, 1);
         assert.equal(rules[0].pattern, "\\b\\d{16}\\b");
@@ -401,6 +415,18 @@ describe("AI policy", () => {
         assert.ok(
             !inspected("claude-web", `/api/organizations/${org}/settings`)
         );
+        for (const path of [
+            "/v1/messages",
+            "/anthropic/v1/messages",
+            "/openai/v1/chat/completions",
+            "/openai/v1/responses",
+            "/model/us.anthropic.claude-opus-5-v1:0/converse-stream",
+            "/v1/projects/p/locations/us-east5/publishers/anthropic/models/claude-opus-5:streamRawPredict",
+            "/v3/ai/language-model"
+        ]) {
+            assert.ok(inspected("opencode", path), path);
+        }
+        assert.ok(!inspected("opencode", "/v1/models"));
         assert.ok(inspected("claude-code", "/v1/messages"));
         assert.ok(!inspected("claude-code", "/api/event_logging/batch"));
         assert.ok(inspected("codex-cli", "/backend-api/codex/responses"));
@@ -450,18 +476,12 @@ describe("AI policy", () => {
 
 describe("AI policy licensing", () => {
     test("secrets detection is left out without the secrets feature", () => {
-        const apps = build(
-            [
-                row(
-                    list({
-                        apps: ["claude-code"],
-                        secretsEnabled: true,
-                        regexRules: JSON.stringify([rule({})])
-                    })
-                )
+        const apps = build([row(list({ apps: ["claude-code"] }))], {
+            guardrails: [
+                guard({ secretsEnabled: true, regexRules: [rule({})] })
             ],
-            { secretsDetection: false }
-        );
+            secretsDetection: false
+        });
         const claude = app(apps, "claude-code");
         assert.equal(claude?.action, "regulate");
         assert.equal(claude?.guardrails?.secrets, null);

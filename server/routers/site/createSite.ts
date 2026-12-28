@@ -554,7 +554,8 @@ export async function createSite(
 
                     await addPeer(exitNodeId, {
                         publicKey: pubKey,
-                        allowedIps: []
+                        allowedIps: [],
+                        bandwidthLimit: newSite?.bandwidthLimit ?? null
                     });
                 }
 

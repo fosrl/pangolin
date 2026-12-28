@@ -511,7 +511,8 @@ export const handleOlmRegisterMessage: MessageHandler = async (context) => {
             // add the peer to the exit node so it can connect
             await addPeer(exitNodeId, {
                 publicKey: publicKey,
-                allowedIps: [clientSubnet]
+                allowedIps: [clientSubnet],
+                bandwidthLimit: null
             });
         } catch (error) {
             logger.error(`Failed to add peer to exit node: ${error}`);

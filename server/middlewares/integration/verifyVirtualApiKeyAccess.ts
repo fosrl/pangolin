@@ -1,10 +1,11 @@
 import { Request, Response, NextFunction } from "express";
-import { apiKeyOrg, db, virtualApiKeys } from "@server/db";
-import { and, eq } from "drizzle-orm";
+import { db, virtualApiKeys } from "@server/db";
+import { eq } from "drizzle-orm";
 import createHttpError from "http-errors";
 import HttpCode from "@server/types/HttpCode";
 import { getFirstString } from "@server/lib/requestParams";
 import { ownApiKeyOrg } from "@server/lib/requestAuthState";
+import { getApiKeyOrgRows } from "@server/lib/apiKeyOrgAccess";
 
 export async function verifyApiKeyVirtualApiKeyAccess(
     req: Request,
@@ -53,16 +54,7 @@ export async function verifyApiKeyVirtualApiKeyAccess(
         const orgId = key.orgId;
 
         if (ownApiKeyOrg(req)?.orgId !== orgId) {
-            const apiKeyOrgRes = await db
-                .select()
-                .from(apiKeyOrg)
-                .where(
-                    and(
-                        eq(apiKeyOrg.apiKeyId, apiKey.apiKeyId),
-                        eq(apiKeyOrg.orgId, orgId)
-                    )
-                )
-                .limit(1);
+            const apiKeyOrgRes = await getApiKeyOrgRows(req, orgId);
             req.apiKeyOrg = apiKeyOrgRes[0];
         }
 
