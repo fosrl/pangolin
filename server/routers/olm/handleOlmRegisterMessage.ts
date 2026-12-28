@@ -547,10 +547,12 @@ export const handleOlmRegisterMessage: MessageHandler = async (context) => {
         client.lastHolePunch
     );
     if (now - (lastHolePunch || 0) > 12 && sitesCount > 0) {
-        logger.warn(
-            `[handleOlmRegisterMessage] Client last hole punch is too old and we have sites to send; skipping this register. The client is failing to hole punch and identify its network address with the server. Can the client reach the server on its relay UDP port?`,
-            { orgId: client.orgId, clientId: client.clientId }
-        );
+        if (build != "saas") {
+            logger.warn(
+                `[handleOlmRegisterMessage] Client last hole punch is too old and we have sites to send; skipping this register. The client is failing to hole punch and identify its network address with the server. Can the client reach the server on its relay UDP port?`,
+                { orgId: client.orgId, clientId: client.clientId }
+            );
+        }
 
         if (!hasChainId) {
             logger.debug(
