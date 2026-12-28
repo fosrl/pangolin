@@ -19,6 +19,7 @@ import { validateNewtSessionToken } from "@server/auth/sessions/newt";
 import { validateOlmSessionToken } from "@server/auth/sessions/olm";
 import { messageHandlers } from "./messageHandlers";
 import logger from "@server/logger";
+import { decodeDeviceFrame, MAX_FRAME_BYTES } from "@server/lib/boundedInflate";
 import { v4 as uuidv4 } from "uuid";
 import {
     ClientType,
@@ -39,7 +40,10 @@ interface PublicTokenPayload {
 }
 
 const router: Router = Router();
-const wss: WebSocketServer = new WebSocketServer({ noServer: true });
+const wss: WebSocketServer = new WebSocketServer({
+    noServer: true,
+    maxPayload: MAX_FRAME_BYTES
+});
 
 // Generate unique node ID for this instance
 const NODE_ID = uuidv4();
@@ -367,10 +371,9 @@ const setupConnection = async (
 
     ws.on("message", async (data, isBinary) => {
         try {
-            const messageBuffer = isBinary
-                ? zlib.gunzipSync(data as Buffer)
-                : (data as Buffer);
-            const message: WSMessage = JSON.parse(messageBuffer.toString());
+            const message: WSMessage = JSON.parse(
+                decodeDeviceFrame(data as Buffer, isBinary)
+            );
 
             if (!message.type || typeof message.type !== "string") {
                 throw new Error(
@@ -424,8 +427,7 @@ const setupConnection = async (
                         message:
                             error instanceof Error
                                 ? error.message
-                                : "Unknown error occurred",
-                        originalMessage: data.toString()
+                                : "Unknown error occurred"
                     }
                 })
             );

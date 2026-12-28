@@ -15,8 +15,7 @@ import { Olm, clients, db } from "@server/db";
 import { MessageHandler } from "@server/routers/ws";
 import { eq } from "drizzle-orm";
 import logger from "@server/logger";
-import { inflate } from "zlib";
-import { promisify } from "util";
+import { inflateBase64 } from "@server/lib/boundedInflate";
 import {
     getDnsLogRetentionDays,
     logDnsQueries,
@@ -25,8 +24,6 @@ import {
 } from "#private/lib/dnsBlocklist/logDnsQueries";
 import { getListMatcher } from "#private/lib/dnsBlocklist/listMatcher";
 import { consumeLogQuota } from "#private/lib/logRateLimit";
-
-const zlibInflate = promisify(inflate);
 
 // Entries accepted from one batch. olm sends at most a few thousand distinct
 // (domain, action) pairs per batch; anything beyond this is ignored.
@@ -41,8 +38,7 @@ type QueryLogEntry = {
 };
 
 async function decompress(compressed: string): Promise<QueryLogEntry[]> {
-    const inflated = await zlibInflate(Buffer.from(compressed, "base64"));
-    const parsed = JSON.parse(inflated.toString("utf-8"));
+    const parsed = JSON.parse(await inflateBase64(compressed));
     if (!Array.isArray(parsed)) {
         throw new Error("Decompressed DNS query log data is not an array");
     }

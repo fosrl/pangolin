@@ -23,8 +23,7 @@ import {
 import { MessageHandler } from "@server/routers/ws";
 import { and, eq, inArray } from "drizzle-orm";
 import logger from "@server/logger";
-import { inflate } from "zlib";
-import { promisify } from "util";
+import { inflateBase64 } from "@server/lib/boundedInflate";
 import {
     cleanUpOldSshSessionLogs,
     logSshSession
@@ -35,8 +34,6 @@ import {
 } from "#private/lib/resolveClientsBySourceAddr";
 
 export { cleanUpOldSshSessionLogs };
-
-const zlibInflate = promisify(inflate);
 
 const MAX_COMMAND_LENGTH = 4096;
 
@@ -65,9 +62,7 @@ interface SshSessionData {
 async function decompressSshSessionLog(
     compressed: string
 ): Promise<SshSessionData[]> {
-    const compressedBuffer = Buffer.from(compressed, "base64");
-    const decompressed = await zlibInflate(compressedBuffer);
-    const parsed = JSON.parse(decompressed.toString("utf-8"));
+    const parsed = JSON.parse(await inflateBase64(compressed));
 
     if (!Array.isArray(parsed)) {
         throw new Error("Decompressed SSH session log data is not an array");

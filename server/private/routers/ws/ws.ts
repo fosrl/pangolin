@@ -33,6 +33,7 @@ import { recordSitePing } from "@server/routers/newt/pingAccumulator";
 import { validateNewtSession } from "@server/auth/sessions/newt";
 import { validateOlmSession } from "@server/auth/sessions/olm";
 import logger from "@server/logger";
+import { decodeDeviceFrame, MAX_FRAME_BYTES } from "@server/lib/boundedInflate";
 import redisManager, { regionalRedisManager } from "#private/lib/redis";
 import privateConfig from "#private/lib/config";
 import { v4 as uuidv4 } from "uuid";
@@ -68,8 +69,9 @@ const processMessage = async (
     clientType: ClientType
 ): Promise<void> => {
     try {
-        const messageBuffer = isBinary ? zlib.gunzipSync(data) : data;
-        const message: WSMessage = JSON.parse(messageBuffer.toString());
+        const message: WSMessage = JSON.parse(
+            decodeDeviceFrame(data, isBinary)
+        );
 
         // logger.debug(
         //     `Processing message from ${clientType.toUpperCase()} ID: ${clientId}, type: ${message.type}`
@@ -188,7 +190,10 @@ const processPendingMessages = async (
 };
 
 const router: Router = Router();
-const wss: WebSocketServer = new WebSocketServer({ noServer: true });
+const wss: WebSocketServer = new WebSocketServer({
+    noServer: true,
+    maxPayload: MAX_FRAME_BYTES
+});
 
 // Generate unique node ID for this instance
 const NODE_ID = uuidv4();
