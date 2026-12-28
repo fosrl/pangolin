@@ -49,16 +49,26 @@ export function matchSegmentGlob(pattern: string, text: string): boolean {
 // such as Tomcat drop `;` path parameters, so `/admin;x/` reaches `/admin/`
 // and `/public/..;/admin/` reaches `/admin/`) and lowercased (many backends
 // match paths case-insensitively, so `/Admin` reaches `/admin`).
-function decodeAndResolvePath(p: string, fold: boolean): string[] {
+//
+// With `decode` off the segments are taken literally. Badger already sends the
+// path decoded once, so decoding here is a second pass that some backends do
+// and most don't.
+function decodeAndResolvePath(
+    p: string,
+    fold: boolean,
+    decode = true
+): string[] {
     const rawParts = p.split("/").filter(Boolean);
 
     const resolved: string[] = [];
     for (const rawPart of rawParts) {
-        let part: string;
-        try {
-            part = decodeURIComponent(rawPart);
-        } catch {
-            part = rawPart;
+        let part = rawPart;
+        if (decode) {
+            try {
+                part = decodeURIComponent(rawPart);
+            } catch {
+                // not valid percent-encoding: keep the literal text
+            }
         }
 
         // an encoded slash can turn one raw segment into several real ones
@@ -82,12 +92,23 @@ function decodeAndResolvePath(p: string, fold: boolean): string[] {
     return resolved;
 }
 
-// A path rule is compared against the path as sent and against its folded
-// form (see decodeAndResolvePath). "any" matches when either form matches:
-// use it for Block and Pass to Auth rules, so `/Admin` or `/admin;x/` can't
-// slip past a rule on `/admin/*`. "all" matches only when both forms match:
-// use it for Bypass Auth rules, so folding never widens what skips auth
-// (`/secret/..;/public/x` must not count as `/public/*`).
+// The ways a backend may read the path it is sent: with or without a second
+// round of percent-decoding, and with or without folding.
+const PATH_FORMS = [
+    { fold: false, decode: false },
+    { fold: false, decode: true },
+    { fold: true, decode: false },
+    { fold: true, decode: true }
+];
+
+// A path rule is compared against every form of the path (see
+// decodeAndResolvePath). "any" matches when one form matches: use it for Block
+// and Pass to Auth rules, so `/Admin` or `/admin;x/` can't slip past a rule on
+// `/admin/*`. "all" matches only when every form matches: use it for Bypass
+// Auth rules, so neither folding nor decoding widens what skips auth.
+// `/secret/..;/public/x` must not count as `/public/*`, and neither must
+// `/admin/%2e%2e/public/x`, which a backend that decodes once serves from
+// `/admin/`.
 export type PathMatchMode = "any" | "all";
 
 export function isPathAllowed(
@@ -95,18 +116,14 @@ export function isPathAllowed(
     path: string,
     mode: PathMatchMode = "any"
 ): boolean {
-    const raw = matchParts(
-        decodeAndResolvePath(pattern, false),
-        decodeAndResolvePath(path, false)
-    );
-    if (raw !== (mode === "all")) {
-        // "any" and raw matched, or "all" and raw failed: decided
-        return raw;
-    }
-    return matchParts(
-        decodeAndResolvePath(pattern, true),
-        decodeAndResolvePath(path, true)
-    );
+    const matches = ({ fold, decode }: (typeof PATH_FORMS)[number]) =>
+        matchParts(
+            decodeAndResolvePath(pattern, fold),
+            decodeAndResolvePath(path, fold, decode)
+        );
+    return mode === "all"
+        ? PATH_FORMS.every(matches)
+        : PATH_FORMS.some(matches);
 }
 
 function matchParts(patternParts: string[], pathParts: string[]): boolean {
