@@ -72,6 +72,8 @@ export interface BridgeOptions {
 
 export interface OutboundDelivery {
     clientId: string;
+    // Only sockets of this type get it. Unset means any socket with the ID.
+    clientType?: GatewayClientType;
     data: string | Buffer;
     isBinary: boolean;
 }
@@ -252,12 +254,12 @@ export class WsGatewayBridge {
         }
         const minId = Date.now() - OUTBOUND_RETENTION_MS;
         const pipeline = this.redis.pipeline();
-        for (const { clientId, data, isBinary } of deliveries) {
+        for (const { clientId, clientType, data, isBinary } of deliveries) {
             (pipeline as any).wsGatewayDeliver(
                 presenceKey(clientId),
                 OUTBOUND_STREAM,
                 minId,
-                ...encodeDirectFields(clientId, isBinary, data)
+                ...encodeDirectFields(clientId, clientType, isBinary, data)
             );
         }
         const results = (await pipeline.exec()) ?? [];

@@ -40,6 +40,10 @@ import { v4 as uuidv4 } from "uuid";
 import { validateRemoteExitNodeSession } from "#private/auth/sessions/remoteExitNode";
 import { rateLimitService } from "#private/lib/rateLimit";
 import { messageHandlers } from "@server/routers/ws/messageHandlers";
+import {
+    filterRecipients,
+    getRecipientType
+} from "@server/routers/ws/recipients";
 import { messageHandlers as privateMessageHandlers } from "#private/routers/ws/messageHandlers";
 import {
     AuthenticatedWebSocket,
@@ -696,8 +700,11 @@ const sendToClientLocal = async (
     preResolvedConfigVersion?: number
 ): Promise<boolean> => {
     const mapKey = getClientMapKey(clientId);
-    const clients = connectedClients.get(mapKey);
-    if (!clients || clients.length === 0) {
+    const clients = filterRecipients(
+        connectedClients.get(mapKey) || [],
+        message.type
+    );
+    if (clients.length === 0) {
         return false;
     }
 
@@ -782,6 +789,7 @@ const deliverToGateways = async (
         return await gatewayBridge.deliver(
             entries.map(({ clientId, message, options }) => ({
                 clientId,
+                clientType: getRecipientType(message.type),
                 ...encodeForGateway(message, options)
             }))
         );

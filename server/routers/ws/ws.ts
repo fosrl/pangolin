@@ -18,6 +18,7 @@ import { recordSitePing } from "@server/routers/newt/pingAccumulator";
 import { validateNewtSessionToken } from "@server/auth/sessions/newt";
 import { validateOlmSessionToken } from "@server/auth/sessions/olm";
 import { messageHandlers } from "./messageHandlers";
+import { filterRecipients } from "./recipients";
 import logger from "@server/logger";
 import { decodeDeviceFrame, MAX_FRAME_BYTES } from "@server/lib/boundedInflate";
 import { v4 as uuidv4 } from "uuid";
@@ -125,8 +126,11 @@ const sendToClientLocal = async (
     options: SendMessageOptions = {}
 ): Promise<boolean> => {
     const mapKey = getClientMapKey(clientId);
-    const clients = connectedClients.get(mapKey);
-    if (!clients || clients.length === 0) {
+    const clients = filterRecipients(
+        connectedClients.get(mapKey) || [],
+        message.type
+    );
+    if (clients.length === 0) {
         return false;
     }
 

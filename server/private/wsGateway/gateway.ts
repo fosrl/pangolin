@@ -569,9 +569,14 @@ export class WsGateway {
         switch (entry.kind) {
             case OutboundKind.Direct: {
                 const sockets = this.sockets.get(entry.clientId);
-                sockets?.forEach((ws) =>
-                    this.send(ws, entry.data, entry.isBinary)
-                );
+                sockets?.forEach((ws) => {
+                    if (
+                        !entry.clientType ||
+                        entry.clientType === ws.clientType
+                    ) {
+                        this.send(ws, entry.data, entry.isBinary);
+                    }
+                });
                 break;
             }
             case OutboundKind.Broadcast:
