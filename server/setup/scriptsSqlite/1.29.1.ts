@@ -12,8 +12,8 @@ type ColumnInfo = { name: string; notnull: number };
 // first, so it changes nothing on a database that ran the final 1.29.0 script or
 // was already repaired by hand.
 //
-// The guardrail columns the release candidate had on aiAppLists are left alone:
-// they have defaults and nothing reads them.
+// It also drops the guardrail columns the release candidate had on aiAppLists.
+// Guardrails live in aiGuardrails now, and the old settings aren't carried over.
 export default async function migration() {
     console.log(`Running setup script ${version}...`);
 
@@ -29,6 +29,20 @@ export default async function migration() {
                 db.prepare(
                     `ALTER TABLE 'sites' ADD 'bandwidthLimit' text;`
                 ).run();
+            }
+
+            const appListColumns = getColumns("aiAppLists").map((c) => c.name);
+            for (const column of [
+                "secretsEnabled",
+                "secretsAction",
+                "piiDetectors",
+                "regexRules"
+            ]) {
+                if (appListColumns.includes(column)) {
+                    db.prepare(
+                        `ALTER TABLE 'aiAppLists' DROP COLUMN '${column}';`
+                    ).run();
+                }
             }
 
             // appId became nullable and three columns were added. SQLite can't

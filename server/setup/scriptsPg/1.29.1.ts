@@ -9,8 +9,8 @@ const version = "1.29.1";
 // first, so it changes nothing on a database that ran the final 1.29.0 script or
 // was already repaired by hand.
 //
-// The guardrail columns the release candidate had on aiAppLists are left alone:
-// they have defaults and nothing reads them.
+// It also drops the guardrail columns the release candidate had on aiAppLists.
+// Guardrails live in aiGuardrails now, and the old settings aren't carried over.
 export default async function migration() {
     console.log(`Running setup script ${version}...`);
 
@@ -18,6 +18,18 @@ export default async function migration() {
         await db.transaction(async (tx) => {
             await tx.execute(
                 sql`ALTER TABLE "sites" ADD COLUMN IF NOT EXISTS "bandwidthLimit" varchar;`
+            );
+            await tx.execute(
+                sql`ALTER TABLE "aiAppLists" DROP COLUMN IF EXISTS "secretsEnabled";`
+            );
+            await tx.execute(
+                sql`ALTER TABLE "aiAppLists" DROP COLUMN IF EXISTS "secretsAction";`
+            );
+            await tx.execute(
+                sql`ALTER TABLE "aiAppLists" DROP COLUMN IF EXISTS "piiDetectors";`
+            );
+            await tx.execute(
+                sql`ALTER TABLE "aiAppLists" DROP COLUMN IF EXISTS "regexRules";`
             );
             await tx.execute(
                 sql`ALTER TABLE "aiGovernanceLog" ALTER COLUMN "appId" DROP NOT NULL;`
