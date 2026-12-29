@@ -23,6 +23,7 @@ import { addPeer } from "../gerbil/peers";
 import { isIpInCidr } from "@server/lib/ip";
 import { fromError } from "zod-validation-error";
 import { addTargets } from "../newt/targets";
+import { listenableTargets } from "@server/lib/rawResourceRules";
 import { eq } from "drizzle-orm";
 import { pickPort } from "./helpers";
 import { isTargetValid } from "@server/lib/validators";
@@ -514,7 +515,7 @@ export async function createTarget(
                 if (["http", "tcp", "udp"].includes(newTarget[0].mode)) {
                     await addTargets(
                         newt.newtId,
-                        newTarget,
+                        listenableTargets(resource, newTarget),
                         healthCheck,
                         provider
                             ? "tcp"

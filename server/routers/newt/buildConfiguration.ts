@@ -26,6 +26,7 @@ import {
     generateSubnetProxyTargetV2,
     SubnetProxyTargetV2
 } from "@server/lib/ip";
+import { hasListenableResource } from "@server/lib/rawResourceRules";
 import { resolveRelayPort } from "@server/lib/relayPort";
 import {
     ClientIdentity,
@@ -304,7 +305,11 @@ export async function buildTargetConfigurationForNewtClient(
                 eq(targets.siteId, siteId),
                 eq(targets.enabled, true),
                 inArray(targets.mode, ["http", "udp", "tcp"]),
-                or(isNotNull(targets.resourceId), isNotNull(targets.providerId))
+                or(
+                    isNotNull(targets.resourceId),
+                    isNotNull(targets.providerId)
+                ),
+                hasListenableResource()
             )
         );
 
