@@ -28,6 +28,7 @@ import * as yaml from "js-yaml";
 import { z } from "zod";
 import { stripIntegerBounds } from "./lib/openapi/stripIntegerBounds";
 import { createMcpRouter } from "./mcp";
+import { operationKey, servedOperations } from "./mcp/operations";
 import { INTEGRATION_API_STANDALONE_PATH } from "./lib/integrationApiPaths";
 import { createMcpOAuthMetadataRouter } from "./mcp/oauth/router";
 import { MCP_STANDALONE_PATH } from "./mcp/oauth/urls";
@@ -243,16 +244,18 @@ function generateOpenApiDocumentation() {
 
     const generator = new OpenApiGeneratorV3(registry.definitions);
 
-    const generated = stripIntegerBounds(
-        generator.generateDocument({
-            openapi: "3.0.0",
-            info: {
-                version: "v1",
-                title: "Pangolin Integration API"
-            },
-            servers: [{ url: "/v1" }],
-            tags: openApiTags
-        })
+    const generated = onlyServedOperations(
+        stripIntegerBounds(
+            generator.generateDocument({
+                openapi: "3.0.0",
+                info: {
+                    version: "v1",
+                    title: "Pangolin Integration API"
+                },
+                servers: [{ url: "/v1" }],
+                tags: openApiTags
+            })
+        )
     );
 
     if (!process.env.DISABLE_GEN_OPENAPI) {
@@ -264,4 +267,40 @@ function generateOpenApiDocumentation() {
     }
 
     return generated;
+}
+
+/** paths registered here for the spec itself, served by the app */
+const SPEC_PATHS = new Set(["/", "/openapi.json", "/openapi.yaml"]);
+
+/**
+ * Drops the operations this build's integration routers don't serve (some
+ * are registered in OpenAPI but only mounted on the dashboard API), so the
+ * docs, `pangolin api` and MCP list the same operations.
+ */
+function onlyServedOperations<T extends { paths?: Record<string, any> }>(
+    doc: T
+): T {
+    const served = servedOperations(authenticated, unauthenticated);
+    const paths: Record<string, any> = {};
+    for (const [path, item] of Object.entries(doc.paths ?? {})) {
+        if (SPEC_PATHS.has(path)) {
+            paths[path] = item;
+            continue;
+        }
+        const kept: Record<string, any> = {};
+        let operations = 0;
+        for (const [field, value] of Object.entries(item ?? {})) {
+            const method = field.toUpperCase();
+            if (!["GET", "PUT", "POST", "DELETE", "PATCH"].includes(method)) {
+                kept[field] = value; // parameters, summary...
+                continue;
+            }
+            if (served(operationKey(method, path))) {
+                kept[field] = value;
+                operations++;
+            }
+        }
+        if (operations) paths[path] = kept;
+    }
+    return { ...doc, paths };
 }
