@@ -17,14 +17,36 @@ interface Props {
     trialEndsAt: string;
     daysRemaining: number | null;
     billingLink: string;
+    /** resources that are (or were) disabled for using a provided domain */
+    providedDomainResources?: { name: string; fullDomain: string }[];
 }
+
+const MAX_LISTED_RESOURCES = 10;
+
+const ResourceList = ({
+    resources
+}: {
+    resources: { name: string; fullDomain: string }[];
+}) => (
+    <EmailText>
+        {resources.slice(0, MAX_LISTED_RESOURCES).map((resource) => (
+            <React.Fragment key={resource.fullDomain}>
+                <strong>{resource.name}</strong> ({resource.fullDomain})
+                <br />
+            </React.Fragment>
+        ))}
+        {resources.length > MAX_LISTED_RESOURCES &&
+            `and ${resources.length - MAX_LISTED_RESOURCES} more`}
+    </EmailText>
+);
 
 export const NotifyTrialExpiring = ({
     email,
     orgName,
     trialEndsAt,
     daysRemaining,
-    billingLink
+    billingLink,
+    providedDomainResources = []
 }: Props) => {
     const hasEnded = daysRemaining === null || daysRemaining === 0;
     const isLastDay = daysRemaining === 1;
@@ -71,6 +93,24 @@ export const NotifyTrialExpiring = ({
                                     licenses.
                                 </EmailText>
 
+                                {providedDomainResources.length > 0 && (
+                                    <>
+                                        <EmailText>
+                                            Provided domains aren't included in
+                                            the free plan, so these resources
+                                            have been disabled:
+                                        </EmailText>
+                                        <ResourceList
+                                            resources={providedDomainResources}
+                                        />
+                                        <EmailText>
+                                            To enable them again, move them to
+                                            your own domain or upgrade your
+                                            plan.
+                                        </EmailText>
+                                    </>
+                                )}
+
                                 <EmailText>
                                     You can{" "}
                                     <a href={billingLink}>
@@ -97,6 +137,21 @@ export const NotifyTrialExpiring = ({
                                     functionality may be restricted. This does
                                     not effect any self hosted licenses.
                                 </EmailText>
+
+                                {providedDomainResources.length > 0 && (
+                                    <>
+                                        <EmailText>
+                                            Provided domains aren't included in
+                                            the free plan. These resources use
+                                            one and will be disabled when your
+                                            trial ends, unless you upgrade or
+                                            move them to your own domain:
+                                        </EmailText>
+                                        <ResourceList
+                                            resources={providedDomainResources}
+                                        />
+                                    </>
+                                )}
 
                                 <EmailText>
                                     To avoid any interruption to your service,

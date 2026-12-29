@@ -1,10 +1,11 @@
-import { db, primaryDb, targetHealthCheck } from "@server/db";
+import { primaryDb, targetHealthCheck } from "@server/db";
 import { MessageHandler } from "@server/routers/ws";
 import { Newt } from "@server/db";
-import { eq, and, inArray } from "drizzle-orm";
+import { eq, and, inArray, isNull, ne, or } from "drizzle-orm";
 import logger from "@server/logger";
 import { withRetry } from "@server/lib/dbRetry";
 import {
+    alertTransaction,
     fireHealthCheckHealthyAlert,
     fireHealthCheckUnhealthyAlert
 } from "@server/lib/alerts";
@@ -143,21 +144,42 @@ export const handleHealthcheckStatusMessage: MessageHandler = async (
             // Update the target's health status in the database and fire alert in a transaction
             await withRetry(
                 () =>
-                    db.transaction(async (trx) => {
-                        await trx
+                    alertTransaction(async (tx) => {
+                        const [changed] = await tx.trx
                             .update(targetHealthCheck)
                             .set({
                                 hcHealth: healthStatus.status as
                                     "unknown" | "healthy" | "unhealthy"
                             })
                             .where(
-                                eq(
-                                    targetHealthCheck.targetHealthCheckId,
-                                    targetCheck.targetHealthCheckId
+                                and(
+                                    eq(
+                                        targetHealthCheck.targetHealthCheckId,
+                                        targetCheck.targetHealthCheckId
+                                    ),
+                                    or(
+                                        isNull(targetHealthCheck.hcHealth),
+                                        ne(
+                                            targetHealthCheck.hcHealth,
+                                            healthStatus.status as
+                                                | "unknown"
+                                                | "healthy"
+                                                | "unhealthy"
+                                        )
+                                    )
                                 )
-                            );
+                            )
+                            .returning({
+                                id: targetHealthCheck.targetHealthCheckId
+                            });
 
-                        // because we are checking above if there was a change we can fire the alert here because it changed
+                        // Newt reports all its targets each time one changes,
+                        // so another message handled at the same time may
+                        // have saved this change and alerted already
+                        if (!changed) {
+                            return;
+                        }
+
                         if (healthStatus.status === "unhealthy") {
                             await fireHealthCheckUnhealthyAlert(
                                 targetCheck.orgId,
@@ -166,7 +188,7 @@ export const handleHealthcheckStatusMessage: MessageHandler = async (
                                 targetCheck.targetId,
                                 undefined,
                                 true,
-                                trx
+                                tx
                             );
                         } else if (healthStatus.status === "healthy") {
                             await fireHealthCheckHealthyAlert(
@@ -176,7 +198,7 @@ export const handleHealthcheckStatusMessage: MessageHandler = async (
                                 targetCheck.targetId,
                                 undefined,
                                 true,
-                                trx
+                                tx
                             );
                         }
                     }),

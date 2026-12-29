@@ -32,6 +32,7 @@ import { createRemoteExitNodeSession } from "#private/auth/sessions/remoteExitNo
 import { fromError } from "zod-validation-error";
 import { hashPassword, verifyPassword } from "@server/auth/password";
 import logger from "@server/logger";
+import { isDeviceIdTaken } from "@server/lib/deviceIds";
 import { and, eq, inArray, ne } from "drizzle-orm";
 import { getNextAvailableSubnet } from "@server/lib/exitNodes";
 import { usageService } from "@server/lib/billing/usageService";
@@ -165,6 +166,13 @@ export async function createRemoteExitNode(
                     )
                 );
             }
+        } else if (await isDeviceIdTaken(remoteExitNodeId)) {
+            return next(
+                createHttpError(
+                    HttpCode.CONFLICT,
+                    `ID ${remoteExitNodeId} is already in use`
+                )
+            );
         }
 
         let existingExitNode: ExitNode | null = null;

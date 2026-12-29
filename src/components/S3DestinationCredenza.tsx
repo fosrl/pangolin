@@ -93,6 +93,7 @@ export function S3DestinationCredenza({
     const [sendConnectionLogs, setSendConnectionLogs] = useState(false);
     const [sendRequestLogs, setSendRequestLogs] = useState(false);
     const [sendAISessionLogs, setSendAISessionLogs] = useState(false);
+    const [sendAiGovernanceLogs, setSendAiGovernanceLogs] = useState(false);
     const [sendDnsLogs, setSendDnsLogs] = useState(false);
     const [sendSshLogs, setSendSshLogs] = useState(false);
 
@@ -104,6 +105,7 @@ export function S3DestinationCredenza({
             setSendConnectionLogs(editing?.sendConnectionLogs ?? false);
             setSendRequestLogs(editing?.sendRequestLogs ?? false);
             setSendAISessionLogs(editing?.sendAISessionLogs ?? false);
+            setSendAiGovernanceLogs(editing?.sendAiGovernanceLogs ?? false);
             setSendDnsLogs(editing?.sendDnsLogs ?? false);
             setSendSshLogs(editing?.sendSshLogs ?? false);
         }
@@ -131,6 +133,7 @@ export function S3DestinationCredenza({
                 sendConnectionLogs,
                 sendRequestLogs,
                 sendAISessionLogs,
+                sendAiGovernanceLogs,
                 sendDnsLogs,
                 sendSshLogs
             };
@@ -541,6 +544,30 @@ export function S3DestinationCredenza({
                                         <p className="text-xs text-muted-foreground mt-0.5">
                                             {t(
                                                 "httpDestAISessionLogsDescription"
+                                            )}
+                                        </p>
+                                    </div>
+                                </div>
+
+                                <div className="flex items-start gap-3 rounded-md border p-3">
+                                    <Checkbox
+                                        id="s3-log-ai-governance"
+                                        checked={sendAiGovernanceLogs}
+                                        onCheckedChange={(v) =>
+                                            setSendAiGovernanceLogs(v === true)
+                                        }
+                                        className="mt-0.5"
+                                    />
+                                    <div>
+                                        <Label
+                                            htmlFor="s3-log-ai-governance"
+                                            className="cursor-pointer font-medium"
+                                        >
+                                            {t("httpDestAiGovernanceLogsTitle")}
+                                        </Label>
+                                        <p className="text-xs text-muted-foreground mt-0.5">
+                                            {t(
+                                                "httpDestAiGovernanceLogsDescription"
                                             )}
                                         </p>
                                     </div>

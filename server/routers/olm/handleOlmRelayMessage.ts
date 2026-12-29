@@ -4,7 +4,11 @@ import { clients, clientSitesAssociationsCache, Olm } from "@server/db";
 import { and, eq, inArray } from "drizzle-orm";
 import { updatePeersBatch } from "../newt/peers";
 import logger from "@server/logger";
-import { parseSiteChainBatch, resolveNewtIdsBySite } from "./batchUtils";
+import {
+    getAssociatedSiteIds,
+    parseSiteChainBatch,
+    resolveNewtIdsBySite
+} from "./batchUtils";
 
 export const handleOlmRelayMessage: MessageHandler = async (context) => {
     const { message, client: c, sendToClient } = context;
@@ -48,6 +52,8 @@ export const handleOlmRelayMessage: MessageHandler = async (context) => {
         return;
     }
 
+    const associatedSiteIds = await getAssociatedSiteIds(clientId, siteIds);
+
     // Get the sites
     const siteRows = await db
         .select()
@@ -81,6 +87,11 @@ export const handleOlmRelayMessage: MessageHandler = async (context) => {
 
     for (let i = 0; i < siteIds.length; i++) {
         const siteId = siteIds[i];
+
+        if (!associatedSiteIds.has(siteId)) {
+            logger.warn(`Client-Site association not found for site ${siteId}`);
+            continue;
+        }
 
         const site = sitesById.get(siteId);
         if (!site || !site.exitNodeId) {

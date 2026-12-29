@@ -2,7 +2,6 @@ import { Request, Response, NextFunction } from "express";
 import { z } from "zod";
 import {
     db,
-    domainNamespaces,
     loginPage,
     resourceHeaderAuth,
     resourceHeaderAuthExtendedCompatibility,
@@ -45,7 +44,6 @@ import {
     validateAndConstructDomain,
     checkWildcardDomainConflict
 } from "@server/lib/domainUtils";
-import { build } from "@server/build";
 import { isLicensedOrSubscribed } from "#dynamic/lib/isLicencedOrSubscribed";
 import { TierFeature, tierMatrix } from "@server/lib/billing/tierMatrix";
 import {
@@ -54,7 +52,8 @@ import {
     paidFeatureError,
     paidField
 } from "@server/lib/billing/paidFields";
-import { isSubscribed } from "#dynamic/lib/isSubscribed";
+import { domainToCheckOnUpdate } from "@server/lib/billing/providedDomainRules";
+import { checkProvidedDomainAllowed } from "@server/lib/billing/providedDomains";
 import { applyInlinePolicyFields } from "./inlinePolicyFields";
 import {
     clearMtls,
@@ -580,6 +579,16 @@ async function updateHttpResource(
     );
     if (paidError) return next(paidError);
 
+    const domainToCheck = domainToCheckOnUpdate(updateData, resource);
+    if (domainToCheck) {
+        const providedDomainError = await checkProvidedDomainAllowed(
+            resource.orgId,
+            domainToCheck,
+            req.user
+        );
+        if (providedDomainError) return next(providedDomainError);
+    }
+
     if (updateData.resourcePolicyId != null) {
         const existingPolicy = await getAssignableResourcePolicy(
             updateData.resourcePolicyId,
@@ -712,29 +721,6 @@ async function updateHttpResource(
 
     if (updateData.domainId) {
         const domainId = updateData.domainId;
-
-        if (
-            build == "saas" &&
-            !isSubscribed(resource.orgId, tierMatrix.domainNamespaces)
-        ) {
-            // grandfather in existing users
-            const lastAllowedDate = new Date("2026-04-13");
-            const userCreatedDate = new Date(
-                req.user?.dateCreated || new Date()
-            );
-            if (userCreatedDate > lastAllowedDate) {
-                // check if this domain id is a namespace domain and if so, reject
-                const domain = await db
-                    .select()
-                    .from(domainNamespaces)
-                    .where(eq(domainNamespaces.domainId, domainId))
-                    .limit(1);
-
-                if (domain.length > 0) {
-                    return next(paidFeatureError("Custom domain namespaces"));
-                }
-            }
-        }
 
         // Validate domain and construct full domain
         const domainResult = await validateAndConstructDomain(

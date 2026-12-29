@@ -16,8 +16,7 @@ import { MessageHandler } from "@server/routers/ws";
 import { sites, Newt, orgs } from "@server/db";
 import { eq } from "drizzle-orm";
 import logger from "@server/logger";
-import { inflate } from "zlib";
-import { promisify } from "util";
+import { inflateBase64 } from "@server/lib/boundedInflate";
 import {
     logConnectionAudit,
     flushConnectionLogToDb,
@@ -30,8 +29,6 @@ import {
 import { consumeLogQuota } from "#private/lib/logRateLimit";
 
 export { flushConnectionLogToDb, cleanUpOldLogs };
-
-const zlibInflate = promisify(inflate);
 
 interface ConnectionSessionData {
     sessionId: string;
@@ -51,10 +48,7 @@ interface ConnectionSessionData {
 async function decompressConnectionLog(
     compressed: string
 ): Promise<ConnectionSessionData[]> {
-    const compressedBuffer = Buffer.from(compressed, "base64");
-    const decompressed = await zlibInflate(compressedBuffer);
-    const jsonString = decompressed.toString("utf-8");
-    const parsed = JSON.parse(jsonString);
+    const parsed = JSON.parse(await inflateBase64(compressed));
 
     if (!Array.isArray(parsed)) {
         throw new Error("Decompressed connection log data is not an array");

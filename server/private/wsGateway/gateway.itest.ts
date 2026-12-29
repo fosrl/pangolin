@@ -463,6 +463,31 @@ test("each gateway delivers only to its own sockets, and each frame once", async
     await b.gateway.stop();
 });
 
+test("a message for one client type skips sockets of another with its ID", async () => {
+    const pangolin = startPangolin(redis);
+    const { gateway, port } = await startGateway();
+    addDevice("token-newt", "shared");
+    const device = await connect(port, "token-newt"); // connects as a newt
+    await waitFor(
+        async () => (await redis.exists(presenceKey("shared"))) === 1,
+        "presence"
+    );
+
+    const message = { clientId: "shared", isBinary: false };
+    await pangolin.bridge.deliver([
+        { ...message, clientType: "olm", data: "for-olm" },
+        { ...message, clientType: "newt", data: "for-newt" },
+        { ...message, data: "for-any" }
+    ]);
+    await waitFor(() => device.received.length === 2, "delivery");
+    await sleep(100);
+    assert.equal(device.received.join(), "for-newt,for-any");
+
+    device.ws.close();
+    await pangolin.bridge.stop();
+    await gateway.stop();
+});
+
 test("a late close doesn't hide a client that already reconnected", async () => {
     const pangolin = startPangolin(redis);
     const a = await startGateway();

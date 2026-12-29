@@ -6,6 +6,7 @@ import response from "@server/lib/response";
 import HttpCode from "@server/types/HttpCode";
 import createHttpError from "http-errors";
 import logger from "@server/logger";
+import { areAllInOrg } from "@server/lib/orgMembers";
 import { fromError } from "zod-validation-error";
 import { eq, and, ne, inArray } from "drizzle-orm";
 import { OpenAPITags, registry } from "@server/openApi";
@@ -125,6 +126,15 @@ export async function setSiteResourceRoles(
                 createHttpError(
                     HttpCode.TOO_MANY_REQUESTS,
                     "Too many concurrent rebuild operations for this organization. Please retry after a moment."
+                )
+            );
+        }
+
+        if (!(await areAllInOrg(siteResource.orgId, { roleIds }))) {
+            return next(
+                createHttpError(
+                    HttpCode.BAD_REQUEST,
+                    "Roles must belong to this organization"
                 )
             );
         }

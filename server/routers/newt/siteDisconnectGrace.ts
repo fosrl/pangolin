@@ -2,7 +2,8 @@ import { db, primaryDb, sites } from "@server/db";
 import { eq } from "drizzle-orm";
 import logger from "@server/logger";
 import { hasActiveConnections } from "#dynamic/routers/ws";
-import { fireSiteOfflineAlert } from "@server/lib/alerts";
+import { alertTransaction, fireSiteOfflineAlert } from "@server/lib/alerts";
+import { withRetry } from "@server/lib/dbRetry";
 import { getOfflineThresholds } from "@server/lib/offlineThresholds";
 
 // A newt that shuts down cleanly (k8s rolling update, container restart)
@@ -73,13 +74,19 @@ export async function confirmSiteOffline(
         `Site ${siteId} still offline ${Math.floor(getOfflineThresholds().newtMs / 1000)}s after newt ${newtId} disconnected - firing offline alert`
     );
 
-    await db.transaction(async (trx) => {
-        await fireSiteOfflineAlert(
-            site.orgId,
-            siteId,
-            site.name,
-            undefined,
-            trx
-        );
-    });
+    // The site is already offline, so the offline checker won't pick this up
+    // if it fails
+    await withRetry(
+        () =>
+            alertTransaction((tx) =>
+                fireSiteOfflineAlert(
+                    site.orgId,
+                    siteId,
+                    site.name,
+                    undefined,
+                    tx
+                )
+            ),
+        "confirmSiteOffline"
+    );
 }

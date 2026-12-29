@@ -4,7 +4,11 @@ import { clients, Olm } from "@server/db";
 import { eq, inArray } from "drizzle-orm";
 import { updatePeersBatch } from "../newt/peers";
 import logger from "@server/logger";
-import { parseSiteChainBatch, resolveNewtIdsBySite } from "./batchUtils";
+import {
+    getAssociatedSiteIds,
+    parseSiteChainBatch,
+    resolveNewtIdsBySite
+} from "./batchUtils";
 
 export const handleOlmLocalMessage: MessageHandler = async (context) => {
     const { message, client: c, sendToClient } = context;
@@ -48,6 +52,8 @@ export const handleOlmLocalMessage: MessageHandler = async (context) => {
         return;
     }
 
+    const associatedSiteIds = await getAssociatedSiteIds(clientId, siteIds);
+
     // Get the sites
     const siteRows = await db
         .select()
@@ -59,6 +65,11 @@ export const handleOlmLocalMessage: MessageHandler = async (context) => {
 
     for (let i = 0; i < siteIds.length; i++) {
         const siteId = siteIds[i];
+
+        if (!associatedSiteIds.has(siteId)) {
+            logger.warn(`Client-Site association not found for site ${siteId}`);
+            continue;
+        }
 
         const site = sitesById.get(siteId);
         if (!site || !site.exitNodeId) {
@@ -74,7 +85,9 @@ export const handleOlmLocalMessage: MessageHandler = async (context) => {
     }
 
     // Only ack sites we can actually tell their newt to accept local
-    const newtIdBySiteId = await resolveNewtIdsBySite(valid.map((v) => v.siteId));
+    const newtIdBySiteId = await resolveNewtIdsBySite(
+        valid.map((v) => v.siteId)
+    );
     const pushable = valid.filter((v) => {
         if (!newtIdBySiteId.has(v.siteId)) {
             logger.warn(`Newt not found for site ${v.siteId}`);

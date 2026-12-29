@@ -87,10 +87,10 @@ test("builds load balancer servers and strategy", () => {
 });
 
 test("leaves out offline-site and unhealthy targets", () => {
-    const online = makeTarget("192.0.2.1", "local");
-    const offline = makeTarget("192.0.2.2", "local");
+    const online = makeTarget("192.0.2.1", "wireguard");
+    const offline = makeTarget("192.0.2.2", "wireguard");
     offline.site.online = false;
-    const unhealthy = makeTarget("192.0.2.3", "local");
+    const unhealthy = makeTarget("192.0.2.3", "wireguard");
     unhealthy.health = "unhealthy";
 
     assert.deepEqual(
@@ -120,4 +120,34 @@ test("leaves out offline-site and unhealthy targets", () => {
         [],
         "An unhealthy target on an online site should not let offline targets back in"
     );
+});
+
+test("leaves out targets on an offline newt site", () => {
+    const target = makeTarget("backend.example.com", "newt");
+    target.site.subnet = "192.0.2.1/32";
+    target.site.online = false;
+
+    assert.deepEqual(buildHttpLoadBalancerServers([target]), []);
+    assert.deepEqual(buildTcpUdpLoadBalancerServers([target]), []);
+});
+
+test("keeps local-site targets whatever the site's online flag says", () => {
+    const target = makeTarget("192.0.2.1", "local");
+    target.site.online = false;
+    target.health = "unknown";
+
+    assert.deepEqual(buildHttpLoadBalancerServers([target]), [
+        { url: "http://192.0.2.1:8080" }
+    ]);
+    assert.deepEqual(buildTcpUdpLoadBalancerServers([target]), [
+        { address: "192.0.2.1:8080" }
+    ]);
+
+    for (const excluded of [
+        { ...target, enabled: false },
+        { ...target, health: "unhealthy" }
+    ]) {
+        assert.deepEqual(buildHttpLoadBalancerServers([excluded]), []);
+        assert.deepEqual(buildTcpUdpLoadBalancerServers([excluded]), []);
+    }
 });

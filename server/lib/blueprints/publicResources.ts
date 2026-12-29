@@ -41,7 +41,10 @@ import {
 } from "@server/db";
 import { getUniqueResourcePolicyName } from "@server/db/names";
 import { isValidRegionId } from "@server/db/regions";
-import { fireHealthCheckUnknownAlert } from "@server/lib/alerts";
+import {
+    type AlertTransaction,
+    fireHealthCheckUnknownAlert
+} from "@server/lib/alerts";
 import serverConfig from "@server/lib/config";
 import { encrypt } from "@server/lib/crypto";
 import logger from "@server/logger";
@@ -88,9 +91,10 @@ export type PublicResourcesResults = {
 export async function updatePublicResources(
     orgId: string,
     config: Config,
-    trx: Transaction,
+    tx: AlertTransaction,
     siteId?: number
 ): Promise<PublicResourcesResults> {
+    const { trx } = tx;
     const results: PublicResourcesResults = [];
 
     for (const [resourceNiceId, resourceData] of Object.entries(
@@ -273,7 +277,7 @@ export async function updatePublicResources(
                     newHealthcheck.targetId,
                     undefined,
                     true,
-                    trx
+                    tx
                 );
             }
         }
@@ -1096,7 +1100,7 @@ export async function updatePublicResources(
                             newHealthcheck.targetId,
                             undefined,
                             true,
-                            trx
+                            tx
                         );
                     }
                 } else {

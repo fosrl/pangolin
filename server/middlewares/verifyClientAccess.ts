@@ -176,7 +176,7 @@ export async function verifyClientAccess(
         return next(
             createHttpError(
                 HttpCode.INTERNAL_SERVER_ERROR,
-                "Error verifying site access"
+                "Error verifying client access"
             )
         );
     }

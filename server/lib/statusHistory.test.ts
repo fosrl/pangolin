@@ -138,3 +138,42 @@ test("getBatchedStatusHistory only reads the given org's rows", async () => {
     assert.equal(other[siteId].totalDowntimeSeconds, 0);
     assert.ok(other[siteId].days.every((d) => d.status === "no_data"));
 });
+
+test("getBatchedStatusHistory takes each entity's last status before the window", async () => {
+    const orgId = await createTestOrg();
+    after(async () => {
+        await logsDb
+            .delete(statusHistory)
+            .where(inArray(statusHistory.orgId, [orgId]));
+        await deleteTestOrg(orgId);
+    });
+
+    const base = 2_100_000_000 + Math.floor(Math.random() * 40_000_000);
+    const [down, up, none] = [base, base + 1, base + 2];
+    const old = Math.floor(Date.now() / 1000) - 30 * 86400;
+    const row = (entityId: number, status: string, timestamp: number) => ({
+        entityType: "resource",
+        entityId,
+        orgId,
+        status,
+        timestamp
+    });
+    await logsDb.insert(statusHistory).values([
+        row(down, "healthy", old - 60),
+        row(down, "unhealthy", old),
+        // same second: the row written last wins
+        row(up, "unhealthy", old),
+        row(up, "healthy", old)
+    ]);
+
+    const result = await getBatchedStatusHistory(
+        orgId,
+        "resource",
+        [down, up, none],
+        7
+    );
+    assert.ok(result[down].days.every((d) => d.totalDowntimeSeconds > 0));
+    assert.equal(result[up].totalDowntimeSeconds, 0);
+    assert.ok(result[up].days.every((d) => d.status === "good"));
+    assert.ok(result[none].days.every((d) => d.status === "no_data"));
+});

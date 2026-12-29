@@ -47,6 +47,10 @@ import { isPathAllowed } from "@server/lib/pathMatch";
 import { matchesPath } from "@server/lib/traefik/rule";
 import { rewriteRequestPath } from "@server/lib/traefik/middleware";
 import { parseHttpMethodList } from "@server/lib/validators";
+import {
+    decideLoginRedirect,
+    renderLoginLinkPage
+} from "@server/lib/loginRedirects";
 import { response } from "@server/lib/response";
 import logger from "@server/logger";
 import HttpCode from "@server/types/HttpCode";
@@ -62,6 +66,8 @@ import {
 } from "@server/lib/aiGatewayAuthError";
 import { resolveAiCapabilityFromPath } from "@server/lib/aiCapabilities";
 import { renderErrorPage } from "@server/lib/errorPages";
+import { renderErrorData } from "@server/lib/errorPages/format";
+import { takeErrorPageSlot } from "@server/lib/errorPages/rateLimit";
 import { getErrorPageBranding } from "#dynamic/lib/errorPages/branding";
 import { verifyPassword } from "@server/auth/password";
 import {
@@ -517,7 +523,13 @@ export async function verifyResourceSession(
                 clientIsBrowser &&
                 !isProgrammaticApiRequest(path, method, headers)
             ) {
-                return notAllowed(res, redirectPath, resource.orgId);
+                return loginRequired(
+                    res,
+                    redirectPath,
+                    resource,
+                    parsedBody.data,
+                    clientIp
+                );
             }
 
             return notAllowedWithClientError(
@@ -830,7 +842,13 @@ export async function verifyResourceSession(
                         "Resource session invalid due to org policy:",
                         accessPolicy.error
                     );
-                    return notAllowed(res, redirectPath, resource.orgId);
+                    return loginRequired(
+                        res,
+                        redirectPath,
+                        resource,
+                        parsedBody.data,
+                        clientIp
+                    );
                 }
 
                 if (
@@ -1082,7 +1100,13 @@ export async function verifyResourceSession(
             parsedBody.data
         );
 
-        return notAllowed(res, redirectPath, resource.orgId);
+        return loginRequired(
+            res,
+            redirectPath,
+            resource,
+            parsedBody.data,
+            clientIp
+        );
     } catch (e) {
         console.error(e);
         return next(
@@ -1252,6 +1276,13 @@ async function blockedWithErrorPage(
         return notAllowed(res);
     }
 
+    if (!takeErrorPageSlot(clientIp)) {
+        return notAllowedWithClientError(res, {
+            statusCode: code,
+            ...renderErrorData(code, "text")
+        });
+    }
+
     return notAllowedWithClientError(res, {
         statusCode: code,
         contentType: "text/html; charset=utf-8",
@@ -1263,6 +1294,38 @@ async function blockedWithErrorPage(
             branding: await getErrorPageBranding()
         })
     });
+}
+
+// Denies a request that needs a login. Browsers are redirected to the login
+// page, unless the request can't use it or the client was sent there too often.
+async function loginRequired(
+    res: Response,
+    redirectPath: string | undefined,
+    resource: Resource,
+    request: VerifyResourceSessionSchema,
+    clientIp: string | undefined
+) {
+    if (!redirectPath) {
+        return notAllowed(res);
+    }
+
+    const decision = decideLoginRedirect(
+        request,
+        clientIp,
+        resource.resourceId
+    );
+    if (decision === "deny") {
+        return notAllowed(res);
+    }
+    if (decision === "link") {
+        const endpoint = await getLoginEndpoint(resource.orgId);
+        return notAllowedWithClientError(res, {
+            statusCode: HttpCode.UNAUTHORIZED,
+            contentType: "text/html; charset=utf-8",
+            body: renderLoginLinkPage(`${endpoint}${redirectPath}`)
+        });
+    }
+    return notAllowed(res, redirectPath, resource.orgId);
 }
 
 async function notAllowed(
