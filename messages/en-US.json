@@ -4658,7 +4658,7 @@
     "dnsListSourceUrlDescription": "Use a list published online. It is fetched again every 24 hours.",
     "dnsListUrl": "List URL",
     "dnsListUrlPlaceholder": "https://example.com/blocklist.txt",
-    "dnsListUrlDescription": "Adblock-style rules, hosts files, plain domain lists, dnsmasq, unbound and RPZ files are supported. Regular expressions and browser-only rules are skipped. Lists can have up to 500,000 domains.",
+    "dnsListUrlDescription": "Adblock-style rules, hosts files, plain domain lists, dnsmasq, unbound and RPZ files are supported. Regular expressions and browser-only rules are skipped. Lists can have up to {max, number} domains.",
     "dnsListUrlInvalid": "Enter an http or https URL",
     "dnsListRemoteDomainsDescription": "The domains fetched from the URL. They are replaced each time the list is fetched and can't be edited here.",
     "dnsAllowListDomainsDescription": "One domain per line. A domain also allows its subdomains. Allowlist rules such as @@||example.com^ and the other formats accepted for block lists work too. Comments are ignored.",

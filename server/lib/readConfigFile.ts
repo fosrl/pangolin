@@ -591,7 +591,15 @@ export const configSchema = z
                     .number()
                     .positive()
                     .optional()
-                    .default(12)
+                    .default(12),
+                // Most domains one custom DNS list can have, pasted or
+                // downloaded. The per-organization total still applies.
+                max_list_domains: z
+                    .number()
+                    .int()
+                    .positive()
+                    .optional()
+                    .default(550_000)
             })
             .prefault({}),
         // How long a newt site / olm client / remote exit node has to go

@@ -17,7 +17,8 @@ export function pullEnv(): Env {
                 .RESOURCE_ACCESS_TOKEN_HEADERS_TOKEN as string,
             reoClientId: process.env.REO_CLIENT_ID as string,
             maxmind_db_path: process.env.MAXMIND_DB_PATH as string,
-            maxmind_asn_path: process.env.MAXMIND_ASN_PATH as string
+            maxmind_asn_path: process.env.MAXMIND_ASN_PATH as string,
+            dnsListMaxDomains: Number(process.env.DNS_LIST_MAX_DOMAINS)
         },
         app: {
             environment: process.env.ENVIRONMENT as string,
