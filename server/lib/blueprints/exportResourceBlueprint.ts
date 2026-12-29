@@ -467,6 +467,9 @@ export async function buildPublicResourceBlueprintConfig(
     if (resource.tlsServerName) {
         resourceConfig["tls-server-name"] = resource.tlsServerName;
     }
+    if (resource.forwardIdentityHeaders === false) {
+        resourceConfig["forward-identity-headers"] = false;
+    }
     if (resource.requestLogging === false) {
         resourceConfig["request-logging"] = false;
     }
