@@ -149,6 +149,9 @@ export class Config {
             ? "true"
             : "false";
 
+        process.env.DNS_LIST_MAX_DOMAINS =
+            parsedConfig.dns_blocklists.max_list_domains.toString();
+
         this.rawConfig = parsedConfig;
     }
 

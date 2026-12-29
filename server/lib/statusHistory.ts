@@ -402,58 +402,52 @@ export async function getBatchedStatusHistory(
     // haven't changed status recently still show the correct status rather
     // than appearing as "no_data".
 
-    /**
-     * If we used only postgres, we would have used `SELECT DISTINCT ON` to get the
-     * latest event for each `entityId`,
-     * but it doesn't work on SQLite, so instead we use a subquery,
-     * the `ROW_NUMBER() OVER PARTITION` allows to assign a number
-     * to each row ordered by the timestamp, the number 1 is the first one appearing in
-     * the specified order, then the next and more, we only want the highest timestamp,
-     * so we get for `row_number=1`
-     */
-    const lastKnowEventsSub = logsDb
-        .select({
-            entityId: statusHistory.entityId,
-            status: statusHistory.status,
-            timestamp: statusHistory.timestamp,
-            row_number:
-                sql<number>`ROW_NUMBER() OVER (PARTITION BY ${statusHistory.entityId} ORDER BY ${statusHistory.timestamp} DESC, ${statusHistory.id} DESC)`.as(
-                    "row_number"
-                )
-        })
+    // One index lookup per entity. A window function over all the older rows
+    // has to read every one of them, and busy resources have hundreds of
+    // thousands, which hits the statement timeout. LATERAL would do too, but
+    // SQLite doesn't have it.
+    const ids = sql.join(
+        entityIds.map((id) => sql`(cast(${id} as integer))`),
+        sql`, `
+    );
+    const latestBeforeStart = logsDb
+        .select({ status: statusHistory.status })
         .from(statusHistory)
         .where(
             and(
                 eq(statusHistory.orgId, orgId),
                 eq(statusHistory.entityType, entityType),
-                inArray(statusHistory.entityId, entityIds),
+                sql`${statusHistory.entityId} = "ids"."column1"`,
                 lt(statusHistory.timestamp, startSec)
             )
         )
-        .as("sub");
+        .orderBy(desc(statusHistory.timestamp), desc(statusHistory.id))
+        .limit(1);
 
-    const lastKnownEvents = await logsDb
-        .select({
-            entityId: lastKnowEventsSub.entityId,
-            status: lastKnowEventsSub.status,
-            timestamp: lastKnowEventsSub.timestamp
-        })
-        .from(lastKnowEventsSub)
-        .where(eq(lastKnowEventsSub.row_number, 1));
+    const priorStatuses =
+        entityIds.length > 0
+            ? await logsDb
+                  .select({
+                      entityId: sql<number>`"ids"."column1"`,
+                      status: sql<string | null>`(${latestBeforeStart})`
+                  })
+                  .from(sql`(values ${ids}) as "ids"`)
+            : [];
 
     const eventStatusMap: Record<
         number,
         {
             events: typeof events;
-            lastKnownEvent: (typeof lastKnownEvents)[number] | null;
+            priorStatus: string | null;
         }
     > = {};
 
     for (const entityId of entityIds) {
         eventStatusMap[entityId] = {
             events: events.filter((ev) => ev.entityId === entityId),
-            lastKnownEvent:
-                lastKnownEvents.find((ev) => ev.entityId === entityId) ?? null
+            priorStatus:
+                priorStatuses.find((p) => p.entityId === entityId)?.status ??
+                null
         };
     }
 
@@ -461,12 +455,11 @@ export async function getBatchedStatusHistory(
 
     for (const entityId in eventStatusMap) {
         const event = eventStatusMap[Number(entityId)];
-        const priorStatus = event.lastKnownEvent?.status ?? null;
 
         const { buckets, totalDowntime, observedSeconds } = computeBuckets(
             event.events,
             days,
-            priorStatus,
+            event.priorStatus,
             tzOffsetMinutes
         );
 
