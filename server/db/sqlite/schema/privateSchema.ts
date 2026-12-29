@@ -688,6 +688,21 @@ export const roleClientSettings = sqliteTable("roleClientSettings", {
     preferLocalRoutes: integer("preferLocalRoutes", { mode: "boolean" })
 });
 
+export const devicePostureProfiles = sqliteTable(
+    "devicePostureProfiles",
+    {
+        orgId: text("orgId")
+            .notNull()
+            .references(() => orgs.orgId, { onDelete: "cascade" }),
+        platform: text("platform")
+            .$type<"macos" | "windows" | "linux" | "ios" | "android">()
+            .notNull(),
+        minOsVersion: text("minOsVersion"), // null means any version
+        requirements: text("requirements").notNull().default("[]") // JSON array of posture keys
+    },
+    (t) => [primaryKey({ columns: [t.orgId, t.platform] })]
+);
+
 // DNS blocking. Custom lists are a newline separated set of domains an org
 // defines itself; roles pick lists plus built-in categories.
 export const dnsBlockLists = sqliteTable(
@@ -1097,6 +1112,9 @@ export type ResourceSessionReauth = InferSelectModel<
     typeof resourceSessionReauth
 >;
 export type RoleClientSettings = InferSelectModel<typeof roleClientSettings>;
+export type DevicePostureProfileRow = InferSelectModel<
+    typeof devicePostureProfiles
+>;
 export type DnsBlockList = InferSelectModel<typeof dnsBlockLists>;
 export type DnsBlockPageSettings = InferSelectModel<
     typeof dnsBlockPageSettings

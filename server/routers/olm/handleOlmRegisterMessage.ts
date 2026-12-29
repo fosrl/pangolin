@@ -10,6 +10,7 @@ import {
 import { and, count, eq, inArray, ne, notInArray, or } from "drizzle-orm";
 import logger from "@server/logger";
 import { checkOrgAccessPolicy } from "#dynamic/lib/checkOrgAccessPolicy";
+import { checkDevicePosture } from "#dynamic/lib/devicePosture";
 import { validateSessionToken } from "@server/auth/sessions/app";
 import { encodeHexLowerCase } from "@oslojs/encoding";
 import { sha256 } from "@oslojs/crypto/sha2";
@@ -273,6 +274,23 @@ export const handleOlmRegisterMessage: MessageHandler = async (context) => {
                 { orgId: client.orgId, clientId: client.clientId }
             );
             sendOlmError(OlmErrorCodes.ORG_ACCESS_POLICY_DENIED, olm.olmId);
+            return;
+        }
+    }
+
+    // Machine clients don't report posture, so they are exempt.
+    if (isUserDevice) {
+        const posture = await checkDevicePosture({
+            orgId: client.orgId,
+            fingerprint,
+            postures
+        });
+        if (!posture.allowed) {
+            logger.warn(
+                `[handleOlmRegisterMessage] Device of user ${olm.userId} does not meet the posture requirements of org ${client.orgId}: ${posture.error.checks.map((c) => c.id).join(", ")}`,
+                { orgId: client.orgId, clientId: client.clientId }
+            );
+            sendOlmError(posture.error, olm.olmId);
             return;
         }
     }

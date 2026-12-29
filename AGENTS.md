@@ -85,6 +85,7 @@ to the detailed docs so you don't have to search for where things live.
 ### Paid features
 - Every body field that needs a paid feature (Enterprise Edition or a paid Cloud plan) must be wrapped in `paidField(...)` in the route's zod schema, the one passed to `registry.registerPath`. That wrapper is what puts the "Paid feature (...)" note in the field's description, so it shows in the API docs (`/api/v1/docs`) and in MCP tool inputs. A field gated only in the handler, or only described by hand, has no note. Then call `enforcePaidFields` in the handler (`docs/crud-endpoints.md` § 6b).
 - This applies when you add a paid field, when you gate an existing field, and when you add a route (or blueprint field) that takes a field some other route already marks paid. Never strip paid fields silently or keep them in a separate list.
+- In the dashboard, a paid feature needs both gates. When `env.flags.disableEnterpriseFeatures` is on (`disable_enterprise_features` in the config), hide its UI: tabs, sidebar entries, table columns, filters, cards and links. Otherwise, for orgs without the license or plan, show `<PaidFeaturesAlert tiers={tierMatrix.x} />` and disable the controls with `usePaidStatus().isPaidUser(...)`. The flag only affects the dashboard, not the API. See `docs/ui-conventions.md`.
 
 ### API verb convention
 `PUT` = create, `POST` = update. Don't "fix" this.

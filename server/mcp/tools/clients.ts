@@ -25,7 +25,7 @@ const listUserDevices = operationTool({
     name: "list_user_devices",
     title: "List user devices",
     description:
-        "List the devices people use to connect (Pangolin apps on Windows, macOS, Linux, iOS, Android), with owner, platform, online status, first/last seen and approval status. Filter by user, platform, status or online.",
+        "List the devices people use to connect (Pangolin apps on Windows, macOS, Linux, iOS, Android), with owner, platform, online status, first/last seen, approval status and whether each meets the organization's device posture requirements (postureStatus). Filter by user, platform, status, online or posture (e.g. failing).",
     kind: "read",
     op: "GET /org/{orgId}/user-devices"
 });
@@ -34,7 +34,7 @@ const getClient = defineTool({
     name: "get_client",
     title: "Get client",
     description:
-        "Get one client (machine client or user device) by clientId, or by orgId and the niceId from a dashboard URL.",
+        "Get one client (machine client or user device) by clientId, or by orgId and the niceId from a dashboard URL. For user devices this includes what the device reports about its security (posture) and, when the organization requires device posture, whether it passes (postureStatus) and which requirements it meets (postureChecks): a device that fails one can't connect.",
     kind: "read",
     operations: ["GET /client/{clientId}", "GET /org/{orgId}/client/{niceId}"],
     input: () =>
@@ -59,6 +59,15 @@ const getClient = defineTool({
         }
         throw new Error("Pass clientId, or orgId and niceId");
     }
+});
+
+const getClientHistory = operationTool({
+    name: "get_client_history",
+    title: "Get client history",
+    description:
+        "List how a device changed over time, newest first: OS version, hostname and other details, and security checks such as firewall or disk encryption being turned on or off. Use it to find out since when a device fails a posture requirement. Times are when the device reported the change, usually the next time it connected.",
+    kind: "read",
+    op: "GET /client/{clientId}/history"
 });
 
 const createMachineClient = defineTool({
@@ -268,6 +277,7 @@ export const clientTools: AnyTool[] = [
     listClients,
     listUserDevices,
     getClient,
+    getClientHistory,
     createMachineClient,
     updateClient,
     deleteClient,

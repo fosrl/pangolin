@@ -114,7 +114,8 @@ export default async function ClientsPage(props: ClientsPageProps) {
             approvalState: client.approvalState,
             fingerprint,
             firstSeen: client.firstSeen ?? null,
-            lastSeen: client.lastSeen ?? null
+            lastSeen: client.lastSeen ?? null,
+            postureStatus: client.postureStatus
         };
     };
 

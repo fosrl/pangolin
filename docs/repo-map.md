@@ -77,6 +77,8 @@ server/
     aiGovernance/          AI app governance on devices: lists.ts, roleApps.ts (role app states <-> lists),
                            guardrails.ts (guardrail schemas), resolve.ts + policy.ts (olm policy push)
                            gatewayGuardrails.ts (guardrails in the AI gateway; the code is in private/lib/aiGovernance/)
+    devicePostureChecks.ts Device posture requirements: platforms, checks and types (org policy, per OS).
+                           Evaluation is in private/lib/devicePosture*.ts, routes in private/routers/devicePosture/
   db/
     index.ts               GENERATED: re-exports ./pg or ./sqlite + `driver`
     pg/schema/{schema,privateSchema}.ts       Postgres tables

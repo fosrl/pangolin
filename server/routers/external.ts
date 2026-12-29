@@ -221,6 +221,13 @@ authenticated.get(
 );
 
 authenticated.get(
+    "/client/:clientId/history",
+    verifyClientAccess,
+    verifyUserHasAction(ActionsEnum.getClient),
+    client.getClientHistory
+);
+
+authenticated.get(
     "/org/:orgId/client/:niceId",
     verifyOrgAccess,
     verifyClientAccess,

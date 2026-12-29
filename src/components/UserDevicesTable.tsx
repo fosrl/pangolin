@@ -10,13 +10,15 @@ import {
     DropdownMenuContent,
     DropdownMenuTrigger
 } from "@app/components/ui/dropdown-menu";
+import { useEnvContext } from "@app/hooks/useEnvContext";
 import { useNavigationContext } from "@app/hooks/useNavigationContext";
 import { getNextSortOrder, getSortDirection } from "@app/lib/sortColumn";
 import { toast } from "@app/hooks/useToast";
 import {
     DeviceAgentBadge,
     DeviceBlockedBadge,
-    DeviceOnlineStatus
+    DeviceOnlineStatus,
+    DevicePostureStatus
 } from "@app/components/DeviceStatusCells";
 import {
     DeviceFingerprintDetails,
@@ -25,6 +27,7 @@ import {
 } from "@app/components/DeviceFingerprint";
 import { getUserDisplayName } from "@app/lib/getUserDisplayName";
 import { build } from "@server/build";
+import type { PostureStatus } from "@server/lib/devicePostureChecks";
 import type { PaginationState } from "@tanstack/react-table";
 import {
     ArrowDown01Icon,
@@ -75,6 +78,7 @@ export type ClientRow = {
     fingerprint?: DeviceFingerprintInfo | null;
     firstSeen: number | null;
     lastSeen: number | null;
+    postureStatus: PostureStatus;
 };
 
 type ClientTableProps = {
@@ -94,6 +98,8 @@ export default function UserDevicesTable({
 }: ClientTableProps) {
     const router = useRouter();
     const t = useTranslations();
+    const { env } = useEnvContext();
+    const showPosture = !env.flags.disableEnterpriseFeatures;
 
     const [userFilterOpen, setUserFilterOpen] = useState(false);
 
@@ -312,6 +318,51 @@ export default function UserDevicesTable({
                     <DeviceOnlineStatus online={row.original.online} />
                 )
             },
+            ...(showPosture
+                ? [
+                      {
+                          accessorKey: "postureStatus",
+                          friendlyName: t("devicePosture"),
+                          header: () => (
+                              <ColumnFilterButton
+                                  options={[
+                                      {
+                                          value: "passing",
+                                          label: t("devicePosturePassing")
+                                      },
+                                      {
+                                          value: "failing",
+                                          label: t("devicePostureFailing")
+                                      },
+                                      {
+                                          value: "unknown",
+                                          label: t("devicePostureNotReported")
+                                      },
+                                      {
+                                          value: "none",
+                                          label: t("devicePostureNoPolicy")
+                                      }
+                                  ]}
+                                  selectedValue={
+                                      searchParams.get("posture") ?? undefined
+                                  }
+                                  onValueChange={(value) =>
+                                      handleFilterChange("posture", value)
+                                  }
+                                  searchPlaceholder={t("searchPlaceholder")}
+                                  emptyMessage={t("emptySearchOptions")}
+                                  label={t("devicePosture")}
+                                  className="p-3"
+                              />
+                          ),
+                          cell: ({ row }) => (
+                              <DevicePostureStatus
+                                  status={row.original.postureStatus}
+                              />
+                          )
+                      } satisfies ExtendedColumnDef<ClientRow>
+                  ]
+                : []),
             {
                 accessorKey: "mbIn",
                 friendlyName: t("dataIn"),
@@ -540,7 +591,8 @@ export default function UserDevicesTable({
         toggleSort,
         orgId,
         userFilterOpen,
-        selectedUser
+        selectedUser,
+        showPosture
     ]);
 
     const statusFilterOptions = useMemo(() => {

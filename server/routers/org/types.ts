@@ -27,6 +27,11 @@ export const OrgSchema = createSelectSchema(orgs, {
             description:
                 "Days before passwords expire. Null means they never expire."
         }),
+    requireDevicePosture: (s) =>
+        s.openapi({
+            description:
+                "Whether user devices must meet the organization's device posture profiles to connect."
+        }),
     requireTwoFactor: (s) =>
         s.openapi({
             description:

@@ -163,7 +163,7 @@ const getOrg = operationTool({
     name: "get_org",
     title: "Get organization",
     description:
-        "Get an organization's settings: name, subnets, security settings (2FA, session length, password expiry) and log retention.",
+        "Get an organization's settings: name, subnets, security settings (2FA, session length, password expiry, whether device posture is required) and log retention. For the posture requirements themselves use get_device_posture_policy.",
     kind: "read",
     op: "GET /org/{orgId}"
 });
@@ -293,10 +293,38 @@ const updateOrgSettings = operationTool({
     name: "update_org_settings",
     title: "Update organization settings",
     description:
-        "Change an organization's name, security settings (require two-factor auth, max session length, password expiry) and log retention (days kept for request, access, action, connection, AI session, AI governance, SSH and DNS logs), and whether admins are emailed about approval requests (approvalEmailsEnabled). Only the fields you pass change.",
+        "Change an organization's name, security settings (require two-factor auth, max session length, password expiry) and log retention (days kept for request, access, action, connection, AI session, AI governance, SSH and DNS logs), and whether admins are emailed about approval requests (approvalEmailsEnabled). Only the fields you pass change. For what user devices need to connect, use set_device_posture_policy.",
     kind: "write",
     idempotent: true,
     op: "POST /org/{orgId}"
+});
+
+const getDevicePosture = operationTool({
+    name: "get_device_posture_policy",
+    title: "Get device posture policy",
+    description:
+        "Get what the organization requires of user devices before they can connect (device posture): whether it is on, and per operating system (macOS, Windows, Linux, iOS, Android) the minimum version and required checks such as disk encryption and firewall. While it is on, operating systems without a profile can't connect. Machine clients are exempt. To list the devices that fail it use list_user_devices with posture failing, and get_client (postureChecks) for which checks one device fails.",
+    kind: "read",
+    op: "GET /org/{orgId}/device-posture"
+});
+
+const testDevicePosture = operationTool({
+    name: "test_device_posture_policy",
+    title: "Test device posture policy",
+    description:
+        "Count the organization's user devices a set of posture profiles would block, from what each device last reported, and list them with their owner and the checks each fails (20 unless you pass a higher limit). Changes nothing. Run it before set_device_posture_policy.",
+    kind: "read",
+    op: "POST /org/{orgId}/device-posture/test"
+});
+
+const setDevicePosture = operationTool({
+    name: "set_device_posture_policy",
+    title: "Set device posture policy",
+    description:
+        "Change what user devices need to connect to the organization. Only the fields you pass change, but profiles replaces the whole list, so include the operating systems to keep. Connected devices that don't meet the new policy are disconnected within about a minute, and operating systems without a profile are blocked: run test_device_posture_policy first and confirm the number of blocked devices with the user.",
+    kind: "destructive",
+    idempotent: true,
+    op: "POST /org/{orgId}/device-posture"
 });
 
 const BRANDING = "https://docs.pangolin.net/manage/branding";
@@ -433,6 +461,9 @@ export const orgTools: AnyTool[] = [
     getOrg,
     getOrgOverview,
     updateOrgSettings,
+    getDevicePosture,
+    testDevicePosture,
+    setDevicePosture,
     getLoginBranding,
     setLoginBranding,
     deleteLoginBranding

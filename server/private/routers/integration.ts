@@ -26,6 +26,7 @@ import * as healthChecks from "#private/routers/healthChecks";
 import * as resource from "#private/routers/resource";
 import * as customDnsRecord from "#private/routers/customDnsRecord";
 import * as roleClientSettings from "#private/routers/roleClientSettings";
+import * as devicePosture from "#private/routers/devicePosture";
 import * as loginPage from "#private/routers/loginPage";
 import * as dnsBlocking from "#private/routers/dnsBlocking";
 import * as remoteExitNode from "#private/routers/remoteExitNode";
@@ -737,6 +738,29 @@ authenticated.post(
     verifyApiKeyHasAction(ActionsEnum.updateRoleClientSettings),
     logActionAudit(ActionsEnum.updateRoleClientSettings),
     roleClientSettings.updateRoleClientSettings
+);
+
+authenticated.get(
+    "/org/:orgId/device-posture",
+    verifyApiKeyOrgAccess,
+    verifyApiKeyHasAction(ActionsEnum.getOrg),
+    devicePosture.getDevicePosturePolicy
+);
+
+authenticated.post(
+    "/org/:orgId/device-posture",
+    verifyApiKeyOrgAccess,
+    verifyApiKeyHasAction(ActionsEnum.updateOrg),
+    logActionAudit(ActionsEnum.updateOrg),
+    devicePosture.updateDevicePosturePolicy
+);
+
+authenticated.post(
+    "/org/:orgId/device-posture/test",
+    verifyApiKeyOrgAccess,
+    verifyApiKeyHasAction(ActionsEnum.getOrg),
+    verifyApiKeyHasAction(ActionsEnum.listClients), // it lists devices
+    devicePosture.testDevicePosturePolicy
 );
 
 // DNS blocking: categories, custom lists, per-role selections and the query log

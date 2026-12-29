@@ -654,7 +654,15 @@ async function disableMtls(orgId: string): Promise<void> {
     );
 }
 
-async function disableDevicePosture(orgId: string): Promise<void> {}
+async function disableDevicePosture(orgId: string): Promise<void> {
+    // the profiles are kept, so the org can turn it back on after upgrading
+    await db
+        .update(orgs)
+        .set({ requireDevicePosture: false })
+        .where(eq(orgs.orgId, orgId));
+
+    logger.info(`Disabled device posture requirements for org ${orgId}`);
+}
 
 async function disableTwoFactorEnforcement(orgId: string): Promise<void> {
     await db

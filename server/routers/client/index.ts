@@ -9,6 +9,7 @@ export * from "./listClients";
 export * from "./listUserDevices";
 export * from "./updateClient";
 export * from "./getClient";
+export * from "./getClientHistory";
 export * from "./createUserClient";
 export * from "./verifyClientAssociationsCache";
 export * from "./rebuildClientAssociationsCacheRoute";

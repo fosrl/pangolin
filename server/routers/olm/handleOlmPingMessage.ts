@@ -7,6 +7,7 @@ import { recordClientPing } from "@server/routers/newt/pingAccumulator";
 import logger from "@server/logger";
 import { validateSessionToken } from "@server/auth/sessions/app";
 import { checkOrgAccessPolicy } from "#dynamic/lib/checkOrgAccessPolicy";
+import { checkDevicePosture } from "#dynamic/lib/devicePosture";
 import { encodeHexLowerCase } from "@oslojs/encoding";
 import { sha256 } from "@oslojs/crypto/sha2";
 import { sendOlmSyncMessage } from "./sync";
@@ -114,6 +115,21 @@ export const handleOlmPingMessage: MessageHandler = async (context) => {
                     error = OlmErrorCodes.ORG_ACCESS_POLICY_2FA_REQUIRED;
                 }
                 await terminateOlm(client.clientId, olm.olmId, error);
+                return;
+            }
+
+            const posture = await checkDevicePosture({
+                orgId: client.orgId,
+                fingerprint,
+                postures
+            });
+            if (!posture.allowed) {
+                logger.warn(
+                    `Device of user ${olm.userId} does not meet the posture requirements of org ${client.orgId}: ${posture.error.checks.map((c) => c.id).join(", ")}`
+                );
+                // save what it reported, so the dashboard shows why
+                await handleFingerprintInsertion(olm, fingerprint, postures);
+                await terminateOlm(client.clientId, olm.olmId, posture.error);
                 return;
             }
         }

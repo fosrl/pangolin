@@ -1,4 +1,5 @@
 import { sendToClient } from "#dynamic/routers/ws";
+import type { PostureCheck } from "@server/lib/devicePostureChecks";
 
 // Error codes for registration failures
 export const OlmErrorCodes = {
@@ -103,16 +104,21 @@ export const OlmErrorCodes = {
     }
 } as const;
 
+/** One of OlmErrorCodes, or a posture refusal with the checks that failed. */
+export type OlmErrorPayload = {
+    code: string;
+    message: string;
+    checks?: PostureCheck[];
+};
+
 // Helper function to send registration error
-export async function sendOlmError(
-    error: (typeof OlmErrorCodes)[keyof typeof OlmErrorCodes],
-    olmId: string
-) {
+export async function sendOlmError(error: OlmErrorPayload, olmId: string) {
     sendToClient(olmId, {
         type: "olm/error",
         data: {
             code: error.code,
-            message: error.message
+            message: error.message,
+            checks: error.checks
         }
     });
 }

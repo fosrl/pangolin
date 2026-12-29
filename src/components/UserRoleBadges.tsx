@@ -33,12 +33,13 @@ export default function UserRoleBadges({
                     {label}
                 </Badge>
             ))}
-            {overflow.length > 0 && <OverflowRolesPopover labels={overflow} />}
+            {overflow.length > 0 && <OverflowLabelsPopover labels={overflow} />}
         </div>
     );
 }
 
-function OverflowRolesPopover({ labels }: { labels: string[] }) {
+/** A "+N" badge that lists the labels there was no room for. */
+export function OverflowLabelsPopover({ labels }: { labels: string[] }) {
     const [open, setOpen] = useState(false);
 
     return (

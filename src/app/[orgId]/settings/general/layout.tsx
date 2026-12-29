@@ -71,6 +71,10 @@ export default async function GeneralSettingsPage({
         ...(!env.flags.disableEnterpriseFeatures
             ? [
                   {
+                      title: t("devicePosture"),
+                      href: `/{orgId}/settings/general/device-posture`
+                  },
+                  {
                       title: t("authPage"),
                       href: `/{orgId}/settings/general/auth-page`
                   },

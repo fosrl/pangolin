@@ -687,6 +687,21 @@ export const roleClientSettings = pgTable("roleClientSettings", {
     preferLocalRoutes: boolean("preferLocalRoutes")
 });
 
+export const devicePostureProfiles = pgTable(
+    "devicePostureProfiles",
+    {
+        orgId: varchar("orgId", { length: 255 })
+            .notNull()
+            .references(() => orgs.orgId, { onDelete: "cascade" }),
+        platform: varchar("platform", { length: 16 })
+            .$type<"macos" | "windows" | "linux" | "ios" | "android">()
+            .notNull(),
+        minOsVersion: varchar("minOsVersion", { length: 64 }), // null means any version
+        requirements: text("requirements").notNull().default("[]") // JSON array of posture keys
+    },
+    (t) => [primaryKey({ columns: [t.orgId, t.platform] })]
+);
+
 // DNS blocking. Custom lists are a newline separated set of domains an org
 // defines itself; roles pick lists plus built-in categories.
 export const dnsBlockLists = pgTable(
@@ -1095,6 +1110,9 @@ export type ResourceSessionReauth = InferSelectModel<
     typeof resourceSessionReauth
 >;
 export type RoleClientSettings = InferSelectModel<typeof roleClientSettings>;
+export type DevicePostureProfileRow = InferSelectModel<
+    typeof devicePostureProfiles
+>;
 export type DnsBlockList = InferSelectModel<typeof dnsBlockLists>;
 export type DnsBlockPageSettings = InferSelectModel<
     typeof dnsBlockPageSettings
