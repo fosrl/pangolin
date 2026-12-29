@@ -5,9 +5,9 @@ const version = "1.29.1";
 
 // 1.29.0-rc.0 was published as 1.29.0 and latest for a while. It recorded 1.29.0
 // as run, so those installs skip everything added to the 1.29.0 script after the
-// release candidate. This adds what they are missing. Every step checks first,
-// so it changes nothing on a database that ran the final 1.29.0 script or was
-// already repaired by hand.
+// release candidate. This adds what they are missing. Every schema step checks
+// first, so it changes nothing on a database that ran the final 1.29.0 script or
+// was already repaired by hand.
 //
 // The guardrail columns the release candidate had on aiAppLists are left alone:
 // they have defaults and nothing reads them.
@@ -136,6 +136,12 @@ export default async function migration() {
 
             await tx.execute(
                 sql`CREATE INDEX IF NOT EXISTS "idx_mcpOAuthTokens_grantId" ON "mcpOAuthTokens" USING btree ("grantId");`
+            );
+
+            // Local sites have no tunnel, so nothing ever sets them online.
+            // Sites created before 1.9.0 can still be stored as offline.
+            await tx.execute(
+                sql`UPDATE "sites" SET "online" = true WHERE "type" = 'local' AND "online" = false;`
             );
         });
 

@@ -2,9 +2,17 @@ import { formatEndpoint } from "@server/lib/ip";
 import { TargetWithSite } from "./types";
 
 /**
+ * Whether a site can take traffic. Local sites have no tunnel, so nothing
+ * keeps their online flag up to date and it is ignored.
+ */
+export function isSiteAvailable(site: TargetWithSite["site"]): boolean {
+    return site.type === "local" || site.online;
+}
+
+/**
  * Build the loadBalancer.servers list for an HTTP-mode resource. Targets that
  * are disabled, unhealthy or on an offline site are left out, so a resource
- * with no online site gets an empty list and Traefik answers 503.
+ * with no available site gets an empty list and Traefik answers 503.
  */
 export function buildHttpLoadBalancerServers(targets: TargetWithSite[]) {
     return targets
@@ -17,7 +25,7 @@ export function buildHttpLoadBalancerServers(targets: TargetWithSite[]) {
                 return false;
             }
 
-            if (!target.site.online) {
+            if (!isSiteAvailable(target.site)) {
                 return false;
             }
 
@@ -99,7 +107,7 @@ export function buildTcpUdpLoadBalancerServers(targets: TargetWithSite[]) {
                 return false;
             }
 
-            if (!target.site.online) {
+            if (!isSiteAvailable(target.site)) {
                 return false;
             }
 

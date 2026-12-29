@@ -8,9 +8,9 @@ type ColumnInfo = { name: string; notnull: number };
 
 // 1.29.0-rc.0 was published as 1.29.0 and latest for a while. It recorded 1.29.0
 // as run, so those installs skip everything added to the 1.29.0 script after the
-// release candidate. This adds what they are missing. Every step checks first,
-// so it changes nothing on a database that ran the final 1.29.0 script or was
-// already repaired by hand.
+// release candidate. This adds what they are missing. Every schema step checks
+// first, so it changes nothing on a database that ran the final 1.29.0 script or
+// was already repaired by hand.
 //
 // The guardrail columns the release candidate had on aiAppLists are left alone:
 // they have defaults and nothing reads them.
@@ -207,6 +207,12 @@ export default async function migration() {
             ).run();
             db.prepare(
                 `CREATE INDEX IF NOT EXISTS 'idx_mcpOAuthTokens_grantId' ON 'mcpOAuthTokens' ('grantId');`
+            ).run();
+
+            // Local sites have no tunnel, so nothing ever sets them online.
+            // Sites created before 1.9.0 can still be stored as offline.
+            db.prepare(
+                `UPDATE "sites" SET "online" = 1 WHERE "type" = 'local' AND "online" = 0;`
             ).run();
         })();
 
