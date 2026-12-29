@@ -204,6 +204,14 @@ const connectedClients: Map<string, AuthenticatedWebSocket[]> = new Map();
 // Config version tracking map (local to this node, resets on server restart)
 const clientConfigVersions: Map<string, number> = new Map();
 
+// Olms that connected and haven't been sent their full config on that connection
+// yet. The first ping syncs them: whatever was sent while they were away is lost,
+// and the config versions can't be trusted to show it (see olmNeedsSync).
+// Kept in Redis when gateways hold the sockets, since any node can then get the
+// ping.
+const syncPending: Set<string> = new Set();
+const SYNC_PENDING_TTL_SECONDS = 60 * 60;
+
 // Recovery tracking
 let isRedisRecoveryInProgress = false;
 
@@ -244,6 +252,35 @@ const clearRedisDirectFlushTimer = (): void => {
         clearTimeout(redisDirectFlushTimer);
         redisDirectFlushTimer = null;
     }
+};
+
+const getSyncPendingKey = (clientId: string) => `ws:syncPending:${clientId}`;
+
+const markSyncPending = async (clientId: string): Promise<void> => {
+    if (gatewayBridge) {
+        await redisManager.set(
+            getSyncPendingKey(clientId),
+            "1",
+            SYNC_PENDING_TTL_SECONDS
+        );
+        return;
+    }
+    syncPending.add(clientId);
+};
+
+const isSyncPending = async (clientId: string): Promise<boolean> => {
+    if (gatewayBridge) {
+        return (await redisManager.get(getSyncPendingKey(clientId))) !== null;
+    }
+    return syncPending.has(clientId);
+};
+
+const clearSyncPending = async (clientId: string): Promise<void> => {
+    if (gatewayBridge) {
+        await redisManager.del(getSyncPendingKey(clientId));
+        return;
+    }
+    syncPending.delete(clientId);
 };
 
 const publishDirectBatch = async (
@@ -469,6 +506,10 @@ const addClient = async (
     // Set config version on websocket
     ws.configVersion = configVersion;
 
+    if (clientType === "olm") {
+        await markSyncPending(clientId);
+    }
+
     // Add to Redis tracking if enabled
     if (redisManager.isRedisEnabled()) {
         try {
@@ -549,6 +590,7 @@ const removeClient = async (
         // Remove clientId from clientConfigVersions on disconnect — prevents
         // unbounded memory growth from stale entries.
         clientConfigVersions.delete(clientId);
+        syncPending.delete(clientId);
 
         if (redisManager.isRedisEnabled()) {
             try {
@@ -1589,6 +1631,7 @@ const authenticateGatewayClient = async (
     gatewayClients.set(gatewayClientKey(clientType, clientId), payload.client);
     if (clientType === "olm") {
         await publishGatewayOlmConnected(clientId);
+        await markSyncPending(clientId);
     }
     await initClientConfigVersion(clientId);
 
@@ -1819,5 +1862,7 @@ export {
     NODE_ID,
     cleanup,
     stopGatewayBridge,
-    getClientConfigVersion
+    getClientConfigVersion,
+    isSyncPending,
+    clearSyncPending
 };

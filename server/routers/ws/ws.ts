@@ -48,6 +48,10 @@ const NODE_ID = uuidv4();
 const connectedClients: Map<string, AuthenticatedWebSocket[]> = new Map();
 // Config version tracking map (clientId -> version)
 const clientConfigVersions: Map<string, number> = new Map();
+// Olms that connected and haven't been sent their full config on that connection
+// yet. The first ping syncs them: whatever was sent while they were away is lost,
+// and the config versions can't be trusted to show it (see olmNeedsSync).
+const syncPending: Set<string> = new Set();
 // Helper to get map key
 const getClientMapKey = (clientId: string) => clientId;
 
@@ -74,6 +78,10 @@ const addClient = async (
     // Set the current config version on the websocket
     ws.configVersion = clientConfigVersions.get(clientId) || 0;
 
+    if (clientType === "olm") {
+        syncPending.add(clientId);
+    }
+
     logger.info(
         `Client added to tracking - ${clientType.toUpperCase()} ID: ${clientId}, Connection ID: ${connectionId}, Total connections: ${existingClients.length}`
     );
@@ -92,6 +100,7 @@ const removeClient = async (
         // Remove clientId from clientConfigVersions — prevents unbounded growth
         // from stale entries.
         clientConfigVersions.delete(clientId);
+        syncPending.delete(clientId);
 
         logger.info(
             `All connections removed for ${clientType.toUpperCase()} ID: ${clientId}`
@@ -263,6 +272,13 @@ const getClientConfigVersion = async (
         `getClientConfigVersion called for clientId: ${clientId}, returning: ${version} (type: ${typeof version})`
     );
     return version;
+};
+
+const isSyncPending = async (clientId: string): Promise<boolean> =>
+    syncPending.has(clientId);
+
+const clearSyncPending = async (clientId: string): Promise<void> => {
+    syncPending.delete(clientId);
 };
 
 // Get all active nodes for a client
@@ -588,5 +604,7 @@ export {
     disconnectClient,
     NODE_ID,
     cleanup,
-    getClientConfigVersion
+    getClientConfigVersion,
+    isSyncPending,
+    clearSyncPending
 };

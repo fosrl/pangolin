@@ -1,5 +1,6 @@
 import { db, ExitNode, exitNodes, orgs, primaryDb } from "@server/db";
 import { MessageHandler } from "@server/routers/ws";
+import { clearSyncPending } from "#dynamic/routers/ws";
 import {
     clients,
     clientSitesAssociationsCache,
@@ -600,6 +601,10 @@ export const handleOlmRegisterMessage: MessageHandler = async (context) => {
     // above, so after a client upgrade its version is stale. Use the version the
     // client just reported for the support check.
     void sendPoliciesToOlm(olmVersion ? { ...olm, version: olmVersion } : olm);
+
+    // The connect message below carries the full config, so the first ping of
+    // this connection doesn't need to sync it again.
+    await clearSyncPending(olm.olmId);
 
     // NOTE: its important that the client here is the old client and the public key is the new key
     await waitForClientRebuildIdle(olm.clientId);
