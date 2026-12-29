@@ -1,13 +1,8 @@
 import logger from "@server/logger";
 import { processAlerts } from "#dynamic/lib/alerts";
-import {
-    db,
-    logsDb,
-    statusHistory,
-    targetHealthCheck,
-    Transaction
-} from "@server/db";
-import { invalidateStatusHistoryCache } from "@server/lib/statusHistory";
+import { db, targetHealthCheck } from "@server/db";
+import { AlertTransaction, runAfterCommit } from "../alertTransaction";
+import { recordStatusHistory } from "../recordStatusHistory";
 import { and, eq, inArray } from "drizzle-orm";
 import { fireHealthCheckUnhealthyAlert } from "./healthCheckEvents";
 
@@ -31,39 +26,36 @@ export async function fireSiteOnlineAlert(
     siteId: number,
     siteName?: string,
     extra?: Record<string, unknown>,
-    trx: Transaction | typeof db = db
+    tx?: AlertTransaction
 ): Promise<void> {
     try {
-        await logsDb.insert(statusHistory).values({
-            entityType: "site",
-            entityId: siteId,
-            orgId: orgId,
-            status: "online",
-            timestamp: Math.floor(Date.now() / 1000)
-        });
-        await invalidateStatusHistoryCache("site", siteId);
+        await recordStatusHistory("site", siteId, orgId, "online", tx);
 
-        await processAlerts({
-            eventType: "site_online",
-            orgId,
-            siteId,
-            data: {
-                ...(siteName != null ? { siteName } : {}),
-                ...extra
-            }
-        });
-        await processAlerts({
-            eventType: "site_toggle",
-            orgId,
-            siteId,
-            data: {
+        await runAfterCommit(tx, async () => {
+            await processAlerts({
+                eventType: "site_online",
+                orgId,
                 siteId,
-                status: "online",
-                ...(siteName != null ? { siteName } : {}),
-                ...extra
-            }
+                data: {
+                    ...(siteName != null ? { siteName } : {}),
+                    ...extra
+                }
+            });
+            await processAlerts({
+                eventType: "site_toggle",
+                orgId,
+                siteId,
+                data: {
+                    siteId,
+                    status: "online",
+                    ...(siteName != null ? { siteName } : {}),
+                    ...extra
+                }
+            });
         });
     } catch (err) {
+        // Let the transaction roll back, so the caller can retry it
+        if (tx) throw err;
         logger.error(
             `fireSiteOnlineAlert: unexpected error for siteId ${siteId}`,
             err
@@ -87,19 +79,12 @@ export async function fireSiteOfflineAlert(
     siteId: number,
     siteName?: string,
     extra?: Record<string, unknown>,
-    trx: Transaction | typeof db = db
+    tx?: AlertTransaction
 ): Promise<void> {
     try {
-        await logsDb.insert(statusHistory).values({
-            entityType: "site",
-            entityId: siteId,
-            orgId: orgId,
-            status: "offline",
-            timestamp: Math.floor(Date.now() / 1000)
-        });
-        await invalidateStatusHistoryCache("site", siteId);
+        await recordStatusHistory("site", siteId, orgId, "offline", tx);
 
-        const unhealthyHealthChecks = await trx
+        const unhealthyHealthChecks = await (tx?.trx ?? db)
             .update(targetHealthCheck)
             .set({ hcHealth: "unhealthy" })
             .where(
@@ -123,31 +108,35 @@ export async function fireSiteOfflineAlert(
                 healthCheck.targetId, // for the resource if we have one
                 undefined,
                 true,
-                trx
+                tx
             );
         }
 
-        await processAlerts({
-            eventType: "site_offline",
-            orgId,
-            siteId,
-            data: {
-                ...(siteName != null ? { siteName } : {}),
-                ...extra
-            }
-        });
-        await processAlerts({
-            eventType: "site_toggle",
-            orgId,
-            siteId,
-            data: {
+        await runAfterCommit(tx, async () => {
+            await processAlerts({
+                eventType: "site_offline",
+                orgId,
                 siteId,
-                status: "offline",
-                ...(siteName != null ? { siteName } : {}),
-                ...extra
-            }
+                data: {
+                    ...(siteName != null ? { siteName } : {}),
+                    ...extra
+                }
+            });
+            await processAlerts({
+                eventType: "site_toggle",
+                orgId,
+                siteId,
+                data: {
+                    siteId,
+                    status: "offline",
+                    ...(siteName != null ? { siteName } : {}),
+                    ...extra
+                }
+            });
         });
     } catch (err) {
+        // Let the transaction roll back, so the caller can retry it
+        if (tx) throw err;
         logger.error(
             `fireSiteOfflineAlert: unexpected error for siteId ${siteId}`,
             err

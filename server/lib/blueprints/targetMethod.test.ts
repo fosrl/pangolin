@@ -11,6 +11,7 @@ import {
 } from "@server/db";
 import { eq } from "drizzle-orm";
 import { createTestOrg, deleteTestOrg, testId } from "@test/db";
+import { alertTransaction } from "@server/lib/alerts";
 import { processContainerLabels } from "./parseDockerContainers";
 import { ConfigSchema } from "./types";
 import { updatePublicResources } from "./publicResources";
@@ -65,8 +66,8 @@ async function applyLabels(labels: Record<string, string>) {
         }
     ]);
     const config = ConfigSchema.parse(blueprint);
-    await db.transaction((trx) =>
-        updatePublicResources(orgId, config, trx, siteId)
+    await alertTransaction((tx) =>
+        updatePublicResources(orgId, config, tx, siteId)
     );
 }
 
