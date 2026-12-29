@@ -7,6 +7,11 @@ import {
     isRenderableErrorCode,
     renderErrorPage
 } from "@server/lib/errorPages";
+import {
+    negotiateErrorPageFormat,
+    renderErrorData
+} from "@server/lib/errorPages/format";
+import { takeErrorPageSlot } from "@server/lib/errorPages/rateLimit";
 import { getErrorPageBranding } from "#dynamic/lib/errorPages/branding";
 import { getCountryCodeForIp } from "@server/lib/geoip";
 
@@ -20,8 +25,32 @@ export async function serveErrorPage(req: Request, res: Response) {
         return res.status(HttpCode.NOT_FOUND).end();
     }
 
-    const branding = await getErrorPageBranding();
+    // helmet and cors run on every internal route; their headers are meant for
+    // Pangolin's own API, not for a page shown on a customer's domain
+    res.removeHeader("Strict-Transport-Security");
+    res.removeHeader("Access-Control-Allow-Origin");
+
+    res.set({
+        "Cache-Control": "no-store",
+        "X-Robots-Tag": "noindex, nofollow",
+        Vary: "Accept, Accept-Encoding"
+    });
+
     const clientIp = getClientIp(req);
+    let format = negotiateErrorPageFormat(req.get("accept"));
+    if (format === "html" && !takeErrorPageSlot(clientIp)) {
+        format = "text";
+    }
+
+    // Traefik replaces the status of these responses with the original one
+    // (502, 503, 504)
+    if (format !== "html") {
+        const { body, contentType } = renderErrorData(code, format);
+        res.set("Content-Type", contentType);
+        return res.status(code).send(body);
+    }
+
+    const branding = await getErrorPageBranding();
     const original = getOriginalRequest(req);
     const html = renderErrorPage(code, {
         host: original.host,
@@ -35,23 +64,14 @@ export async function serveErrorPage(req: Request, res: Response) {
         req.get("accept-encoding")
     );
 
-    // helmet and cors run on every internal route; their headers are meant for
-    // Pangolin's own API, not for a page shown on a customer's domain
-    res.removeHeader("Strict-Transport-Security");
-    res.removeHeader("Access-Control-Allow-Origin");
-
     res.set({
         "Content-Type": "text/html; charset=utf-8",
-        "Content-Security-Policy": errorPageCsp(branding),
-        "Cache-Control": "no-store",
-        "X-Robots-Tag": "noindex, nofollow",
-        Vary: "Accept-Encoding"
+        "Content-Security-Policy": errorPageCsp(branding)
     });
     if (contentEncoding) {
         res.set("Content-Encoding", contentEncoding);
     }
 
-    // Traefik replaces this status with the original one (502, 503, 504)
     return res.status(code).send(body);
 }
 

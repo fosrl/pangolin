@@ -62,6 +62,8 @@ import {
 } from "@server/lib/aiGatewayAuthError";
 import { resolveAiCapabilityFromPath } from "@server/lib/aiCapabilities";
 import { renderErrorPage } from "@server/lib/errorPages";
+import { renderErrorData } from "@server/lib/errorPages/format";
+import { takeErrorPageSlot } from "@server/lib/errorPages/rateLimit";
 import { getErrorPageBranding } from "#dynamic/lib/errorPages/branding";
 import { verifyPassword } from "@server/auth/password";
 import {
@@ -1250,6 +1252,13 @@ async function blockedWithErrorPage(
         isProgrammaticApiRequest(request.path, request.method, request.headers)
     ) {
         return notAllowed(res);
+    }
+
+    if (!takeErrorPageSlot(clientIp)) {
+        return notAllowedWithClientError(res, {
+            statusCode: code,
+            ...renderErrorData(code, "text")
+        });
     }
 
     return notAllowedWithClientError(res, {
