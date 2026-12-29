@@ -40,6 +40,7 @@ import {
 import { and, eq, inArray, isNull } from "drizzle-orm";
 import { clearIdpSessionGrants } from "#private/auth/sessions/idpRevalidation";
 import { pushPoliciesForOrg } from "@server/lib/dnsBlocklist";
+import { disableProvidedDomainResources } from "#private/lib/billing/providedDomainResources";
 
 /**
  * Get the maximum allowed retention days for a given tier
@@ -397,6 +398,10 @@ async function disableFeature(
 
             case TierFeature.CustomDnsRecords:
                 await disableCustomDnsRecords(orgId);
+                break;
+
+            case TierFeature.DomainNamespaces:
+                await disableProvidedDomainResources(orgId);
                 break;
 
             case TierFeature.FixedExitNodes:

@@ -13,9 +13,17 @@
 
 import { Request, Response, NextFunction } from "express";
 import { z } from "zod";
-import { db } from "@server/db";
-import { userOrgs, userOrgRoles, users, roles, orgs } from "@server/db";
-import { eq, and, or } from "drizzle-orm";
+import { db, primaryDb } from "@server/db";
+import {
+    customers,
+    subscriptions,
+    userOrgs,
+    userOrgRoles,
+    users,
+    roles,
+    orgs
+} from "@server/db";
+import { eq, and, ne, or } from "drizzle-orm";
 import response from "@server/lib/response";
 import HttpCode from "@server/types/HttpCode";
 import createHttpError from "http-errors";
@@ -25,6 +33,12 @@ import { sendEmail } from "@server/emails";
 import NotifyTrialExpiring from "@server/emails/templates/NotifyTrialExpiring";
 import config from "@server/lib/config";
 import { handleSubscriptionLifesycle } from "../billing/subscriptionLifecycle";
+import {
+    disableProvidedDomainResources,
+    getOrgIdsBilledTo,
+    listEnabledProvidedDomainResources,
+    type ProvidedDomainResource
+} from "#private/lib/billing/providedDomainResources";
 
 const sendTrialNotificationParamsSchema = z.object({
     orgId: z.string()
@@ -82,6 +96,53 @@ async function getOrgAdmins(orgId: string) {
     return orgAdmins;
 }
 
+async function hasActivePlan(billingOrgId: string): Promise<boolean> {
+    const [plan] = await primaryDb
+        .select({ subscriptionId: subscriptions.subscriptionId })
+        .from(subscriptions)
+        .innerJoin(
+            customers,
+            eq(customers.customerId, subscriptions.customerId)
+        )
+        .where(
+            and(
+                eq(customers.orgId, billingOrgId),
+                eq(subscriptions.status, "active"),
+                ne(subscriptions.type, "license")
+            )
+        )
+        .limit(1);
+    return !!plan;
+}
+
+/**
+ * Moves the orgs billed through this one to the free plan. Returns the
+ * resources that were disabled because they use a provided domain.
+ */
+async function endTrial(
+    billingOrgId: string
+): Promise<ProvidedDomainResource[]> {
+    // upgrading deletes the trial, but it can happen between pops finding
+    // the ended trial and calling this route
+    if (await hasActivePlan(billingOrgId)) {
+        logger.info(
+            `Trial ended for org ${billingOrgId}, but it has an active plan. Keeping its limits and resources`
+        );
+        return [];
+    }
+
+    await handleSubscriptionLifesycle(billingOrgId, "canceled");
+    logger.debug(
+        `Trial ended for org ${billingOrgId}, limits reset to free tier`
+    );
+
+    const disabled: ProvidedDomainResource[] = [];
+    for (const orgId of await getOrgIdsBilledTo(billingOrgId)) {
+        disabled.push(...(await disableProvidedDomainResources(orgId)));
+    }
+    return disabled;
+}
+
 export async function sendTrialNotification(
     req: Request,
     res: Response,
@@ -131,6 +192,20 @@ export async function sendTrialNotification(
             );
         }
 
+        // Before the emails, so it also happens when there is nobody to email.
+        // If it fails, pops calls again on its next run and nobody has been
+        // emailed twice.
+        let providedDomainResources: ProvidedDomainResource[] = [];
+        if (notificationType === "trial_ended") {
+            providedDomainResources = await endTrial(orgId);
+        } else {
+            for (const id of await getOrgIdsBilledTo(orgId)) {
+                providedDomainResources.push(
+                    ...(await listEnabledProvidedDomainResources(id))
+                );
+            }
+        }
+
         // Get all admin users for this organization
         const orgAdmins = await getOrgAdmins(orgId);
 
@@ -163,7 +238,6 @@ export async function sendTrialNotification(
 
         let daysRemaining: number | null;
         let subject: string;
-        let resetLimits = false;
 
         if (notificationType === "trial_ending_5d") {
             daysRemaining = 5;
@@ -174,7 +248,6 @@ export async function sendTrialNotification(
         } else {
             daysRemaining = null;
             subject = "Your trial has ended";
-            resetLimits = true;
         }
 
         let emailsSent = 0;
@@ -189,7 +262,8 @@ export async function sendTrialNotification(
                     orgName,
                     trialEndsAt: trialEndsAtFormatted,
                     daysRemaining,
-                    billingLink
+                    billingLink,
+                    providedDomainResources
                 });
 
                 await sendEmail(template, {
@@ -211,14 +285,6 @@ export async function sendTrialNotification(
                 );
                 // Continue with other admins even if one fails
             }
-        }
-
-        if (resetLimits) {
-            // this will only fire if they have not upgraded yet because when upgrading we delete the trial
-            await handleSubscriptionLifesycle(orgId, "canceled");
-            logger.debug(
-                `Trial ended for org ${orgId}, limits reset to free tier`
-            );
         }
 
         return response<SendTrialNotificationResponse>(res, {

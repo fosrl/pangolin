@@ -11,6 +11,8 @@ import {
     userSiteResources
 } from "@server/db";
 import { validateAndConstructDomain } from "@server/lib/domainUtils";
+import { domainToCheckOnUpdate } from "@server/lib/billing/providedDomainRules";
+import { checkProvidedDomainAllowed } from "@server/lib/billing/providedDomains";
 import response from "@server/lib/response";
 import { eq, and, ne, inArray } from "drizzle-orm";
 import { OpenAPITags, registry } from "@server/openApi";
@@ -512,6 +514,28 @@ export async function updateSiteResource(
         const exitNodeScopeBefore = await getExitNodeScopeForSiteResources([
             siteResourceId
         ]);
+
+        // fullDomain says whether a domain is in use: a resource that left
+        // http mode still has its old domainId. Leaving http mode in this
+        // request without sending a domainId drops the domain too (see below)
+        const usesDomain =
+            !!existingSiteResource.fullDomain &&
+            (!!domainId || mode === undefined || mode === "http");
+        const domainToCheck = domainToCheckOnUpdate(
+            { domainId, subdomain, enabled },
+            {
+                ...existingSiteResource,
+                domainId: usesDomain ? existingSiteResource.domainId : null
+            }
+        );
+        if (domainToCheck) {
+            const providedDomainError = await checkProvidedDomainAllowed(
+                org.orgId,
+                domainToCheck,
+                req.user
+            );
+            if (providedDomainError) return next(providedDomainError);
+        }
 
         // undefined means "leave unchanged" (partial update); only nulled out
         // when the mode is explicitly being changed away from http

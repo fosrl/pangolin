@@ -56,12 +56,14 @@ import { useOrgContext } from "@app/hooks/useOrgContext";
 import { orgQueries } from "@app/lib/queries";
 import { useQuery } from "@tanstack/react-query";
 import Link from "next/link";
-import { ExternalLink } from "lucide-react";
+import { AlertCircle, ExternalLink } from "lucide-react";
 import { build } from "@server/build";
 import { TierFeature } from "@server/lib/billing/tierMatrix";
 import { usePaidStatus } from "@app/hooks/usePaidStatus";
 import { tierMatrix } from "@server/lib/billing/tierMatrix";
 import UptimeAlertSection from "@app/components/UptimeAlertSection";
+import { Alert, AlertDescription } from "@app/components/ui/alert";
+import { useProvidedDomains } from "@app/hooks/useProvidedDomains";
 
 export default function GeneralForm() {
     const params = useParams();
@@ -182,6 +184,9 @@ export default function GeneralForm() {
         },
         mode: "onChange"
     });
+
+    const { isLockedDomain } = useProvidedDomains();
+    const domainLocked = isLockedDomain(form.watch("domainId"));
 
     const [, formAction, saveLoading] = useActionState(onSubmit, null);
 
@@ -335,6 +340,30 @@ export default function GeneralForm() {
                                     id="general-settings-form"
                                 >
                                     <SettingsFormGrid>
+                                        {domainLocked && (
+                                            <SettingsFormCell span="full">
+                                                <Alert variant="warning">
+                                                    <AlertCircle className="h-4 w-4" />
+                                                    <AlertDescription>
+                                                        {t.rich(
+                                                            "resourceProvidedDomainLockedUpgrade",
+                                                            {
+                                                                billingLink: (
+                                                                    chunks
+                                                                ) => (
+                                                                    <Link
+                                                                        href={`/${resource.orgId}/settings/billing`}
+                                                                        className="underline"
+                                                                    >
+                                                                        {chunks}
+                                                                    </Link>
+                                                                )
+                                                            }
+                                                        )}
+                                                    </AlertDescription>
+                                                </Alert>
+                                            </SettingsFormCell>
+                                        )}
                                         <SettingsFormCell span="full">
                                             <FormField
                                                 control={form.control}
@@ -344,6 +373,12 @@ export default function GeneralForm() {
                                                         <FormControl>
                                                             <SwitchInput
                                                                 id="enable-resource"
+                                                                disabled={
+                                                                    domainLocked &&
+                                                                    !form.watch(
+                                                                        "enabled"
+                                                                    )
+                                                                }
                                                                 defaultChecked={
                                                                     resource.enabled
                                                                 }

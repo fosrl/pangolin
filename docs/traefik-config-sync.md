@@ -86,6 +86,8 @@ both.
 - Redirects: `createRedirect`, `updateRedirect`, `deleteRedirect`
 - Login pages: `createLoginPage`, `updateLoginPage`, `deleteLoginPage`
 - Blueprints: `applyBlueprint`
+- Losing provided domains (trial end, plan cancelled):
+  `disableProvidedDomainResources` (`server/private/lib/billing/providedDomainResources.ts`)
 - Sites: `handleNewtRegisterMessage` when a site moves to another exit node
 - Certificates: `/cert/sync` (`syncCertificate.ts`, called by pops) and
   Pangolin's own `certificate-service.ts`, for new certificates only. Renewals

@@ -63,7 +63,14 @@ import { LabelColumnFilterButton } from "./LabelColumnFilterButton";
 import { LabelsTableCell } from "./LabelsTableCell";
 import { SitesColumnFilterButton } from "./SitesColumnFilterButton";
 import { ControlledDataTable } from "./ui/controlled-data-table";
+import {
+    Tooltip,
+    TooltipContent,
+    TooltipProvider,
+    TooltipTrigger
+} from "./ui/tooltip";
 import { UptimeMiniBar } from "./UptimeMiniBar";
+import { useProvidedDomains } from "@app/hooks/useProvidedDomains";
 
 export type TargetHealth = {
     targetId: number;
@@ -869,6 +876,10 @@ function ResourceEnabledForm({
     )
         ? !!resource.domainId && resource.enabled
         : resource.enabled;
+    const t = useTranslations();
+    const { isLockedDomain } = useProvidedDomains();
+    // turning it off is still allowed
+    const lockedOff = !enabled && isLockedDomain(resource.domainId);
     const [optimisticEnabled, setOptimisticEnabled] = useOptimistic(enabled);
 
     const formRef = useRef<ComponentRef<"form">>(null);
@@ -879,7 +890,7 @@ function ResourceEnabledForm({
         await onToggleResourceEnabled(newEnabled, resource.id);
     }
 
-    return (
+    const form = (
         <form action={submitAction} ref={formRef}>
             <Switch
                 checked={optimisticEnabled}
@@ -888,12 +899,28 @@ function ResourceEnabledForm({
                         resource.mode || ""
                     ) &&
                         !resource.domainId) ||
+                    lockedOff ||
                     optimisticEnabled !== enabled
                 }
                 name="enabled"
                 onCheckedChange={() => formRef.current?.requestSubmit()}
             />
         </form>
+    );
+
+    if (!lockedOff) return form;
+
+    return (
+        <TooltipProvider>
+            <Tooltip>
+                <TooltipTrigger asChild>
+                    <div className="w-fit">{form}</div>
+                </TooltipTrigger>
+                <TooltipContent className="max-w-xs">
+                    {t("resourceProvidedDomainLocked")}
+                </TooltipContent>
+            </Tooltip>
+        </TooltipProvider>
     );
 }
 
