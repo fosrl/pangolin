@@ -503,6 +503,11 @@ export const eventStreamingDestinations = sqliteTable(
         sendAISessionLogs: integer("sendAISessionLogs", { mode: "boolean" })
             .notNull()
             .default(false),
+        sendAiGovernanceLogs: integer("sendAiGovernanceLogs", {
+            mode: "boolean"
+        })
+            .notNull()
+            .default(false),
         sendDnsLogs: integer("sendDnsLogs", { mode: "boolean" })
             .notNull()
             .default(false),

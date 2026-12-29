@@ -150,6 +150,10 @@ export default async function migration() {
                 sql`CREATE INDEX IF NOT EXISTS "idx_mcpOAuthTokens_grantId" ON "mcpOAuthTokens" USING btree ("grantId");`
             );
 
+            await tx.execute(
+                sql`ALTER TABLE "eventStreamingDestinations" ADD COLUMN IF NOT EXISTS "sendAiGovernanceLogs" boolean DEFAULT false NOT NULL;`
+            );
+
             // Local sites have no tunnel, so nothing ever sets them online.
             // Sites created before 1.9.0 can still be stored as offline.
             await tx.execute(

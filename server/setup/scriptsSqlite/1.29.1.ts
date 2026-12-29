@@ -223,6 +223,16 @@ export default async function migration() {
                 `CREATE INDEX IF NOT EXISTS 'idx_mcpOAuthTokens_grantId' ON 'mcpOAuthTokens' ('grantId');`
             ).run();
 
+            if (
+                !getColumns("eventStreamingDestinations").some(
+                    (c) => c.name === "sendAiGovernanceLogs"
+                )
+            ) {
+                db.prepare(
+                    `ALTER TABLE 'eventStreamingDestinations' ADD 'sendAiGovernanceLogs' integer DEFAULT false NOT NULL;`
+                ).run();
+            }
+
             // Local sites have no tunnel, so nothing ever sets them online.
             // Sites created before 1.9.0 can still be stored as offline.
             db.prepare(

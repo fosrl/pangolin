@@ -66,6 +66,7 @@ const ListEventStreamingDestinationsResponseDataSchema = z.object({
             sendActionLogs: z.boolean(),
             sendAccessLogs: z.boolean(),
             sendAISessionLogs: z.boolean(),
+            sendAiGovernanceLogs: z.boolean(),
             sendDnsLogs: z.boolean(),
             sendSshLogs: z.boolean()
         })

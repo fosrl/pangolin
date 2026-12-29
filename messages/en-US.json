@@ -4182,6 +4182,8 @@
     "httpDestRequestLogsDescription": "HTTP request logs for proxied resources, including method, path, and response code.",
     "httpDestAISessionLogsTitle": "AI Session Logs",
     "httpDestAISessionLogsDescription": "AI gateway request and response sessions, including prompts, model responses, and token usage.",
+    "httpDestAiGovernanceLogsTitle": "AI Governance Logs",
+    "httpDestAiGovernanceLogsDescription": "Requests from governed AI apps on devices, and AI gateway requests that matched a guardrail, with the action taken and the rules that matched.",
     "httpDestDnsLogsTitle": "DNS Query Logs",
     "httpDestDnsLogsDescription": "Domains looked up on devices, allowed and blocked, counted per domain for each reporting interval.",
     "httpDestSshLogsTitle": "SSH Session Logs",
