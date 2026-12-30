@@ -454,7 +454,7 @@ export async function updateSiteResource(
             );
         }
 
-        if (overlapsTunnelIpv6Prefix(effectiveDestination)) {
+        if (overlapsTunnelIpv6Prefix(effectiveDestination, org.ipv6Prefix)) {
             return next(
                 createHttpError(
                     HttpCode.BAD_REQUEST,

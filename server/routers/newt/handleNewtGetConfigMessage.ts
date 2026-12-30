@@ -12,6 +12,7 @@ import {
     supportsCertReferences
 } from "@server/lib/clientVersionChecks";
 import { dedupeCertsForTargets, getTunnelIpv6 } from "@server/lib/ip";
+import { getOrgIpv6Prefix } from "@server/lib/orgIpv6Prefix";
 import { waitForSiteRebuildIdle } from "@server/lib/rebuildClientAssociations";
 import { getSiteLastHolePunch } from "@server/lib/holePunchAccumulator";
 import { sendLocalEndpointsToClients } from "./localEndpoints";
@@ -163,7 +164,10 @@ export const handleNewtGetConfigMessage: MessageHandler = async (context) => {
             data: {
                 ipAddress: site.address,
                 // optional: newt without IPv6 support ignores it
-                ipv6Address: getTunnelIpv6(site.address),
+                ipv6Address: getTunnelIpv6(
+                    site.address,
+                    await getOrgIpv6Prefix(site.orgId)
+                ),
                 peers,
                 targets: targetsToSend,
                 certs,

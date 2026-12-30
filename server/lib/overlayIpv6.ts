@@ -156,6 +156,15 @@ export function parseOverlayPrefix(prefix: string): bigint | null {
 }
 
 /**
+ * An overlay prefix in canonical form ("FD50:616E:676F:0::1/96" gives
+ * "fd50:616e:676f::/96"), or null if it isn't an IPv6 /96.
+ */
+export function normalizeOverlayPrefix(prefix: string): string | null {
+    const base = parseOverlayPrefix(prefix);
+    return base === null ? null : `${bigIntToIpv6(base)}/96`;
+}
+
+/**
  * The tunnel IPv6 address for an IPv4 address or CIDR. A CIDR keeps its
  * prefix length, shifted by 96 ("100.90.128.5/24" gives ".../120"); a bare
  * address stays bare. Returns null if either argument is invalid.

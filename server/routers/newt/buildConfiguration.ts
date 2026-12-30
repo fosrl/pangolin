@@ -20,6 +20,7 @@ import { initPeerAddHandshakeBatch, updatePeersBatch } from "../olm/peers";
 import { eq, and, inArray, or, isNotNull, sql } from "drizzle-orm";
 import config from "@server/lib/config";
 import { decrypt } from "@server/lib/crypto";
+import { getOrgIpv6Prefix } from "@server/lib/orgIpv6Prefix";
 import {
     batchFetchCertsForSiteResources,
     formatEndpoint,
@@ -38,6 +39,7 @@ export async function buildClientConfigurationForNewtClient(
     exitNode?: ExitNode
 ) {
     const siteId = site.siteId;
+    const ipv6Prefix = await getOrgIpv6Prefix(site.orgId);
 
     const sendPeers = !!(site.publicKey && site.endpoint && exitNode);
 
@@ -170,7 +172,10 @@ export async function buildClientConfigurationForNewtClient(
 
             peers.push({
                 publicKey: client.clients.pubKey,
-                allowedIps: getClientPeerAllowedIps(client.clients.subnet), // we want to only allow from that client
+                allowedIps: getClientPeerAllowedIps(
+                    client.clients.subnet,
+                    ipv6Prefix
+                ), // we want to only allow from that client
                 endpoint: client.clientSitesAssociationsCache.isRelayed
                     ? ""
                     : client.clientSitesAssociationsCache.endpoint! // if its relayed it should be localhost
@@ -245,7 +250,8 @@ export async function buildClientConfigurationForNewtClient(
             generateSubnetProxyTargetV2(
                 resource,
                 clientsByResourceId.get(resource.siteResourceId) ?? [],
-                certByDomain
+                certByDomain,
+                ipv6Prefix
             )
         )
     );

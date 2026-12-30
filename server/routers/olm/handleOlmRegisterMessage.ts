@@ -629,7 +629,7 @@ export const handleOlmRegisterMessage: MessageHandler = async (context) => {
                 sites: siteConfigurations,
                 tunnelIP: client.subnet,
                 // optional: olm without IPv6 support ignores it
-                tunnelIPv6: getTunnelIpv6(client.subnet),
+                tunnelIPv6: getTunnelIpv6(client.subnet, org.ipv6Prefix),
                 utilitySubnet: org.utilitySubnet,
                 exitNode:
                     exitNode && clientSubnet

@@ -33,6 +33,8 @@ import { LimitId, limitsService, freeLimitSet } from "@server/lib/billing";
 import { build } from "@server/build";
 import { calculateUserClientsForOrgs } from "@server/lib/calculateUserClientsForOrgs";
 import { doCidrsOverlap } from "@server/lib/ip";
+import { normalizeOverlayPrefix } from "@server/lib/overlayIpv6";
+import { forgetOrgIpv6Prefix } from "@server/lib/orgIpv6Prefix";
 import { generateCA } from "@server/lib/sshCA";
 import { encrypt } from "@server/lib/crypto";
 
@@ -58,6 +60,17 @@ const createOrgSchema = z.strictObject({
         .union([z.cidrv4()]) // for now lets just do ipv4 until we verify ipv6 works everywhere
         .refine((val) => isValidCIDR(val), {
             message: "Invalid utility subnet CIDR"
+        }),
+    ipv6Prefix: z
+        .string()
+        .nullable()
+        .optional()
+        .refine((val) => !val || normalizeOverlayPrefix(val) !== null, {
+            message: "IPv6 prefix must be an IPv6 /96"
+        })
+        .openapi({
+            description:
+                "IPv6 /96 that client and site tunnel IPv6 addresses are derived from: each one is the client's or site's IPv4 address in the prefix's last 32 bits. Leave it out to use the server's default, or pass null or an empty string to turn IPv6 over the tunnel off. It can't be changed later."
         })
 });
 
@@ -123,6 +136,14 @@ export async function createOrg(
         }
 
         const { orgId, name, subnet, utilitySubnet } = parsedBody.data;
+        // left out: the server's default; null or "": IPv6 over the tunnel off
+        const requestedIpv6Prefix =
+            parsedBody.data.ipv6Prefix === undefined
+                ? config.getRawConfig().orgs.ipv6_prefix
+                : parsedBody.data.ipv6Prefix;
+        const ipv6Prefix = requestedIpv6Prefix
+            ? normalizeOverlayPrefix(requestedIpv6Prefix)
+            : null;
 
         // TODO: for now we are making all of the orgs the same subnet
         // make sure the subnet is unique
@@ -273,6 +294,7 @@ export async function createOrg(
                     name,
                     subnet,
                     utilitySubnet,
+                    ipv6Prefix,
                     createdAt: new Date().toISOString(),
                     ...sshCaFields,
                     ...saasBillingFields
@@ -418,6 +440,10 @@ export async function createOrg(
         if (error) {
             return next(createHttpError(HttpCode.INTERNAL_SERVER_ERROR, error));
         }
+
+        // an org deleted and recreated under this ID may have had another
+        // prefix cached
+        await forgetOrgIpv6Prefix(orgId);
 
         if (build === "saas" && isFirstOrg === true) {
             await limitsService.applyLimitSetToOrg(orgId, freeLimitSet);

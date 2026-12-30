@@ -13,7 +13,7 @@
 
 import { clientSitesAssociationsCache, clients, db } from "@server/db";
 import logger from "@server/logger";
-import { tunnelSourceAddrToIpv4 } from "@server/lib/ip";
+import { addressHost, tunnelAddressToIpv4 } from "@server/lib/ip";
 import { and, eq, inArray } from "drizzle-orm";
 
 export type ResolvedClient = {
@@ -23,13 +23,12 @@ export type ResolvedClient = {
 };
 
 /**
- * The client's IPv4 tunnel address behind a source address newt logged:
- * the port is stripped ("100.90.128.1:38004" gives "100.90.128.1"), and a
- * tunnel IPv6 source ("[fd50:616e:676f::645a:8001]:38004") maps back to
- * the IPv4 address it was derived from.
+ * The IP part of a source address newt logged: the port is stripped
+ * ("100.90.128.1:38004" gives "100.90.128.1", "[fd50::1]:38004" gives
+ * "fd50::1"). The map resolveClientsBySourceAddr returns is keyed by it.
  */
 export function sourceAddrToIp(addr: string): string {
-    return tunnelSourceAddrToIpv4(addr);
+    return addressHost(addr);
 }
 
 /**
@@ -37,16 +36,20 @@ export function sourceAddrToIp(addr: string): string {
  * them. A source address is the client's IP on the WireGuard network, which
  * is the IP portion of the client's subnet (stored with the org's CIDR
  * suffix, e.g. "100.90.128.5/16"), so we rebuild that exact string and do a
- * targeted IN query. The returned map is keyed by IP without port.
+ * targeted IN query. A tunnel IPv6 source is first mapped back to the IPv4
+ * address it was derived from with the org's IPv6 prefix. The returned map
+ * is keyed by IP without port (see sourceAddrToIp), IPv6 sources included.
  */
 export async function resolveClientsBySourceAddr({
     orgId,
     orgSubnet,
+    orgIpv6Prefix,
     siteId,
     sourceAddrs
 }: {
     orgId: string;
     orgSubnet: string | null;
+    orgIpv6Prefix: string | null;
     siteId: number;
     sourceAddrs: Iterable<string>;
 }): Promise<Map<string, ResolvedClient>> {
@@ -59,17 +62,24 @@ export async function resolveClientsBySourceAddr({
         return ipToClient;
     }
 
-    const uniqueIps = new Set<string>();
+    // the IPv4 tunnel address each source stands for, and the source IPs
+    // (IPv4, or a tunnel IPv6 address) that map to it
+    const sourceIpsByIpv4 = new Map<string, Set<string>>();
     for (const addr of sourceAddrs) {
-        if (addr) {
-            uniqueIps.add(sourceAddrToIp(addr));
+        if (!addr) {
+            continue;
         }
+        const ip = sourceAddrToIp(addr);
+        const ipv4 = tunnelAddressToIpv4(ip, orgIpv6Prefix);
+        const sourceIps = sourceIpsByIpv4.get(ipv4) ?? new Set<string>();
+        sourceIps.add(ip);
+        sourceIpsByIpv4.set(ipv4, sourceIps);
     }
-    if (uniqueIps.size === 0) {
+    if (sourceIpsByIpv4.size === 0) {
         return ipToClient;
     }
 
-    const subnetQueries = Array.from(uniqueIps).map(
+    const subnetQueries = Array.from(sourceIpsByIpv4.keys()).map(
         (ip) => `${ip}${cidrSuffix}`
     );
 
@@ -101,11 +111,13 @@ export async function resolveClientsBySourceAddr({
     for (const c of matchedClients) {
         const ip = c.subnet.split("/")[0];
         logger.debug(`Client ${c.clientId} subnet ${c.subnet} matches ${ip}`);
-        ipToClient.set(ip, {
-            clientId: c.clientId,
-            userId: c.userId,
-            clientEndpoint: c.clientEndpoint
-        });
+        for (const sourceIp of sourceIpsByIpv4.get(ip) ?? []) {
+            ipToClient.set(sourceIp, {
+                clientId: c.clientId,
+                userId: c.userId,
+                clientEndpoint: c.clientEndpoint
+            });
+        }
     }
 
     return ipToClient;

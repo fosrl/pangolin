@@ -309,6 +309,15 @@ describe("MCP tools send what the routes accept", () => {
         });
         assert.equal((result as any).orgId, "acme-two");
 
+        // an empty IPv6 prefix turns IPv6 over the tunnel off
+        const noIpv6 = await run("create_org", {
+            orgId: "acme-four",
+            name: "Acme Four",
+            ipv6Prefix: ""
+        });
+        assertCallsValid(noIpv6.calls);
+        assert.equal((noIpv6.calls[1].request.body as any).ipv6Prefix, "");
+
         // given subnets are used as they are
         const given = await run("create_org", {
             orgId: "acme-three",
