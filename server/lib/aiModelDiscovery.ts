@@ -102,6 +102,13 @@ export type ModelDiscoveryProvider = {
      * allow entries.
      */
     catalog: Map<string, CatalogModelMetadata>;
+    /**
+     * Ids the provider's own `/v1/models` reported, for providers with
+     * discovery enabled. They carry no catalog data, so they report null token
+     * limits and capabilities, but they are what makes a wildcard allow
+     * enumerable for a provider the catalog knows nothing about.
+     */
+    discovered?: string[];
     /** Keyed by model key, for display names and creation times. */
     configured: Map<string, ConfiguredModel>;
 };
@@ -113,11 +120,13 @@ export type ModelPage = {
 
 /**
  * Expands one provider's effective allow/block lists into concrete model ids.
- * Two sources feed the candidate set: exact (non-wildcard) allow entries, which
- * are already concrete ids, and the catalog for the provider's type, which is
- * what makes wildcard allows enumerable. Every candidate is then run back
- * through the same allow/block check the inference pipeline applies, so a block
- * pattern hides a model here exactly as it would reject it at request time.
+ * Three sources feed the candidate set: exact (non-wildcard) allow entries,
+ * which are already concrete ids, the catalog for the provider's type, and the
+ * ids the provider's upstream endpoint reported when discovery is enabled. The
+ * last two are what make wildcard allows enumerable. Every candidate is then
+ * run back through the same allow/block check the inference pipeline applies,
+ * so a block pattern hides a model here exactly as it would reject it at
+ * request time.
  */
 export function expandProviderModels(
     provider: ModelDiscoveryProvider
@@ -130,6 +139,9 @@ export function expandProviderModels(
         }
     }
     for (const modelId of provider.catalog.keys()) {
+        candidates.add(modelId);
+    }
+    for (const modelId of provider.discovered ?? []) {
         candidates.add(modelId);
     }
 

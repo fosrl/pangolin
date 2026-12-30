@@ -60,6 +60,7 @@ const bodySchema = z.strictObject({
     authType: aiAuthTypeSchema.optional(),
     routingMode: aiRoutingModeSchema.optional(),
     capabilities: aiCapabilitiesSchema.optional(),
+    discoverModels: z.boolean().optional(),
     headers: aiProviderHeadersSchema,
     skipTlsVerification: z.boolean().optional(),
     dropUnsupportedParams: z
@@ -268,6 +269,13 @@ export async function updateAiProvider(
         }
         if (body.capabilities !== undefined) {
             updateData.capabilities = serializeCapabilities(body.capabilities);
+        }
+        if (body.discoverModels !== undefined) {
+            updateData.discoverModels = body.discoverModels;
+        }
+        if (nextRoutingMode === "target") {
+            // Discovery reads the upstream over HTTP; target routing has none.
+            updateData.discoverModels = false;
         }
 
         if (body.apiKey !== undefined) {
