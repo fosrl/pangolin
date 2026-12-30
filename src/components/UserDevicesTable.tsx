@@ -43,6 +43,7 @@ import { useRouter } from "next/navigation";
 import { useMemo, useState, useTransition } from "react";
 import { useDebouncedCallback } from "use-debounce";
 import ClientDownloadBanner from "./ClientDownloadBanner";
+import DevicePostureBanner from "./DevicePostureBanner";
 import { ColumnEntityFilter } from "./ColumnEntityFilter";
 import { ColumnFilterButton } from "./ColumnFilterButton";
 import IdpTypeBadge from "./IdpTypeBadge";
@@ -87,6 +88,8 @@ type ClientTableProps = {
     pagination: PaginationState;
     rowCount: number;
     initialFilterUser?: SelectedUser | null;
+    /** suggest setting up device posture, in place of the download banner */
+    showPostureBanner?: boolean;
 };
 
 export default function UserDevicesTable({
@@ -94,7 +97,8 @@ export default function UserDevicesTable({
     orgId,
     pagination,
     rowCount,
-    initialFilterUser = null
+    initialFilterUser = null,
+    showPostureBanner = false
 }: ClientTableProps) {
     const router = useRouter();
     const t = useTranslations();
@@ -657,7 +661,11 @@ export default function UserDevicesTable({
     return (
         <>
             {clientActionDialogs}
-            <ClientDownloadBanner />
+            {showPostureBanner ? (
+                <DevicePostureBanner orgId={orgId} />
+            ) : (
+                <ClientDownloadBanner />
+            )}
 
             <ControlledDataTable
                 columns={columns}

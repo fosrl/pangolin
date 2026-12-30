@@ -30,11 +30,7 @@ export function DevicePostureStatus({ status }: { status: PostureStatus }) {
     const t = useTranslations();
 
     if (status === "none") {
-        return (
-            <span className="text-muted-foreground">
-                {t("devicePostureNoPolicy")}
-            </span>
-        );
+        return <span>{t("devicePostureNoPolicy")}</span>;
     }
     return (
         <span className="flex items-center gap-2">

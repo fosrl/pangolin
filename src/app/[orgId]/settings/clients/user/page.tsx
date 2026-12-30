@@ -5,11 +5,13 @@ import type { SelectedUser } from "@app/components/user-selector";
 import { getUserDisplayName } from "@app/lib/getUserDisplayName";
 import { internal } from "@app/lib/api";
 import { authCookieHeader } from "@app/lib/api/cookies";
+import { pullEnv } from "@app/lib/pullEnv";
 import { type ListUserDevicesResponse } from "@server/routers/client";
 import type { GetOrgUserResponse } from "@server/routers/user";
 import type { Pagination } from "@server/types/Pagination";
 import type ResponseT from "@server/types/Response";
-import { AxiosResponse } from "axios";
+import type { DevicePosturePolicy } from "@server/lib/devicePostureChecks";
+import axios, { AxiosResponse } from "axios";
 import { getTranslations } from "next-intl/server";
 import type { Metadata } from "next";
 
@@ -145,6 +147,34 @@ export default async function ClientsPage(props: ClientsPageProps) {
         }
     }
 
+    let showPostureBanner = false;
+    if (!pullEnv().flags.disableEnterpriseFeatures) {
+        const hasPolicy = await internal
+            .get<AxiosResponse<DevicePosturePolicy>>(
+                `/org/${params.orgId}/device-posture`,
+                header
+            )
+            .then((res) => res.data.data.enabled)
+            // The route doesn't exist in the Community Edition, so a 404 means
+            // no policy. On any other error, don't suggest setting one up.
+            .catch(
+                (e) => !(axios.isAxiosError(e) && e.response?.status === 404)
+            );
+
+        if (!hasPolicy) {
+            // the list may be filtered down to nothing, so check without filters
+            showPostureBanner =
+                pagination.total > 0 ||
+                (await internal
+                    .get<AxiosResponse<ListUserDevicesResponse>>(
+                        `/org/${params.orgId}/user-devices?pageSize=1`,
+                        header
+                    )
+                    .then((res) => res.data.data.pagination.total > 0)
+                    .catch(() => false));
+        }
+    }
+
     return (
         <>
             <SettingsSectionTitle
@@ -161,6 +191,7 @@ export default async function ClientsPage(props: ClientsPageProps) {
                     pageSize: pagination.pageSize
                 }}
                 initialFilterUser={initialFilterUser}
+                showPostureBanner={showPostureBanner}
             />
         </>
     );
