@@ -21,6 +21,7 @@ import https from "node:https";
 import zlib from "node:zlib";
 import { db, dnsBlockLists } from "@server/db";
 import { and, eq, isNotNull, isNull, lt, or } from "drizzle-orm";
+import config from "@server/lib/config";
 import logger from "@server/logger";
 import { lockManager } from "#private/lib/lock";
 import {
@@ -32,7 +33,6 @@ import { outboundHostBlockReason } from "@server/lib/outboundAddress";
 import { listDomains, parseList } from "@server/lib/dnsBlocklist/parse";
 import { pushPoliciesForRoles } from "@server/lib/dnsBlocklist";
 import {
-    DNS_BLOCK_LIST_MAX_DOMAINS,
     DNS_REMOTE_LIST_MAX_BYTES,
     type DnsListType
 } from "@server/routers/dnsBlocking/types";
@@ -235,9 +235,10 @@ export function parseRemoteListText(
     if (domains.size === 0) {
         throw new RemoteListError("No valid domain names found at the URL");
     }
-    if (domains.size > DNS_BLOCK_LIST_MAX_DOMAINS) {
+    const maxDomains = config.getRawConfig().dns_blocklists.max_list_domains;
+    if (domains.size > maxDomains) {
         throw new RemoteListError(
-            `The list has ${domains.size} domains; at most ${DNS_BLOCK_LIST_MAX_DOMAINS} are allowed`
+            `The list has ${domains.size} domains; at most ${maxDomains} are allowed`
         );
     }
     return {

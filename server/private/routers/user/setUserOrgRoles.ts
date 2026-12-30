@@ -38,6 +38,7 @@ import {
     isOrgRebuildRateLimited
 } from "@server/lib/rebuildClientAssociations";
 import { pushPoliciesForUser } from "@server/lib/dnsBlocklist";
+import { OpenAPITags, registry } from "@server/openApi";
 
 const setUserOrgRolesParamsSchema = z.strictObject({
     orgId: z.string(),
@@ -46,6 +47,27 @@ const setUserOrgRolesParamsSchema = z.strictObject({
 
 const setUserOrgRolesBodySchema = z.strictObject({
     roleIds: z.array(z.int().positive()).min(1)
+});
+
+registry.registerPath({
+    method: "post",
+    path: "/user/{userId}/org/{orgId}/roles",
+    description:
+        "Replace a user's roles in an organization with the given roles in one call. Roles the identity provider manages follow the org's role management settings.",
+    tags: [OpenAPITags.User],
+    request: {
+        params: setUserOrgRolesParamsSchema,
+        body: {
+            content: {
+                "application/json": {
+                    schema: setUserOrgRolesBodySchema
+                }
+            }
+        }
+    },
+    responses: {
+        200: { description: "Successful response" }
+    }
 });
 
 export async function setUserOrgRoles(

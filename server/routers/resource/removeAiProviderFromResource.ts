@@ -32,6 +32,25 @@ registry.registerPath({
     path: "/resource/{resourceId}/ai-providers/remove",
     description:
         "Remove an AI provider attachment from an inference resource. At least one provider must remain.",
+    tags: [OpenAPITags.PublicResourceLegacy],
+    request: {
+        params: removeAiProviderFromResourceParamsSchema,
+        body: {
+            content: {
+                "application/json": {
+                    schema: removeAiProviderFromResourceBodySchema
+                }
+            }
+        }
+    },
+    responses: createApiSuccessResponses(EmptyDataSchema)
+});
+
+registry.registerPath({
+    method: "post",
+    path: "/public-resource/{resourceId}/ai-providers/remove",
+    description:
+        "Remove an AI provider attachment from an inference resource. At least one provider must remain.",
     tags: [OpenAPITags.PublicResource],
     request: {
         params: removeAiProviderFromResourceParamsSchema,

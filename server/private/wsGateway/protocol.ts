@@ -108,6 +108,7 @@ export type OutboundEntry =
     | {
           kind: typeof OutboundKind.Direct;
           clientId: string;
+          clientType?: GatewayClientType;
           isBinary: boolean;
           data: Buffer;
       }
@@ -172,6 +173,7 @@ export function encodeAuthRequestFields(request: AuthRequest): RawFields {
 
 export function encodeDirectFields(
     clientId: string,
+    clientType: GatewayClientType | undefined,
     isBinary: boolean,
     data: string | Buffer
 ): RawFields {
@@ -180,6 +182,8 @@ export function encodeDirectFields(
         OutboundKind.Direct,
         "c",
         clientId,
+        "t",
+        clientType ?? "",
         "b",
         isBinary ? "1" : "0",
         "d",
@@ -268,6 +272,8 @@ export function decodeOutbound(fields: Buffer[]): OutboundEntry | null {
         return {
             kind,
             clientId: text(map, "c"),
+            clientType: (text(map, "t") || undefined) as
+                GatewayClientType | undefined,
             isBinary: text(map, "b") === "1",
             data: map.get("d") ?? Buffer.alloc(0)
         };

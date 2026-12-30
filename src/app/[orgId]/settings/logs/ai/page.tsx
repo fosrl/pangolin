@@ -449,14 +449,14 @@ export default function AiSessionLogsPage() {
             }
         },
         {
-            accessorKey: "userEmail",
+            accessorKey: "userDisplayName",
             header: ({ column }) => {
                 return (
                     <div className="flex items-center gap-2 px-2">
                         <ColumnFilterButton
                             options={filterAttributes.users.map((user) => ({
                                 value: user.id,
-                                label: user.email || user.id
+                                label: user.displayName || user.id
                             }))}
                             selectedValue={filters.actor}
                             onValueChange={(value) =>
@@ -472,10 +472,10 @@ export default function AiSessionLogsPage() {
             cell: ({ row }) => {
                 return (
                     <span className="flex items-center gap-1">
-                        {row.original.userEmail ? (
+                        {row.original.userDisplayName ? (
                             <>
                                 <User className="h-4 w-4" />
-                                {row.original.userEmail}
+                                {row.original.userDisplayName}
                             </>
                         ) : (
                             <span className="text-xs text-muted-foreground">

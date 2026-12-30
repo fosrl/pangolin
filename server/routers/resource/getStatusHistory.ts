@@ -10,9 +10,40 @@ import {
     statusHistoryQuerySchema,
     StatusHistoryResponse
 } from "@server/lib/statusHistory";
+import { OpenAPITags, registry } from "@server/openApi";
 
 const resourceParamsSchema = z.object({
     resourceId: z.string().transform((v) => parseInt(v, 10))
+});
+
+registry.registerPath({
+    method: "get",
+    path: "/resource/{resourceId}/status-history",
+    description:
+        "Get a public resource's health history, from its targets' health checks. Each day has its uptime percentage and downtime windows. `days` defaults to 90 (max 365); `tzOffsetMinutes` shifts day boundaries to the caller's time zone.",
+    tags: [OpenAPITags.PublicResourceLegacy],
+    request: {
+        params: z.object({ resourceId: z.string() }),
+        query: statusHistoryQuerySchema
+    },
+    responses: {
+        200: { description: "Successful response" }
+    }
+});
+
+registry.registerPath({
+    method: "get",
+    path: "/public-resource/{resourceId}/status-history",
+    description:
+        "Get a public resource's health history, from its targets' health checks. Each day has its uptime percentage and downtime windows. `days` defaults to 90 (max 365); `tzOffsetMinutes` shifts day boundaries to the caller's time zone.",
+    tags: [OpenAPITags.PublicResource],
+    request: {
+        params: z.object({ resourceId: z.string() }),
+        query: statusHistoryQuerySchema
+    },
+    responses: {
+        200: { description: "Successful response" }
+    }
 });
 
 export async function getResourceStatusHistory(

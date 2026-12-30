@@ -86,9 +86,23 @@ export async function createOrg(
     next: NextFunction
 ): Promise<any> {
     try {
+        let actingUser = req.user;
+        if (!actingUser && req.mcpOAuth) {
+            [actingUser] = await db
+                .select()
+                .from(users)
+                .where(eq(users.userId, req.mcpOAuth.userId))
+                .limit(1);
+            if (!actingUser) {
+                return next(
+                    createHttpError(HttpCode.UNAUTHORIZED, "User not found")
+                );
+            }
+        }
+
         // should this be in a middleware?
         if (config.getRawConfig().flags?.disable_user_create_org) {
-            if (req.user && !req.user?.serverAdmin) {
+            if (actingUser && !actingUser.serverAdmin) {
                 return next(
                     createHttpError(
                         HttpCode.FORBIDDEN,
@@ -155,13 +169,13 @@ export async function createOrg(
 
         let isFirstOrg: boolean | null = null;
         let billingOrgIdForNewOrg: string | null = null;
-        if (build === "saas" && req.user) {
+        if (build === "saas" && actingUser) {
             const ownedOrgs = await db
                 .select()
                 .from(userOrgs)
                 .where(
                     and(
-                        eq(userOrgs.userId, req.user.userId),
+                        eq(userOrgs.userId, actingUser.userId),
                         eq(userOrgs.isOwner, true)
                     )
                 );
@@ -175,7 +189,7 @@ export async function createOrg(
                     .innerJoin(userOrgs, eq(orgs.orgId, userOrgs.orgId))
                     .where(
                         and(
-                            eq(userOrgs.userId, req.user.userId),
+                            eq(userOrgs.userId, actingUser.userId),
                             eq(userOrgs.isOwner, true),
                             eq(orgs.isBillingOrg, true)
                         )
@@ -230,7 +244,7 @@ export async function createOrg(
                 .where(eq(domains.configManaged, true));
 
             const saasBillingFields =
-                build === "saas" && req.user && isFirstOrg !== null
+                build === "saas" && actingUser && isFirstOrg !== null
                     ? isFirstOrg
                         ? { isBillingOrg: true as const, billingOrgId: orgId } // if this is the first org, it becomes the billing org for itself
                         : {
@@ -315,19 +329,19 @@ export async function createOrg(
                 );
             }
 
-            if (req.user) {
+            if (actingUser) {
                 await trx.insert(userOrgs).values({
-                    userId: req.user!.userId,
+                    userId: actingUser!.userId,
                     orgId: newOrg[0].orgId,
                     isOwner: true
                 });
                 await trx.insert(userOrgRoles).values({
-                    userId: req.user!.userId,
+                    userId: actingUser!.userId,
                     orgId: newOrg[0].orgId,
                     roleId,
                     manuallyAssigned: true
                 });
-                ownerUserId = req.user!.userId;
+                ownerUserId = actingUser!.userId;
             } else {
                 // if org created by root api key, set the server admin as the owner
                 const [serverAdmin] = await trx
@@ -407,7 +421,7 @@ export async function createOrg(
 
         if (build === "saas" && isFirstOrg === true) {
             await limitsService.applyLimitSetToOrg(orgId, freeLimitSet);
-            const customerId = await createCustomer(orgId, req.user?.email);
+            const customerId = await createCustomer(orgId, actingUser?.email);
             if (customerId) {
                 await usageService.updateCount(
                     orgId,
@@ -416,7 +430,7 @@ export async function createOrg(
                     customerId
                 ); // Only 1 because we are creating the org
             }
-            await linkEmailOrg(orgId, req.user?.email);
+            await linkEmailOrg(orgId, actingUser?.email);
         }
 
         if (numOrgs) {

@@ -512,6 +512,9 @@ export const eventStreamingDestinations = pgTable(
         sendAISessionLogs: boolean("sendAISessionLogs")
             .notNull()
             .default(false),
+        sendAiGovernanceLogs: boolean("sendAiGovernanceLogs")
+            .notNull()
+            .default(false),
         sendDnsLogs: boolean("sendDnsLogs").notNull().default(false),
         sendSshLogs: boolean("sendSshLogs").notNull().default(false), // SSH sessions and commands
         type: varchar("type", { length: 50 }).notNull(), // e.g. "http", "kafka", etc.
@@ -810,7 +813,12 @@ export const aiGovernanceLog = pgTable(
             .references(() => orgs.orgId, { onDelete: "cascade" }),
         clientId: integer("clientId"),
         userId: varchar("userId", { length: 255 }),
-        appId: varchar("appId", { length: 64 }).notNull(),
+        // Null for requests the AI gateway's guardrails acted on
+        appId: varchar("appId", { length: 64 }),
+        // Set for AI gateway requests: the gateway and the key used, if any
+        resourceId: integer("resourceId"),
+        siteResourceId: integer("siteResourceId"),
+        virtualApiKeyId: varchar("virtualApiKeyId", { length: 255 }),
         // "allowed" | "blocked" | "redacted" | "detected" | "pending" | "upstream"
         action: varchar("action", { length: 16 }).notNull(),
         rules: text("rules"), // JSON array of rule names that matched

@@ -9,6 +9,7 @@ import { checkOrgAccessPolicy } from "#dynamic/lib/checkOrgAccessPolicy";
 import { getUserOrgRoleIds } from "@server/lib/userOrgRoles";
 import { getFirstString, parseId } from "@server/lib/requestParams";
 import { ownUserOrg } from "@server/lib/requestAuthState";
+import logger from "@server/logger";
 
 export async function verifyTargetAccess(
     req: Request,
@@ -161,10 +162,11 @@ export async function verifyTargetAccess(
 
         return next();
     } catch (e) {
+        logger.error("Error verifying target access:", e);
         return next(
             createHttpError(
                 HttpCode.INTERNAL_SERVER_ERROR,
-                "Error verifying organization access"
+                "Error verifying target access"
             )
         );
     }

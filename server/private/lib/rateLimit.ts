@@ -593,7 +593,7 @@ export class RateLimitService {
         this.localRateLimitTracker.clear();
         this.localMessageTypeRateLimitTracker.clear();
 
-        logger.info("Rate limit service cleanup completed");
+        logger.debug("Rate limit service cleanup completed");
     }
 }
 

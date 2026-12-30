@@ -345,13 +345,13 @@ export default function DnsLogsPage() {
             }
         },
         {
-            accessorKey: "userEmail",
+            accessorKey: "userDisplayName",
             header: () => (
                 <div className="flex items-center gap-2 px-2">
                     <ColumnFilterButton
                         options={filterAttributes.users.map((u) => ({
                             value: u.id,
-                            label: u.email || u.id
+                            label: u.displayName || u.id
                         }))}
                         label={t("dnsLogsUser")}
                         selectedValue={filters.userId}
@@ -364,12 +364,12 @@ export default function DnsLogsPage() {
                 </div>
             ),
             cell: ({ row }) => {
-                const { userEmail, userId } = row.original;
-                if (userEmail || userId) {
+                const { userDisplayName, userId } = row.original;
+                if (userDisplayName || userId) {
                     return (
                         <span className="flex items-center gap-1 whitespace-nowrap">
                             <User className="h-4 w-4" />
-                            {userEmail ?? userId}
+                            {userDisplayName ?? userId}
                         </span>
                     );
                 }

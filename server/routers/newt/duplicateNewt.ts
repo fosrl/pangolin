@@ -54,13 +54,18 @@ export function recordKeySwap(
  * When duplicate newts are swapping a site, keep it on its current exit node
  * instead of following whichever newt registered last. Moving it takes the
  * site's resources off one exit node's Traefik and onto another's on every
- * swap. Only pins when the registering newt can reach the current node, so a
- * node that is down still gets left.
+ * swap. A node the newt reported as unreachable or full still gets left.
+ *
+ * A newt that thinks it is still connected leaves its current node out of the
+ * ping results, which is the usual case here since the other newt took the
+ * site from it. `currentNodeAvailable` says whether the server would offer that
+ * node to the site, and decides when the results don't mention it.
  */
 export function pickPinnedExitNode(
     currentExitNodeId: number | null | undefined,
     selectedExitNodeId: number | undefined,
-    pingResults: ExitNodePingResult[] | undefined
+    pingResults: ExitNodePingResult[] | undefined,
+    currentNodeAvailable: boolean
 ): number | undefined {
     if (!currentExitNodeId || !selectedExitNodeId) return undefined;
     if (currentExitNodeId === selectedExitNodeId) return undefined;
@@ -68,7 +73,8 @@ export function pickPinnedExitNode(
     const current = pingResults?.find(
         (r) => r.exitNodeId === currentExitNodeId
     );
-    if (!current || current.error || !(current.weight > 0)) return undefined;
+    if (!current) return currentNodeAvailable ? currentExitNodeId : undefined;
+    if (current.error || !(current.weight > 0)) return undefined;
 
     return currentExitNodeId;
 }

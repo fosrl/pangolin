@@ -1,16 +1,9 @@
 import logger from "@server/logger";
 import { processAlerts } from "#dynamic/lib/alerts";
-import {
-    db,
-    statusHistory,
-    targetHealthCheck,
-    targets,
-    resources,
-    Transaction,
-    logsDb
-} from "@server/db";
+import { db, targetHealthCheck, targets, resources } from "@server/db";
 import { eq } from "drizzle-orm";
-import { invalidateStatusHistoryCache } from "@server/lib/statusHistory";
+import { AlertTransaction, runAfterCommit } from "../alertTransaction";
+import { recordStatusHistory } from "../recordStatusHistory";
 import {
     fireResourceDegradedAlert,
     fireResourceHealthyAlert,
@@ -40,45 +33,48 @@ export async function fireHealthCheckHealthyAlert(
     healthCheckTargetId?: number | null,
     extra?: Record<string, unknown>,
     send: boolean = true,
-    trx: Transaction | typeof db = db
+    tx?: AlertTransaction
 ): Promise<void> {
     try {
-        await logsDb.insert(statusHistory).values({
-            entityType: "health_check",
-            entityId: healthCheckId,
-            orgId: orgId,
-            status: "healthy",
-            timestamp: Math.floor(Date.now() / 1000)
-        });
-        await invalidateStatusHistoryCache("health_check", healthCheckId);
+        await recordStatusHistory(
+            "health_check",
+            healthCheckId,
+            orgId,
+            "healthy",
+            tx
+        );
 
-        await handleResource(orgId, healthCheckTargetId, send, trx);
+        await handleResource(orgId, healthCheckTargetId, send, tx);
 
         if (!send) {
             return;
         }
 
-        await processAlerts({
-            eventType: "health_check_healthy",
-            orgId,
-            healthCheckId,
-            data: {
-                ...(healthCheckName != null ? { healthCheckName } : {}),
-                ...extra
-            }
-        });
-        await processAlerts({
-            eventType: "health_check_toggle",
-            orgId,
-            healthCheckId,
-            data: {
+        await runAfterCommit(tx, async () => {
+            await processAlerts({
+                eventType: "health_check_healthy",
+                orgId,
                 healthCheckId,
-                status: "healthy",
-                ...(healthCheckName != null ? { healthCheckName } : {}),
-                ...extra
-            }
+                data: {
+                    ...(healthCheckName != null ? { healthCheckName } : {}),
+                    ...extra
+                }
+            });
+            await processAlerts({
+                eventType: "health_check_toggle",
+                orgId,
+                healthCheckId,
+                data: {
+                    healthCheckId,
+                    status: "healthy",
+                    ...(healthCheckName != null ? { healthCheckName } : {}),
+                    ...extra
+                }
+            });
         });
     } catch (err) {
+        // Let the transaction roll back, so the caller can retry it
+        if (tx) throw err;
         logger.error(
             `fireHealthCheckHealthyAlert: unexpected error for healthCheckId ${healthCheckId}`,
             err
@@ -104,45 +100,48 @@ export async function fireHealthCheckUnhealthyAlert(
     healthCheckTargetId?: number | null,
     extra?: Record<string, unknown>,
     send: boolean = true,
-    trx: Transaction | typeof db = db
+    tx?: AlertTransaction
 ): Promise<void> {
     try {
-        await logsDb.insert(statusHistory).values({
-            entityType: "health_check",
-            entityId: healthCheckId,
-            orgId: orgId,
-            status: "unhealthy",
-            timestamp: Math.floor(Date.now() / 1000)
-        });
-        await invalidateStatusHistoryCache("health_check", healthCheckId);
+        await recordStatusHistory(
+            "health_check",
+            healthCheckId,
+            orgId,
+            "unhealthy",
+            tx
+        );
 
-        await handleResource(orgId, healthCheckTargetId, send, trx);
+        await handleResource(orgId, healthCheckTargetId, send, tx);
 
         if (!send) {
             return;
         }
 
-        await processAlerts({
-            eventType: "health_check_unhealthy",
-            orgId,
-            healthCheckId,
-            data: {
-                ...(healthCheckName != null ? { healthCheckName } : {}),
-                ...extra
-            }
-        });
-        await processAlerts({
-            eventType: "health_check_toggle",
-            orgId,
-            healthCheckId,
-            data: {
+        await runAfterCommit(tx, async () => {
+            await processAlerts({
+                eventType: "health_check_unhealthy",
+                orgId,
                 healthCheckId,
-                status: "unhealthy",
-                ...(healthCheckName != null ? { healthCheckName } : {}),
-                ...extra
-            }
+                data: {
+                    ...(healthCheckName != null ? { healthCheckName } : {}),
+                    ...extra
+                }
+            });
+            await processAlerts({
+                eventType: "health_check_toggle",
+                orgId,
+                healthCheckId,
+                data: {
+                    healthCheckId,
+                    status: "unhealthy",
+                    ...(healthCheckName != null ? { healthCheckName } : {}),
+                    ...extra
+                }
+            });
         });
     } catch (err) {
+        // Let the transaction roll back, so the caller can retry it
+        if (tx) throw err;
         logger.error(
             `fireHealthCheckUnhealthyAlert: unexpected error for healthCheckId ${healthCheckId}`,
             err
@@ -157,24 +156,25 @@ export async function fireHealthCheckUnknownAlert(
     healthCheckTargetId?: number | null,
     extra?: Record<string, unknown>,
     send: boolean = true,
-    trx: Transaction | typeof db = db
+    tx?: AlertTransaction
 ): Promise<void> {
     try {
-        await logsDb.insert(statusHistory).values({
-            entityType: "health_check",
-            entityId: healthCheckId,
-            orgId: orgId,
-            status: "unknown",
-            timestamp: Math.floor(Date.now() / 1000)
-        });
-        await invalidateStatusHistoryCache("health_check", healthCheckId);
+        await recordStatusHistory(
+            "health_check",
+            healthCheckId,
+            orgId,
+            "unknown",
+            tx
+        );
 
-        await handleResource(orgId, healthCheckTargetId, send, trx);
+        await handleResource(orgId, healthCheckTargetId, send, tx);
 
         if (!send) {
             return;
         }
     } catch (err) {
+        // Let the transaction roll back, so the caller can retry it
+        if (tx) throw err;
         logger.error(
             `fireHealthCheckUnknownAlert: unexpected error for healthCheckId ${healthCheckId}`,
             err
@@ -186,11 +186,13 @@ async function handleResource(
     orgId: string,
     healthCheckTargetId?: number | null,
     send: boolean = true,
-    trx: Transaction | typeof db = db
+    tx?: AlertTransaction
 ) {
     if (!healthCheckTargetId) {
         return;
     }
+    const trx = tx?.trx ?? db;
+
     // we have targets lets get them
     const [target] = await trx
         .select()
@@ -269,7 +271,7 @@ async function handleResource(
                 resource.name,
                 undefined,
                 send,
-                trx
+                tx
             );
         } else if (health === "unhealthy") {
             await fireResourceUnhealthyAlert(
@@ -278,7 +280,7 @@ async function handleResource(
                 resource.name,
                 undefined,
                 send,
-                trx
+                tx
             );
         } else if (health === "healthy") {
             await fireResourceHealthyAlert(
@@ -287,7 +289,7 @@ async function handleResource(
                 resource.name,
                 undefined,
                 send,
-                trx
+                tx
             );
         } else if (health === "degraded") {
             await fireResourceDegradedAlert(
@@ -296,7 +298,7 @@ async function handleResource(
                 resource.name,
                 undefined,
                 send,
-                trx
+                tx
             );
         }
     }

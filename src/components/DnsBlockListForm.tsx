@@ -72,7 +72,8 @@ export default function DnsBlockListForm({
 }: DnsBlockListFormProps) {
     const t = useTranslations();
     const router = useRouter();
-    const api = createApiClient(useEnvContext());
+    const { env } = useEnvContext();
+    const api = createApiClient({ env });
     const { isPaidUser } = usePaidStatus();
     const [loading, setLoading] = useState(false);
     const [refreshing, setRefreshing] = useState(false);
@@ -367,7 +368,9 @@ export default function DnsBlockListForm({
                                 />
                             </FormControl>
                             <FormDescription>
-                                {t("dnsListUrlDescription")}
+                                {t("dnsListUrlDescription", {
+                                    max: env.server.dnsListMaxDomains
+                                })}
                             </FormDescription>
                             <FormMessage />
                         </FormItem>

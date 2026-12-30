@@ -2,6 +2,8 @@
 
 Public/OSS CRUD entity (`server/routers/aiBudget/`, not enterprise-gated).
 Table: `aiBudgets` in `server/db/{pg,sqlite}/schema/schema.ts`, type `AiBudget`.
+AI guardrails use the same scopes and route layout, one row per scope: see
+`server/routers/aiGuardrail/README.md`.
 
 ## What a budget is
 

@@ -5,7 +5,8 @@ import { createPool } from "./poolConfig";
 
 // A Postgres server that accepts any login and then never answers a query
 // except SET (sent on every new connection) and BEGIN, like a database whose replies stop arriving through a hung
-// network path. Speaks just enough of the wire protocol for node-postgres.
+// network path. A query containing "reset" resets the connection instead.
+// Speaks just enough of the wire protocol for node-postgres.
 function startSilentServer(): Promise<{
     port: number;
     queries: string[];
@@ -52,6 +53,10 @@ function startSilentServer(): Promise<{
                 const body = buf.subarray(5, len + 1).toString();
                 buf = buf.subarray(len + 1);
                 if (type === "Q") queries.push(body.replace(/\0$/, ""));
+                if (type === "Q" && /reset/i.test(body)) {
+                    socket.resetAndDestroy();
+                    return;
+                }
                 if (type === "Q" && /^set /i.test(body)) {
                     socket.write(complete("SET", "I"));
                 } else if (type === "Q" && /^begin/i.test(body)) {
@@ -129,6 +134,19 @@ describe("createPool", () => {
             new Promise((r) => setTimeout(() => r("waiting"), 150))
         ]);
         assert.equal(rollback, "failed");
+        client.release();
+        await new Promise((r) => setTimeout(r, 50));
+        assert.equal(p.totalCount, 0);
+    });
+
+    it("survives a connection reset on a checked-out client", async () => {
+        const p = pool(undefined);
+        const client = await p.connect();
+        await client.query("begin");
+        // Without a listener on the client this 'error' is uncaught and
+        // takes the process (and the test run) down.
+        await assert.rejects(client.query("select 'reset'"));
+        await new Promise((r) => setTimeout(r, 50));
         client.release();
         await new Promise((r) => setTimeout(r, 50));
         assert.equal(p.totalCount, 0);

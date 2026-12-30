@@ -1,18 +1,22 @@
 import { db } from "@server/db";
 import { MessageHandler } from "@server/routers/ws";
-import { sites, Newt, orgs, clients, clientSitesAssociationsCache, users } from "@server/db";
+import {
+    sites,
+    Newt,
+    orgs,
+    clients,
+    clientSitesAssociationsCache,
+    users
+} from "@server/db";
 import { and, eq, inArray } from "drizzle-orm";
 import logger from "@server/logger";
-import { inflate } from "zlib";
-import { promisify } from "util";
+import { inflateBase64 } from "@server/lib/boundedInflate";
 import { logRequestAudit } from "@server/routers/badger/logRequestAudit";
 import { getCountryCodeForIp } from "@server/lib/geoip";
 
 export async function flushRequestLogToDb(): Promise<void> {
     return;
 }
-
-const zlibInflate = promisify(inflate);
 
 interface HTTPRequestLogData {
     requestId: string;
@@ -34,10 +38,7 @@ interface HTTPRequestLogData {
 async function decompressRequestLog(
     compressed: string
 ): Promise<HTTPRequestLogData[]> {
-    const compressedBuffer = Buffer.from(compressed, "base64");
-    const decompressed = await zlibInflate(compressedBuffer);
-    const jsonString = decompressed.toString("utf-8");
-    const parsed = JSON.parse(jsonString);
+    const parsed = JSON.parse(await inflateBase64(compressed));
 
     if (!Array.isArray(parsed)) {
         throw new Error("Decompressed request log data is not an array");
@@ -164,7 +165,10 @@ export const handleRequestLogMessage: MessageHandler = async (context) => {
                     ipToEndpoint.set(ip, c.endpoint);
                 }
                 if (c.userId && c.username) {
-                    ipToUser.set(ip, { userId: c.userId, username: c.username });
+                    ipToUser.set(ip, {
+                        userId: c.userId,
+                        username: c.username
+                    });
                 }
             }
         }

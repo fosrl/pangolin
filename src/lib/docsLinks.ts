@@ -44,3 +44,18 @@ export const AI_PROVIDER_SECTION_DOCS = {
     models: "/manage/ai/providers/model-routing",
     budget: "/manage/ai/budgets"
 } as const;
+
+/**
+ * Docs for AI governance: the overview page, and the budgets, guardrails, AI
+ * app and log sections wherever they show up. AI apps on devices are under
+ * Shadow AI in the docs.
+ */
+export const AI_GOVERNANCE_DOCS = {
+    governance: "/manage/ai/governance",
+    budgets: "/manage/ai/budgets",
+    guardrails: "/manage/ai/guardrails",
+    apps: "/manage/shadow-ai/ai-apps",
+    supportedApps: "/manage/shadow-ai/supported-apps",
+    approval: "/manage/shadow-ai/ai-apps#require-approval",
+    logs: "/manage/analytics/ai-governance"
+} as const;

@@ -17,6 +17,7 @@ import {
 import { fromError } from "zod-validation-error";
 import { describeDbError, withRetry } from "@server/lib/dbRetry";
 import logger from "@server/logger";
+import { alertTransaction } from "@server/lib/alerts";
 import { sites } from "@server/db";
 import { eq, and, isNotNull } from "drizzle-orm";
 import {
@@ -88,7 +89,8 @@ export async function applyBlueprint({
             publicResourcesResults = [];
             privateResourcesResults = [];
 
-            await db.transaction(async (trx) => {
+            await alertTransaction(async (tx) => {
+                const { trx } = tx;
                 policiesResults = await updateResourcePolicies(
                     orgId,
                     config,
@@ -98,7 +100,7 @@ export async function applyBlueprint({
                 publicResourcesResults = await updatePublicResources(
                     orgId,
                     config,
-                    trx,
+                    tx,
                     siteId
                 );
                 privateResourcesResults = await updatePrivateResources(

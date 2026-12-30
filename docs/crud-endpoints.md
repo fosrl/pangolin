@@ -115,6 +115,9 @@ Rules to keep consistent with the rest of the codebase:
   `next(createHttpError(...))` — never throw raw errors.
 - Every handler registers itself with the OpenAPI `registry` even if nobody
   reads the spec directly — it's how `/api/v1/docs` stays accurate.
+- Fields that need a paid feature are wrapped in `paidField(...)` in that same
+  registered schema, so the API docs and MCP tools say which plan they need
+  (§ 6b).
 - Catch-all `try/catch` at the bottom: `logger.error(error)` +
   generic `500` message. Never leak internal error details to the client.
 - Use `response<T>(res, { data, success, error, message, status })` from
@@ -316,6 +319,41 @@ Notes:
   never need internal router entries — only add one if a sidecar process
   needs direct access to the resource.
 
+## 6b. Paid fields in a request body
+
+A field that only does something with a paid feature (Enterprise Edition or a
+paid Cloud plan) is marked where the body schema defines it, never in a
+separate list:
+
+```ts
+requireDeviceApproval: paidField(z.boolean().optional(), {
+    feature: TierFeature.DeviceApprovals,
+    label: "Device approvals",
+    off: [false, null] // values that mean the feature isn't in use
+}),
+```
+
+The handler then calls, before writing:
+
+```ts
+const paidError = await enforcePaidFields(orgId, body, bodySchema, currentRow);
+if (paidError) return next(paidError);
+```
+
+Without the feature, a value that turns it on or changes it fails the whole
+request with a 403 naming the field, feature and plan; a value equal to the
+stored one is dropped; an `off` value is kept. Don't silently strip paid
+fields: callers (the dashboard, the API, MCP agents) need to know. The mark
+also notes the plan in the field's description, which reaches the OpenAPI docs
+and the MCP tools: it's the only way that note gets there, so don't write it
+into a `.describe()` by hand and don't gate a field only in the handler. Wrap
+the field's whole schema, `.describe()`/`.openapi()` included, so the mark is
+on the outermost schema the object holds (an `.openapi()` call after
+`paidField` makes a copy without the mark). Leave out `currentRow` on create. For a check that isn't
+one field (a wildcard in `subdomain`), return `paidFeatureError(label)`. If
+dropping fields can leave an update empty, guard the write with `hasUpdates`
+and return the current row. Rules and tests: `server/lib/billing/paidFieldRules.ts`.
+
 ## 7. The `#dynamic` alias (advanced — most CRUD work can ignore this)
 
 Some middleware (e.g. `logActionAudit`) needs a real implementation in the
@@ -345,3 +383,6 @@ directly from `server/private/routers/external.ts`.
    middleware table in §6. Add to `internal.ts` only if a sidecar needs
    direct access.
 6. Add license header block to every new file if it's under `server/private/`.
+7. Wrap every body field that needs a paid feature in `paidField(...)` and call
+   `enforcePaidFields` in the handler (§ 6b). Check the API docs show the
+   "Paid feature" note on those fields.

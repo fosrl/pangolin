@@ -1,12 +1,13 @@
 import { Request, Response, NextFunction } from "express";
 import { db } from "@server/db";
 import { roles, apiKeyOrg } from "@server/db";
-import { and, eq, inArray } from "drizzle-orm";
+import { inArray } from "drizzle-orm";
 import createHttpError from "http-errors";
 import HttpCode from "@server/types/HttpCode";
 import logger from "@server/logger";
 import { ownApiKeyOrg } from "@server/lib/requestAuthState";
-import { parseId } from "@server/lib/requestParams";
+import { getRequestRoleIds } from "@server/lib/requestParams";
+import { getApiKeyOrgRows } from "@server/lib/apiKeyOrgAccess";
 
 export async function verifyApiKeyRoleAccess(
     req: Request,
@@ -15,9 +16,7 @@ export async function verifyApiKeyRoleAccess(
 ) {
     try {
         const apiKey = req.apiKey;
-        const rawRoleId =
-            req.params.roleId || req.body.roleId || req.query.roleId;
-        const singleRoleId = parseId(rawRoleId);
+        const allRoleIds = getRequestRoleIds(req);
 
         if (!apiKey) {
             return next(
@@ -26,19 +25,10 @@ export async function verifyApiKeyRoleAccess(
         }
 
         // Falling through here would skip the check while the handler still reads it
-        if (rawRoleId && isNaN(singleRoleId)) {
+        if (!allRoleIds) {
             return next(
                 createHttpError(HttpCode.BAD_REQUEST, "Invalid role ID")
             );
-        }
-
-        let allRoleIds: number[] = [];
-        if (!isNaN(singleRoleId)) {
-            // If roleId is provided in URL params, query params, or body (single), use it exclusively
-            allRoleIds = [singleRoleId];
-        } else if (req.body?.roleIds) {
-            // Only use body.roleIds if no single roleId was provided
-            allRoleIds = req.body.roleIds;
         }
 
         if (allRoleIds.length === 0) {
@@ -67,16 +57,7 @@ export async function verifyApiKeyRoleAccess(
         const orgIds = new Set(rolesData.map((role) => role.orgId));
 
         for (const role of rolesData) {
-            const apiKeyOrgAccess = await db
-                .select()
-                .from(apiKeyOrg)
-                .where(
-                    and(
-                        eq(apiKeyOrg.apiKeyId, apiKey.apiKeyId),
-                        eq(apiKeyOrg.orgId, role.orgId!)
-                    )
-                )
-                .limit(1);
+            const apiKeyOrgAccess = await getApiKeyOrgRows(req, role.orgId!);
 
             if (apiKeyOrgAccess.length === 0) {
                 return next(
@@ -110,16 +91,7 @@ export async function verifyApiKeyRoleAccess(
 
         if (!ownApiKeyOrg(req)) {
             // Retrieve the API key's organization link if not already set
-            const apiKeyOrgRes = await db
-                .select()
-                .from(apiKeyOrg)
-                .where(
-                    and(
-                        eq(apiKeyOrg.apiKeyId, apiKey.apiKeyId),
-                        eq(apiKeyOrg.orgId, orgId)
-                    )
-                )
-                .limit(1);
+            const apiKeyOrgRes = await getApiKeyOrgRows(req, orgId);
 
             if (apiKeyOrgRes.length === 0) {
                 return next(

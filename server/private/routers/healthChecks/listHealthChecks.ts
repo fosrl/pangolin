@@ -177,7 +177,13 @@ export async function listHealthChecks(
             .from(targetHealthCheck)
             .leftJoin(targets, eq(targetHealthCheck.targetId, targets.targetId))
             .leftJoin(resources, eq(targets.resourceId, resources.resourceId))
-            .leftJoin(sites, eq(targetHealthCheck.siteId, sites.siteId))
+            .leftJoin(
+                sites,
+                and(
+                    eq(targetHealthCheck.siteId, sites.siteId),
+                    eq(sites.orgId, orgId)
+                )
+            )
             .where(whereClause)
             .orderBy(sql`${targetHealthCheck.targetHealthCheckId} DESC`)
             .limit(limit)

@@ -30,7 +30,7 @@ import { AiProviderApiKeyFormItem } from "@app/components/AiProviderApiKeyInput"
 import { AiProviderAuthTypeSelect } from "@app/components/AiProviderAuthTypeSelect";
 import { AiProviderCapabilitiesSelect } from "@app/components/AiProviderCapabilitiesSelect";
 import {
-    persistPendingModelBudgets,
+    persistPendingModelSettings,
     type AiProviderModelListItem
 } from "@app/components/AiProviderModelListEditor";
 import { AiProviderModelsLists } from "@app/components/AiProviderModelsLists";
@@ -75,6 +75,7 @@ import type {
 } from "@server/routers/aiProvider/types";
 import { useQuery } from "@tanstack/react-query";
 import type { AxiosResponse } from "axios";
+import { useAiGuardrailAccess } from "@app/components/AiGuardrailsEditor";
 import { useTranslations } from "next-intl";
 import { useParams, useRouter } from "next/navigation";
 import { useMemo, useRef, useState } from "react";
@@ -87,6 +88,7 @@ export default function CreateAiProviderPage() {
     const orgId = params.orgId as string;
     const router = useRouter();
     const t = useTranslations();
+    const guardrailAccess = useAiGuardrailAccess();
     const [loading, setLoading] = useState(false);
     const [headersValid, setHeadersValid] = useState(true);
     const [allowItems, setAllowItems] = useState<AiProviderModelListItem[]>([]);
@@ -187,11 +189,14 @@ export default function CreateAiProviderPage() {
                     ? { defaultMaxTokens: item.defaultMaxTokens }
                     : {})
             });
-            await persistPendingModelBudgets({
+            await persistPendingModelSettings({
                 api,
                 orgId,
                 modelId: res.data.data.model.modelId,
-                pendingBudgets: item.pendingBudgets
+                pendingBudgets: item.pendingBudgets,
+                pendingGuardrail: item.pendingGuardrail,
+                guardrailsAllowed: guardrailAccess.allowed,
+                secretsAllowed: guardrailAccess.secretsAllowed
             });
         }
     }

@@ -111,6 +111,7 @@ import {
     streamAiGatewayResponse
 } from "@server/routers/aiGateway/streamAiGatewayResponse";
 import { logAiSession } from "#dynamic/routers/aiGateway/logAiSession";
+import { applyGatewayGuardrails } from "#dynamic/lib/aiGovernance/gatewayGuardrails";
 import { canUserAccessSiteResource } from "@server/auth/canUserAccessSiteResource";
 import { isMachineClientGrantedSiteResource } from "./machineClientAccess";
 
@@ -990,8 +991,8 @@ export function recordAiGatewayCompletion(args: {
     });
 }
 
-// p-host is only used sometimes when overriding the host header for some
-// middleware proxy. Shared with the model-discovery endpoint so both resolve
+// Traefik always sets p-host to the resource's domain, since Host may be
+// pinned to the gateway's own host. Shared with the model-discovery endpoint so both resolve
 // the inference resource off the same hostname.
 export function resolveGatewayHost(req: Request): string {
     return (
@@ -1220,6 +1221,46 @@ export async function handleAiGatewayProxy(
                             "rate_limit",
                             "AI usage budget exceeded for this request",
                             HttpCode.TOO_MANY_REQUESTS
+                        )
+                    );
+            }
+
+            // Redacts matches in req.body, so everything after this (the
+            // provider, translation, the session log) sees the redacted text.
+            const { blockedBy } = await applyGatewayGuardrails(
+                {
+                    orgId,
+                    providerId: provider.providerId,
+                    requestedModel: requestedModel!,
+                    resourceId,
+                    siteResourceId,
+                    roleIds: requestUser?.roleIds ?? [],
+                    userId: requestUser?.userId ?? null,
+                    machineClientId: identity.machineClientId ?? null,
+                    virtualApiKeyId: identity.virtualApiKeyId,
+                    host
+                },
+                capability,
+                req.body
+            );
+            if (blockedBy.length > 0) {
+                logger.info("AI gateway request blocked by guardrails", {
+                    rules: blockedBy,
+                    orgId,
+                    providerId: provider.providerId,
+                    requestedModel,
+                    resourceId,
+                    siteResourceId,
+                    userId: requestUser?.userId ?? null
+                });
+                return res
+                    .status(HttpCode.BAD_REQUEST)
+                    .json(
+                        buildAiCapabilityErrorBody(
+                            capability,
+                            "guardrail",
+                            `This request was blocked by your organization's AI policy (${blockedBy.join(", ")}).`,
+                            HttpCode.BAD_REQUEST
                         )
                     );
             }

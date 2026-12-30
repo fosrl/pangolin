@@ -1,7 +1,8 @@
 import { Request, Response, NextFunction } from "express";
 import { db } from "@server/db";
-import { apiKeys, apiKeyOrg } from "@server/db";
-import { and, eq, or } from "drizzle-orm";
+import { apiKeyOrg } from "@server/db";
+import { and, eq } from "drizzle-orm";
+import { getApiKeyOrgRows } from "@server/lib/apiKeyOrgAccess";
 import createHttpError from "http-errors";
 import HttpCode from "@server/types/HttpCode";
 import { getFirstString } from "@server/lib/requestParams";
@@ -43,16 +44,7 @@ export async function verifyApiKeyApiKeyAccess(
             return next();
         }
 
-        const [callerApiKeyOrg] = await db
-            .select()
-            .from(apiKeyOrg)
-            .where(
-                and(
-                    eq(apiKeys.apiKeyId, callerApiKey.apiKeyId),
-                    eq(apiKeyOrg.orgId, orgId)
-                )
-            )
-            .limit(1);
+        const [callerApiKeyOrg] = await getApiKeyOrgRows(req, orgId);
 
         if (!callerApiKeyOrg) {
             return next(
@@ -67,7 +59,10 @@ export async function verifyApiKeyApiKeyAccess(
             .select()
             .from(apiKeyOrg)
             .where(
-                and(eq(apiKeys.apiKeyId, apiKeyId), eq(apiKeyOrg.orgId, orgId))
+                and(
+                    eq(apiKeyOrg.apiKeyId, apiKeyId),
+                    eq(apiKeyOrg.orgId, orgId)
+                )
             )
             .limit(1);
 

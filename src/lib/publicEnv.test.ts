@@ -18,7 +18,8 @@ function fullEnv(): Env {
             resourceAccessTokenHeadersToken: "P-Access-Token",
             reoClientId: "reo-client",
             maxmind_db_path: "/var/geodb/city.mmdb",
-            maxmind_asn_path: "/var/geodb/asn.mmdb"
+            maxmind_asn_path: "/var/geodb/asn.mmdb",
+            dnsListMaxDomains: 550_000
         },
         app: {
             environment: "prod",
@@ -48,7 +49,11 @@ function fullEnv(): Env {
             disableVirtualApiKeysUi: false,
             enableApiCreateUserSessions: false,
             disableLoginOrgNames: false,
-            aiAssistantEnabled: false
+            aiAssistantEnabled: false,
+            aiAssistantApprovals: "always",
+            aiAssistantSuggestions: true,
+            aiAssistantReadOnly: false,
+            mcpEnabled: true
         },
         branding: {
             appName: "Pangolin",

@@ -21,6 +21,8 @@ export type Env = {
         reoClientId?: string;
         maxmind_db_path?: string;
         maxmind_asn_path?: string;
+        /** dns_blocklists.max_list_domains: most domains in one DNS list */
+        dnsListMaxDomains: number;
     };
     email: {
         emailEnabled: boolean;
@@ -40,6 +42,14 @@ export type Env = {
         enableApiCreateUserSessions: boolean;
         disableLoginOrgNames: boolean;
         aiAssistantEnabled: boolean;
+        /** mcp.enabled: AI agents can connect (Connected agents in profile) */
+        mcpEnabled: boolean;
+        /** ai_agent.approvals: who decides whether changes need approval */
+        aiAssistantApprovals: "always" | "user_choice" | "never";
+        /** ai_agent.suggestions: suggested questions in an empty chat */
+        aiAssistantSuggestions: boolean;
+        /** ai_agent.read_only: the assistant can only look, for everyone */
+        aiAssistantReadOnly: boolean;
     };
     branding: {
         appName?: string;

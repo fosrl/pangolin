@@ -21,6 +21,7 @@ export type LogType =
     | "access"
     | "connection"
     | "aiSession"
+    | "aiGovernance"
     | "dns"
     | "sshSession"
     | "sshCommand";
@@ -31,6 +32,7 @@ export const LOG_TYPES: LogType[] = [
     "access",
     "connection",
     "aiSession",
+    "aiGovernance",
     "dns",
     "sshSession",
     "sshCommand"

@@ -384,14 +384,14 @@ export default function ConnectionLogsPage() {
             }
         },
         {
-            accessorKey: "userEmail",
+            accessorKey: "userDisplayName",
             header: () => {
                 return (
                     <div className="flex items-center gap-2 px-2">
                         <ColumnFilterButton
                             options={filterAttributes.users.map((u) => ({
                                 value: u.id,
-                                label: u.email || u.id
+                                label: u.displayName || u.id
                             }))}
                             label={t("user")}
                             selectedValue={filters.userId}
@@ -405,11 +405,12 @@ export default function ConnectionLogsPage() {
                 );
             },
             cell: ({ row }) => {
-                if (row.original.userEmail || row.original.userId) {
+                if (row.original.userDisplayName || row.original.userId) {
                     return (
                         <span className="flex items-center gap-1 whitespace-nowrap">
                             <User className="h-4 w-4" />
-                            {row.original.userEmail ?? row.original.userId}
+                            {row.original.userDisplayName ??
+                                row.original.userId}
                         </span>
                     );
                 }

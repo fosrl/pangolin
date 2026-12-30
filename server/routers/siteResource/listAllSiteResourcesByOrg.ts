@@ -92,6 +92,11 @@ const listAllSiteResourcesByOrgQuerySchema = z.strictObject({
         description:
             "When set, only site resources associated with this site (via network) are returned"
     }),
+    roleId: z.coerce.number<string>().int().positive().optional().openapi({
+        type: "integer",
+        description:
+            "When set, only site resources this role has been given access to are returned"
+    }),
     status: z
         .enum(["pending", "approved"])
         .optional()
@@ -337,6 +342,7 @@ export async function listAllSiteResourcesByOrg(
             sort_by,
             order,
             siteId,
+            roleId,
             status,
             enabled,
             labels: labelFilter
@@ -410,6 +416,18 @@ export async function listAllSiteResourcesByOrg(
 
         if (mode) {
             conditions.push(eq(siteResources.mode, mode));
+        }
+
+        if (roleId != null) {
+            conditions.push(
+                inArray(
+                    siteResources.siteResourceId,
+                    db
+                        .select({ id: roleSiteResources.siteResourceId })
+                        .from(roleSiteResources)
+                        .where(eq(roleSiteResources.roleId, roleId))
+                )
+            );
         }
 
         if (typeof status !== "undefined") {

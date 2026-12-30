@@ -13,7 +13,7 @@ import {
 interface SwitchComponentProps {
     id: string;
     label?: string;
-    description?: string;
+    description?: React.ReactNode;
     info?: string;
     checked?: boolean;
     defaultChecked?: boolean;

@@ -8,6 +8,7 @@ import { checkOrgAccessPolicy } from "#dynamic/lib/checkOrgAccessPolicy";
 import { getUserOrgRoleIds } from "@server/lib/userOrgRoles";
 import { ownUserOrg } from "@server/lib/requestAuthState";
 import { parseId } from "@server/lib/requestParams";
+import logger from "@server/logger";
 
 export async function verifySiteAccess(
     req: Request,
@@ -179,6 +180,7 @@ export async function verifySiteAccess(
             )
         );
     } catch (error) {
+        logger.error("Error verifying site access:", error);
         return next(
             createHttpError(
                 HttpCode.INTERNAL_SERVER_ERROR,

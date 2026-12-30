@@ -1,8 +1,13 @@
 import type { QueryAiGovernanceLogsResponse } from "@server/routers/aiGovernance/types";
 import {
     getAiBudgetScopeListPath,
+    getAiGuardrailScopeListPath,
     type AiBudgetScope
 } from "@app/lib/aiBudgetScope";
+import type {
+    AiGuardrailView,
+    ListAiGuardrailsByScopeResponse
+} from "@server/routers/aiGuardrail/types";
 import type { AiProviderType } from "@app/lib/aiProviderDefaults";
 import type { LauncherQueryFilters } from "@app/lib/launcherSearchParams";
 import { buildLauncherSearchParams } from "@app/lib/launcherSearchParams";
@@ -814,6 +819,46 @@ export const orgQueries = {
             }
         }),
 
+    // AI gateways: inference private resources.
+    inferenceResources: ({ orgId }: { orgId: string }) =>
+        queryOptions({
+            queryKey: ["ORG", orgId, "INFERENCE_SITE_RESOURCES"] as const,
+            queryFn: async ({ signal, meta }) => {
+                const res = await meta!.api.get<
+                    AxiosResponse<ListAllSiteResourcesByOrgResponse>
+                >(`/org/${orgId}/site-resources?mode=inference&pageSize=1000`, {
+                    signal
+                });
+                return res.data.data.siteResources;
+            }
+        }),
+
+    /** AI gateway (inference) private resources a role has access to. */
+    roleInferenceResources: ({
+        orgId,
+        roleId
+    }: {
+        orgId: string;
+        roleId: number;
+    }) =>
+        queryOptions({
+            queryKey: [
+                "ORG",
+                orgId,
+                "INFERENCE_SITE_RESOURCES",
+                { roleId }
+            ] as const,
+            queryFn: async ({ signal, meta }) => {
+                const res = await meta!.api.get<
+                    AxiosResponse<ListAllSiteResourcesByOrgResponse>
+                >(
+                    `/org/${orgId}/site-resources?mode=inference&roleId=${roleId}&pageSize=1000`,
+                    { signal }
+                );
+                return res.data.data.siteResources;
+            }
+        }),
+
     healthChecks: ({
         orgId,
         perPage = 10_000
@@ -1373,6 +1418,8 @@ export type AiGovernanceLogFilters = {
     pageSize: number;
     appId?: string;
     action?: string;
+    actor?: string;
+    resource?: string;
     userId?: string;
     clientId?: number;
 };
@@ -1398,7 +1445,7 @@ export const httpLogsFiltersSchema = z.object({
     action: z.string().optional().catch(undefined),
     host: z.string().optional().catch(undefined),
     location: z.string().optional().catch(undefined),
-    actor: z.string().optional().catch(undefined),
+    actorId: z.string().optional().catch(undefined),
     method: z.string().optional().catch(undefined),
     reason: z.string().optional().catch(undefined),
     path: z.string().optional().catch(undefined),
@@ -1427,7 +1474,7 @@ export const accessLogsFiltersSchema = z.object({
     resourceId: z.coerce.number().optional().catch(undefined),
     action: z.string().optional().catch(undefined),
     location: z.string().optional().catch(undefined),
-    actor: z.string().optional().catch(undefined),
+    actorId: z.string().optional().catch(undefined),
     type: z.string().optional().catch(undefined),
     ip: z.array(z.string()).optional().catch(undefined)
 });
@@ -1452,7 +1499,7 @@ export const actionLogsFiltersSchema = z.object({
     page: z.coerce.number().optional().catch(0).default(0),
     pageSize: z.coerce.number().optional().catch(20).default(20),
     action: z.string().optional().catch(undefined),
-    actor: z.string().optional().catch(undefined)
+    actorId: z.string().optional().catch(undefined)
 });
 
 export type ActionLogFilters = z.output<typeof actionLogsFiltersSchema>;
@@ -2045,6 +2092,23 @@ export const aiBudgetQueries = {
         })
 };
 
+export const aiGuardrailQueries = {
+    scoped: ({ scope }: { scope: AiBudgetScope }) =>
+        queryOptions({
+            queryKey: ["AI_GUARDRAILS", scope.type, scope.id] as const,
+            queryFn: async ({
+                signal,
+                meta
+            }): Promise<AiGuardrailView | null> => {
+                const res = await meta!.api.get<
+                    AxiosResponse<ListAiGuardrailsByScopeResponse>
+                >(getAiGuardrailScopeListPath(scope), { signal });
+                // There is at most one guardrail per scope.
+                return res.data.data.guardrails[0] ?? null;
+            }
+        })
+};
+
 export const resourceQueries = {
     resourceUsers: ({ resourceId }: { resourceId: number }) =>
         queryOptions({
@@ -2335,6 +2399,22 @@ export const approvalQueries = {
 };
 
 export const domainQueries = {
+    providedDomains: () =>
+        queryOptions({
+            queryKey: ["PROVIDED_DOMAINS"] as const,
+            queryFn: async ({ signal, meta }) => {
+                const res = await meta!.api.get<
+                    AxiosResponse<{
+                        domainNamespaces: {
+                            domainNamespaceId: string;
+                            domainId: string;
+                        }[];
+                    }>
+                >("/domain/namespaces", { signal });
+                return res.data.data.domainNamespaces;
+            },
+            staleTime: durationToMs(5, "minutes")
+        }),
     getCertificate: ({
         orgId,
         domainId,

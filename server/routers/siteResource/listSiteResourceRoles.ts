@@ -1,8 +1,8 @@
 import { Request, Response, NextFunction } from "express";
 import { z } from "zod";
 import { db } from "@server/db";
-import { roleSiteResources, roles } from "@server/db";
-import { eq } from "drizzle-orm";
+import { roleSiteResources, roles, siteResources } from "@server/db";
+import { and, eq } from "drizzle-orm";
 import response from "@server/lib/response";
 import HttpCode from "@server/types/HttpCode";
 import createHttpError from "http-errors";
@@ -32,6 +32,16 @@ async function query(siteResourceId: number) {
         })
         .from(roleSiteResources)
         .innerJoin(roles, eq(roleSiteResources.roleId, roles.roleId))
+        .innerJoin(
+            siteResources,
+            and(
+                eq(
+                    siteResources.siteResourceId,
+                    roleSiteResources.siteResourceId
+                ),
+                eq(siteResources.orgId, roles.orgId)
+            )
+        )
         .where(eq(roleSiteResources.siteResourceId, siteResourceId));
 }
 

@@ -1,4 +1,9 @@
 import { useTranslations } from "next-intl";
+import {
+    pangolinCliInstallCommand,
+    siteDockerRunCommand,
+    siteUpCommand
+} from "@app/lib/installCommands";
 import CopyTextBox from "./CopyTextBox";
 import {
     SettingsSection,
@@ -67,7 +72,10 @@ export function NewtSiteInstallCommands({
 
     const showSiteConfiguration = platform !== "advantech";
     const supportsSshOption =
-        platform === "linux" || platform === "nixos" || platform === "alpine";
+        platform === "linux" ||
+        platform === "nixos" ||
+        platform === "alpine" ||
+        platform === "macos";
 
     const acceptClientsFlag = !acceptClients ? " --disable-clients" : "";
     const acceptClientsEnv = !acceptClients
@@ -92,11 +100,11 @@ export function NewtSiteInstallCommands({
             Run: [
                 {
                     title: t("install"),
-                    command: `curl -fsSL https://static.pangolin.net/get-cli.sh | bash`
+                    command: pangolinCliInstallCommand()
                 },
                 {
                     title: t("run"),
-                    command: `${runAsRootPrefix}pangolin up site --id ${id} --secret ${secret} --endpoint ${endpoint}${acceptClientsFlag}${disableSshFlag}`
+                    command: `${runAsRootPrefix}${siteUpCommand({ id, secret, endpoint })}${acceptClientsFlag}${disableSshFlag}`
                 }
             ],
             "Systemd Service": [
@@ -174,11 +182,11 @@ sudo systemctl enable --now pangolin-site`
             Run: [
                 {
                     title: t("install"),
-                    command: `curl -fsSL https://static.pangolin.net/get-cli.sh | bash`
+                    command: pangolinCliInstallCommand()
                 },
                 {
                     title: t("run"),
-                    command: `${runAsRootPrefix}pangolin up site --id ${id} --secret ${secret} --endpoint ${endpoint}${acceptClientsFlag}${disableSshFlag}`
+                    command: `${runAsRootPrefix}${siteUpCommand({ id, secret, endpoint })}${acceptClientsFlag}${disableSshFlag}`
                 }
             ],
             "Manual OpenRC Service": [
@@ -248,7 +256,7 @@ sudo rc-service pangolin-site start`
                 },
                 {
                     title: t("run"),
-                    command: `pangolin up site --id ${id} --secret ${secret} --endpoint ${endpoint}${acceptClientsFlag}`
+                    command: `${runAsRootPrefix}${siteUpCommand({ id, secret, endpoint })}${acceptClientsFlag}${disableSshFlag}`
                 }
             ],
             Service: [
@@ -305,7 +313,7 @@ sudo rc-service pangolin-site start`
       - SITE_SECRET=${secret}${acceptClientsEnv}`
             ],
             "Docker Run": [
-                `docker run -dit --network host fosrl/pangolin-cli up site --id ${id} --secret ${secret} --endpoint ${endpoint}${acceptClientsFlag}`
+                `${siteDockerRunCommand({ id, secret, endpoint })}${acceptClientsFlag}`
             ]
         },
         kubernetes: {

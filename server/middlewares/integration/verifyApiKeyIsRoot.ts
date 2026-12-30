@@ -17,7 +17,7 @@ export async function verifyApiKeyIsRoot(
             );
         }
 
-        if (!apiKey.isRoot) {
+        if (!apiKey.isRoot && !req.mcpOAuth?.serverAdmin) {
             return next(
                 createHttpError(
                     HttpCode.FORBIDDEN,
@@ -26,6 +26,7 @@ export async function verifyApiKeyIsRoot(
             );
         }
 
+        req.apiKeyServerLevel = true;
         return next();
     } catch (error) {
         logger.error(error);

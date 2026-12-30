@@ -12,12 +12,13 @@ import {
     rolePolicies,
     roles,
     userPolicies,
-    userResources,
-    domainNamespaces
+    userResources
 } from "@server/db";
 import response from "@server/lib/response";
 import HttpCode from "@server/types/HttpCode";
 import createHttpError from "http-errors";
+import { paidFeatureError } from "@server/lib/billing/paidFields";
+import { checkProvidedDomainAllowed } from "@server/lib/billing/providedDomains";
 import { eq, and, ne } from "drizzle-orm";
 import { fromError } from "zod-validation-error";
 import logger from "@server/logger";
@@ -31,7 +32,6 @@ import {
     validateAndConstructDomain,
     checkWildcardDomainConflict
 } from "@server/lib/domainUtils";
-import { isSubscribed } from "#dynamic/lib/isSubscribed";
 import { isLicensedOrSubscribed } from "#dynamic/lib/isLicencedOrSubscribed";
 import { tierMatrix } from "@server/lib/billing/tierMatrix";
 import {
@@ -454,37 +454,16 @@ async function createHttpResource(
             tierMatrix.wildcardSubdomain
         );
         if (!isLicensed) {
-            return next(
-                createHttpError(
-                    HttpCode.FORBIDDEN,
-                    "Wildcard subdomains are not supported on your current plan. Please upgrade to access this feature."
-                )
-            );
+            return next(paidFeatureError("Wildcard subdomains"));
         }
     }
 
-    if (build == "saas" && !isSubscribed(orgId!, tierMatrix.domainNamespaces)) {
-        // grandfather in existing users
-        const lastAllowedDate = new Date("2026-04-13");
-        const userCreatedDate = new Date(req.user?.dateCreated || new Date());
-        if (userCreatedDate > lastAllowedDate) {
-            // check if this domain id is a namespace domain and if so, reject
-            const domain = await db
-                .select()
-                .from(domainNamespaces)
-                .where(eq(domainNamespaces.domainId, domainId))
-                .limit(1);
-
-            if (domain.length > 0) {
-                return next(
-                    createHttpError(
-                        HttpCode.BAD_REQUEST,
-                        "Your current subscription does not support custom domain namespaces. Please upgrade to access this feature."
-                    )
-                );
-            }
-        }
-    }
+    const providedDomainError = await checkProvidedDomainAllowed(
+        orgId,
+        domainId,
+        req.user
+    );
+    if (providedDomainError) return next(providedDomainError);
 
     // Validate domain and construct full domain
     const domainResult = await validateAndConstructDomain(

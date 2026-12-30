@@ -16,6 +16,7 @@ import http from "http";
 import { Socket } from "net";
 import Redis, { ChainableCommander, RedisOptions } from "ioredis";
 import { WebSocket, WebSocketServer } from "ws";
+import { MAX_FRAME_BYTES } from "@server/lib/boundedInflate";
 import {
     AUTH_STREAM,
     AUTH_STREAM_MAX_LENGTH,
@@ -92,7 +93,6 @@ const MAX_FRAMES_PER_MINUTE = 600;
 // A socket this far behind is not reading, and buffering more for it would only
 // grow the gateway
 const MAX_BUFFERED_BYTES = 8 * 1024 * 1024;
-const MAX_PAYLOAD_BYTES = 16 * 1024 * 1024;
 const DRAIN_BATCH_INTERVAL_MS = 100;
 // Devices past this retry, rather than a reconnect storm or a flood of bad
 // tokens piling up behind a Pangolin that's already busy
@@ -130,7 +130,7 @@ export class WsGateway {
     private readonly reader: Redis;
     private readonly wss = new WebSocketServer({
         noServer: true,
-        maxPayload: MAX_PAYLOAD_BYTES,
+        maxPayload: MAX_FRAME_BYTES,
         // Frames are forwarded unread, and Pangolin rejects what it can't parse
         skipUTF8Validation: true
     });
@@ -569,9 +569,14 @@ export class WsGateway {
         switch (entry.kind) {
             case OutboundKind.Direct: {
                 const sockets = this.sockets.get(entry.clientId);
-                sockets?.forEach((ws) =>
-                    this.send(ws, entry.data, entry.isBinary)
-                );
+                sockets?.forEach((ws) => {
+                    if (
+                        !entry.clientType ||
+                        entry.clientType === ws.clientType
+                    ) {
+                        this.send(ws, entry.data, entry.isBinary);
+                    }
+                });
                 break;
             }
             case OutboundKind.Broadcast:

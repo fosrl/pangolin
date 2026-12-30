@@ -1,3 +1,4 @@
+import { checkPrivateResourceDomain } from "@server/lib/billing/providedDomains";
 import {
     clients,
     clientSiteResources,
@@ -29,6 +30,7 @@ import { LimitId } from "../billing";
 import { usageService } from "../billing/usageService";
 import { syncInferenceAiConfig } from "./aiProviders";
 import { syncAiBudgets } from "./aiBudgets";
+import { syncAiGuardrails } from "./aiGuardrails";
 
 async function resolveCidrAlias(
     resourceNiceId: string,
@@ -118,6 +120,13 @@ async function getDomainForSiteResource(
     }
 
     const domainSelection = validDomains[0].domains;
+    const providedDomainError = await checkPrivateResourceDomain(
+        domainSelection.domainId,
+        trx
+    );
+    if (providedDomainError) {
+        throw new Error(providedDomainError.message);
+    }
     const baseDomain = domainSelection.baseDomain;
 
     let subdomain: string | null = null;
@@ -403,6 +412,14 @@ export async function updatePrivateResources(
                 scope: "site",
                 siteResourceId,
                 budgets: resourceData["ai-budget"]
+            });
+
+            await syncAiGuardrails({
+                orgId,
+                trx,
+                scope: "site",
+                siteResourceId,
+                guardrails: resourceData["ai-guardrails"]
             });
 
             await trx
@@ -725,6 +742,14 @@ export async function updatePrivateResources(
                 scope: "site",
                 siteResourceId,
                 budgets: resourceData["ai-budget"]
+            });
+
+            await syncAiGuardrails({
+                orgId,
+                trx,
+                scope: "site",
+                siteResourceId,
+                guardrails: resourceData["ai-guardrails"]
             });
 
             const [adminRole] = await trx

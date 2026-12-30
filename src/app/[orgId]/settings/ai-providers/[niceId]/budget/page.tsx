@@ -1,30 +1,11 @@
-"use client";
+import { redirect } from "next/navigation";
 
-import LearnMoreLink from "@app/components/LearnMoreLink";
-import { AI_PROVIDER_SECTION_DOCS } from "@app/lib/docsLinks";
+type PageProps = {
+    params: Promise<{ orgId: string; niceId: string }>;
+};
 
-import { SettingsContainer } from "@app/components/Settings";
-import { BudgetsEditor } from "@app/components/BudgetsEditor";
-import { useAiProviderContext } from "@app/hooks/useAiProviderContext";
-import { useTranslations } from "next-intl";
-
-export default function AiProviderBudgetPage() {
-    const { provider } = useAiProviderContext();
-    const t = useTranslations();
-
-    return (
-        <SettingsContainer>
-            <BudgetsEditor
-                orgId={provider.orgId}
-                scope={{ type: "provider", id: provider.providerId }}
-                title={t("aiProviderBudgetSettings")}
-                description={
-                    <>
-                        {t("aiProviderBudgetSettingsDescription")}{" "}
-                        <LearnMoreLink href={AI_PROVIDER_SECTION_DOCS.budget} />
-                    </>
-                }
-            />
-        </SettingsContainer>
-    );
+// The tab moved to /guardrails. Kept so old links still work.
+export default async function Page(props: PageProps) {
+    const { orgId, niceId } = await props.params;
+    redirect(`/${orgId}/settings/ai-providers/${niceId}/guardrails`);
 }

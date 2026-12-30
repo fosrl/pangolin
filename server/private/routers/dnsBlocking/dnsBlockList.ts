@@ -14,6 +14,7 @@
 import { Request, Response, NextFunction } from "express";
 import { z } from "zod";
 import { db, dnsBlockLists, type DnsBlockList } from "@server/db";
+import config from "@server/lib/config";
 import response from "@server/lib/response";
 import HttpCode from "@server/types/HttpCode";
 import createHttpError from "http-errors";
@@ -37,7 +38,6 @@ import {
 } from "#private/lib/dnsBlocklist/orgLimits";
 import { getRoleIdsUsingList } from "./util";
 import {
-    DNS_BLOCK_LIST_MAX_DOMAINS,
     DNS_LIST_TYPES,
     DNS_REMOTE_LIST_MAX_BYTES,
     type CreateDnsBlockListResponse,
@@ -109,9 +109,10 @@ function normalizeDomains(
     if (domains.size === 0 && text.trim().length > 0) {
         return { error: "No valid domain names found" };
     }
-    if (domains.size > DNS_BLOCK_LIST_MAX_DOMAINS) {
+    const maxDomains = config.getRawConfig().dns_blocklists.max_list_domains;
+    if (domains.size > maxDomains) {
         return {
-            error: `A list can have at most ${DNS_BLOCK_LIST_MAX_DOMAINS} domains`
+            error: `A list can have at most ${maxDomains} domains`
         };
     }
     return {

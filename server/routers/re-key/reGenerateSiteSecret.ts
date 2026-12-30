@@ -203,7 +203,8 @@ export async function reGenerateSiteSecret(
                     await deletePeer(site.exitNodeId, site.pubKey!); // the old pubkey
                     await addPeer(site.exitNodeId, {
                         publicKey: pubKey,
-                        allowedIps: await getAllowedIps(site.siteId)
+                        allowedIps: await getAllowedIps(site.siteId),
+                        bandwidthLimit: site.bandwidthLimit
                     });
                 }
 

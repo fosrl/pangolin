@@ -13,24 +13,18 @@ import { OpenAPITags, registry } from "@server/openApi";
 import { RoleSchema } from "@server/routers/role/types";
 import { createApiSuccessResponses } from "@server/lib/openapi/createApiResponseSchema";
 import { build } from "@server/build";
-import { isLicensedOrSubscribed } from "#dynamic/lib/isLicencedOrSubscribed";
-import { tierMatrix } from "@server/lib/billing/tierMatrix";
+import { enforcePaidFields } from "@server/lib/billing/paidFields";
+import { paidRoleFields } from "./roleFields";
 
 const createRoleParamsSchema = z.strictObject({
     orgId: z.string()
 });
 
-const sshSudoModeSchema = z.enum(["none", "full", "commands"]);
-
 const createRoleSchema = z.strictObject({
     name: z.string().min(1).max(255),
     description: z.string().optional(),
-    requireDeviceApproval: z.boolean().optional(),
     allowSsh: z.boolean().optional(),
-    sshSudoMode: sshSudoModeSchema.optional(),
-    sshSudoCommands: z.array(z.string()).optional(),
-    sshCreateHomeDir: z.boolean().optional(),
-    sshUnixGroups: z.array(z.string()).optional()
+    ...paidRoleFields
 });
 
 export const defaultRoleAllowedActions: ActionsEnum[] = [
@@ -112,18 +106,16 @@ export async function createRole(
             );
         }
 
-        const isLicensedDeviceApprovals = await isLicensedOrSubscribed(
+        // refuses paid fields the org isn't licensed for (403 naming the
+        // feature); what's left is either licensed or the feature's "off"
+        // value
+        const paidError = await enforcePaidFields(
             orgId,
-            tierMatrix.deviceApprovals
+            roleData as Record<string, unknown>,
+            createRoleSchema
         );
-        if (!isLicensedDeviceApprovals) {
-            roleData.requireDeviceApproval = undefined;
-        }
+        if (paidError) return next(paidError);
 
-        const isLicensedSshPam = await isLicensedOrSubscribed(
-            orgId,
-            tierMatrix.roleBasedSSHControls
-        );
         const roleInsertValues: Record<string, unknown> = {
             name: roleData.name,
             orgId
@@ -133,20 +125,18 @@ export async function createRole(
         if (roleData.requireDeviceApproval !== undefined)
             roleInsertValues.requireDeviceApproval =
                 roleData.requireDeviceApproval;
-        if (isLicensedSshPam) {
-            if (roleData.sshSudoMode !== undefined)
-                roleInsertValues.sshSudoMode = roleData.sshSudoMode;
-            if (roleData.sshSudoCommands !== undefined)
-                roleInsertValues.sshSudoCommands = JSON.stringify(
-                    roleData.sshSudoCommands
-                );
-            if (roleData.sshCreateHomeDir !== undefined)
-                roleInsertValues.sshCreateHomeDir = roleData.sshCreateHomeDir;
-            if (roleData.sshUnixGroups !== undefined)
-                roleInsertValues.sshUnixGroups = JSON.stringify(
-                    roleData.sshUnixGroups
-                );
-        }
+        if (roleData.sshSudoMode !== undefined)
+            roleInsertValues.sshSudoMode = roleData.sshSudoMode;
+        if (roleData.sshSudoCommands !== undefined)
+            roleInsertValues.sshSudoCommands = JSON.stringify(
+                roleData.sshSudoCommands
+            );
+        if (roleData.sshCreateHomeDir !== undefined)
+            roleInsertValues.sshCreateHomeDir = roleData.sshCreateHomeDir;
+        if (roleData.sshUnixGroups !== undefined)
+            roleInsertValues.sshUnixGroups = JSON.stringify(
+                roleData.sshUnixGroups
+            );
 
         await db.transaction(async (trx) => {
             const newRole = await trx

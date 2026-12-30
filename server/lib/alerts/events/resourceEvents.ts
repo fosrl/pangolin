@@ -1,7 +1,7 @@
 import logger from "@server/logger";
 import { processAlerts } from "#dynamic/lib/alerts";
-import { db, logsDb, statusHistory, Transaction } from "@server/db";
-import { invalidateStatusHistoryCache } from "@server/lib/statusHistory";
+import { AlertTransaction, runAfterCommit } from "../alertTransaction";
+import { recordStatusHistory } from "../recordStatusHistory";
 
 // ---------------------------------------------------------------------------
 // Public API
@@ -24,41 +24,36 @@ export async function fireResourceHealthyAlert(
     resourceName?: string | null,
     extra?: Record<string, unknown>,
     send: boolean = true,
-    trx: Transaction | typeof db = db
+    tx?: AlertTransaction
 ): Promise<void> {
     try {
-        await logsDb.insert(statusHistory).values({
-            entityType: "resource",
-            entityId: resourceId,
-            orgId: orgId,
-            status: "healthy",
-            timestamp: Math.floor(Date.now() / 1000)
-        });
-        await invalidateStatusHistoryCache("resource", resourceId);
+        await recordStatusHistory("resource", resourceId, orgId, "healthy", tx);
 
         if (!send) {
             return;
         }
 
-        await processAlerts({
-            eventType: "resource_healthy",
-            orgId,
-            resourceId,
-            data: {
-                ...(resourceName != null ? { resourceName } : {}),
-                ...extra
-            }
-        });
-        await processAlerts({
-            eventType: "resource_toggle",
-            orgId,
-            resourceId,
-            data: {
+        await runAfterCommit(tx, async () => {
+            await processAlerts({
+                eventType: "resource_healthy",
+                orgId,
                 resourceId,
-                status: "healthy",
-                ...(resourceName != null ? { resourceName } : {}),
-                ...extra
-            }
+                data: {
+                    ...(resourceName != null ? { resourceName } : {}),
+                    ...extra
+                }
+            });
+            await processAlerts({
+                eventType: "resource_toggle",
+                orgId,
+                resourceId,
+                data: {
+                    resourceId,
+                    status: "healthy",
+                    ...(resourceName != null ? { resourceName } : {}),
+                    ...extra
+                }
+            });
         });
     } catch (err) {
         logger.error(
@@ -85,41 +80,42 @@ export async function fireResourceUnhealthyAlert(
     resourceName?: string | null,
     extra?: Record<string, unknown>,
     send: boolean = true,
-    trx: Transaction | typeof db = db
+    tx?: AlertTransaction
 ): Promise<void> {
     try {
-        await logsDb.insert(statusHistory).values({
-            entityType: "resource",
-            entityId: resourceId,
-            orgId: orgId,
-            status: "unhealthy",
-            timestamp: Math.floor(Date.now() / 1000)
-        });
-        await invalidateStatusHistoryCache("resource", resourceId);
+        await recordStatusHistory(
+            "resource",
+            resourceId,
+            orgId,
+            "unhealthy",
+            tx
+        );
 
         if (!send) {
             return;
         }
 
-        await processAlerts({
-            eventType: "resource_unhealthy",
-            orgId,
-            resourceId,
-            data: {
-                ...(resourceName != null ? { resourceName } : {}),
-                ...extra
-            }
-        });
-        await processAlerts({
-            eventType: "resource_toggle",
-            orgId,
-            resourceId,
-            data: {
+        await runAfterCommit(tx, async () => {
+            await processAlerts({
+                eventType: "resource_unhealthy",
+                orgId,
                 resourceId,
-                status: "unhealthy",
-                ...(resourceName != null ? { resourceName } : {}),
-                ...extra
-            }
+                data: {
+                    ...(resourceName != null ? { resourceName } : {}),
+                    ...extra
+                }
+            });
+            await processAlerts({
+                eventType: "resource_toggle",
+                orgId,
+                resourceId,
+                data: {
+                    resourceId,
+                    status: "unhealthy",
+                    ...(resourceName != null ? { resourceName } : {}),
+                    ...extra
+                }
+            });
         });
     } catch (err) {
         logger.error(
@@ -146,41 +142,42 @@ export async function fireResourceDegradedAlert(
     resourceName?: string | null,
     extra?: Record<string, unknown>,
     send: boolean = true,
-    trx: Transaction | typeof db = db
+    tx?: AlertTransaction
 ): Promise<void> {
     try {
-        await logsDb.insert(statusHistory).values({
-            entityType: "resource",
-            entityId: resourceId,
-            orgId: orgId,
-            status: "degraded",
-            timestamp: Math.floor(Date.now() / 1000)
-        });
-        await invalidateStatusHistoryCache("resource", resourceId);
+        await recordStatusHistory(
+            "resource",
+            resourceId,
+            orgId,
+            "degraded",
+            tx
+        );
 
         if (!send) {
             return;
         }
 
-        await processAlerts({
-            eventType: "resource_degraded",
-            orgId,
-            resourceId,
-            data: {
-                ...(resourceName != null ? { resourceName } : {}),
-                ...extra
-            }
-        });
-        await processAlerts({
-            eventType: "resource_toggle",
-            orgId,
-            resourceId,
-            data: {
+        await runAfterCommit(tx, async () => {
+            await processAlerts({
+                eventType: "resource_degraded",
+                orgId,
                 resourceId,
-                status: "degraded",
-                ...(resourceName != null ? { resourceName } : {}),
-                ...extra
-            }
+                data: {
+                    ...(resourceName != null ? { resourceName } : {}),
+                    ...extra
+                }
+            });
+            await processAlerts({
+                eventType: "resource_toggle",
+                orgId,
+                resourceId,
+                data: {
+                    resourceId,
+                    status: "degraded",
+                    ...(resourceName != null ? { resourceName } : {}),
+                    ...extra
+                }
+            });
         });
     } catch (err) {
         logger.error(
@@ -207,32 +204,27 @@ export async function fireResourceUnknownAlert(
     resourceName?: string | null,
     extra?: Record<string, unknown>,
     send: boolean = true,
-    trx: Transaction | typeof db = db
+    tx?: AlertTransaction
 ): Promise<void> {
     try {
-        await logsDb.insert(statusHistory).values({
-            entityType: "resource",
-            entityId: resourceId,
-            orgId: orgId,
-            status: "unknown",
-            timestamp: Math.floor(Date.now() / 1000)
-        });
-        await invalidateStatusHistoryCache("resource", resourceId);
+        await recordStatusHistory("resource", resourceId, orgId, "unknown", tx);
 
         if (!send) {
             return;
         }
 
-        await processAlerts({
-            eventType: "resource_toggle",
-            orgId,
-            resourceId,
-            data: {
+        await runAfterCommit(tx, async () => {
+            await processAlerts({
+                eventType: "resource_toggle",
+                orgId,
                 resourceId,
-                status: "unknown",
-                ...(resourceName != null ? { resourceName } : {}),
-                ...extra
-            }
+                data: {
+                    resourceId,
+                    status: "unknown",
+                    ...(resourceName != null ? { resourceName } : {}),
+                    ...extra
+                }
+            });
         });
     } catch (err) {
         logger.error(

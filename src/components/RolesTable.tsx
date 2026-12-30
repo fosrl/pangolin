@@ -19,7 +19,7 @@ import {
 import { useTranslations } from "next-intl";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
-import { useState, useTransition } from "react";
+import { useEffect, useState, useTransition } from "react";
 import { useDebouncedCallback } from "use-debounce";
 import { ControlledDataTable } from "./ui/controlled-data-table";
 import {
@@ -45,13 +45,31 @@ export default function UsersTable({
     const [isDeleteModalOpen, setIsDeleteModalOpen] = useState(false);
     const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
     const router = useRouter();
+
     const { orgId } = useParams();
     const [isRefreshing, startTransition] = useTransition();
     const {
         navigate: filter,
         isNavigating: isFiltering,
-        searchParams
+        searchParams,
+        pathname
     } = useNavigationContext();
+
+    // ?create=1 opens the create modal (the AI governance page's add menu
+    // links here). Drop the param so closing the modal sticks.
+    const createParam = searchParams.get("create");
+    useEffect(() => {
+        if (createParam !== "1") return;
+        setIsCreateModalOpen(true);
+        const rest = new URLSearchParams(searchParams);
+        rest.delete("create");
+        const query = rest.toString();
+        window.history.replaceState(
+            null,
+            "",
+            query ? `${pathname}?${query}` : pathname
+        );
+    }, [createParam, searchParams, pathname]);
 
     const [roleToRemove, setRoleToRemove] = useState<RoleRow | null>(null);
 

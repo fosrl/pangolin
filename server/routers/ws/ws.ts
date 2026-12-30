@@ -18,7 +18,9 @@ import { recordSitePing } from "@server/routers/newt/pingAccumulator";
 import { validateNewtSessionToken } from "@server/auth/sessions/newt";
 import { validateOlmSessionToken } from "@server/auth/sessions/olm";
 import { messageHandlers } from "./messageHandlers";
+import { filterRecipients } from "./recipients";
 import logger from "@server/logger";
+import { decodeDeviceFrame, MAX_FRAME_BYTES } from "@server/lib/boundedInflate";
 import { v4 as uuidv4 } from "uuid";
 import {
     ClientType,
@@ -39,7 +41,10 @@ interface PublicTokenPayload {
 }
 
 const router: Router = Router();
-const wss: WebSocketServer = new WebSocketServer({ noServer: true });
+const wss: WebSocketServer = new WebSocketServer({
+    noServer: true,
+    maxPayload: MAX_FRAME_BYTES
+});
 
 // Generate unique node ID for this instance
 const NODE_ID = uuidv4();
@@ -48,6 +53,10 @@ const NODE_ID = uuidv4();
 const connectedClients: Map<string, AuthenticatedWebSocket[]> = new Map();
 // Config version tracking map (clientId -> version)
 const clientConfigVersions: Map<string, number> = new Map();
+// Olms that connected and haven't been sent their full config on that connection
+// yet. The first ping syncs them: whatever was sent while they were away is lost,
+// and the config versions can't be trusted to show it (see olmNeedsSync).
+const syncPending: Set<string> = new Set();
 // Helper to get map key
 const getClientMapKey = (clientId: string) => clientId;
 
@@ -74,6 +83,10 @@ const addClient = async (
     // Set the current config version on the websocket
     ws.configVersion = clientConfigVersions.get(clientId) || 0;
 
+    if (clientType === "olm") {
+        syncPending.add(clientId);
+    }
+
     logger.info(
         `Client added to tracking - ${clientType.toUpperCase()} ID: ${clientId}, Connection ID: ${connectionId}, Total connections: ${existingClients.length}`
     );
@@ -92,6 +105,7 @@ const removeClient = async (
         // Remove clientId from clientConfigVersions — prevents unbounded growth
         // from stale entries.
         clientConfigVersions.delete(clientId);
+        syncPending.delete(clientId);
 
         logger.info(
             `All connections removed for ${clientType.toUpperCase()} ID: ${clientId}`
@@ -112,8 +126,11 @@ const sendToClientLocal = async (
     options: SendMessageOptions = {}
 ): Promise<boolean> => {
     const mapKey = getClientMapKey(clientId);
-    const clients = connectedClients.get(mapKey);
-    if (!clients || clients.length === 0) {
+    const clients = filterRecipients(
+        connectedClients.get(mapKey) || [],
+        message.type
+    );
+    if (clients.length === 0) {
         return false;
     }
 
@@ -265,6 +282,13 @@ const getClientConfigVersion = async (
     return version;
 };
 
+const isSyncPending = async (clientId: string): Promise<boolean> =>
+    syncPending.has(clientId);
+
+const clearSyncPending = async (clientId: string): Promise<void> => {
+    syncPending.delete(clientId);
+};
+
 // Get all active nodes for a client
 const getActiveNodes = async (
     clientType: ClientType,
@@ -351,10 +375,9 @@ const setupConnection = async (
 
     ws.on("message", async (data, isBinary) => {
         try {
-            const messageBuffer = isBinary
-                ? zlib.gunzipSync(data as Buffer)
-                : (data as Buffer);
-            const message: WSMessage = JSON.parse(messageBuffer.toString());
+            const message: WSMessage = JSON.parse(
+                decodeDeviceFrame(data as Buffer, isBinary)
+            );
 
             if (!message.type || typeof message.type !== "string") {
                 throw new Error(
@@ -408,8 +431,7 @@ const setupConnection = async (
                         message:
                             error instanceof Error
                                 ? error.message
-                                : "Unknown error occurred",
-                        originalMessage: data.toString()
+                                : "Unknown error occurred"
                     }
                 })
             );
@@ -569,7 +591,7 @@ const cleanup = async (): Promise<void> => {
             });
         });
 
-        logger.info("WebSocket cleanup completed");
+        logger.debug("WebSocket cleanup completed");
     } catch (error) {
         logger.error("Error during WebSocket cleanup:", error);
     }
@@ -588,5 +610,7 @@ export {
     disconnectClient,
     NODE_ID,
     cleanup,
-    getClientConfigVersion
+    getClientConfigVersion,
+    isSyncPending,
+    clearSyncPending
 };

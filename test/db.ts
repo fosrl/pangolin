@@ -5,7 +5,7 @@
 // created in an after() hook. Other test files run at the same time against
 // the same database.
 import { randomUUID } from "node:crypto";
-import { db, orgs } from "@server/db";
+import { actions, db, orgs, roleActions, roles } from "@server/db";
 import { eq } from "drizzle-orm";
 
 /**
@@ -28,4 +28,27 @@ export async function createTestOrg(): Promise<string> {
 
 export async function deleteTestOrg(orgId: string): Promise<void> {
     await db.delete(orgs).where(eq(orgs.orgId, orgId));
+}
+
+/**
+ * An admin role in a test org holding every action, as createOrg makes it.
+ * Admins are checked for each action like any role, so a role without its
+ * actions can't do anything. Deleted with the org.
+ */
+export async function createTestAdminRole(orgId: string): Promise<number> {
+    const [role] = await db
+        .insert(roles)
+        .values({ orgId, name: "Admin", isAdmin: true })
+        .returning({ roleId: roles.roleId });
+    const all = await db.select({ actionId: actions.actionId }).from(actions);
+    if (all.length) {
+        await db.insert(roleActions).values(
+            all.map(({ actionId }) => ({
+                roleId: role.roleId,
+                actionId,
+                orgId
+            }))
+        );
+    }
+    return role.roleId;
 }

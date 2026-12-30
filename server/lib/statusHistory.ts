@@ -76,28 +76,42 @@ export async function getCachedStatusHistory(
 
     const priorStatus = lastKnownEvent?.status ?? null;
 
-    const { buckets, totalDowntime } = computeBuckets(
+    const { buckets, totalDowntime, observedSeconds } = computeBuckets(
         events,
         days,
         priorStatus,
         tzOffsetMinutes
     );
-    const totalWindow = days * 86400;
-    const overallUptime =
-        totalWindow > 0
-            ? Math.max(0, ((totalWindow - totalDowntime) / totalWindow) * 100)
-            : 100;
 
     const result: StatusHistoryResponse = {
         entityType,
         entityId,
         days: buckets,
-        overallUptimePercent: Math.round(overallUptime * 100) / 100,
+        overallUptimePercent: overallUptimePercent(
+            totalDowntime,
+            observedSeconds
+        ),
         totalDowntimeSeconds: totalDowntime
     };
 
     await cache.set(cacheKey, result, STATUS_HISTORY_CACHE_TTL);
     return result;
+}
+
+// Uptime over the time a status was known. Days before the first status
+// event (e.g. before a site was created) and time with only "unknown" status
+// are left out, so a site added yesterday doesn't show 100% over 90 days.
+// 100 when nothing was observed: check the days' status for no_data.
+export function overallUptimePercent(
+    totalDowntime: number,
+    observedSeconds: number
+): number {
+    if (observedSeconds <= 0) return 100;
+    const pct = Math.max(
+        0,
+        ((observedSeconds - totalDowntime) / observedSeconds) * 100
+    );
+    return Math.round(pct * 100) / 100;
 }
 
 // The status recorded by the most recent status history event, or null if
@@ -181,7 +195,12 @@ export function computeBuckets(
     days: number,
     priorStatus: string | null = null,
     tzOffsetMinutes: number = 0
-): { buckets: StatusHistoryDayBucket[]; totalDowntime: number } {
+): {
+    buckets: StatusHistoryDayBucket[];
+    totalDowntime: number;
+    /** seconds with a known (not "unknown") status, the base for uptime */
+    observedSeconds: number;
+} {
     const nowSec = Math.floor(Date.now() / 1000);
 
     // Anchor bucket boundaries to local midnight (UTC when tzOffsetMinutes is
@@ -199,6 +218,7 @@ export function computeBuckets(
 
     const buckets: StatusHistoryDayBucket[] = [];
     let totalDowntime = 0;
+    let observedSeconds = 0;
 
     for (let d = 0; d < days; d++) {
         const dayStartSec = todayMidnightSec - (days - 1 - d) * 86400;
@@ -222,11 +242,15 @@ export function computeBuckets(
             [];
         let dayDowntime = 0;
         let dayDegradedTime = 0;
+        let dayUnknownTime = 0;
 
         let windowStart = dayStartSec;
         let windowStatus = currentStatus;
 
         for (const evt of dayEvents) {
+            if (windowStatus === "unknown") {
+                dayUnknownTime += evt.timestamp - windowStart;
+            }
             if (windowStatus !== null && windowStatus !== evt.status) {
                 const windowEnd = evt.timestamp;
                 const isDown =
@@ -255,6 +279,9 @@ export function computeBuckets(
         // Close the final window at the end of the day (or now if day hasn't ended)
         if (windowStatus !== null) {
             const finalEnd = Math.min(dayEndSec, nowSec);
+            if (windowStatus === "unknown" && finalEnd > windowStart) {
+                dayUnknownTime += finalEnd - windowStart;
+            }
             const isDown =
                 windowStatus === "offline" || windowStatus === "unhealthy";
             const isDegraded = windowStatus === "degraded";
@@ -277,16 +304,24 @@ export function computeBuckets(
 
         totalDowntime += dayDowntime;
 
-        const effectiveDayLength = Math.max(
+        // Only the part of the day with a known status counts: from the day's
+        // start when the status was already known, else from its first event
+        // (e.g. the day a site was created), minus time spent "unknown"
+        const observedStart =
+            currentStatus !== null
+                ? dayStartSec
+                : (dayEvents[0]?.timestamp ?? dayEndSec);
+        const observedDayLength = Math.max(
             0,
-            Math.min(dayEndSec, nowSec) - dayStartSec
+            Math.min(dayEndSec, nowSec) - observedStart - dayUnknownTime
         );
+        observedSeconds += observedDayLength;
         const uptimePct =
-            effectiveDayLength > 0
+            observedDayLength > 0
                 ? Math.max(
                       0,
-                      ((effectiveDayLength - dayDowntime - dayDegradedTime) /
-                          effectiveDayLength) *
+                      ((observedDayLength - dayDowntime - dayDegradedTime) /
+                          observedDayLength) *
                           100
                   )
                 : 100;
@@ -328,7 +363,7 @@ export function computeBuckets(
             status
         });
     }
-    return { buckets, totalDowntime };
+    return { buckets, totalDowntime, observedSeconds };
 }
 
 export type BatchedStatusHistoryResponse = Record<
@@ -367,58 +402,52 @@ export async function getBatchedStatusHistory(
     // haven't changed status recently still show the correct status rather
     // than appearing as "no_data".
 
-    /**
-     * If we used only postgres, we would have used `SELECT DISTINCT ON` to get the
-     * latest event for each `entityId`,
-     * but it doesn't work on SQLite, so instead we use a subquery,
-     * the `ROW_NUMBER() OVER PARTITION` allows to assign a number
-     * to each row ordered by the timestamp, the number 1 is the first one appearing in
-     * the specified order, then the next and more, we only want the highest timestamp,
-     * so we get for `row_number=1`
-     */
-    const lastKnowEventsSub = logsDb
-        .select({
-            entityId: statusHistory.entityId,
-            status: statusHistory.status,
-            timestamp: statusHistory.timestamp,
-            row_number:
-                sql<number>`ROW_NUMBER() OVER (PARTITION BY ${statusHistory.entityId} ORDER BY ${statusHistory.timestamp} DESC, ${statusHistory.id} DESC)`.as(
-                    "row_number"
-                )
-        })
+    // One index lookup per entity. A window function over all the older rows
+    // has to read every one of them, and busy resources have hundreds of
+    // thousands, which hits the statement timeout. LATERAL would do too, but
+    // SQLite doesn't have it.
+    const ids = sql.join(
+        entityIds.map((id) => sql`(cast(${id} as integer))`),
+        sql`, `
+    );
+    const latestBeforeStart = logsDb
+        .select({ status: statusHistory.status })
         .from(statusHistory)
         .where(
             and(
                 eq(statusHistory.orgId, orgId),
                 eq(statusHistory.entityType, entityType),
-                inArray(statusHistory.entityId, entityIds),
+                sql`${statusHistory.entityId} = "ids"."column1"`,
                 lt(statusHistory.timestamp, startSec)
             )
         )
-        .as("sub");
+        .orderBy(desc(statusHistory.timestamp), desc(statusHistory.id))
+        .limit(1);
 
-    const lastKnownEvents = await logsDb
-        .select({
-            entityId: lastKnowEventsSub.entityId,
-            status: lastKnowEventsSub.status,
-            timestamp: lastKnowEventsSub.timestamp
-        })
-        .from(lastKnowEventsSub)
-        .where(eq(lastKnowEventsSub.row_number, 1));
+    const priorStatuses =
+        entityIds.length > 0
+            ? await logsDb
+                  .select({
+                      entityId: sql<number>`"ids"."column1"`,
+                      status: sql<string | null>`(${latestBeforeStart})`
+                  })
+                  .from(sql`(values ${ids}) as "ids"`)
+            : [];
 
     const eventStatusMap: Record<
         number,
         {
             events: typeof events;
-            lastKnownEvent: (typeof lastKnownEvents)[number] | null;
+            priorStatus: string | null;
         }
     > = {};
 
     for (const entityId of entityIds) {
         eventStatusMap[entityId] = {
             events: events.filter((ev) => ev.entityId === entityId),
-            lastKnownEvent:
-                lastKnownEvents.find((ev) => ev.entityId === entityId) ?? null
+            priorStatus:
+                priorStatuses.find((p) => p.entityId === entityId)?.status ??
+                null
         };
     }
 
@@ -426,28 +455,22 @@ export async function getBatchedStatusHistory(
 
     for (const entityId in eventStatusMap) {
         const event = eventStatusMap[Number(entityId)];
-        const priorStatus = event.lastKnownEvent?.status ?? null;
 
-        const { buckets, totalDowntime } = computeBuckets(
+        const { buckets, totalDowntime, observedSeconds } = computeBuckets(
             event.events,
             days,
-            priorStatus,
+            event.priorStatus,
             tzOffsetMinutes
         );
-        const totalWindow = days * 86400;
-        const overallUptime =
-            totalWindow > 0
-                ? Math.max(
-                      0,
-                      ((totalWindow - totalDowntime) / totalWindow) * 100
-                  )
-                : 100;
 
         result[entityId] = {
             entityType,
             entityId: Number(entityId),
             days: buckets,
-            overallUptimePercent: Math.round(overallUptime * 100) / 100,
+            overallUptimePercent: overallUptimePercent(
+                totalDowntime,
+                observedSeconds
+            ),
             totalDowntimeSeconds: totalDowntime
         };
     }

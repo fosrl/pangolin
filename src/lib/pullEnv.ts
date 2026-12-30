@@ -17,7 +17,8 @@ export function pullEnv(): Env {
                 .RESOURCE_ACCESS_TOKEN_HEADERS_TOKEN as string,
             reoClientId: process.env.REO_CLIENT_ID as string,
             maxmind_db_path: process.env.MAXMIND_DB_PATH as string,
-            maxmind_asn_path: process.env.MAXMIND_ASN_PATH as string
+            maxmind_asn_path: process.env.MAXMIND_ASN_PATH as string,
+            dnsListMaxDomains: Number(process.env.DNS_LIST_MAX_DOMAINS)
         },
         app: {
             environment: process.env.ENVIRONMENT as string,
@@ -83,8 +84,14 @@ export function pullEnv(): Env {
                 process.env.FLAGS_DISABLE_LOGIN_ORG_NAMES === "true"
                     ? true
                     : false,
-            aiAssistantEnabled:
-                build === "saas" && process.env.AI_ASSISTANT_ENABLED === "true"
+            aiAssistantEnabled: process.env.AI_ASSISTANT_ENABLED === "true",
+            mcpEnabled: process.env.MCP_ENABLED === "true",
+            aiAssistantApprovals: aiAssistantApprovals(
+                process.env.AI_ASSISTANT_APPROVALS
+            ),
+            aiAssistantSuggestions:
+                process.env.AI_ASSISTANT_SUGGESTIONS !== "false",
+            aiAssistantReadOnly: process.env.AI_ASSISTANT_READ_ONLY === "true"
         },
 
         branding: {
@@ -138,4 +145,11 @@ export function pullEnv(): Env {
             footer: process.env.BRANDING_FOOTER as string
         }
     };
+}
+
+/** unknown values ask for approval, the safe side */
+function aiAssistantApprovals(
+    value: string | undefined
+): "always" | "user_choice" | "never" {
+    return value === "user_choice" || value === "never" ? value : "always";
 }

@@ -1,5 +1,6 @@
 import { db, ExitNode, exitNodes, orgs, primaryDb } from "@server/db";
 import { MessageHandler } from "@server/routers/ws";
+import { clearSyncPending } from "#dynamic/routers/ws";
 import {
     clients,
     clientSitesAssociationsCache,
@@ -511,7 +512,8 @@ export const handleOlmRegisterMessage: MessageHandler = async (context) => {
             // add the peer to the exit node so it can connect
             await addPeer(exitNodeId, {
                 publicKey: publicKey,
-                allowedIps: [clientSubnet]
+                allowedIps: [clientSubnet],
+                bandwidthLimit: null
             });
         } catch (error) {
             logger.error(`Failed to add peer to exit node: ${error}`);
@@ -546,10 +548,12 @@ export const handleOlmRegisterMessage: MessageHandler = async (context) => {
         client.lastHolePunch
     );
     if (now - (lastHolePunch || 0) > 12 && sitesCount > 0) {
-        logger.warn(
-            `[handleOlmRegisterMessage] Client last hole punch is too old and we have sites to send; skipping this register. The client is failing to hole punch and identify its network address with the server. Can the client reach the server on its relay UDP port?`,
-            { orgId: client.orgId, clientId: client.clientId }
-        );
+        if (build != "saas") {
+            logger.warn(
+                `[handleOlmRegisterMessage] Client last hole punch is too old and we have sites to send; skipping this register. The client is failing to hole punch and identify its network address with the server. Can the client reach the server on its relay UDP port?`,
+                { orgId: client.orgId, clientId: client.clientId }
+            );
+        }
 
         if (!hasChainId) {
             logger.debug(
@@ -597,6 +601,10 @@ export const handleOlmRegisterMessage: MessageHandler = async (context) => {
     // above, so after a client upgrade its version is stale. Use the version the
     // client just reported for the support check.
     void sendPoliciesToOlm(olmVersion ? { ...olm, version: olmVersion } : olm);
+
+    // The connect message below carries the full config, so the first ping of
+    // this connection doesn't need to sync it again.
+    await clearSyncPending(olm.olmId);
 
     // NOTE: its important that the client here is the old client and the public key is the new key
     await waitForClientRebuildIdle(olm.clientId);

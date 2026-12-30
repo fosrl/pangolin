@@ -6,6 +6,7 @@ import response from "@server/lib/response";
 import HttpCode from "@server/types/HttpCode";
 import createHttpError from "http-errors";
 import logger from "@server/logger";
+import { isDeviceIdTaken } from "@server/lib/deviceIds";
 import { eq, and, count } from "drizzle-orm";
 import { getUniqueSiteName } from "../../db/names";
 import { addPeer } from "../gerbil/peers";
@@ -136,6 +137,15 @@ export async function createSite(
 
         const updatedNewtSecret = secret || generateId(48);
         const updatedNewtId = newtId || generateId(15);
+
+        if (type === "newt" && newtId && (await isDeviceIdTaken(newtId))) {
+            return next(
+                createHttpError(
+                    HttpCode.CONFLICT,
+                    `ID ${newtId} is already in use`
+                )
+            );
+        }
 
         const parsedParams = createSiteParamsSchema.safeParse(req.params);
         if (!parsedParams.success) {
@@ -554,7 +564,8 @@ export async function createSite(
 
                     await addPeer(exitNodeId, {
                         publicKey: pubKey,
-                        allowedIps: []
+                        allowedIps: [],
+                        bandwidthLimit: newSite?.bandwidthLimit ?? null
                     });
                 }
 

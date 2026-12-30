@@ -24,6 +24,7 @@ import {
 } from "@server/lib/rebuildClientAssociations";
 import response from "@server/lib/response";
 import logger from "@server/logger";
+import { areAllInOrg } from "@server/lib/orgMembers";
 import { OpenAPITags, registry } from "@server/openApi";
 import {
     PrivateResourceIdParamsSchema,
@@ -37,6 +38,7 @@ import createHttpError from "http-errors";
 import { z } from "zod";
 import { fromError } from "zod-validation-error";
 import { validateAndConstructDomain } from "@server/lib/domainUtils";
+import { checkPrivateResourceDomain } from "@server/lib/billing/providedDomains";
 import { validateCidrAlias } from "@server/lib/cidrAlias";
 import { createCertificate } from "@server/routers/certificates/createCertificate";
 import {
@@ -424,6 +426,15 @@ export async function createSiteResource(
             }
         }
 
+        if (!(await areAllInOrg(orgId, { roleIds, userIds, clientIds }))) {
+            return next(
+                createHttpError(
+                    HttpCode.BAD_REQUEST,
+                    "Roles, users and clients must belong to this organization"
+                )
+            );
+        }
+
         // Verify the site exists and belongs to the org
         const sitesToAssign = await db
             .select()
@@ -520,6 +531,10 @@ export async function createSiteResource(
         let fullDomain: string | null = null;
         let finalSubdomain: string | null = null;
         if (domainId) {
+            const providedDomainError =
+                await checkPrivateResourceDomain(domainId);
+            if (providedDomainError) return next(providedDomainError);
+
             // Validate domain and construct full domain
             const domainResult = await validateAndConstructDomain(
                 domainId,

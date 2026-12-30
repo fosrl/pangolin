@@ -18,6 +18,10 @@ const DESCRIPTIONS: Record<number, string> = {
     504: "The gateway has timed out"
 };
 
+export function errorDescription(code: number): string {
+    return DESCRIPTIONS[code] ?? "";
+}
+
 export type ErrorPageBranding = {
     appName: string;
     logoHtml: string;
@@ -96,7 +100,7 @@ export function renderErrorPage(
     options: RenderErrorPageOptions = {}
 ): string {
     const message = STATUS_CODES[code] ?? "Error";
-    const description = DESCRIPTIONS[code] ?? "";
+    const description = errorDescription(code);
     const requestRows = [
         ["Host", options.host],
         ["Path", displayPath(options.path)],

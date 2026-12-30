@@ -5,7 +5,6 @@ import {
     aiUsageRecords,
     resources,
     siteResources,
-    users,
     virtualApiKeys,
     db,
     primaryDb
@@ -26,6 +25,8 @@ import { AI_CAPABILITIES } from "@server/lib/aiCapabilities";
 import response from "@server/lib/response";
 import logger from "@server/logger";
 import { getSevenDaysAgo } from "@app/lib/getSevenDaysAgo";
+import { getUserNames } from "@server/lib/userDisplayNames";
+import { toUserFilterOptions } from "@server/routers/auditLogs/actorNames";
 import { decompressText } from "@server/lib/textCompression";
 
 export const queryAiSessionLogsQuery = z.strictObject({
@@ -295,17 +296,7 @@ async function enrichWithDetails(
         }
     }
 
-    const userMap = new Map<string, string | null>();
-    if (userIds.length > 0) {
-        const userDetails = await db
-            .select({ userId: users.userId, email: users.email })
-            .from(users)
-            .where(inArray(users.userId, userIds));
-
-        for (const u of userDetails) {
-            userMap.set(u.userId, u.email);
-        }
-    }
+    const userMap = await getUserNames(userIds);
 
     const virtualApiKeyMap = new Map<
         string,
@@ -404,7 +395,12 @@ async function enrichWithDetails(
             providerType: provider?.type ?? null,
             resourceName,
             resourceNiceId,
-            userEmail: log.userId ? (userMap.get(log.userId) ?? null) : null,
+            userEmail: log.userId
+                ? (userMap.get(log.userId)?.email ?? null)
+                : null,
+            userDisplayName: log.userId
+                ? (userMap.get(log.userId)?.displayName ?? null)
+                : null,
             virtualApiKeyName: log.virtualApiKeyId
                 ? (virtualApiKeyMap.get(log.virtualApiKeyId)?.name ?? null)
                 : null,
@@ -512,19 +508,7 @@ async function queryUniqueFilterAttributes(
         }));
     }
 
-    const userIds = uniqueUsers
-        .map((row) => row.userId)
-        .filter((id): id is string => id !== null);
-
-    let userList: Array<{ id: string; email: string | null }> = [];
-    if (userIds.length > 0) {
-        const userDetails = await db
-            .select({ userId: users.userId, email: users.email })
-            .from(users)
-            .where(inArray(users.userId, userIds));
-
-        userList = userDetails.map((u) => ({ id: u.userId, email: u.email }));
-    }
+    const userNames = await getUserNames(uniqueUsers.map((row) => row.userId));
 
     const resourceIds = uniqueResources
         .map((row) => row.id)
@@ -601,7 +585,7 @@ async function queryUniqueFilterAttributes(
     return {
         providers: sortNamedFilterOptions(providers),
         resources: sortNamedFilterOptions(resourcesWithNames),
-        users: userList,
+        users: toUserFilterOptions(userNames),
         virtualApiKeys: virtualApiKeyList,
         models: models.sort()
     };

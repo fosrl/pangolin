@@ -15,8 +15,7 @@ import { Olm, clients, db } from "@server/db";
 import { MessageHandler } from "@server/routers/ws";
 import { eq } from "drizzle-orm";
 import logger from "@server/logger";
-import { inflate } from "zlib";
-import { promisify } from "util";
+import { inflateBase64 } from "@server/lib/boundedInflate";
 import { isAiAppId } from "@app/lib/aiAppCatalog";
 import { AI_GOVERNANCE_LOG_ACTIONS } from "@server/routers/aiGovernance/types";
 import {
@@ -24,8 +23,6 @@ import {
     logAiGovernanceEvents,
     type AiGovernanceLogRecord
 } from "#private/lib/aiGovernance/logs";
-
-const zlibInflate = promisify(inflate);
 
 const MAX_ENTRIES_PER_BATCH = 5000;
 const MAX_COUNT_PER_ENTRY = 10_000_000;
@@ -84,10 +81,7 @@ export const handleAiEventLogMessage: MessageHandler = async (context) => {
 
     let entries: EventEntry[];
     try {
-        const inflated = await zlibInflate(
-            Buffer.from(message.data.compressed, "base64")
-        );
-        const parsed = JSON.parse(inflated.toString("utf-8"));
+        const parsed = JSON.parse(await inflateBase64(message.data.compressed));
         if (!Array.isArray(parsed)) throw new Error("not an array");
         entries = parsed;
     } catch (error) {

@@ -19,7 +19,10 @@ export default async function migration() {
                     'orgId' text NOT NULL,
                     'clientId' integer,
                     'userId' text,
-                    'appId' text NOT NULL,
+                    'appId' text,
+                    'resourceId' integer,
+                    'siteResourceId' integer,
+                    'virtualApiKeyId' text,
                     'action' text NOT NULL,
                     'rules' text,
                     'host' text,
@@ -45,10 +48,6 @@ export default async function migration() {
                     'description' text,
                     'mode' text NOT NULL,
                     'apps' text DEFAULT '[]' NOT NULL,
-                    'secretsEnabled' integer DEFAULT false NOT NULL,
-                    'secretsAction' text DEFAULT 'block' NOT NULL,
-                    'piiDetectors' text DEFAULT '[]' NOT NULL,
-                    'regexRules' text DEFAULT '[]' NOT NULL,
                     'routing' text DEFAULT 'device' NOT NULL,
                     'gatewaySiteResourceId' integer,
                     'updatedAt' integer NOT NULL,
@@ -62,6 +61,56 @@ export default async function migration() {
             ).run();
             db.prepare(
                 `CREATE INDEX 'idx_aiAppLists_gateway' ON 'aiAppLists' ('gatewaySiteResourceId');`
+            ).run();
+
+            db.prepare(
+                `
+                CREATE TABLE 'aiGuardrails' (
+                    'guardrailId' integer PRIMARY KEY AUTOINCREMENT NOT NULL,
+                    'orgId' text NOT NULL,
+                    'providerId' integer,
+                    'modelId' integer,
+                    'resourceId' integer,
+                    'siteResourceId' integer,
+                    'roleId' integer,
+                    'virtualApiKeyId' text,
+                    'secretsEnabled' integer DEFAULT false NOT NULL,
+                    'secretsAction' text DEFAULT 'block' NOT NULL,
+                    'piiDetectors' text DEFAULT '[]' NOT NULL,
+                    'regexRules' text DEFAULT '[]' NOT NULL,
+                    'enabled' integer DEFAULT true NOT NULL,
+                    'createdAt' integer NOT NULL,
+                    'updatedAt' integer NOT NULL,
+                    FOREIGN KEY ('orgId') REFERENCES 'orgs'('orgId') ON UPDATE no action ON DELETE cascade,
+                    FOREIGN KEY ('providerId') REFERENCES 'aiProviders'('providerId') ON UPDATE no action ON DELETE cascade,
+                    FOREIGN KEY ('modelId') REFERENCES 'aiModels'('modelId') ON UPDATE no action ON DELETE cascade,
+                    FOREIGN KEY ('resourceId') REFERENCES 'resources'('resourceId') ON UPDATE no action ON DELETE cascade,
+                    FOREIGN KEY ('siteResourceId') REFERENCES 'siteResources'('siteResourceId') ON UPDATE no action ON DELETE cascade,
+                    FOREIGN KEY ('roleId') REFERENCES 'roles'('roleId') ON UPDATE no action ON DELETE cascade,
+                    FOREIGN KEY ('virtualApiKeyId') REFERENCES 'virtualApiKeys'('virtualApiKeyId') ON UPDATE no action ON DELETE cascade
+                );
+                `
+            ).run();
+            db.prepare(
+                `CREATE INDEX 'idx_aiGuardrails_orgId' ON 'aiGuardrails' ('orgId');`
+            ).run();
+            db.prepare(
+                `CREATE UNIQUE INDEX 'ai_guardrail_provider_uniq' ON 'aiGuardrails' ('providerId');`
+            ).run();
+            db.prepare(
+                `CREATE UNIQUE INDEX 'ai_guardrail_model_uniq' ON 'aiGuardrails' ('modelId');`
+            ).run();
+            db.prepare(
+                `CREATE UNIQUE INDEX 'ai_guardrail_resource_uniq' ON 'aiGuardrails' ('resourceId');`
+            ).run();
+            db.prepare(
+                `CREATE UNIQUE INDEX 'ai_guardrail_site_resource_uniq' ON 'aiGuardrails' ('siteResourceId');`
+            ).run();
+            db.prepare(
+                `CREATE UNIQUE INDEX 'ai_guardrail_role_uniq' ON 'aiGuardrails' ('roleId');`
+            ).run();
+            db.prepare(
+                `CREATE UNIQUE INDEX 'ai_guardrail_virtual_api_key_uniq' ON 'aiGuardrails' ('virtualApiKeyId');`
             ).run();
 
             db.prepare(
@@ -102,6 +151,83 @@ export default async function migration() {
                     FOREIGN KEY ('idpId') REFERENCES 'idp'('idpId') ON UPDATE no action ON DELETE cascade
                 );
                 `
+            ).run();
+
+            db.prepare(
+                `
+                CREATE TABLE 'mcpOAuthClients' (
+                    'clientId' text PRIMARY KEY NOT NULL,
+                    'clientName' text,
+                    'metadata' text NOT NULL,
+                    'createdAt' integer NOT NULL
+                );
+                `
+            ).run();
+
+            db.prepare(
+                `
+                CREATE TABLE 'mcpOAuthAuthorizationRequests' (
+                    'requestId' text PRIMARY KEY NOT NULL,
+                    'clientId' text NOT NULL,
+                    'redirectUri' text NOT NULL,
+                    'codeChallenge' text NOT NULL,
+                    'state' text,
+                    'scope' text,
+                    'resource' text,
+                    'expiresAt' integer NOT NULL,
+                    FOREIGN KEY ('clientId') REFERENCES 'mcpOAuthClients'('clientId') ON UPDATE no action ON DELETE cascade
+                );
+                `
+            ).run();
+
+            db.prepare(
+                `
+                CREATE TABLE 'mcpOAuthGrants' (
+                    'grantId' text PRIMARY KEY NOT NULL,
+                    'clientId' text NOT NULL,
+                    'userId' text NOT NULL,
+                    'readOnly' integer DEFAULT false NOT NULL,
+                    'serverAdmin' integer DEFAULT false NOT NULL,
+                    'resource' text,
+                    'createdAt' integer NOT NULL,
+                    'lastUsedAt' integer,
+                    'signedInAt' integer,
+                    FOREIGN KEY ('clientId') REFERENCES 'mcpOAuthClients'('clientId') ON UPDATE no action ON DELETE cascade,
+                    FOREIGN KEY ('userId') REFERENCES 'user'('id') ON UPDATE no action ON DELETE cascade
+                );
+                `
+            ).run();
+            db.prepare(
+                `CREATE INDEX 'idx_mcpOAuthGrants_userId' ON 'mcpOAuthGrants' ('userId');`
+            ).run();
+
+            db.prepare(
+                `
+                CREATE TABLE 'mcpOAuthCodes' (
+                    'codeHash' text PRIMARY KEY NOT NULL,
+                    'grantId' text NOT NULL,
+                    'redirectUri' text NOT NULL,
+                    'codeChallenge' text NOT NULL,
+                    'expiresAt' integer NOT NULL,
+                    FOREIGN KEY ('grantId') REFERENCES 'mcpOAuthGrants'('grantId') ON UPDATE no action ON DELETE cascade
+                );
+                `
+            ).run();
+
+            db.prepare(
+                `
+                CREATE TABLE 'mcpOAuthTokens' (
+                    'tokenHash' text PRIMARY KEY NOT NULL,
+                    'grantId' text NOT NULL,
+                    'type' text NOT NULL,
+                    'expiresAt' integer NOT NULL,
+                    'usedAt' integer,
+                    FOREIGN KEY ('grantId') REFERENCES 'mcpOAuthGrants'('grantId') ON UPDATE no action ON DELETE cascade
+                );
+                `
+            ).run();
+            db.prepare(
+                `CREATE INDEX 'idx_mcpOAuthTokens_grantId' ON 'mcpOAuthTokens' ('grantId');`
             ).run();
 
             db.prepare(
@@ -171,6 +297,7 @@ export default async function migration() {
             db.prepare(
                 `ALTER TABLE 'sites' ADD 'requireFixedExitNode' integer DEFAULT false NOT NULL;`
             ).run();
+            db.prepare(`ALTER TABLE 'sites' ADD 'bandwidthLimit' text;`).run();
             db.prepare(`ALTER TABLE 'targets' ADD 'name' text;`).run();
             db.prepare(
                 `CREATE UNIQUE INDEX 'idx_targets_resourceid_siteid_name' ON 'targets' ('resourceId','siteId','name');`

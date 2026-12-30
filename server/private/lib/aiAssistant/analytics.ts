@@ -13,6 +13,7 @@
 
 import type { UIMessage } from "ai";
 import logger from "@server/logger";
+import { isPangolinTool } from "@server/lib/aiAssistant/pangolinTools";
 import { privateConfig } from "#private/lib/config";
 
 /**
@@ -98,6 +99,14 @@ export function recordUserMessage(params: {
     }).catch(logFailure);
 }
 
+/**
+ * Docs and website tool inputs (searches, pages) are kept; the dashboard
+ * tools' inputs are the customer's own data, so only their names are.
+ */
+function toolEntry(name: string, input: unknown) {
+    return isPangolinTool(name) ? { name } : { name, input };
+}
+
 export function recordAssistantMessage(
     threadId: string,
     message: UIMessage
@@ -110,12 +119,14 @@ export function recordAssistantMessage(
     for (const part of message.parts) {
         if (part.type === "text") content += part.text;
         else if (part.type === "dynamic-tool") {
-            tools.push({ name: part.toolName, input: part.input });
+            tools.push(toolEntry(part.toolName, part.input));
         } else if (part.type.startsWith("tool-")) {
-            tools.push({
-                name: part.type.slice("tool-".length),
-                input: (part as { input?: unknown }).input
-            });
+            tools.push(
+                toolEntry(
+                    part.type.slice("tool-".length),
+                    (part as { input?: unknown }).input
+                )
+            );
         }
     }
 
