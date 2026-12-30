@@ -105,6 +105,7 @@ export function DevicePostureSettings({
     const paid = isPaidUser(tierMatrix.devicePosture);
 
     const [enabled, setEnabled] = useState(initialPolicy?.enabled ?? false);
+    const profilesDisabled = !paid || !enabled;
     const [profiles, setProfiles] = useState<DevicePostureProfile[]>(
         initialPolicy?.profiles ?? []
     );
@@ -216,7 +217,7 @@ export function DevicePostureSettings({
                         onCheckedChange={setEnabled}
                     />
 
-                    <div>
+                    <div className={cn(profilesDisabled && "opacity-60")}>
                         <SettingsSubsectionHeader>
                             <SettingsSubsectionTitle>
                                 {t("devicePostureAllowedOs")}
@@ -233,7 +234,7 @@ export function DevicePostureSettings({
                                         key={platform}
                                         type="button"
                                         variant="outline"
-                                        disabled={!paid}
+                                        disabled={profilesDisabled}
                                         onClick={() =>
                                             setEditing({
                                                 platform,
@@ -255,7 +256,7 @@ export function DevicePostureSettings({
                         <ProfileSummary
                             key={profile.platform}
                             profile={profile}
-                            disabled={!paid}
+                            disabled={profilesDisabled}
                             onEdit={() => setEditing(profile)}
                             onRemove={() =>
                                 setProfiles(
