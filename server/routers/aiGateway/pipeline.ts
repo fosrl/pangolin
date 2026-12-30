@@ -991,8 +991,8 @@ export function recordAiGatewayCompletion(args: {
     });
 }
 
-// p-host is only used sometimes when overriding the host header for some
-// middleware proxy. Shared with the model-discovery endpoint so both resolve
+// Traefik always sets p-host to the resource's domain, since Host may be
+// pinned to the gateway's own host. Shared with the model-discovery endpoint so both resolve
 // the inference resource off the same hostname.
 export function resolveGatewayHost(req: Request): string {
     return (

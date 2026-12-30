@@ -1160,10 +1160,9 @@ export async function getTraefikConfig(
         // instead (same pattern as the maintenance-page routes above).
         const aiGatewayHost = getAiGatewayHost(aiGatewayUrl);
 
-        // The p-host smuggling above is only necessary when the AI gateway
-        // is overridden to a different host than the resource's own. In the
-        // default case, leave the Host header untouched so it's visible on
-        // the other end.
+        // Host is only pinned when the AI gateway is overridden to a
+        // different host than the resource's own. In the default case, leave
+        // it untouched so it's visible on the other end.
         const aiGatewayOverride =
             config.getRawConfig().server.ai_gateway_override;
 
@@ -1243,15 +1242,15 @@ export async function getTraefikConfig(
                 AI_GATEWAY_TRUST_MIDDLEWARE_RESOURCE
             ];
 
-            if (aiGatewayOverride) {
-                const irHeadersMiddlewareName = `${irKey}-headers-middleware`;
-                config_output.http.middlewares[irHeadersMiddlewareName] =
-                    buildAiGatewayHostHeaderMiddleware(
-                        aiGatewayHost,
-                        fullDomain
-                    );
-                routerMiddlewares.push(irHeadersMiddlewareName);
-            }
+            // Always set p-host, which the gateway trusts over Host, so a
+            // client can't pick another resource with its own p-host.
+            const irHeadersMiddlewareName = `${irKey}-headers-middleware`;
+            config_output.http.middlewares[irHeadersMiddlewareName] =
+                buildAiGatewayHostHeaderMiddleware(
+                    aiGatewayOverride ? aiGatewayHost : undefined,
+                    fullDomain
+                );
+            routerMiddlewares.push(irHeadersMiddlewareName);
 
             routerMiddlewares.push(...additionalMiddlewares);
 
@@ -1338,15 +1337,15 @@ export async function getTraefikConfig(
                     AI_GATEWAY_TRUST_MIDDLEWARE_SITE_RESOURCE
                 ];
 
-                if (aiGatewayOverride) {
-                    const srHeadersMiddlewareName = `${srKey}-headers-middleware`;
-                    config_output.http.middlewares[srHeadersMiddlewareName] =
-                        buildAiGatewayHostHeaderMiddleware(
-                            aiGatewayHost,
-                            fullDomain
-                        );
-                    routerMiddlewares.push(srHeadersMiddlewareName);
-                }
+                // Always set p-host, which the gateway trusts over Host, so a
+                // client can't pick another resource with its own p-host.
+                const srHeadersMiddlewareName = `${srKey}-headers-middleware`;
+                config_output.http.middlewares[srHeadersMiddlewareName] =
+                    buildAiGatewayHostHeaderMiddleware(
+                        aiGatewayOverride ? aiGatewayHost : undefined,
+                        fullDomain
+                    );
+                routerMiddlewares.push(srHeadersMiddlewareName);
 
                 routerMiddlewares.push(...additionalMiddlewares);
 
