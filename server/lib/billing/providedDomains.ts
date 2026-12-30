@@ -1,7 +1,13 @@
 import { and, eq } from "drizzle-orm";
 import createHttpError, { type HttpError } from "http-errors";
 import { build } from "@server/build";
-import { db, domainNamespaces, userOrgs, users } from "@server/db";
+import {
+    db,
+    domainNamespaces,
+    userOrgs,
+    users,
+    type Transaction
+} from "@server/db";
 import { isSubscribed } from "#dynamic/lib/isSubscribed";
 import { tierMatrix } from "@server/lib/billing/tierMatrix";
 import HttpCode from "@server/types/HttpCode";
@@ -18,6 +24,28 @@ export async function isOrgGrandfatheredForProvidedDomains(
         .where(and(eq(userOrgs.orgId, orgId), eq(userOrgs.isOwner, true)));
 
     return owners.some((o) => isGrandfatheredForProvidedDomains(o.dateCreated));
+}
+
+/**
+ * Refuses a provided domain on a private resource, on every plan. Each one has
+ * a single wildcard certificate shared by all orgs, and a private resource's
+ * certificate and key are sent to the org's own site connector.
+ */
+export async function checkPrivateResourceDomain(
+    domainId: string,
+    trx: Transaction | typeof db = db
+): Promise<HttpError | null> {
+    const [providedDomain] = await trx
+        .select({ domainId: domainNamespaces.domainId })
+        .from(domainNamespaces)
+        .where(eq(domainNamespaces.domainId, domainId))
+        .limit(1);
+    if (!providedDomain) return null;
+
+    return createHttpError(
+        HttpCode.BAD_REQUEST,
+        "Provided domains can't be used on private resources. Use your own domain."
+    );
 }
 
 /**

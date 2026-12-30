@@ -1,3 +1,4 @@
+import { checkPrivateResourceDomain } from "@server/lib/billing/providedDomains";
 import {
     clients,
     clientSiteResources,
@@ -119,6 +120,13 @@ async function getDomainForSiteResource(
     }
 
     const domainSelection = validDomains[0].domains;
+    const providedDomainError = await checkPrivateResourceDomain(
+        domainSelection.domainId,
+        trx
+    );
+    if (providedDomainError) {
+        throw new Error(providedDomainError.message);
+    }
     const baseDomain = domainSelection.baseDomain;
 
     let subdomain: string | null = null;
