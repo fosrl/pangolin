@@ -339,10 +339,15 @@ export async function updateTarget(
                 .where(eq(targets.targetId, targetId))
                 .returning();
 
-            let hcHeaders = null;
-            if (parsedBody.data.hcHeaders) {
-                hcHeaders = JSON.stringify(parsedBody.data.hcHeaders);
-            }
+            // undefined leaves the column as it is, so a field left out of the
+            // body keeps its value
+            const hcHeaders =
+                parsedBody.data.hcHeaders &&
+                JSON.stringify(parsedBody.data.hcHeaders);
+            const hcEnabled =
+                parsedBody.data.hcEnabled === null
+                    ? false
+                    : parsedBody.data.hcEnabled;
 
             // When health check is disabled, reset hcHealth to "unknown"
             // to prevent previously unhealthy targets from being excluded.
@@ -370,7 +375,7 @@ export async function updateTarget(
                 .update(targetHealthCheck)
                 .set({
                     siteId: parsedBody.data.siteId,
-                    hcEnabled: parsedBody.data.hcEnabled || false,
+                    hcEnabled,
                     hcPath: parsedBody.data.hcPath,
                     hcScheme: parsedBody.data.hcScheme,
                     hcMode: parsedBody.data.hcMode,
@@ -379,7 +384,7 @@ export async function updateTarget(
                     hcInterval: parsedBody.data.hcInterval,
                     hcUnhealthyInterval: parsedBody.data.hcUnhealthyInterval,
                     hcTimeout: parsedBody.data.hcTimeout,
-                    hcHeaders: hcHeaders,
+                    hcHeaders,
                     hcFollowRedirects: parsedBody.data.hcFollowRedirects,
                     hcMethod: parsedBody.data.hcMethod,
                     hcStatus: parsedBody.data.hcStatus,
