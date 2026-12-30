@@ -2388,9 +2388,9 @@ hybridRouter.get(
 
             const { country } = result;
 
-            logger.debug(
-                `GeoIP lookup successful for IP ${ip}: ${country.iso_code}`
-            );
+            // logger.debug(
+            //     `GeoIP lookup successful for IP ${ip}: ${country.iso_code}`
+            // );
 
             return response(res, {
                 data: { countryCode: country.iso_code },
