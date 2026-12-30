@@ -4,7 +4,7 @@
 # For each dialect:
 #   1. Build a DB from the schema at the previous release (git tag) and stamp
 #      versionMigrations with that version, like a real install on that version.
-#   2. Fill it with data by running scratch/hydrate.ts against that release's code
+#   2. Fill it with data by running scripts/hydrate.ts against that release's code
 #      (and/or a --seed SQL file), so data-dependent migrations get exercised.
 #   3. Run the *current working tree's* server/setup/migrations{Sqlite,Pg}.ts against it.
 #   4. Run it a second time, which should do nothing.
@@ -12,15 +12,15 @@
 #   6. Check no rows were lost.
 #
 # Usage:
-#   scratch/migtest/test-migrations.sh [sqlite|pg|both] [options]
+#   scripts/migtest/test-migrations.sh [sqlite|pg|both] [options]
 #
 # Options:
 #   --from <ref>           git ref to upgrade from (default: newest stable tag older than APP_VERSION)
 #   --from-version <ver>   version to stamp in versionMigrations (default: derived from --from)
-#   --hydrate <file.ts>    data script to run against the old code (default: scratch/hydrate.ts)
+#   --hydrate <file.ts>    data script to run against the old code (default: scripts/hydrate.ts)
 #   --no-hydrate           skip it
 #   --seed <file.sql>      SQL applied to the old DB before migrating (use seed.sqlite.sql / seed.pg.sql
-#                          for per-dialect files: --seed scratch/migtest/seed will pick them up)
+#                          for per-dialect files: --seed scripts/migtest/seed will pick them up)
 #   --sqlite-db <file>     start sqlite from a copy of this existing db instead of the old schema
 #                          (e.g. a backup from a real install)
 #   --pg-url <url>         use an existing postgres server (a superuser URL; two databases
@@ -28,7 +28,7 @@
 #                          instead of a throwaway docker container
 #   --keep                 leave the docker postgres container running afterwards
 #
-# Artifacts (DBs, logs, schema snapshots) are left in scratch/migtest/.run/ for poking at.
+# Artifacts (DBs, logs, schema snapshots) are left in scripts/migtest/.run/ for poking at.
 
 set -uo pipefail
 
@@ -41,7 +41,7 @@ DIALECT="both"
 FROM=""
 FROM_VERSION=""
 SEED=""
-HYDRATE="$REPO/scratch/hydrate.ts"
+HYDRATE="$REPO/scripts/hydrate.ts"
 SQLITE_DB=""
 PG_URL=""
 KEEP=0

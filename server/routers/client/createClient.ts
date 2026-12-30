@@ -15,6 +15,7 @@ import response from "@server/lib/response";
 import HttpCode from "@server/types/HttpCode";
 import createHttpError from "http-errors";
 import logger from "@server/logger";
+import { isDeviceIdTaken } from "@server/lib/deviceIds";
 import { eq, and } from "drizzle-orm";
 import { fromError } from "zod-validation-error";
 import moment from "moment";
@@ -224,18 +225,11 @@ export async function createClient(
             );
         }
 
-        // check if the olmId already exists
-        const [existingOlm] = await db
-            .select()
-            .from(olms)
-            .where(eq(olms.olmId, olmId))
-            .limit(1);
-
-        if (existingOlm) {
+        if (await isDeviceIdTaken(olmId)) {
             return next(
                 createHttpError(
                     HttpCode.CONFLICT,
-                    `OLM with ID ${olmId} already exists`
+                    `ID ${olmId} is already in use`
                 )
             );
         }

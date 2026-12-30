@@ -21,6 +21,7 @@ import {
     accessAuditLog,
     connectionAuditLog,
     aiSessionLog,
+    aiGovernanceLog,
     dnsQueryLog,
     dnsQueryLogLists,
     dnsBlockLists,
@@ -119,6 +120,12 @@ const MAX_BACKLOG_DURATION_MS = 24 * 60 * 60_000;
  */
 const SSH_SESSION_SETTLE_SECONDS = 60;
 
+/**
+ * How long after reading a table's max id we assume every row up to that id is
+ * committed and visible (on replicas too), so a cursor may skip to it.
+ */
+const HEAD_SETTLE_MS = 5 * 60_000;
+
 type LogRow = Record<string, unknown> & { id: number };
 
 /**
@@ -171,6 +178,9 @@ export class LogStreamingManager {
     /** In-memory back-off state keyed by destinationId. */
     private readonly failures = new Map<number, DestinationFailureState>();
 
+    /** Max table ids read earlier, keyed by destination and log type. */
+    private readonly heads = new Map<string, { id: number; readAt: number }>();
+
     // -------------------------------------------------------------------------
     // Lifecycle
     // -------------------------------------------------------------------------
@@ -188,7 +198,7 @@ export class LogStreamingManager {
 
     /**
      * Eagerly seed cursors for every log type at the **current** max row id of
-     * each table, scoped to the destination's org.
+     * each table.
      *
      * Call this immediately after inserting a new row into
      * `eventStreamingDestinations` so the destination only receives events
@@ -203,8 +213,8 @@ export class LogStreamingManager {
         orgId: string
     ): Promise<void> {
         for (const logType of LOG_TYPES) {
-            const position = await this.getCurrentPosition(logType, orgId);
             try {
+                const position = await this.getCurrentPosition(logType, orgId);
                 await db
                     .insert(eventStreamingCursors)
                     .values({
@@ -358,6 +368,7 @@ export class LogStreamingManager {
         if (dest.sendAccessLogs) enabledTypes.push("access");
         if (dest.sendConnectionLogs) enabledTypes.push("connection");
         if (dest.sendAISessionLogs) enabledTypes.push("aiSession");
+        if (dest.sendAiGovernanceLogs) enabledTypes.push("aiGovernance");
         if (dest.sendDnsLogs) enabledTypes.push("dns");
         if (dest.sendSshLogs) enabledTypes.push("sshSession", "sshCommand");
 
@@ -431,35 +442,12 @@ export class LogStreamingManager {
             3_600_000
         ).toFixed(1);
 
-        let totalDropped = 0;
-
         for (const logType of LOG_TYPES) {
             try {
                 const current = await this.getCurrentPosition(
                     logType,
                     dest.orgId
                 );
-
-                // Find out how many rows are being skipped for this type
-                const cursor = await db
-                    .select({ lastSentId: eventStreamingCursors.lastSentId })
-                    .from(eventStreamingCursors)
-                    .where(
-                        and(
-                            eq(
-                                eventStreamingCursors.destinationId,
-                                dest.destinationId
-                            ),
-                            eq(eventStreamingCursors.logType, logType)
-                        )
-                    )
-                    .limit(1);
-
-                // Approximate for sshSession, whose rows are not sent in id
-                // order.
-                const prevId = cursor[0]?.lastSentId ?? current.id;
-                totalDropped += Math.max(0, current.id - prevId);
-
                 await this.updateCursor(dest.destinationId, logType, current);
             } catch (err) {
                 logger.error(
@@ -477,8 +465,7 @@ export class LogStreamingManager {
             `LogStreamingManager: destination ${dest.destinationId} has been ` +
                 `unreachable for ${failingForHours}h ` +
                 `(${failState.consecutiveFailures} consecutive failures). ` +
-                `Discarding backlog of ~${totalDropped} log event(s) and ` +
-                `resuming from the current position. ` +
+                `Discarding the backlog and resuming from the current position. ` +
                 `Verify the destination URL and credentials.`
         );
     }
@@ -511,6 +498,8 @@ export class LogStreamingManager {
 
         let lastSent = cursor;
         let batchCount = 0;
+        let caughtUp = false;
+        const startedAt = Date.now();
 
         while (batchCount < MAX_CATCHUP_BATCHES) {
             const rows = await this.fetchLogs(
@@ -520,7 +509,10 @@ export class LogStreamingManager {
                 BATCH_SIZE
             );
 
-            if (rows.length === 0) break;
+            if (rows.length === 0) {
+                caughtUp = true;
+                break;
+            }
 
             const events = rows.map((row) => this.rowToLogEvent(logType, row));
 
@@ -553,6 +545,7 @@ export class LogStreamingManager {
 
             if (rows.length < BATCH_SIZE) {
                 // Partial batch means we have caught up
+                caughtUp = true;
                 break;
             }
 
@@ -562,6 +555,54 @@ export class LogStreamingManager {
                 await sleep(INTER_BATCH_DELAY_MS);
             }
         }
+
+        if (caughtUp && logType !== "sshSession") {
+            await this.skipToSettledHead(
+                dest.destinationId,
+                logType,
+                lastSent,
+                startedAt
+            );
+        }
+    }
+
+    /**
+     * Move the cursor of an org with nothing left to send past the other orgs'
+     * rows. fetchLogs walks the table's id index from the cursor, so without
+     * this an org that logs nothing for days has to scan everything written
+     * since its last row, and in the end hits the statement timeout.
+     *
+     * Only skips to a max id read HEAD_SETTLE_MS before the fetch started:
+     * rows with lower ids can still be uncommitted when a max id is read.
+     */
+    private async skipToSettledHead(
+        destinationId: number,
+        logType: Exclude<LogType, "sshSession">,
+        lastSent: CursorPosition,
+        fetchStartedAt: number
+    ): Promise<void> {
+        const key = `${destinationId}:${logType}`;
+        const head = this.heads.get(key);
+        if (head && fetchStartedAt - head.readAt < HEAD_SETTLE_MS) return;
+
+        if (head && head.id > lastSent.id) {
+            // Nothing was sent, so lastSentAt stays as it is
+            await db
+                .update(eventStreamingCursors)
+                .set({ lastSentId: head.id })
+                .where(
+                    and(
+                        eq(eventStreamingCursors.destinationId, destinationId),
+                        eq(eventStreamingCursors.logType, logType)
+                    )
+                );
+        }
+
+        const readAt = Date.now();
+        this.heads.set(key, {
+            id: await this.getCurrentMaxId(logType),
+            readAt
+        });
     }
 
     // -------------------------------------------------------------------------
@@ -643,110 +684,53 @@ export class LogStreamingManager {
     }
 
     /**
-     * Where a destination starts in the given log table for the org: past
-     * every row there now. For sshSession that is the latest endedLoggedAt
-     * (sessions that end later are sent) together with the max id.
+     * Where a destination starts in the given log table: past every row there
+     * now. For sshSession that is the org's latest endedLoggedAt (sessions
+     * that end later are sent) together with the max id.
+     *
+     * Throws if the position can't be read. Never fall back to 0: that would
+     * replay the org's whole history, or time out scanning for it.
      */
     private async getCurrentPosition(
         logType: LogType,
         orgId: string
     ): Promise<CursorPosition> {
         if (logType === "sshSession") {
-            try {
-                const [row] = await logsDb
-                    .select({
-                        maxId: max(sshSessionLog.id),
-                        maxEnded: max(sshSessionLog.endedLoggedAt)
-                    })
-                    .from(sshSessionLog)
-                    .where(eq(sshSessionLog.orgId, orgId));
-                return {
-                    id: row?.maxId ?? 0,
-                    timestamp: row?.maxEnded ?? 0
-                };
-            } catch (err) {
-                logger.warn(
-                    `LogStreamingManager: could not determine current position for ` +
-                        `logType="${logType}", defaulting to 0`,
-                    err
-                );
-                return { id: 0, timestamp: 0 };
-            }
+            const [row] = await logsDb
+                .select({
+                    maxId: max(sshSessionLog.id),
+                    maxEnded: max(sshSessionLog.endedLoggedAt)
+                })
+                .from(sshSessionLog)
+                .where(eq(sshSessionLog.orgId, orgId));
+            return {
+                id: row?.maxId ?? 0,
+                timestamp: row?.maxEnded ?? 0
+            };
         }
-        return {
-            id: await this.getCurrentMaxId(logType, orgId),
-            timestamp: null
-        };
+        return { id: await this.getCurrentMaxId(logType), timestamp: null };
     }
 
     /**
-     * Returns the current maximum `id` in the given log table for the org.
-     * Returns 0 when the table is empty.
+     * The current maximum `id` in the given log table, 0 when it is empty.
+     * Covers all orgs on purpose: that reads one end of the primary key, while
+     * the max for one org can mean scanning most of the table.
      */
     private async getCurrentMaxId(
-        logType: Exclude<LogType, "sshSession">,
-        orgId: string
+        logType: Exclude<LogType, "sshSession">
     ): Promise<number> {
-        try {
-            switch (logType) {
-                case "request": {
-                    const [row] = await logsDb
-                        .select({ maxId: max(requestAuditLog.id) })
-                        .from(requestAuditLog)
-                        .where(eq(requestAuditLog.orgId, orgId));
-                    return row?.maxId ?? 0;
-                }
-                case "action": {
-                    const [row] = await logsDb
-                        .select({ maxId: max(actionAuditLog.id) })
-                        .from(actionAuditLog)
-                        .where(eq(actionAuditLog.orgId, orgId));
-                    return row?.maxId ?? 0;
-                }
-                case "access": {
-                    const [row] = await logsDb
-                        .select({ maxId: max(accessAuditLog.id) })
-                        .from(accessAuditLog)
-                        .where(eq(accessAuditLog.orgId, orgId));
-                    return row?.maxId ?? 0;
-                }
-                case "connection": {
-                    const [row] = await logsDb
-                        .select({ maxId: max(connectionAuditLog.id) })
-                        .from(connectionAuditLog)
-                        .where(eq(connectionAuditLog.orgId, orgId));
-                    return row?.maxId ?? 0;
-                }
-                case "aiSession": {
-                    const [row] = await logsDb
-                        .select({ maxId: max(aiSessionLog.id) })
-                        .from(aiSessionLog)
-                        .where(eq(aiSessionLog.orgId, orgId));
-                    return row?.maxId ?? 0;
-                }
-                case "dns": {
-                    const [row] = await logsDb
-                        .select({ maxId: max(dnsQueryLog.id) })
-                        .from(dnsQueryLog)
-                        .where(eq(dnsQueryLog.orgId, orgId));
-                    return row?.maxId ?? 0;
-                }
-                case "sshCommand": {
-                    const [row] = await logsDb
-                        .select({ maxId: max(sshCommandLog.id) })
-                        .from(sshCommandLog)
-                        .where(eq(sshCommandLog.orgId, orgId));
-                    return row?.maxId ?? 0;
-                }
-            }
-        } catch (err) {
-            logger.warn(
-                `LogStreamingManager: could not determine current max id for ` +
-                    `logType="${logType}", defaulting to 0`,
-                err
-            );
-            return 0;
-        }
+        const table = {
+            request: requestAuditLog,
+            action: actionAuditLog,
+            access: accessAuditLog,
+            connection: connectionAuditLog,
+            aiSession: aiSessionLog,
+            aiGovernance: aiGovernanceLog,
+            dns: dnsQueryLog,
+            sshCommand: sshCommandLog
+        }[logType];
+        const [row] = await logsDb.select({ maxId: max(table.id) }).from(table);
+        return row?.maxId ?? 0;
     }
 
     // -------------------------------------------------------------------------
@@ -868,6 +852,9 @@ export class LogStreamingManager {
                 return rows;
             }
 
+            case "aiGovernance":
+                return this.fetchAiGovernanceLogs(orgId, afterId, limit);
+
             case "dns":
                 return this.fetchDnsLogs(orgId, afterId, limit);
 
@@ -895,52 +882,7 @@ export class LogStreamingManager {
             .limit(limit)) as LogRow[];
         if (rows.length === 0) return rows;
 
-        // Names live in the main database, which may differ from the logs one.
-        const userIds = [
-            ...new Set(
-                rows
-                    .map((r) => r.userId)
-                    .filter((id): id is string => typeof id === "string")
-            )
-        ];
-        const clientIds = [
-            ...new Set(
-                rows
-                    .map((r) => r.clientId)
-                    .filter((id): id is number => typeof id === "number")
-            )
-        ];
-        const emails = new Map(
-            userIds.length
-                ? (
-                      await db
-                          .select({ id: users.userId, email: users.email })
-                          .from(users)
-                          .where(inArray(users.userId, userIds))
-                  ).map((u) => [u.id, u.email])
-                : []
-        );
-        const clientNames = new Map(
-            clientIds.length
-                ? (
-                      await db
-                          .select({ id: clients.clientId, name: clients.name })
-                          .from(clients)
-                          .where(inArray(clients.clientId, clientIds))
-                  ).map((c) => [c.id, c.name])
-                : []
-        );
-
-        for (const row of rows) {
-            row.userEmail =
-                typeof row.userId === "string"
-                    ? (emails.get(row.userId) ?? null)
-                    : null;
-            row.clientName =
-                typeof row.clientId === "number"
-                    ? (clientNames.get(row.clientId) ?? null)
-                    : null;
-        }
+        await this.addUserAndClientNames(rows);
 
         // Lists each domain was on, by name: the category id for built-in
         // categories, the list name for custom lists.
@@ -993,6 +935,82 @@ export class LogStreamingManager {
             row.lists = listsById.get(row.id as number) ?? [];
         }
         return rows;
+    }
+
+    /** AI governance rows, with the user's email and device name added. */
+    private async fetchAiGovernanceLogs(
+        orgId: string,
+        afterId: number,
+        limit: number
+    ): Promise<LogRow[]> {
+        const rows = (await logsDb
+            .select()
+            .from(aiGovernanceLog)
+            .where(
+                and(
+                    eq(aiGovernanceLog.orgId, orgId),
+                    gt(aiGovernanceLog.id, afterId)
+                )
+            )
+            .orderBy(aiGovernanceLog.id)
+            .limit(limit)) as LogRow[];
+        if (rows.length === 0) return rows;
+
+        await this.addUserAndClientNames(rows);
+        for (const row of rows) {
+            row.rules = parseRules(row.rules);
+        }
+        return rows;
+    }
+
+    /** Sets userEmail and clientName on rows that have a userId and clientId. */
+    private async addUserAndClientNames(rows: LogRow[]): Promise<void> {
+        // Names live in the main database, which may differ from the logs one.
+        const userIds = [
+            ...new Set(
+                rows
+                    .map((r) => r.userId)
+                    .filter((id): id is string => typeof id === "string")
+            )
+        ];
+        const clientIds = [
+            ...new Set(
+                rows
+                    .map((r) => r.clientId)
+                    .filter((id): id is number => typeof id === "number")
+            )
+        ];
+        const emails = new Map(
+            userIds.length
+                ? (
+                      await db
+                          .select({ id: users.userId, email: users.email })
+                          .from(users)
+                          .where(inArray(users.userId, userIds))
+                  ).map((u) => [u.id, u.email])
+                : []
+        );
+        const clientNames = new Map(
+            clientIds.length
+                ? (
+                      await db
+                          .select({ id: clients.clientId, name: clients.name })
+                          .from(clients)
+                          .where(inArray(clients.clientId, clientIds))
+                  ).map((c) => [c.id, c.name])
+                : []
+        );
+
+        for (const row of rows) {
+            row.userEmail =
+                typeof row.userId === "string"
+                    ? (emails.get(row.userId) ?? null)
+                    : null;
+            row.clientName =
+                typeof row.clientId === "number"
+                    ? (clientNames.get(row.clientId) ?? null)
+                    : null;
+        }
     }
 
     /**
@@ -1079,6 +1097,7 @@ export class LogStreamingManager {
             case "request":
             case "action":
             case "access":
+            case "aiGovernance":
             case "dns":
             case "sshCommand":
                 timestamp =
@@ -1215,6 +1234,17 @@ function positionOf(logType: LogType, row: LogRow): CursorPosition {
         };
     }
     return { id: row.id, timestamp: null };
+}
+
+/** The rule names stored as a JSON array in aiGovernanceLog.rules. */
+function parseRules(value: unknown): unknown[] {
+    if (typeof value !== "string") return [];
+    try {
+        const parsed: unknown = JSON.parse(value);
+        return Array.isArray(parsed) ? parsed : [];
+    } catch {
+        return [];
+    }
 }
 
 function sleep(ms: number): Promise<void> {

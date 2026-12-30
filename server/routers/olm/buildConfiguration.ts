@@ -13,7 +13,8 @@ import {
 import {
     Alias,
     generateAliasConfig,
-    generateRemoteSubnets
+    generateRemoteSubnets,
+    getClientPeerAllowedIps
 } from "@server/lib/ip";
 import logger from "@server/logger";
 import { and, eq } from "drizzle-orm";
@@ -229,7 +230,7 @@ export async function buildSiteConfigurationForOlmClient(
                     newtId,
                     peer: {
                         publicKey: publicKey,
-                        allowedIps: [`${client.subnet.split("/")[0]}/32`], // we want to only allow from that client
+                        allowedIps: getClientPeerAllowedIps(client.subnet), // we want to only allow from that client
                         endpoint: relay ? "" : association.endpoint
                     }
                 });

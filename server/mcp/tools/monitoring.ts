@@ -278,7 +278,7 @@ const listStreamingDestinations = operationTool({
 const createStreamingDestination = operationTool({
     name: "create_event_streaming_destination",
     title: "Create event streaming destination",
-    description: `Stream logs to a SIEM or collector: type and its config (JSON string), and which logs to send (request, access, action, connection, AI session, DNS, SSH). Docs: ${DOCS.streaming}`,
+    description: `Stream logs to a SIEM or collector: type and its config (JSON string), and which logs to send (request, access, action, connection, AI session, AI governance, DNS, SSH). Docs: ${DOCS.streaming}`,
     kind: "write",
     op: "PUT /org/{orgId}/event-streaming-destination"
 });

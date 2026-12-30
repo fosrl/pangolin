@@ -168,22 +168,18 @@ async function flushSitePingsToDb(): Promise<void> {
                 // The site was marked offline by a clean disconnect and came
                 // back before the offline alert fired, so there is nothing
                 // to recover from
-                if ((await getLatestStatus("site", site.siteId)) === "online") {
+                const latestStatus = await withRetry(
+                    () => getLatestStatus("site", site.siteId),
+                    "flushSitePingsToDb"
+                );
+                if (latestStatus === "online") {
                     logger.debug(
                         `Site ${site.siteId} back online before its offline alert fired - not alerting`
                     );
                     continue;
                 }
 
-                await db.transaction(async (trx) => {
-                    await fireSiteOnlineAlert(
-                        site.orgId,
-                        site.siteId,
-                        site.name,
-                        undefined,
-                        trx
-                    );
-                });
+                await fireSiteOnlineAlert(site.orgId, site.siteId, site.name);
             }
         } catch (error) {
             logger.error(

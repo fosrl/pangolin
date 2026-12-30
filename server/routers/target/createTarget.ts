@@ -30,6 +30,7 @@ import { OpenAPITags, registry } from "@server/openApi";
 import { TargetWithHealthCheckSchema } from "@server/routers/target/types";
 import { createApiSuccessResponses } from "@server/lib/openapi/createApiResponseSchema";
 import {
+    alertTransaction,
     fireHealthCheckHealthyAlert,
     fireHealthCheckUnhealthyAlert,
     fireHealthCheckUnknownAlert
@@ -337,7 +338,8 @@ export async function createTarget(
         let newTarget: Target[] = [];
         let targetIps: string[] = [];
         let healthCheck: TargetHealthCheck[] = [];
-        await db.transaction(async (trx) => {
+        await alertTransaction(async (tx) => {
+            const { trx } = tx;
             const existingTargets = await trx
                 .select()
                 .from(targets)
@@ -470,7 +472,7 @@ export async function createTarget(
                     healthCheck[0].targetId,
                     undefined,
                     false, // dont send the alert because we just want to create the alert, not notify users yet
-                    trx
+                    tx
                 );
             } else if (healthCheck[0].hcHealth === "unknown") {
                 // if the health is unknown, we want to fire an alert to notify users to enable health checks
@@ -481,7 +483,7 @@ export async function createTarget(
                     healthCheck[0].targetId,
                     undefined,
                     false, // dont send the alert because we just want to create the alert, not notify users yet
-                    trx
+                    tx
                 );
             } else if (healthCheck[0].hcHealth === "healthy") {
                 await fireHealthCheckHealthyAlert(
@@ -491,7 +493,7 @@ export async function createTarget(
                     healthCheck[0].targetId,
                     undefined,
                     false, // dont send the alert because we just want to create the alert, not notify users yet
-                    trx
+                    tx
                 );
             }
         });

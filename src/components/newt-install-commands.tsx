@@ -72,7 +72,10 @@ export function NewtSiteInstallCommands({
 
     const showSiteConfiguration = platform !== "advantech";
     const supportsSshOption =
-        platform === "linux" || platform === "nixos" || platform === "alpine";
+        platform === "linux" ||
+        platform === "nixos" ||
+        platform === "alpine" ||
+        platform === "macos";
 
     const acceptClientsFlag = !acceptClients ? " --disable-clients" : "";
     const acceptClientsEnv = !acceptClients
@@ -253,7 +256,7 @@ sudo rc-service pangolin-site start`
                 },
                 {
                     title: t("run"),
-                    command: `pangolin up site --id ${id} --secret ${secret} --endpoint ${endpoint}${acceptClientsFlag}`
+                    command: `${runAsRootPrefix}${siteUpCommand({ id, secret, endpoint })}${acceptClientsFlag}${disableSshFlag}`
                 }
             ],
             Service: [

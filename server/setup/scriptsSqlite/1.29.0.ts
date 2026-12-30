@@ -154,6 +154,83 @@ export default async function migration() {
             ).run();
 
             db.prepare(
+                `
+                CREATE TABLE 'mcpOAuthClients' (
+                    'clientId' text PRIMARY KEY NOT NULL,
+                    'clientName' text,
+                    'metadata' text NOT NULL,
+                    'createdAt' integer NOT NULL
+                );
+                `
+            ).run();
+
+            db.prepare(
+                `
+                CREATE TABLE 'mcpOAuthAuthorizationRequests' (
+                    'requestId' text PRIMARY KEY NOT NULL,
+                    'clientId' text NOT NULL,
+                    'redirectUri' text NOT NULL,
+                    'codeChallenge' text NOT NULL,
+                    'state' text,
+                    'scope' text,
+                    'resource' text,
+                    'expiresAt' integer NOT NULL,
+                    FOREIGN KEY ('clientId') REFERENCES 'mcpOAuthClients'('clientId') ON UPDATE no action ON DELETE cascade
+                );
+                `
+            ).run();
+
+            db.prepare(
+                `
+                CREATE TABLE 'mcpOAuthGrants' (
+                    'grantId' text PRIMARY KEY NOT NULL,
+                    'clientId' text NOT NULL,
+                    'userId' text NOT NULL,
+                    'readOnly' integer DEFAULT false NOT NULL,
+                    'serverAdmin' integer DEFAULT false NOT NULL,
+                    'resource' text,
+                    'createdAt' integer NOT NULL,
+                    'lastUsedAt' integer,
+                    'signedInAt' integer,
+                    FOREIGN KEY ('clientId') REFERENCES 'mcpOAuthClients'('clientId') ON UPDATE no action ON DELETE cascade,
+                    FOREIGN KEY ('userId') REFERENCES 'user'('id') ON UPDATE no action ON DELETE cascade
+                );
+                `
+            ).run();
+            db.prepare(
+                `CREATE INDEX 'idx_mcpOAuthGrants_userId' ON 'mcpOAuthGrants' ('userId');`
+            ).run();
+
+            db.prepare(
+                `
+                CREATE TABLE 'mcpOAuthCodes' (
+                    'codeHash' text PRIMARY KEY NOT NULL,
+                    'grantId' text NOT NULL,
+                    'redirectUri' text NOT NULL,
+                    'codeChallenge' text NOT NULL,
+                    'expiresAt' integer NOT NULL,
+                    FOREIGN KEY ('grantId') REFERENCES 'mcpOAuthGrants'('grantId') ON UPDATE no action ON DELETE cascade
+                );
+                `
+            ).run();
+
+            db.prepare(
+                `
+                CREATE TABLE 'mcpOAuthTokens' (
+                    'tokenHash' text PRIMARY KEY NOT NULL,
+                    'grantId' text NOT NULL,
+                    'type' text NOT NULL,
+                    'expiresAt' integer NOT NULL,
+                    'usedAt' integer,
+                    FOREIGN KEY ('grantId') REFERENCES 'mcpOAuthGrants'('grantId') ON UPDATE no action ON DELETE cascade
+                );
+                `
+            ).run();
+            db.prepare(
+                `CREATE INDEX 'idx_mcpOAuthTokens_grantId' ON 'mcpOAuthTokens' ('grantId');`
+            ).run();
+
+            db.prepare(
                 `ALTER TABLE 'aiSessionLog' ADD 'upstreamCapability' text;`
             ).run();
             db.prepare(`ALTER TABLE 'approvals' ADD 'aiAppId' text;`).run();
@@ -220,6 +297,7 @@ export default async function migration() {
             db.prepare(
                 `ALTER TABLE 'sites' ADD 'requireFixedExitNode' integer DEFAULT false NOT NULL;`
             ).run();
+            db.prepare(`ALTER TABLE 'sites' ADD 'bandwidthLimit' text;`).run();
             db.prepare(`ALTER TABLE 'targets' ADD 'name' text;`).run();
             db.prepare(
                 `CREATE UNIQUE INDEX 'idx_targets_resourceid_siteid_name' ON 'targets' ('resourceId','siteId','name');`

@@ -50,7 +50,7 @@ import { usePaidStatus } from "@/hooks/usePaidStatus";
 import { TierFeature, tierMatrix } from "@server/lib/billing/tierMatrix";
 import { toUnicode } from "punycode";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useUserContext } from "@app/hooks/useUserContext";
+import { useProvidedDomains } from "@app/hooks/useProvidedDomains";
 
 type AvailableOption = {
     domainNamespaceId: string;
@@ -102,15 +102,10 @@ export default function DomainPicker({
     allowWildcard = false
 }: DomainPickerProps) {
     const { env } = useEnvContext();
-    const { user } = useUserContext();
     const api = createApiClient({ env });
     const t = useTranslations();
-    const { hasSaasSubscription, isPaidUser } = usePaidStatus();
-
-    const requiresPaywall =
-        build === "saas" &&
-        !hasSaasSubscription(tierMatrix[TierFeature.DomainNamespaces]) &&
-        new Date(user.dateCreated) > new Date("2026-04-13");
+    const { isPaidUser } = usePaidStatus();
+    const { locked: requiresPaywall, endsWithTrial } = useProvidedDomains();
 
     const wildcardAllowed =
         allowWildcard && isPaidUser(tierMatrix[TierFeature.WildcardSubdomain]);
@@ -802,6 +797,14 @@ export default function DomainPicker({
 
             {showProvidedDomainSearch && (
                 <div className="space-y-4">
+                    {endsWithTrial && (
+                        <Alert variant="warning">
+                            <AlertCircle className="h-4 w-4" />
+                            <AlertDescription>
+                                {t("domainPickerProvidedDomainTrialWarning")}
+                            </AlertDescription>
+                        </Alert>
+                    )}
                     {warnOnProvidedDomain && (
                         <Alert variant="warning">
                             <AlertCircle className="h-4 w-4" />

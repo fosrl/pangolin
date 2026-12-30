@@ -41,6 +41,7 @@ import {
     RESOURCE_RULE_MATCH_TYPES
 } from "@server/lib/validators";
 import logger from "@server/logger";
+import { areAllInOrg } from "@server/lib/orgMembers";
 import { OpenAPITags, registry } from "@server/openApi";
 import { ResourcePolicySchema } from "@server/routers/policy/types";
 import { createApiSuccessResponses } from "@server/lib/openapi/createApiResponseSchema";
@@ -304,6 +305,15 @@ export async function createResourcePolicy(
             }
         }
 
+        if (!(await areAllInOrg(orgId, { roleIds, userIds }))) {
+            return next(
+                createHttpError(
+                    HttpCode.BAD_REQUEST,
+                    "Roles and users must belong to this organization"
+                )
+            );
+        }
+
         const adminRole = await db
             .select()
             .from(roles)
@@ -319,7 +329,7 @@ export async function createResourcePolicy(
         const existingRoles = await db
             .select()
             .from(roles)
-            .where(and(inArray(roles.roleId, roleIds)));
+            .where(and(eq(roles.orgId, orgId), inArray(roles.roleId, roleIds)));
 
         const hasAdminRole = existingRoles.some((role) => role.isAdmin);
 

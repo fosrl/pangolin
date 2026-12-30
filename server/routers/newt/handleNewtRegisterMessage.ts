@@ -8,11 +8,15 @@ import logger from "@server/logger";
 import config from "@server/lib/config";
 import {
     ExitNodePingResult,
+    listExitNodes,
     selectBestExitNode,
     siteRequiresFixedExitNode,
     verifyExitNodeOrgAccess
 } from "#dynamic/lib/exitNodes";
-import { getUniqueSubnetForExitNode } from "@server/lib/exitNodes";
+import {
+    calculateExitNodeWeight,
+    getUniqueSubnetForExitNode
+} from "@server/lib/exitNodes";
 import { fetchContainers } from "./dockerSocket";
 import {
     buildClientConfigurationForNewtClient,
@@ -31,6 +35,35 @@ import {
     exitNodeScopeOf,
     notifyTraefikConfigChanged
 } from "@server/lib/traefik/configUpdates";
+
+/**
+ * Whether the exit node is one the site would be offered right now: online,
+ * allowed for the site and not full. Uses the same list as
+ * handleNewtExitNodesRequestMessage.
+ */
+async function isExitNodeAvailableToSite(
+    exitNodeId: number,
+    siteId: number,
+    orgId: string
+): Promise<boolean> {
+    const available = await listExitNodes(
+        orgId,
+        true,
+        false,
+        siteId,
+        false,
+        true
+    );
+    const node = available.find((n) => n.exitNodeId === exitNodeId);
+    // The OSS listExitNodes doesn't filter on online.
+    if (!node?.online) return false;
+    return (
+        (await calculateExitNodeWeight(
+            node.exitNodeId,
+            node.maxConnections
+        )) !== null
+    );
+}
 
 export const handleNewtRegisterMessage: MessageHandler = async (context) => {
     const { message, client, sendToClient } = context;
@@ -178,11 +211,27 @@ export const handleNewtRegisterMessage: MessageHandler = async (context) => {
             publicKey
         );
         if (isDuplicate) {
+            const currentExitNodeId = oldSite.exitNodeId;
+            // Only looked up when the newt left the current node out of its
+            // ping results, see pickPinnedExitNode.
+            const currentNodeAvailable =
+                !!currentExitNodeId &&
+                !!exitNodeId &&
+                currentExitNodeId !== exitNodeId &&
+                !(pingResults as ExitNodePingResult[] | undefined)?.some(
+                    (r) => r.exitNodeId === currentExitNodeId
+                ) &&
+                (await isExitNodeAvailableToSite(
+                    currentExitNodeId,
+                    siteId,
+                    oldSite.orgId
+                ));
             const pinnedExitNodeId = oldSite.exitNodeSubnet
                 ? pickPinnedExitNode(
                       oldSite.exitNodeId,
                       exitNodeId,
-                      candidatePingResults
+                      candidatePingResults,
+                      currentNodeAvailable
                   )
                 : undefined;
             if (pinnedExitNodeId) {
