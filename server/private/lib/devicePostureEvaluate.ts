@@ -83,7 +83,7 @@ const CHECK_TEXTS: Record<
         },
         firewallEnabled: {
             label: "Firewall",
-            fix: "Turn it on in Windows Security > Firewall & network protection."
+            fix: "Turn it on for all network types in Windows Security > Firewall & network protection."
         },
         windowsAntivirusEnabled: {
             label: "Antivirus",

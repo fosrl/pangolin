@@ -77,7 +77,7 @@ const responseSchema = z.object({
             snapshotId: z.number().int(),
             collectedAt: z.number().int().openapi({
                 description:
-                    "Epoch seconds when the device reported it. The change itself can be older: posture is collected when the device connects."
+                    "Epoch seconds when the device reported it. The change itself can be older: posture is collected when the device connects and about every minute while it is connected, and other details less often."
             }),
             earliest: z.boolean().openapi({
                 description:
