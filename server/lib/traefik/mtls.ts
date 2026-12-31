@@ -6,7 +6,7 @@ import {
     resourcePolicyMtlsCertificates,
     resources
 } from "@server/db";
-import { eq, inArray } from "drizzle-orm";
+import { and, eq, inArray, or } from "drizzle-orm";
 
 /**
  * Trusted client-CA PEMs for each resource that requires mTLS, keyed by
@@ -48,7 +48,18 @@ export async function getMtlsCaCertificatesByResource(
                 resources.defaultResourcePolicyId
             )
         )
-        .where(inArray(resources.resourceId, uniqueResourceIds));
+        .where(
+            and(
+                inArray(resources.resourceId, uniqueResourceIds),
+                // Few resources use mTLS and this runs on every config
+                // rebuild, so leave out the ones that can't need it
+                or(
+                    eq(resources.mtlsEnabled, true),
+                    eq(sharedPolicy.mtlsEnabled, true),
+                    eq(defaultPolicy.mtlsEnabled, true)
+                )
+            )
+        );
 
     const resourcesByPolicy = new Map<number, number[]>();
     const resourceLevelIds: number[] = [];
