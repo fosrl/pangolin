@@ -12,6 +12,7 @@
  */
 
 import { ActionsEnum } from "@server/auth/actions";
+import { deleteInBatches } from "@server/lib/batchedDelete";
 import { actionAuditLog, logsDb, db, orgs } from "@server/db";
 import logger from "@server/logger";
 import HttpCode from "@server/types/HttpCode";
@@ -54,14 +55,15 @@ export async function cleanUpOldLogs(orgId: string, retentionDays: number) {
     const cutoffTimestamp = calculateCutoffTimestamp(retentionDays);
 
     try {
-        await logsDb
-            .delete(actionAuditLog)
-            .where(
-                and(
-                    lt(actionAuditLog.timestamp, cutoffTimestamp),
-                    eq(actionAuditLog.orgId, orgId)
-                )
-            );
+        await deleteInBatches(
+            logsDb,
+            actionAuditLog,
+            actionAuditLog.id,
+            and(
+                lt(actionAuditLog.timestamp, cutoffTimestamp),
+                eq(actionAuditLog.orgId, orgId)
+            )
+        );
 
         logger.debug(
             `Cleaned up action audit logs older than ${retentionDays} days`

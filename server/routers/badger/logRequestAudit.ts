@@ -1,4 +1,5 @@
 import { logsDb, primaryLogsDb, db, orgs, requestAuditLog } from "@server/db";
+import { deleteInBatches } from "@server/lib/batchedDelete";
 import logger from "@server/logger";
 import { and, eq, lt, sql } from "drizzle-orm";
 import cache from "#dynamic/lib/cache";
@@ -176,14 +177,15 @@ export async function cleanUpOldLogs(orgId: string, retentionDays: number) {
     const cutoffTimestamp = calculateCutoffTimestamp(retentionDays);
 
     try {
-        await logsDb
-            .delete(requestAuditLog)
-            .where(
-                and(
-                    lt(requestAuditLog.timestamp, cutoffTimestamp),
-                    eq(requestAuditLog.orgId, orgId)
-                )
-            );
+        await deleteInBatches(
+            logsDb,
+            requestAuditLog,
+            requestAuditLog.id,
+            and(
+                lt(requestAuditLog.timestamp, cutoffTimestamp),
+                eq(requestAuditLog.orgId, orgId)
+            )
+        );
 
         // logger.debug(
         //     `Cleaned up request audit logs older than ${retentionDays} days`
