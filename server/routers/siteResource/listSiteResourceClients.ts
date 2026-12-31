@@ -1,8 +1,8 @@
 import { Request, Response, NextFunction } from "express";
 import { z } from "zod";
 import { db } from "@server/db";
-import { clientSiteResources, clients } from "@server/db";
-import { eq } from "drizzle-orm";
+import { clientSiteResources, clients, siteResources } from "@server/db";
+import { and, eq } from "drizzle-orm";
 import response from "@server/lib/response";
 import HttpCode from "@server/types/HttpCode";
 import createHttpError from "http-errors";
@@ -31,6 +31,16 @@ async function queryClients(siteResourceId: number) {
         })
         .from(clientSiteResources)
         .innerJoin(clients, eq(clientSiteResources.clientId, clients.clientId))
+        .innerJoin(
+            siteResources,
+            and(
+                eq(
+                    siteResources.siteResourceId,
+                    clientSiteResources.siteResourceId
+                ),
+                eq(siteResources.orgId, clients.orgId)
+            )
+        )
         .where(eq(clientSiteResources.siteResourceId, siteResourceId));
 }
 

@@ -1,3 +1,4 @@
+import { getTunnelIpv6Address } from "@server/lib/ip";
 import {
     db,
     exitNodes,
@@ -135,6 +136,7 @@ function querySitesBase() {
             type: sites.type,
             online: sites.online,
             address: sites.address,
+            orgIpv6Prefix: orgs.ipv6Prefix,
             newtVersion: newts.version,
             agent: newts.agent,
             agentVersion: newts.agentVersion,
@@ -216,6 +218,10 @@ const SiteListItemSchema = createSelectSchema(sites, {
         }),
         orgName: z.string().nullable().openapi({
             description: "Name of the organization the site belongs to."
+        }),
+        ipv6Address: z.string().nullable().openapi({
+            description:
+                "IPv6 address of the site inside the overlay network, derived from its address and the organization's IPv6 prefix. Null when IPv6 over the tunnel is off."
         }),
         online: z.boolean().optional().openapi({
             description:
@@ -503,8 +509,13 @@ export async function listSites(
             return { ...siteWithUpdate, labels: labelsForSite };
         });
 
-        const sitesPayload = sitesWithUpdates.map((site) =>
-            site.type === "local" ? { ...site, online: undefined } : site
+        const sitesPayload = sitesWithUpdates.map(
+            ({ orgIpv6Prefix, ...site }) => ({
+                ...site,
+                ipv6Address:
+                    getTunnelIpv6Address(site.address, orgIpv6Prefix) ?? null,
+                ...(site.type === "local" ? { online: undefined } : {})
+            })
         );
 
         return response<ListSitesResponse>(res, {

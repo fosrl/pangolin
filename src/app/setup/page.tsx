@@ -32,6 +32,7 @@ import {
 } from "@app/components/ui/collapsible";
 import { ArrowRight, ChevronsUpDown } from "lucide-react";
 import { cn } from "@app/lib/cn";
+import { normalizeOverlayPrefix } from "@server/lib/overlayIpv6";
 
 type Step = "org" | "site" | "resources";
 
@@ -55,7 +56,14 @@ export default function StepperForm() {
             .min(1, { message: t("orgIdRequired") })
             .max(32, { message: t("orgIdMaxLength") }),
         subnet: z.string().min(1, { message: t("subnetRequired") }),
-        utilitySubnet: z.string().min(1, { message: t("subnetRequired") })
+        utilitySubnet: z.string().min(1, { message: t("subnetRequired") }),
+        // empty turns IPv6 over the tunnel off for the org
+        ipv6Prefix: z
+            .string()
+            .trim()
+            .refine((v) => v === "" || normalizeOverlayPrefix(v) !== null, {
+                message: t("setupIpv6PrefixInvalid")
+            })
     });
 
     const orgForm = useForm({
@@ -64,7 +72,8 @@ export default function StepperForm() {
             orgName: "",
             orgId: "",
             subnet: "",
-            utilitySubnet: ""
+            utilitySubnet: "",
+            ipv6Prefix: ""
         }
     });
 
@@ -97,6 +106,7 @@ export default function StepperForm() {
             if (res && res.data && res.data.data) {
                 orgForm.setValue("subnet", res.data.data.subnet);
                 orgForm.setValue("utilitySubnet", res.data.data.utilitySubnet);
+                orgForm.setValue("ipv6Prefix", res.data.data.ipv6Prefix ?? "");
             }
         } catch (e) {
             console.error("Failed to fetch default subnet:", e);
@@ -164,7 +174,8 @@ export default function StepperForm() {
                 orgId: values.orgId,
                 name: values.orgName,
                 subnet: values.subnet,
-                utilitySubnet: values.utilitySubnet
+                utilitySubnet: values.utilitySubnet,
+                ipv6Prefix: values.ipv6Prefix || null
             });
 
             if (res && res.status === 201) {
@@ -400,6 +411,27 @@ export default function StepperForm() {
                                             <FormDescription>
                                                 {t(
                                                     "setupUtilitySubnetDescription"
+                                                )}
+                                            </FormDescription>
+                                        </FormItem>
+                                    )}
+                                />
+
+                                <FormField
+                                    control={orgForm.control}
+                                    name="ipv6Prefix"
+                                    render={({ field }) => (
+                                        <FormItem>
+                                            <FormLabel>
+                                                {t("setupIpv6Prefix")}
+                                            </FormLabel>
+                                            <FormControl>
+                                                <Input type="text" {...field} />
+                                            </FormControl>
+                                            <FormMessage />
+                                            <FormDescription>
+                                                {t(
+                                                    "setupIpv6PrefixDescription"
                                                 )}
                                             </FormDescription>
                                         </FormItem>

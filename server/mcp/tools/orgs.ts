@@ -404,7 +404,7 @@ const createOrg = defineTool({
     name: "create_org",
     title: "Create organization",
     description:
-        "Create a new organization. A signed-in user becomes its owner and admin, as when creating one in the dashboard; with a root API key, the server admin becomes the owner. The server can limit this to server admins (flags.disable_user_create_org), and on Pangolin Cloud the plan limits how many organizations you can have. Leave subnet and utilitySubnet out to use the server's defaults. Docs: https://docs.pangolin.net/manage/organizations/understanding-organizations",
+        "Create a new organization. A signed-in user becomes its owner and admin, as when creating one in the dashboard; with a root API key, the server admin becomes the owner. The server can limit this to server admins (flags.disable_user_create_org), and on Pangolin Cloud the plan limits how many organizations you can have. Leave subnet, utilitySubnet and ipv6Prefix out to use the server's defaults. Docs: https://docs.pangolin.net/manage/organizations/understanding-organizations",
     kind: "write",
     operations: ["PUT /org"],
     optionalOperations: ["GET /pick-org-defaults"],
@@ -427,12 +427,19 @@ const createOrg = defineTool({
                 .optional()
                 .describe(
                     "IPv4 CIDR for internal addresses. Must not overlap subnet. Defaults to the server's."
+                ),
+            ipv6Prefix: c
+                .field("PUT /org", "ipv6Prefix")
+                .optional()
+                .describe(
+                    "IPv6 /96 that client and site tunnel IPv6 addresses are derived from. Defaults to the server's; pass an empty string to turn IPv6 over the tunnel off. It can't be changed later."
                 )
         }),
     run: async ({ orgId, name }, ctx, raw) => {
-        let { subnet, utilitySubnet } = raw as {
+        let { subnet, utilitySubnet, ipv6Prefix } = raw as {
             subnet?: string;
             utilitySubnet?: string;
+            ipv6Prefix?: string | null;
         };
         if (
             (!subnet || !utilitySubnet) &&
@@ -443,7 +450,14 @@ const createOrg = defineTool({
             utilitySubnet ??= defaults.utilitySubnet;
         }
         const org = await ctx.api.call("PUT /org", {
-            body: { orgId, name, subnet, utilitySubnet }
+            body: {
+                orgId,
+                name,
+                subnet,
+                utilitySubnet,
+                // left out, the server uses its default prefix
+                ...(ipv6Prefix !== undefined ? { ipv6Prefix } : {})
+            }
         });
         return {
             orgId: org.orgId ?? orgId,

@@ -6,7 +6,7 @@ import createHttpError from "http-errors";
 import HttpCode from "@server/types/HttpCode";
 import logger from "@server/logger";
 import { ownApiKeyOrg } from "@server/lib/requestAuthState";
-import { parseId } from "@server/lib/requestParams";
+import { getRequestRoleIds } from "@server/lib/requestParams";
 import { getApiKeyOrgRows } from "@server/lib/apiKeyOrgAccess";
 
 export async function verifyApiKeyRoleAccess(
@@ -16,9 +16,7 @@ export async function verifyApiKeyRoleAccess(
 ) {
     try {
         const apiKey = req.apiKey;
-        const rawRoleId =
-            req.params.roleId || req.body.roleId || req.query.roleId;
-        const singleRoleId = parseId(rawRoleId);
+        const allRoleIds = getRequestRoleIds(req);
 
         if (!apiKey) {
             return next(
@@ -27,19 +25,10 @@ export async function verifyApiKeyRoleAccess(
         }
 
         // Falling through here would skip the check while the handler still reads it
-        if (rawRoleId && isNaN(singleRoleId)) {
+        if (!allRoleIds) {
             return next(
                 createHttpError(HttpCode.BAD_REQUEST, "Invalid role ID")
             );
-        }
-
-        let allRoleIds: number[] = [];
-        if (!isNaN(singleRoleId)) {
-            // If roleId is provided in URL params, query params, or body (single), use it exclusively
-            allRoleIds = [singleRoleId];
-        } else if (req.body?.roleIds) {
-            // Only use body.roleIds if no single roleId was provided
-            allRoleIds = req.body.roleIds;
         }
 
         if (allRoleIds.length === 0) {

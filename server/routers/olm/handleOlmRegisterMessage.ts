@@ -1,5 +1,6 @@
 import { db, ExitNode, exitNodes, orgs, primaryDb } from "@server/db";
 import { MessageHandler } from "@server/routers/ws";
+import { clearSyncPending } from "#dynamic/routers/ws";
 import {
     clients,
     clientSitesAssociationsCache,
@@ -32,7 +33,7 @@ import {
 import { getUniqueSubnetForExitNode } from "@server/lib/exitNodes";
 import { addPeer, deletePeer } from "../gerbil/peers";
 import { getStalePeer } from "../gerbil/stalePeer";
-import { formatEndpoint } from "@server/lib/ip";
+import { formatEndpoint, getTunnelIpv6 } from "@server/lib/ip";
 import { shouldUseJitMode } from "@server/lib/jitMode";
 import { getJitOnlySiteIds } from "@server/lib/jitResources";
 import { getClientLastHolePunch } from "@server/lib/holePunchAccumulator";
@@ -619,6 +620,10 @@ export const handleOlmRegisterMessage: MessageHandler = async (context) => {
     // client just reported for the support check.
     void sendPoliciesToOlm(olmVersion ? { ...olm, version: olmVersion } : olm);
 
+    // The connect message below carries the full config, so the first ping of
+    // this connection doesn't need to sync it again.
+    await clearSyncPending(olm.olmId);
+
     // NOTE: its important that the client here is the old client and the public key is the new key
     await waitForClientRebuildIdle(olm.clientId);
 
@@ -641,6 +646,8 @@ export const handleOlmRegisterMessage: MessageHandler = async (context) => {
             data: {
                 sites: siteConfigurations,
                 tunnelIP: client.subnet,
+                // optional: olm without IPv6 support ignores it
+                tunnelIPv6: getTunnelIpv6(client.subnet, org.ipv6Prefix),
                 utilitySubnet: org.utilitySubnet,
                 exitNode:
                     exitNode && clientSubnet

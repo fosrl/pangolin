@@ -1,8 +1,14 @@
 import { Request, Response, NextFunction } from "express";
 import { z } from "zod";
 import { db } from "@server/db";
-import { idp, userSiteResources, users } from "@server/db";
-import { eq } from "drizzle-orm";
+import {
+    idp,
+    siteResources,
+    userOrgs,
+    userSiteResources,
+    users
+} from "@server/db";
+import { and, eq } from "drizzle-orm";
 import response from "@server/lib/response";
 import HttpCode from "@server/types/HttpCode";
 import createHttpError from "http-errors";
@@ -34,6 +40,17 @@ async function queryUsers(siteResourceId: number) {
         })
         .from(userSiteResources)
         .innerJoin(users, eq(userSiteResources.userId, users.userId))
+        .innerJoin(
+            siteResources,
+            eq(siteResources.siteResourceId, userSiteResources.siteResourceId)
+        )
+        .innerJoin(
+            userOrgs,
+            and(
+                eq(userOrgs.userId, userSiteResources.userId),
+                eq(userOrgs.orgId, siteResources.orgId)
+            )
+        )
         .leftJoin(idp, eq(users.idpId, idp.idpId))
         .where(eq(userSiteResources.siteResourceId, siteResourceId));
 }

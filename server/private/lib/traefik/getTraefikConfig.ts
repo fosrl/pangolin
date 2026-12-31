@@ -63,7 +63,8 @@ import {
     buildLoadBalancingStrategy,
     buildStickySessionCookie,
     buildStickySessionIp,
-    buildTcpUdpLoadBalancerServers
+    buildTcpUdpLoadBalancerServers,
+    isSiteAvailable
 } from "@server/lib/traefik/loadBalancer";
 import { applyPathRewriteMiddleware } from "@server/lib/traefik/middleware";
 import {
@@ -102,6 +103,7 @@ import {
     applyErrorPagesCatchAll,
     applyErrorPagesConfig
 } from "@server/lib/traefik/errorPages";
+import { applyTcpRelay } from "@server/lib/traefik/tcpRelay";
 
 const redirectHttpsMiddlewareName = "redirect-to-https";
 const redirectToRootMiddlewareName = "redirect-to-root";
@@ -844,7 +846,7 @@ export async function getTraefikConfig(
             const availableServers = targets.filter((target) => {
                 if (!target.enabled) return false;
 
-                if (!target.site.online) return false;
+                if (!isSiteAvailable(target.site)) return false;
 
                 if (target.health === "unhealthy") return false;
 
@@ -1514,5 +1516,8 @@ export async function getTraefikConfig(
         }
     }
 
-    return applyErrorPagesCatchAll(config_output, errorPagesUrl);
+    return applyErrorPagesCatchAll(
+        applyTcpRelay(config_output, exitNode),
+        errorPagesUrl
+    );
 }

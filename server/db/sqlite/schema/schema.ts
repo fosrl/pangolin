@@ -45,6 +45,7 @@ export const orgs = sqliteTable("orgs", {
     name: text("name").notNull(),
     subnet: text("subnet"),
     utilitySubnet: text("utilitySubnet"), // this is the subnet for utility addresses
+    ipv6Prefix: text("ipv6Prefix"), // /96 that client and site tunnel IPv6 addresses are derived from; null turns IPv6 over the tunnel off
     createdAt: text("createdAt"),
     requireTwoFactor: integer("requireTwoFactor", { mode: "boolean" }),
     maxSessionLengthHours: integer("maxSessionLengthHours"), // hours

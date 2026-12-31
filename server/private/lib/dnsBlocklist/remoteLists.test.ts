@@ -13,6 +13,7 @@
 
 import { describe, test } from "node:test";
 import assert from "node:assert/strict";
+import config from "@server/lib/config";
 import {
     fetchRemoteListText,
     parseRemoteListText,
@@ -20,6 +21,28 @@ import {
 } from "./remoteLists";
 
 describe("parseRemoteListText", () => {
+    test("applies the configured domain limit", (t) => {
+        const settings = config.getRawConfig().dns_blocklists;
+        const original = settings.max_list_domains;
+        t.after(() => {
+            settings.max_list_domains = original;
+        });
+        settings.max_list_domains = 2;
+        assert.equal(
+            parseRemoteListText("a.example.com\nb.example.com\n", "block")
+                .count,
+            2
+        );
+        assert.throws(
+            () =>
+                parseRemoteListText(
+                    "a.example.com\nb.example.com\nc.example.com\n",
+                    "block"
+                ),
+            /at most 2 are allowed/
+        );
+    });
+
     test("block lists apply their own exceptions", () => {
         const parsed = parseRemoteListText(
             "! AdGuard\n||ads.example.com^\n||ok.ads.example.com^\n@@||ok.ads.example.com^\n/regex/\n",

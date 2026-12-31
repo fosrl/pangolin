@@ -80,8 +80,6 @@ export const DNS_BLOCK_PAGE_TITLE_MAX = 255;
 export const DNS_BLOCK_PAGE_MESSAGE_MAX = 2000;
 export const DNS_BLOCK_PAGE_CONTACT_MAX = 1000;
 
-// Limits shared by the API and the dashboard.
-export const DNS_BLOCK_LIST_MAX_DOMAINS = 500_000;
 // Largest list text accepted, pasted or downloaded (after decompression).
 export const DNS_REMOTE_LIST_MAX_BYTES = 25 * 1024 * 1024;
 

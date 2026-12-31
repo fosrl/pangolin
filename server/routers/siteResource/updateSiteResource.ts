@@ -11,6 +11,8 @@ import {
     userSiteResources
 } from "@server/db";
 import { validateAndConstructDomain } from "@server/lib/domainUtils";
+import { domainToCheckOnUpdate } from "@server/lib/billing/providedDomainRules";
+import { checkProvidedDomainAllowed } from "@server/lib/billing/providedDomains";
 import response from "@server/lib/response";
 import { eq, and, ne, inArray } from "drizzle-orm";
 import { OpenAPITags, registry } from "@server/openApi";
@@ -19,7 +21,11 @@ import {
     SiteResourceSchema
 } from "@server/routers/siteResource/types";
 import { createApiSuccessResponses } from "@server/lib/openapi/createApiResponseSchema";
-import { isIpInCidr, portRangeStringSchema } from "@server/lib/ip";
+import {
+    isIpInCidr,
+    overlapsTunnelIpv6Prefix,
+    portRangeStringSchema
+} from "@server/lib/ip";
 import {
     handleMessagingForUpdatedSiteResource,
     isOrgRebuildRateLimited,
@@ -27,6 +33,7 @@ import {
     waitForSiteResourceRebuildIdle
 } from "@server/lib/rebuildClientAssociations";
 import logger from "@server/logger";
+import { areAllInOrg } from "@server/lib/orgMembers";
 import HttpCode from "@server/types/HttpCode";
 import { NextFunction, Request, Response } from "express";
 import createHttpError from "http-errors";
@@ -117,8 +124,7 @@ const updateSiteResourceSchema = z
                 data.destination
             ) {
                 const isValidIP = z
-                    // .union([z.ipv4(), z.ipv6()])
-                    .union([z.ipv4()]) // for now lets just do ipv4 until we verify ipv6 works everywhere
+                    .union([z.ipv4(), z.ipv6()])
                     .safeParse(data.destination).success;
 
                 if (isValidIP) {
@@ -399,6 +405,15 @@ export async function updateSiteResource(
             );
         }
 
+        if (!(await areAllInOrg(org.orgId, { roleIds, userIds, clientIds }))) {
+            return next(
+                createHttpError(
+                    HttpCode.BAD_REQUEST,
+                    "Roles, users and clients must belong to this organization"
+                )
+            );
+        }
+
         // Verify the site exists and belongs to the org
         if (siteIds !== undefined) {
             const sitesToAssign = await db
@@ -435,6 +450,15 @@ export async function updateSiteResource(
                 createHttpError(
                     HttpCode.BAD_REQUEST,
                     "IP can not be in the CIDR range of the organization's subnet or utility subnet"
+                )
+            );
+        }
+
+        if (overlapsTunnelIpv6Prefix(effectiveDestination, org.ipv6Prefix)) {
+            return next(
+                createHttpError(
+                    HttpCode.BAD_REQUEST,
+                    "Destination can not overlap the IPv6 range used for client and site tunnel addresses"
                 )
             );
         }
@@ -512,6 +536,28 @@ export async function updateSiteResource(
         const exitNodeScopeBefore = await getExitNodeScopeForSiteResources([
             siteResourceId
         ]);
+
+        // fullDomain says whether a domain is in use: a resource that left
+        // http mode still has its old domainId. Leaving http mode in this
+        // request without sending a domainId drops the domain too (see below)
+        const usesDomain =
+            !!existingSiteResource.fullDomain &&
+            (!!domainId || mode === undefined || mode === "http");
+        const domainToCheck = domainToCheckOnUpdate(
+            { domainId, subdomain, enabled },
+            {
+                ...existingSiteResource,
+                domainId: usesDomain ? existingSiteResource.domainId : null
+            }
+        );
+        if (domainToCheck) {
+            const providedDomainError = await checkProvidedDomainAllowed(
+                org.orgId,
+                domainToCheck,
+                req.user
+            );
+            if (providedDomainError) return next(providedDomainError);
+        }
 
         // undefined means "leave unchanged" (partial update); only nulled out
         // when the mode is explicitly being changed away from http

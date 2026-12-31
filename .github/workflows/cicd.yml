@@ -9,7 +9,7 @@ permissions:
   id-token: write      # for Cosign Keyless (OIDC) Signing
 
 # Required secrets:
-# - DOCKER_HUB_USERNAME / DOCKER_HUB_ACCESS_TOKEN: push to Docker Hub
+# - DOCKER_HUB_USERNAME / DOCKER_HUB_ACCESS_TOKEN: push images and signatures to Docker Hub
 # - GITHUB_TOKEN: used for GHCR login and OIDC keyless signing
 # - COSIGN_PRIVATE_KEY / COSIGN_PASSWORD / COSIGN_PUBLIC_KEY: for key-based signing
 
@@ -439,6 +439,13 @@ jobs:
                   echo "All images copied successfully to GHCR!"
               shell: bash
 
+            - name: Login to Docker Hub (for cosign)
+              uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+              with:
+                registry: docker.io
+                username: ${{ secrets.DOCKER_HUB_USERNAME }}
+                password: ${{ secrets.DOCKER_HUB_ACCESS_TOKEN }}
+
             - name: Login to GitHub Container Registry (for cosign)
               uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
               with:
@@ -452,9 +459,9 @@ jobs:
               with:
                 cosign-release: v3.0.6
 
-            - name: Sign (GHCR, keyless)
-              # Sign each GHCR image by digest using keyless (OIDC) signing via Sigstore/Rekor.
-              # Signatures are stored in the registry alongside the image.
+            - name: Sign and verify (GHCR + Docker Hub, keyless)
+              # Sign each image by digest using keyless (OIDC) signing via Sigstore/Rekor, then verify it.
+              # Signatures are stored in the registry alongside the image, so each registry needs its own.
               env:
                   TAG: ${{ env.TAG }}
                   COSIGN_YES: "true"
@@ -492,43 +499,78 @@ jobs:
                       )
                   fi
 
+                  # The identity Sigstore puts in the certificate: this workflow file at this tag
+                  CERT_IDENTITY="${GITHUB_SERVER_URL}/${GITHUB_WORKFLOW_REF}"
+                  CERT_ISSUER="https://token.actions.githubusercontent.com"
+
+                  # Retry, because a new signature can take a moment to become readable
+                  verify_signature() {
+                    local attempt
+                    for attempt in 1 2 3 4 5; do
+                      if cosign verify \
+                          --certificate-identity "$CERT_IDENTITY" \
+                          --certificate-oidc-issuer "$CERT_ISSUER" \
+                          "$1" -o text; then
+                        return 0
+                      fi
+                      if [ "$attempt" -lt 5 ]; then
+                        echo "Verify attempt ${attempt} failed for $1, retrying..."
+                        sleep 5
+                      fi
+                    done
+                    return 1
+                  }
+
                   FAILED_TAGS=()
                   SUCCESSFUL_TAGS=()
                   # Many tags share a digest (latest/major/minor/full, old and new naming).
-                  # Sign each digest once; later tags with the same digest are already covered.
-                  declare -A SIGNED_DIGESTS=()
+                  # Sign each digest once per registry; later tags with the same digest are already covered.
+                  declare -A SIGNED_REFS=()
 
-                  for IMAGE_TAG in "${IMAGE_TAGS[@]}"; do
-                    echo "Processing ${GHCR_IMAGE}:${IMAGE_TAG}"
+                  for IMAGE in "$GHCR_IMAGE" "$DOCKERHUB_IMAGE"; do
+                    for IMAGE_TAG in "${IMAGE_TAGS[@]}"; do
+                      NAME="${IMAGE}:${IMAGE_TAG}"
+                      echo "Processing ${NAME}"
 
-                    if ! DIGEST="$(skopeo inspect --retry-times 3 docker://${GHCR_IMAGE}:${IMAGE_TAG} | jq -r '.Digest')" \
-                        || [ -z "$DIGEST" ] || [ "$DIGEST" = "null" ]; then
-                      echo "⚠️  WARNING: Failed to resolve digest for ${GHCR_IMAGE}:${IMAGE_TAG}"
-                      FAILED_TAGS+=("${GHCR_IMAGE}:${IMAGE_TAG}")
-                      continue
-                    fi
+                      # --override-os: images are Linux-only, so on a macOS runner skopeo would
+                      # otherwise look for a darwin image and fail.
+                      if ! DIGEST="$(skopeo --override-os linux inspect --retry-times 3 "docker://${NAME}" | jq -r '.Digest')" \
+                          || [ -z "$DIGEST" ] || [ "$DIGEST" = "null" ]; then
+                        echo "⚠️  WARNING: Failed to resolve digest for ${NAME}"
+                        FAILED_TAGS+=("$NAME")
+                        continue
+                      fi
 
-                    REF="${GHCR_IMAGE}@${DIGEST}"
-                    echo "Resolved digest: ${REF}"
+                      REF="${IMAGE}@${DIGEST}"
+                      echo "Resolved digest: ${REF}"
 
-                    if [ -n "${SIGNED_DIGESTS[$DIGEST]:-}" ]; then
-                      echo "✓ ${GHCR_IMAGE}:${IMAGE_TAG} already covered (digest signed via ${SIGNED_DIGESTS[$DIGEST]})"
-                      SUCCESSFUL_TAGS+=("${GHCR_IMAGE}:${IMAGE_TAG}")
-                      continue
-                    fi
+                      if [ -n "${SIGNED_REFS[$REF]:-}" ]; then
+                        echo "✓ ${NAME} already covered (digest signed via ${SIGNED_REFS[$REF]})"
+                        SUCCESSFUL_TAGS+=("$NAME")
+                        continue
+                      fi
 
-                    echo "==> cosign sign (keyless) --recursive ${REF}"
-                    if cosign sign --recursive "${REF}"; then
-                      echo "✓ Successfully signed ${GHCR_IMAGE}:${IMAGE_TAG}"
-                      SIGNED_DIGESTS[$DIGEST]="$IMAGE_TAG"
-                      SUCCESSFUL_TAGS+=("${GHCR_IMAGE}:${IMAGE_TAG}")
-                    else
-                      echo "⚠️  WARNING: Failed to sign ${GHCR_IMAGE}:${IMAGE_TAG}"
-                      FAILED_TAGS+=("${GHCR_IMAGE}:${IMAGE_TAG}")
-                    fi
+                      echo "==> cosign sign (keyless) --recursive ${REF}"
+                      if ! cosign sign --recursive "$REF"; then
+                        echo "⚠️  WARNING: Failed to sign ${NAME}"
+                        FAILED_TAGS+=("$NAME")
+                        continue
+                      fi
+
+                      echo "==> cosign verify ${REF}"
+                      if ! verify_signature "$REF"; then
+                        echo "⚠️  WARNING: Signed ${NAME} but could not verify the signature"
+                        FAILED_TAGS+=("$NAME")
+                        continue
+                      fi
+
+                      echo "✓ Signed and verified ${NAME}"
+                      SIGNED_REFS[$REF]="$IMAGE_TAG"
+                      SUCCESSFUL_TAGS+=("$NAME")
+                    done
                   done
 
-                  echo "Unique digests signed: ${#SIGNED_DIGESTS[@]}"
+                  echo "Unique digests signed (per registry): ${#SIGNED_REFS[@]}"
                   echo ""
                   echo "=========================================="
                   echo "Sign Summary"
@@ -541,9 +583,10 @@ jobs:
                     for tag in "${FAILED_TAGS[@]}"; do
                       echo "  - $tag"
                     done
-                    echo "⚠️  WARNING: Some tags failed to sign, but continuing anyway"
+                    echo "::error title=Image signing failed::${#FAILED_TAGS[@]} published tag(s) have no verified signature"
+                    exit 1
                   else
-                    echo "✓ All images signed successfully!"
+                    echo "✓ All images signed and verified successfully!"
                   fi
               shell: bash
 

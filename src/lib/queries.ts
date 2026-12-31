@@ -2429,6 +2429,22 @@ export const approvalQueries = {
 };
 
 export const domainQueries = {
+    providedDomains: () =>
+        queryOptions({
+            queryKey: ["PROVIDED_DOMAINS"] as const,
+            queryFn: async ({ signal, meta }) => {
+                const res = await meta!.api.get<
+                    AxiosResponse<{
+                        domainNamespaces: {
+                            domainNamespaceId: string;
+                            domainId: string;
+                        }[];
+                    }>
+                >("/domain/namespaces", { signal });
+                return res.data.data.domainNamespaces;
+            },
+            staleTime: durationToMs(5, "minutes")
+        }),
     getCertificate: ({
         orgId,
         domainId,

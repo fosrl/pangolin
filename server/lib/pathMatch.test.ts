@@ -445,3 +445,34 @@ test("bypass-style rules match only when the raw and folded paths both match", (
     assert.equal(isPathAllowed("/public/*", "/Public/x", "all"), false);
     assert.equal(isPathAllowed("/Public/*", "/public/x", "all"), false);
 });
+
+test("a second round of percent-decoding never widens a bypass rule", () => {
+    // GHSA-grpq: sent as `%252e%252e`, decoded once by Go before it gets here.
+    // The backend decodes once too, so it serves /admin/index.php.
+    const paths = [
+        "/admin/index.php/%2e%2e/%2e%2e/public/x",
+        "/admin/index.php%2F..%2F..%2Fpublic/x",
+        "/admin/index.php;%2F..%2F..%2Fpublic/x"
+    ];
+    for (const path of paths) {
+        assert.equal(isPathAllowed("/public/*", path, "all"), false, path);
+        assert.equal(isPathAllowed("/admin/*", path, "any"), true, path);
+    }
+
+    // a backend that does decode twice serves these from /admin
+    assert.equal(
+        isPathAllowed("/admin/*", "/public/%2e%2e/admin/x", "any"),
+        true
+    );
+    assert.equal(
+        isPathAllowed("/public/*", "/public/%2e%2e/admin/x", "all"),
+        false
+    );
+
+    // encoded rules still match an ordinary decoded path
+    assert.equal(
+        isPathAllowed("/my%20docs/*", "/my docs/report.pdf", "all"),
+        true
+    );
+    assert.equal(isPathAllowed("/public/*", "/public/100%", "all"), true);
+});

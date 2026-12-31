@@ -1,3 +1,4 @@
+import { getTunnelIpv6Address } from "@server/lib/ip";
 import {
     clientLabels,
     clientOrgRoles,
@@ -207,6 +208,7 @@ function queryClientsBase() {
             name: clients.name,
             pubKey: clients.pubKey,
             subnet: clients.subnet,
+            orgIpv6Prefix: orgs.ipv6Prefix,
             megabytesIn: clients.megabytesIn,
             megabytesOut: clients.megabytesOut,
             orgName: orgs.name,
@@ -337,6 +339,10 @@ const ClientListItemSchema = createSelectSchema(clients, {
     .extend({
         orgName: z.string().nullable().openapi({
             description: "Name of the organization the client belongs to."
+        }),
+        ipv6Address: z.string().nullable().openapi({
+            description:
+                "IPv6 address of the client inside the overlay network, derived from its subnet and the organization's IPv6 prefix. Null when IPv6 over the tunnel is off."
         }),
         olmVersion: z
             .string()
@@ -688,18 +694,23 @@ export async function listClients(
         );
 
         // Merge clients with their site associations and replace name with device name
-        const clientsWithSites = clientsList.map((client) => {
-            return {
-                ...client,
-                sites: sitesByClient[client.clientId] || [],
-                labels: labelsForClients.filter(
-                    (l) => l.clientId === client.clientId
-                ),
-                roles: rolesForClients
-                    .filter((r) => r.clientId === client.clientId)
-                    .map(({ roleId, name }) => ({ roleId, name }))
-            };
-        });
+        const clientsWithSites = clientsList.map(
+            ({ orgIpv6Prefix, ...client }) => {
+                return {
+                    ...client,
+                    ipv6Address:
+                        getTunnelIpv6Address(client.subnet, orgIpv6Prefix) ??
+                        null,
+                    sites: sitesByClient[client.clientId] || [],
+                    labels: labelsForClients.filter(
+                        (l) => l.clientId === client.clientId
+                    ),
+                    roles: rolesForClients
+                        .filter((r) => r.clientId === client.clientId)
+                        .map(({ roleId, name }) => ({ roleId, name }))
+                };
+            }
+        );
 
         // REMOVING THIS BECAUSE WE HAVE DIFFERENT TYPES OF CLIENTS NOW
         // const latestOlmVersionPromise = getLatestOlmVersion();

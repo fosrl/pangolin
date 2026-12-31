@@ -8,6 +8,7 @@ import {
     handleApplyBlueprintMessage,
     handleNewtPingMessage,
     handleNewtDisconnectingMessage,
+    handleNewtLocalEndpointsMessage,
     handleRequestLogMessage
 } from "../newt";
 import {
@@ -16,6 +17,7 @@ import {
     handleOlmPingMessage,
     handleOlmServerPeerAddMessage,
     handleOlmUnRelayMessage,
+    handleOlmPunchMessage,
     handleOlmDisconnectingMessage,
     handleOlmServerInitAddPeerHandshake,
     handleOlmLocalMessage,
@@ -32,6 +34,7 @@ export const messageHandlers: Record<string, MessageHandler> = {
     "olm/wg/register": handleOlmRegisterMessage,
     "olm/wg/relay": handleOlmRelayMessage,
     "olm/wg/unrelay": handleOlmUnRelayMessage,
+    "olm/wg/punch": handleOlmPunchMessage,
     "olm/wg/local": handleOlmLocalMessage,
     "olm/wg/unlocal": handleOlmUnLocalMessage,
     "olm/ping": handleOlmPingMessage,
@@ -41,6 +44,7 @@ export const messageHandlers: Record<string, MessageHandler> = {
     "newt/ping": handleNewtPingMessage,
     "newt/wg/register": handleNewtRegisterMessage,
     "newt/wg/get-config": handleNewtGetConfigMessage,
+    "newt/wg/local-endpoints": handleNewtLocalEndpointsMessage,
     "newt/receive-bandwidth": handleReceiveBandwidthMessage,
     "newt/socket/status": handleDockerStatusMessage,
     "newt/socket/containers": handleDockerContainersMessage,

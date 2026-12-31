@@ -69,6 +69,7 @@ export type SiteRow = {
     newtUpdateAvailable?: boolean;
     online?: boolean | null;
     address?: string;
+    ipv6Address?: string;
     exitNodeName?: string;
     exitNodeEndpoint?: string;
     remoteExitNodeId?: string;
@@ -505,6 +506,14 @@ export default function SitesTable({
                 }
             },
             {
+                accessorKey: "ipv6Address",
+                friendlyName: t("ipv6Address"),
+                header: () => {
+                    return <span className="p-3">{t("ipv6Address")}</span>;
+                },
+                cell: ({ row }) => row.original.ipv6Address ?? "-"
+            },
+            {
                 accessorKey: "labels",
                 header: () => (
                     <LabelColumnFilterButton
@@ -658,6 +667,7 @@ export default function SitesTable({
                     nice: false,
                     exitNode: false,
                     address: false,
+                    ipv6Address: false,
                     labels: true
                 }}
                 enableColumnVisibility

@@ -59,5 +59,10 @@ export const OrgSchema = createSelectSchema(orgs, {
     utilitySubnet: (s) =>
         s.openapi({
             description: "Subnet used for utility addresses such as aliases."
+        }),
+    ipv6Prefix: (s) =>
+        s.openapi({
+            description:
+                "IPv6 /96 that client and site tunnel IPv6 addresses are derived from. Null when IPv6 over the tunnel is off."
         })
 }).omit({ sshCaPrivateKey: true });

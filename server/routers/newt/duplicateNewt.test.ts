@@ -63,30 +63,37 @@ test("tracked keys are capped, keeping the most recent", () => {
 });
 
 test("pins to the current exit node when the newt can reach it", () => {
-    assert.equal(pickPinnedExitNode(264, 2874, [ping(264), ping(2874)]), 264);
+    assert.equal(
+        pickPinnedExitNode(264, 2874, [ping(264), ping(2874)], false),
+        264
+    );
+});
+
+test("pins to an available current node the newt left out of its results", () => {
+    assert.equal(pickPinnedExitNode(264, 2874, [ping(2874)], true), 264);
+});
+
+test("does not pin to an unavailable node missing from the results", () => {
+    assert.equal(pickPinnedExitNode(264, 2874, [ping(2874)], false), undefined);
 });
 
 test("does not pin when the newt already chose the current node", () => {
-    assert.equal(pickPinnedExitNode(264, 264, [ping(264)]), undefined);
+    assert.equal(pickPinnedExitNode(264, 264, [ping(264)], true), undefined);
 });
 
-test("does not pin when the current node is unreachable or full", () => {
-    assert.equal(
-        pickPinnedExitNode(264, 2874, [
-            ping(264, { error: "timeout" }),
-            ping(2874)
-        ]),
-        undefined
-    );
-    assert.equal(
-        pickPinnedExitNode(264, 2874, [ping(264, { weight: 0 }), ping(2874)]),
-        undefined
-    );
-    assert.equal(pickPinnedExitNode(264, 2874, [ping(2874)]), undefined);
+test("does not pin when the newt reports the current node unreachable or full", () => {
+    for (const extra of [{ error: "timeout" }, { weight: 0 }]) {
+        assert.equal(
+            pickPinnedExitNode(264, 2874, [ping(264, extra), ping(2874)], true),
+            undefined
+        );
+    }
 });
 
-test("does not pin without a current node, a selection or ping results", () => {
-    assert.equal(pickPinnedExitNode(null, 2874, [ping(2874)]), undefined);
-    assert.equal(pickPinnedExitNode(264, undefined, [ping(264)]), undefined);
-    assert.equal(pickPinnedExitNode(264, 2874, undefined), undefined);
+test("does not pin without a current node or a selection", () => {
+    assert.equal(pickPinnedExitNode(null, 2874, [ping(2874)], true), undefined);
+    assert.equal(
+        pickPinnedExitNode(264, undefined, [ping(264)], true),
+        undefined
+    );
 });

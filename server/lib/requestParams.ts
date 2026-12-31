@@ -22,3 +22,28 @@ export function parseId(value: unknown): number {
     }
     return Number.isSafeInteger(id) && id > 0 ? id : NaN;
 }
+
+type RoleIdSource = Record<string, unknown> | undefined;
+
+// Every role ID a request names: `roleId` in the path, body or query, plus the
+// body's `roleIds`. A handler may read any of them, so an access check has to
+// cover them all: one it leaves out is one a caller can hide behind another.
+// Null when an ID is invalid.
+export function getRequestRoleIds(req: {
+    params?: RoleIdSource;
+    body?: RoleIdSource;
+    query?: RoleIdSource;
+}): number[] | null {
+    const single = [
+        req.params?.roleId,
+        req.body?.roleId,
+        req.query?.roleId
+    ].filter(Boolean);
+    const list = req.body?.roleIds || [];
+    if (!Array.isArray(list)) {
+        return null;
+    }
+
+    const ids = new Set([...single, ...list].map(parseId));
+    return ids.has(NaN) ? null : [...ids];
+}

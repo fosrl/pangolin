@@ -4,8 +4,8 @@
 // one message per site. Older olm clients that only ever send the singular form are handled
 // identically to a batch of one, and the reply mirrors whichever form the request used.
 
-import { db, newts } from "@server/db";
-import { inArray } from "drizzle-orm";
+import { clientSitesAssociationsCache, db, newts } from "@server/db";
+import { and, eq, inArray } from "drizzle-orm";
 
 // Resolves the newtId for each of the given siteIds in a single query, for batching the
 // resulting newt/wg/peer/update pushes instead of looking each one up individually.
@@ -28,6 +28,28 @@ export async function resolveNewtIdsBySite(
         }
     }
     return map;
+}
+
+// The site IDs in these messages come from the olm. Returns the ones its client can
+// reach, so an olm can't change peers on a site it has no access to.
+export async function getAssociatedSiteIds(
+    clientId: number,
+    siteIds: number[]
+): Promise<Set<number>> {
+    if (siteIds.length === 0) {
+        return new Set();
+    }
+
+    const rows = await db
+        .select({ siteId: clientSitesAssociationsCache.siteId })
+        .from(clientSitesAssociationsCache)
+        .where(
+            and(
+                eq(clientSitesAssociationsCache.clientId, clientId),
+                inArray(clientSitesAssociationsCache.siteId, siteIds)
+            )
+        );
+    return new Set(rows.map((row) => row.siteId));
 }
 
 export type SiteChainBatch = {

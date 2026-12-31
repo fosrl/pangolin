@@ -57,9 +57,10 @@ export async function queryResourcePolicy(
         );
     }
 
-    const [res] = await db
+    const [row] = await db
         .select({
             resourcePolicyId: resourcePolicies.resourcePolicyId,
+            orgId: resourcePolicies.orgId,
             sso: resourcePolicies.sso,
             applyRules: resourcePolicies.applyRules,
             emailWhitelistEnabled: resourcePolicies.emailWhitelistEnabled,
@@ -100,7 +101,8 @@ export async function queryResourcePolicy(
         .where(and(...conditions))
         .limit(1);
 
-    if (!res) return null;
+    if (!row) return null;
+    const { orgId, ...res } = row;
 
     const policyUsers = await db
         .select({
@@ -126,6 +128,7 @@ export async function queryResourcePolicy(
             roles,
             and(
                 eq(rolePolicies.roleId, roles.roleId),
+                eq(roles.orgId, orgId),
                 or(isNull(roles.isAdmin), not(roles.isAdmin))
             )
         )

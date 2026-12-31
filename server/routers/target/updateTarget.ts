@@ -12,6 +12,7 @@ import { fromError } from "zod-validation-error";
 import { addPeer } from "../gerbil/peers";
 import { addTargets } from "../newt/targets";
 import {
+    alertTransaction,
     fireHealthCheckHealthyAlert,
     fireHealthCheckUnknownAlert,
     fireHealthCheckUnhealthyAlert
@@ -310,7 +311,8 @@ export async function updateTarget(
 
         let updatedTarget: any;
         let updatedHc: any;
-        await db.transaction(async (trx) => {
+        await alertTransaction(async (tx) => {
+            const { trx } = tx;
             [updatedTarget] = await trx
                 .update(targets)
                 .set({
@@ -403,7 +405,7 @@ export async function updateTarget(
                     updatedHc.targetId,
                     undefined,
                     false, // dont send the alert because we just want to create the alert, not notify users yet
-                    trx
+                    tx
                 );
             } else if (
                 updatedHc.hcHealth === "unknown" &&
@@ -420,7 +422,7 @@ export async function updateTarget(
                     updatedHc.targetId,
                     undefined,
                     false, // dont send the alert because we just want to create the alert, not notify users yet
-                    trx
+                    tx
                 );
             } else if (
                 updatedHc.hcHealth === "healthy" &&
@@ -436,7 +438,7 @@ export async function updateTarget(
                     updatedHc.targetId,
                     undefined,
                     false, // dont send the alert because we just want to create the alert, not notify users yet
-                    trx
+                    tx
                 );
             }
         });

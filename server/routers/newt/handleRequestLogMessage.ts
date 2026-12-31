@@ -1,18 +1,23 @@
 import { db } from "@server/db";
 import { MessageHandler } from "@server/routers/ws";
-import { sites, Newt, orgs, clients, clientSitesAssociationsCache, users } from "@server/db";
+import {
+    sites,
+    Newt,
+    orgs,
+    clients,
+    clientSitesAssociationsCache,
+    users
+} from "@server/db";
 import { and, eq, inArray } from "drizzle-orm";
 import logger from "@server/logger";
-import { inflate } from "zlib";
-import { promisify } from "util";
+import { inflateBase64 } from "@server/lib/boundedInflate";
 import { logRequestAudit } from "@server/routers/badger/logRequestAudit";
 import { getCountryCodeForIp } from "@server/lib/geoip";
+import { addressHost, tunnelSourceAddrToIpv4 } from "@server/lib/ip";
 
 export async function flushRequestLogToDb(): Promise<void> {
     return;
 }
-
-const zlibInflate = promisify(inflate);
 
 interface HTTPRequestLogData {
     requestId: string;
@@ -34,10 +39,7 @@ interface HTTPRequestLogData {
 async function decompressRequestLog(
     compressed: string
 ): Promise<HTTPRequestLogData[]> {
-    const compressedBuffer = Buffer.from(compressed, "base64");
-    const decompressed = await zlibInflate(compressedBuffer);
-    const jsonString = decompressed.toString("utf-8");
-    const parsed = JSON.parse(jsonString);
+    const parsed = JSON.parse(await inflateBase64(compressed));
 
     if (!Array.isArray(parsed)) {
         throw new Error("Decompressed request log data is not an array");
@@ -70,6 +72,7 @@ export const handleRequestLogMessage: MessageHandler = async (context) => {
         .select({
             orgId: sites.orgId,
             orgSubnet: orgs.subnet,
+            orgIpv6Prefix: orgs.ipv6Prefix,
             settingsLogRetentionDaysRequest:
                 orgs.settingsLogRetentionDaysRequest
         })
@@ -127,10 +130,10 @@ export const handleRequestLogMessage: MessageHandler = async (context) => {
         }
 
         if (uniqueSourceAddrs.size > 0) {
-            const subnetQueries = Array.from(uniqueSourceAddrs).map((addr) => {
-                const ip = addr.includes(":") ? addr.split(":")[0] : addr;
-                return `${ip}${cidrSuffix}`;
-            });
+            const subnetQueries = Array.from(uniqueSourceAddrs).map(
+                (addr) =>
+                    `${tunnelSourceAddrToIpv4(addr, site.orgIpv6Prefix)}${cidrSuffix}`
+            );
 
             const matchedClients = await db
                 .select({
@@ -164,7 +167,10 @@ export const handleRequestLogMessage: MessageHandler = async (context) => {
                     ipToEndpoint.set(ip, c.endpoint);
                 }
                 if (c.userId && c.username) {
-                    ipToUser.set(ip, { userId: c.userId, username: c.username });
+                    ipToUser.set(ip, {
+                        userId: c.userId,
+                        username: c.username
+                    });
                 }
             }
         }
@@ -194,16 +200,16 @@ export const handleRequestLogMessage: MessageHandler = async (context) => {
             (entry.rawQuery ? "?" + entry.rawQuery : "");
 
         // Resolve the client's external endpoint for GeoIP lookup.
-        // sourceAddr is the WireGuard IP (possibly ip:port), so strip the port.
-        const sourceIp = entry.sourceAddr.includes(":")
-            ? entry.sourceAddr.split(":")[0]
-            : entry.sourceAddr;
+        // sourceAddr is the WireGuard IP (possibly ip:port), so strip the
+        // port; a tunnel IPv6 address maps back to the client's IPv4 one.
+        const sourceIp = tunnelSourceAddrToIpv4(
+            entry.sourceAddr,
+            site.orgIpv6Prefix
+        );
         const endpoint = ipToEndpoint.get(sourceIp);
         let location: string | undefined;
         if (endpoint) {
-            const endpointIp = endpoint.includes(":")
-                ? endpoint.split(":")[0]
-                : endpoint;
+            const endpointIp = addressHost(endpoint);
             location = await getCountryCodeForIp(endpointIp);
         }
         const user = ipToUser.get(sourceIp);

@@ -11,9 +11,11 @@ import {
     canCompress,
     supportsCertReferences
 } from "@server/lib/clientVersionChecks";
-import { dedupeCertsForTargets } from "@server/lib/ip";
+import { dedupeCertsForTargets, getTunnelIpv6 } from "@server/lib/ip";
+import { getOrgIpv6Prefix } from "@server/lib/orgIpv6Prefix";
 import { waitForSiteRebuildIdle } from "@server/lib/rebuildClientAssociations";
 import { getSiteLastHolePunch } from "@server/lib/holePunchAccumulator";
+import { sendLocalEndpointsToClients } from "./localEndpoints";
 
 export const handleNewtGetConfigMessage: MessageHandler = async (context) => {
     const { message, client, sendToClient } = context;
@@ -92,6 +94,18 @@ export const handleNewtGetConfigMessage: MessageHandler = async (context) => {
         return;
     }
 
+    // A restarted newt usually listens on another port, and clients that stayed
+    // connected would keep trying the old one
+    if (site.localEndpoints !== existingSite.localEndpoints) {
+        sendLocalEndpointsToClients(siteId, localEndpoints ?? []).catch(
+            (error) => {
+                logger.error(
+                    `Failed to send new local endpoints of site ${siteId} to its clients: ${error}`
+                );
+            }
+        );
+    }
+
     let exitNode: ExitNode | undefined;
     if (site.exitNodeId) {
         [exitNode] = await db
@@ -149,6 +163,11 @@ export const handleNewtGetConfigMessage: MessageHandler = async (context) => {
             type: "newt/wg/receive-config",
             data: {
                 ipAddress: site.address,
+                // optional: newt without IPv6 support ignores it
+                ipv6Address: getTunnelIpv6(
+                    site.address,
+                    await getOrgIpv6Prefix(site.orgId)
+                ),
                 peers,
                 targets: targetsToSend,
                 certs,

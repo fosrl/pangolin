@@ -11,6 +11,7 @@ import {
 } from "@server/db";
 import { asc, eq } from "drizzle-orm";
 import { createTestOrg, deleteTestOrg, testId } from "@test/db";
+import { alertTransaction } from "@server/lib/alerts";
 import { ConfigSchema } from "./types";
 import { updatePublicResources } from "./publicResources";
 
@@ -71,8 +72,8 @@ function blueprint(
 
 async function apply(config: unknown) {
     const parsed = ConfigSchema.parse(config);
-    await db.transaction((trx) =>
-        updatePublicResources(orgId, parsed, trx, siteId)
+    await alertTransaction((tx) =>
+        updatePublicResources(orgId, parsed, tx, siteId)
     );
 }
 
@@ -160,8 +161,8 @@ test("two sites adding a target of the same name each keep their own row", async
     };
     const applyAsB = async () => {
         const parsed = ConfigSchema.parse(targetsOnly);
-        await db.transaction((trx) =>
-            updatePublicResources(orgId, parsed, trx, siteB.siteId)
+        await alertTransaction((tx) =>
+            updatePublicResources(orgId, parsed, tx, siteB.siteId)
         );
     };
     await applyAsB();

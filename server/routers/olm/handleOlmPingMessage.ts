@@ -1,4 +1,8 @@
-import { getClientConfigVersion } from "#dynamic/routers/ws";
+import {
+    clearSyncPending,
+    getClientConfigVersion,
+    isSyncPending
+} from "#dynamic/routers/ws";
 import { db } from "@server/db";
 import { MessageHandler } from "@server/routers/ws";
 import { clients, Olm } from "@server/db";
@@ -11,6 +15,7 @@ import { checkDevicePosture } from "#dynamic/lib/devicePosture";
 import { encodeHexLowerCase } from "@oslojs/encoding";
 import { sha256 } from "@oslojs/crypto/sha2";
 import { sendOlmSyncMessage } from "./sync";
+import { olmNeedsSync } from "./needsSync";
 import { handleFingerprintInsertion } from "./fingerprintingUtils";
 import { terminateOlm, type OlmErrorCode } from "../client/terminate";
 import { OlmErrorCodes } from "./error";
@@ -149,15 +154,23 @@ export const handleOlmPingMessage: MessageHandler = async (context) => {
             );
         }
 
+        const firstPing = await isSyncPending(olm.olmId);
         if (
-            message.configVersion != null &&
-            configVersion != null &&
-            configVersion != message.configVersion
+            olmNeedsSync({
+                firstPing,
+                olmVersion: olm.version,
+                reportedVersion: message.configVersion,
+                currentVersion: configVersion
+            })
         ) {
             logger.debug(
-                `handleOlmPingMessage: Olm ping with outdated config version: ${message.configVersion} (current: ${configVersion})`
+                `handleOlmPingMessage: Syncing olm ${olm.olmId}, config version: ${message.configVersion} (current: ${configVersion}), first ping: ${firstPing}`
             );
             await sendOlmSyncMessage(olm, client);
+            if (firstPing) {
+                // After the send, so a failed sync is retried on the next ping
+                await clearSyncPending(olm.olmId);
+            }
         }
 
         // Record the ping in memory; it will be flushed to the database

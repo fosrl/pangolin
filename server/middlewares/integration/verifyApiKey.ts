@@ -12,6 +12,12 @@ import {
     isMcpAccessToken,
     isMcpLoopbackRequest
 } from "@server/mcp/oauth/tokens";
+import {
+    CLI_CLIENT_ID,
+    isCliSessionToken,
+    verifyCliSessionToken
+} from "@server/mcp/oauth/cliSessions";
+import type { McpOAuthPrincipal } from "@server/mcp/oauth/provider";
 
 export async function authenticateMcpAccessToken(
     req: Request,
@@ -21,6 +27,18 @@ export async function authenticateMcpAccessToken(
     if (isAssistantToken(token) && !isMcpLoopbackRequest(req)) return false;
     const principal = await verifyMcpAccessToken(token);
     if (!principal) return false;
+    return signInAsPrincipal(req, principal);
+}
+
+/**
+ * Signs the request in as the user an MCP token, the dashboard assistant or
+ * the Pangolin CLI acts for: req.mcpOAuth, plus a stand-in req.apiKey that is
+ * never root.
+ */
+async function signInAsPrincipal(
+    req: Request,
+    principal: McpOAuthPrincipal
+): Promise<boolean> {
     const [user] = await db
         .select({
             username: users.username,
@@ -50,6 +68,20 @@ export async function authenticateMcpAccessToken(
     return true;
 }
 
+function refuseWriteWhenReadOnly(req: Request, next: NextFunction) {
+    if (req.mcpOAuth!.readOnly && req.method !== "GET") {
+        return next(
+            createHttpError(
+                HttpCode.FORBIDDEN,
+                req.mcpOAuth!.clientId === CLI_CLIENT_ID
+                    ? "This request is read-only (--read-only)"
+                    : "This MCP connection is read-only"
+            )
+        );
+    }
+    return next();
+}
+
 export async function verifyApiKey(
     req: Request,
     res: Response,
@@ -65,6 +97,20 @@ export async function verifyApiKey(
         }
 
         const key = authHeader.split(" ")[1]; // Get the token part after "Bearer"
+
+        if (isCliSessionToken(key)) {
+            // the Pangolin CLI as its signed-in user (cliSessions.ts)
+            const principal = await verifyCliSessionToken(key, req);
+            if (!principal || !(await signInAsPrincipal(req, principal))) {
+                return next(
+                    createHttpError(
+                        HttpCode.UNAUTHORIZED,
+                        "Your session has expired or was signed out. Run `pangolin login` again."
+                    )
+                );
+            }
+            return refuseWriteWhenReadOnly(req, next);
+        }
 
         if (isMcpAccessToken(key)) {
             // MCP OAuth tokens only work through the MCP server
@@ -84,15 +130,7 @@ export async function verifyApiKey(
                     )
                 );
             }
-            if (req.mcpOAuth!.readOnly && req.method !== "GET") {
-                return next(
-                    createHttpError(
-                        HttpCode.FORBIDDEN,
-                        "This MCP connection is read-only"
-                    )
-                );
-            }
-            return next();
+            return refuseWriteWhenReadOnly(req, next);
         }
 
         const [apiKeyId, apiKeySecret] = key.split(".");

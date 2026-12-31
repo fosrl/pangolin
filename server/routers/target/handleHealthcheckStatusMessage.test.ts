@@ -7,7 +7,7 @@ import {
     logsDb,
     targetHealthCheck
 } from "@server/db";
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { createTestOrg, deleteTestOrg } from "@test/db";
 // Loaded the way the server loads it, websocket server first: importing the
 // handler module on its own runs into an import cycle.
@@ -114,4 +114,22 @@ test("a health check on another site is not updated", async () => {
 
     assert.equal(await healthOf(own), "healthy");
     assert.equal(await healthOf(other), "unhealthy");
+});
+
+test("the same change reported by several messages at once is recorded once", async () => {
+    const id = await createCheck(siteId);
+
+    await Promise.all([report(id), report(id), report(id)]);
+
+    assert.equal(await healthOf(id), "healthy");
+    const rows = await logsDb
+        .select({ status: statusHistory.status })
+        .from(statusHistory)
+        .where(
+            and(
+                eq(statusHistory.entityType, "health_check"),
+                eq(statusHistory.entityId, id)
+            )
+        );
+    assert.deepEqual(rows, [{ status: "healthy" }]);
 });

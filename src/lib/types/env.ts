@@ -21,6 +21,8 @@ export type Env = {
         reoClientId?: string;
         maxmind_db_path?: string;
         maxmind_asn_path?: string;
+        /** dns_blocklists.max_list_domains: most domains in one DNS list */
+        dnsListMaxDomains: number;
     };
     email: {
         emailEnabled: boolean;

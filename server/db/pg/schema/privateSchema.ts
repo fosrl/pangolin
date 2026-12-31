@@ -512,6 +512,9 @@ export const eventStreamingDestinations = pgTable(
         sendAISessionLogs: boolean("sendAISessionLogs")
             .notNull()
             .default(false),
+        sendAiGovernanceLogs: boolean("sendAiGovernanceLogs")
+            .notNull()
+            .default(false),
         sendDnsLogs: boolean("sendDnsLogs").notNull().default(false),
         sendSshLogs: boolean("sendSshLogs").notNull().default(false), // SSH sessions and commands
         type: varchar("type", { length: 50 }).notNull(), // e.g. "http", "kafka", etc.

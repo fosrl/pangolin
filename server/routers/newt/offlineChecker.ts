@@ -2,7 +2,11 @@ import { db, newts, sites } from "@server/db";
 import { hasActiveConnections } from "#dynamic/routers/ws";
 import { eq, lt, isNull, and, or, ne, not, inArray } from "drizzle-orm";
 import logger from "@server/logger";
-import { fireSiteOfflineAlert, fireSiteOnlineAlert } from "@server/lib/alerts";
+import {
+    alertTransaction,
+    fireSiteOfflineAlert,
+    fireSiteOnlineAlert
+} from "@server/lib/alerts";
 import { getOfflineThresholds } from "@server/lib/offlineThresholds";
 
 // Track if the offline checker interval is running
@@ -69,8 +73,8 @@ export const startNewtOfflineChecker = (): void => {
                     `Marking site ${staleSite.siteId} offline: newt ${staleSite.newtId} has no recent ping and no active WebSocket connection`
                 );
 
-                await db.transaction(async (trx) => {
-                    await trx
+                await alertTransaction(async (tx) => {
+                    await tx.trx
                         .update(sites)
                         .set({ online: false })
                         .where(eq(sites.siteId, staleSite.siteId));
@@ -80,7 +84,7 @@ export const startNewtOfflineChecker = (): void => {
                         staleSite.siteId,
                         staleSite.name,
                         undefined,
-                        trx
+                        tx
                     );
                 });
             }
@@ -119,8 +123,8 @@ export const startNewtOfflineChecker = (): void => {
                         `Marking wireguard site ${site.siteId} offline: no bandwidth update in over ${thresholds.newtWireguardMs / 1000} seconds`
                     );
 
-                    await db.transaction(async (trx) => {
-                        await trx
+                    await alertTransaction(async (tx) => {
+                        await tx.trx
                             .update(sites)
                             .set({ online: false })
                             .where(eq(sites.siteId, site.siteId));
@@ -130,7 +134,7 @@ export const startNewtOfflineChecker = (): void => {
                             site.siteId,
                             site.name,
                             undefined,
-                            trx
+                            tx
                         );
                     });
                 } else if (
@@ -141,8 +145,8 @@ export const startNewtOfflineChecker = (): void => {
                         `Marking wireguard site ${site.siteId} online: recent bandwidth update`
                     );
 
-                    await db.transaction(async (trx) => {
-                        await trx
+                    await alertTransaction(async (tx) => {
+                        await tx.trx
                             .update(sites)
                             .set({ online: true })
                             .where(eq(sites.siteId, site.siteId));
@@ -152,7 +156,7 @@ export const startNewtOfflineChecker = (): void => {
                             site.siteId,
                             site.name,
                             undefined,
-                            trx
+                            tx
                         );
                     });
                 }
