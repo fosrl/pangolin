@@ -1,5 +1,6 @@
-import { db, dnsRecords } from "@server/db";
+import { db, dnsRecords, Transaction } from "@server/db";
 import { domains, exitNodes, orgDomains, orgs, resources } from "@server/db";
+import { createNs } from "#dynamic/lib/dns/generateDomains";
 import config from "@server/lib/config";
 import { eq, ne } from "drizzle-orm";
 import { build } from "@server/build";
@@ -51,24 +52,116 @@ export function configManagedDomains(
 
     return Object.entries(rawDomains).map(([key, value]) => ({
         domainId: key,
+        type: value.type ?? "wildcard",
         baseDomain: value.base_domain.toLowerCase(),
         certResolver: value.cert_resolver || null,
         preferWildcardCert: value.prefer_wildcard_cert || null
     }));
 }
 
-async function copyInDomains() {
-    await db.transaction(async (trx) => {
-        const configDomains = configManagedDomains(config.getRawConfig());
+type ConfigDomain = ReturnType<typeof configManagedDomains>[number];
 
+/** The DNS records a config-managed domain needs. */
+function configDomainRecords(
+    { domainId, type, baseDomain }: ConfigDomain,
+    nameservers: string[]
+) {
+    if (type === "ns") {
+        return nameservers.map((value) => ({
+            domainId,
+            recordType: "NS",
+            baseDomain,
+            value,
+            verified: false
+        }));
+    }
+
+    return [baseDomain, `*.${baseDomain}`].map((name) => ({
+        domainId,
+        recordType: "A",
+        baseDomain: name,
+        value: "Server IP Address",
+        verified: true
+    }));
+}
+
+/**
+ * Creates or updates one config-managed domain. It runs on every start, so an
+ * NS domain that hasn't changed keeps the verification it already has.
+ */
+export async function upsertConfigDomain(
+    trx: Transaction | typeof db,
+    configDomain: ConfigDomain,
+    nameservers: string[]
+) {
+    const { domainId, type, baseDomain, certResolver, preferWildcardCert } =
+        configDomain;
+    const records = configDomainRecords(configDomain, nameservers);
+
+    const [existing] = await trx
+        .select()
+        .from(domains)
+        .where(eq(domains.domainId, domainId));
+    const existingRecords = await trx
+        .select()
+        .from(dnsRecords)
+        .where(eq(dnsRecords.domainId, domainId));
+
+    const unchangedDelegation =
+        type === "ns" &&
+        existing?.type === "ns" &&
+        existing.baseDomain === baseDomain &&
+        existingRecords.length === records.length &&
+        records.every((record) =>
+            existingRecords.some((r) => r.value === record.value)
+        );
+
+    // The UI can't restart verification of a config-managed domain, so a
+    // restart of the server is what gives an unverified one a fresh set of tries
+    const resetChecks = { tries: 0, failed: false, errorMessage: null };
+    const values = {
+        baseDomain,
+        type,
+        certResolver,
+        preferWildcardCert,
+        ...(unchangedDelegation
+            ? existing.verified
+                ? {}
+                : resetChecks
+            : { verified: type === "wildcard", ...resetChecks })
+    };
+
+    if (existing) {
+        await trx
+            .update(domains)
+            .set(values)
+            .where(eq(domains.domainId, domainId));
+    } else {
+        await trx
+            .insert(domains)
+            .values({ domainId, configManaged: true, ...values });
+    }
+
+    if (!unchangedDelegation) {
+        // delete the dns records and add them again to ensure they are correct
+        await trx.delete(dnsRecords).where(eq(dnsRecords.domainId, domainId));
+        await trx.insert(dnsRecords).values(records);
+    }
+}
+
+async function copyInDomains() {
+    const configDomains = configManagedDomains(config.getRawConfig());
+    // Resolved before writing anything: this throws if the build or the
+    // private config can't serve NS domains
+    const nameservers = configDomains.some((d) => d.type === "ns")
+        ? createNs()
+        : [];
+
+    await db.transaction(async (trx) => {
         const existingDomains = await trx
             .select()
             .from(domains)
             .where(eq(domains.configManaged, true));
-        const existingDomainKeys = new Set(
-            existingDomains.map((d) => d.domainId)
-        );
-
         const configDomainKeys = new Set(configDomains.map((d) => d.domainId));
         for (const existingDomain of existingDomains) {
             if (!configDomainKeys.has(existingDomain.domainId)) {
@@ -81,73 +174,8 @@ async function copyInDomains() {
             }
         }
 
-        for (const {
-            domainId,
-            baseDomain,
-            certResolver,
-            preferWildcardCert
-        } of configDomains) {
-            if (existingDomainKeys.has(domainId)) {
-                await trx
-                    .update(domains)
-                    .set({
-                        baseDomain,
-                        verified: true,
-                        type: "wildcard",
-                        certResolver,
-                        preferWildcardCert
-                    })
-                    .where(eq(domains.domainId, domainId));
-
-                // delete the dns records and add them again to ensure they are correct
-                await trx
-                    .delete(dnsRecords)
-                    .where(eq(dnsRecords.domainId, domainId));
-
-                await trx.insert(dnsRecords).values([
-                    {
-                        domainId,
-                        recordType: "A",
-                        baseDomain,
-                        value: "Server IP Address",
-                        verified: true
-                    },
-                    {
-                        domainId,
-                        recordType: "A",
-                        baseDomain: `*.${baseDomain}`,
-                        value: "Server IP Address",
-                        verified: true
-                    }
-                ]);
-            } else {
-                await trx.insert(domains).values({
-                    domainId,
-                    baseDomain,
-                    configManaged: true,
-                    type: "wildcard",
-                    verified: true,
-                    certResolver,
-                    preferWildcardCert
-                });
-
-                await trx.insert(dnsRecords).values([
-                    {
-                        domainId,
-                        recordType: "A",
-                        baseDomain,
-                        value: "Server IP Address",
-                        verified: true
-                    },
-                    {
-                        domainId,
-                        recordType: "A",
-                        baseDomain: `*.${baseDomain}`,
-                        value: "Server IP Address",
-                        verified: true
-                    }
-                ]);
-            }
+        for (const configDomain of configDomains) {
+            await upsertConfigDomain(trx, configDomain, nameservers);
         }
 
         const allOrgs = await trx.select().from(orgs);
