@@ -69,6 +69,21 @@ export function mountedOperationKeys(router: Router): Set<OperationKey> {
     return keys;
 }
 
+/**
+ * Whether one of the routers serves an operation. The integration API's
+ * OpenAPI document and the MCP catalog both use it, so they list the same
+ * operations: some are registered in OpenAPI but only mounted on the
+ * dashboard API.
+ */
+export function servedOperations(
+    ...routers: Router[]
+): (key: OperationKey) => boolean {
+    const shapes = new Set(
+        routers.flatMap((r) => [...mountedOperationKeys(r)].map(routeShape))
+    );
+    return (key) => shapes.has(routeShape(key));
+}
+
 export class OperationCatalog {
     /** several registry entries can share a key (e.g. a YAML and a JSON body) */
     private readonly byKey = new Map<OperationKey, Operation[]>();
@@ -184,9 +199,7 @@ export const NOT_FOR_MCP: ReadonlySet<OperationKey> = new Set([
  * register their paths on import).
  */
 export function buildOperationCatalog(router: Router): OperationCatalog {
-    const mountedShapes = new Set(
-        [...mountedOperationKeys(router)].map(routeShape)
-    );
+    const served = servedOperations(router);
     const operations: Operation[] = [];
     for (const def of registry.definitions) {
         if (def.type !== "route") continue;
@@ -194,7 +207,7 @@ export function buildOperationCatalog(router: Router): OperationCatalog {
         const method = route.method.toUpperCase() as HttpMethod;
         if (!METHODS.has(method)) continue;
         const key = operationKey(method, route.path);
-        if (!mountedShapes.has(routeShape(key))) continue;
+        if (!served(key)) continue;
         if (NOT_FOR_MCP.has(key)) continue;
         const tags = (route.tags ?? []) as string[];
         const description = route.description ?? route.summary ?? "";

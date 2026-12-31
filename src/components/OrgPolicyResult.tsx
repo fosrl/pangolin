@@ -12,7 +12,7 @@ import {
 } from "@/components/ui/card";
 import { Progress } from "@/components/ui/progress";
 import { CheckCircle2, XCircle, Shield } from "lucide-react";
-import Enable2FaDialog from "./Enable2FaDialog";
+import TwoFactorSettingsDialog from "./TwoFactorSettingsDialog";
 import ChangePasswordDialog from "./ChangePasswordDialog";
 import { useTranslations } from "next-intl";
 import { useUserContext } from "@app/hooks/useUserContext";
@@ -210,7 +210,7 @@ export default function OrgPolicyResult({
                 </CardContent>
             </Card>
 
-            <Enable2FaDialog
+            <TwoFactorSettingsDialog
                 open={show2FaDialog}
                 setOpen={(val) => {
                     setShow2FaDialog(val);

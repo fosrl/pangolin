@@ -23,6 +23,8 @@ import { getUserDeviceName } from "@server/db/names";
 import { build } from "@server/build";
 import { isLicensedOrSubscribed } from "#dynamic/lib/isLicencedOrSubscribed";
 import { tierMatrix } from "@server/lib/billing/tierMatrix";
+import { getStoredDevicePostures } from "#dynamic/lib/devicePosture";
+import { POSTURE_STATUSES } from "@server/lib/devicePostureChecks";
 import { ClientSchema } from "@server/routers/client/types";
 
 const getClientSchema = z.strictObject({
@@ -295,6 +297,26 @@ const GetClientResponseDataSchema = ClientSchema.extend({
     }),
     fingerprint: ClientFingerprintSchema.nullable(),
     posture: ClientPostureSchema.nullable(),
+    postureStatus: z.enum(POSTURE_STATUSES).nullable().openapi({
+        description:
+            "Whether the user device meets the organization's device posture requirements, from its last report. unknown: it never reported. none: the organization requires nothing. Null for machine clients."
+    }),
+    postureChecks: z
+        .array(
+            z.object({
+                id: z.string(),
+                label: z.string(),
+                status: z.enum(["pass", "fail", "unknown"]),
+                message: z.string(),
+                current: z.string().optional(),
+                required: z.string().optional()
+            })
+        )
+        .nullable()
+        .openapi({
+            description:
+                "The organization's device posture requirements for this device, checked against its last report. A device that fails one can't connect. Null for machine clients, for devices that never reported, and when the organization requires nothing."
+        }),
     userType: z.string().nullable().openapi({
         description: "Sign-in type of the owning user."
     }),
@@ -410,6 +432,11 @@ export async function getClient(
                 : maskPostureDataWithPlaceholder(rawPosture)
             : null;
 
+        const { clientId: id, orgId: clientOrgId, userId } = client.clients;
+        const storedPosture = userId
+            ? (await getStoredDevicePostures(clientOrgId, [id]))?.get(id)
+            : undefined;
+
         let userType: string | null = null;
         let idpName: string | null = null;
         let idpVariant: string | null = null;
@@ -468,6 +495,10 @@ export async function getClient(
             userUsername: client.user?.username ?? null,
             fingerprint: fingerprintData,
             posture: postureData,
+            postureStatus: userId ? (storedPosture?.status ?? "none") : null,
+            postureChecks: storedPosture?.checks.length
+                ? storedPosture.checks
+                : null,
             userType,
             idpName,
             idpVariant,

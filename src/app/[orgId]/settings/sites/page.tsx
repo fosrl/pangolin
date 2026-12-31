@@ -63,6 +63,7 @@ export default async function SitesPage(props: SitesPageProps) {
             labels: site.labels,
             nice: site.niceId.toString(),
             address: site.address?.split("/")[0],
+            ipv6Address: site.ipv6Address ?? undefined,
             mbIn: formatSize(site.megabytesIn || 0, site.type),
             mbOut: formatSize(site.megabytesOut || 0, site.type),
             resourceCount: Number(site.resourceCount ?? 0),

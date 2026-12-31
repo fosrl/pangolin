@@ -96,6 +96,7 @@ export const handleConnectionLogMessage: MessageHandler = async (context) => {
         .select({
             orgId: sites.orgId,
             orgSubnet: orgs.subnet,
+            orgIpv6Prefix: orgs.ipv6Prefix,
             settingsLogRetentionDaysConnection:
                 orgs.settingsLogRetentionDaysConnection
         })
@@ -181,6 +182,7 @@ export const handleConnectionLogMessage: MessageHandler = async (context) => {
     const ipToClient = await resolveClientsBySourceAddr({
         orgId,
         orgSubnet: site.orgSubnet,
+        orgIpv6Prefix: site.orgIpv6Prefix,
         siteId: newt.siteId,
         sourceAddrs: sessionsToLog.map(({ session }) => session.sourceAddr)
     });

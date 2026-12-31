@@ -18,6 +18,8 @@ import {
 import { useQuery } from "@tanstack/react-query";
 import semver from "semver";
 import { InfoPopup } from "@app/components/ui/info-popup";
+import { DevicePostureStatus } from "@app/components/DeviceStatusCells";
+import { useEnvContext } from "@app/hooks/useEnvContext";
 import ClientActionButtons from "@app/components/ClientActionButtons";
 import { InfoCardActionsLayout } from "@app/components/EntityActions";
 
@@ -36,6 +38,11 @@ const agentVersionMap: Record<string, string> = {
 export default function SiteInfoCard({}: ClientInfoCardProps) {
     const { client, updateClient } = useClientContext();
     const t = useTranslations();
+    const { env } = useEnvContext();
+    // null for machine clients
+    const postureStatus = env.flags.disableEnterpriseFeatures
+        ? null
+        : client.postureStatus;
 
     const userDisplayName = getUserDisplayName({
         email: client.userEmail,
@@ -68,7 +75,10 @@ export default function SiteInfoCard({}: ClientInfoCardProps) {
     }
 
     const cols =
-        2 + (userDisplayName ? 1 : 0) + (client.agent && agentVersion ? 1 : 0);
+        2 +
+        (userDisplayName ? 1 : 0) +
+        (client.agent && agentVersion ? 1 : 0) +
+        (postureStatus ? 1 : 0);
 
     return (
         <Alert>
@@ -141,6 +151,18 @@ export default function SiteInfoCard({}: ClientInfoCardProps) {
                                 )}
                             </InfoSectionContent>
                         </InfoSection>
+                        {postureStatus ? (
+                            <InfoSection>
+                                <InfoSectionTitle>
+                                    {t("devicePosture")}
+                                </InfoSectionTitle>
+                                <InfoSectionContent>
+                                    <DevicePostureStatus
+                                        status={postureStatus}
+                                    />
+                                </InfoSectionContent>
+                            </InfoSection>
+                        ) : null}
                     </InfoSections>
                 </InfoCardActionsLayout>
             </AlertDescription>

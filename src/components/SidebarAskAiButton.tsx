@@ -62,6 +62,7 @@ import {
     X
 } from "lucide-react";
 import { useTranslations } from "next-intl";
+import { v4 as uuidv4 } from "uuid";
 import { useEnvContext } from "@app/hooks/useEnvContext";
 import { resolveClientApiBaseUrl } from "@app/lib/publicEnv";
 import { createApiClient } from "@app/lib/api";
@@ -148,7 +149,8 @@ function useAskAiContext() {
     return ctx;
 }
 
-const newThreadId = () => crypto.randomUUID();
+// not crypto.randomUUID, which browsers only provide over HTTPS or on localhost
+const newThreadId = () => uuidv4();
 
 // the user's choice to allow all changes, kept per user in this browser
 const autoApproveKey = (userId: string) => `pangolin-ai-auto-approve:${userId}`;

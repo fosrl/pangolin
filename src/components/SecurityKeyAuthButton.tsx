@@ -12,7 +12,8 @@ import {
 import { useRouter } from "next/navigation";
 import { cleanRedirect } from "@app/lib/cleanRedirect";
 import { useEnvContext } from "@app/hooks/useEnvContext";
-import { hostWithoutPort } from "@app/lib/hostWithoutPort";
+import { dashboardCopyOfPage, isDashboardHost } from "@app/lib/dashboardHost";
+import type { MfaRequiredResponse } from "@server/auth/mfa";
 
 // Set on the dashboard URL when a custom login domain hands the passkey
 // sign-in over, so the dashboard page starts it without a second click.
@@ -23,6 +24,7 @@ type SecurityKeyAuthButtonProps = {
     forceLogin?: boolean;
     onSuccess?: (redirectUrl?: string) => void | Promise<void>;
     onError?: (error: string) => void;
+    onMfaRequired?: (challenge: MfaRequiredResponse) => void;
     disabled?: boolean;
     className?: string;
 };
@@ -32,6 +34,7 @@ export default function SecurityKeyAuthButton({
     forceLogin,
     onSuccess,
     onError,
+    onMfaRequired,
     disabled: externalDisabled,
     className
 }: SecurityKeyAuthButtonProps) {
@@ -65,15 +68,8 @@ export default function SecurityKeyAuthButton({
         // so the browser refuses them on an org's custom login domain. The
         // auth pages are served from both hosts, so continue on the
         // dashboard's copy of the current page.
-        const dashboardUrl = new URL(env.app.dashboardUrl);
-        if (
-            hostWithoutPort(window.location.host) !==
-            hostWithoutPort(dashboardUrl.host)
-        ) {
-            const target = new URL(
-                `${window.location.pathname}${window.location.search}`,
-                dashboardUrl.origin
-            );
+        if (!isDashboardHost(env.app.dashboardUrl)) {
+            const target = dashboardCopyOfPage(env.app.dashboardUrl);
             target.searchParams.set(AUTO_START_PARAM, "1");
             window.location.href = target.toString();
             return;
@@ -118,6 +114,12 @@ export default function SecurityKeyAuthButton({
                     if (onError) {
                         onError(errorMessage);
                     }
+                    setLoading(false);
+                    return;
+                }
+
+                if (verifyResponse.data?.codeRequested) {
+                    onMfaRequired?.(verifyResponse.data);
                     setLoading(false);
                     return;
                 }

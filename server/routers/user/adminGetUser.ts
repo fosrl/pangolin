@@ -7,6 +7,7 @@ import response from "@server/lib/response";
 import HttpCode from "@server/types/HttpCode";
 import createHttpError from "http-errors";
 import logger from "@server/logger";
+import { strongMfaColumn } from "@server/auth/mfaColumns";
 import { OpenAPITags, registry } from "@server/openApi";
 import { createApiSuccessResponses } from "@server/lib/openapi/createApiResponseSchema";
 import { createSelectSchema } from "drizzle-zod";
@@ -23,7 +24,7 @@ const AdminGetUserResponseDataSchema = createSelectSchema(users, {
     twoFactorEnabled: (s) =>
         s.openapi({
             description:
-                "Whether the user has two-factor authentication enabled."
+                "Whether the user logs in with a second factor: an authenticator app or a security key."
         }),
     twoFactorSetupRequested: (s) =>
         s.openapi({
@@ -81,7 +82,7 @@ async function queryUser(userId: string) {
             username: users.username,
             name: users.name,
             type: users.type,
-            twoFactorEnabled: users.twoFactorEnabled,
+            twoFactorEnabled: strongMfaColumn,
             twoFactorSetupRequested: users.twoFactorSetupRequested,
             emailVerified: users.emailVerified,
             serverAdmin: users.serverAdmin,

@@ -28,7 +28,9 @@ import IdpTypeIcon from "@app/components/IdpTypeIcon";
 // @ts-ignore
 import { loadReoScript } from "reodotdev";
 import { build } from "@server/build";
-import MfaInputForm from "@app/components/MfaInputForm";
+import LoginMfaStep from "@app/components/LoginMfaStep";
+import { useMfaHandoff } from "@app/hooks/useMfaHandoff";
+import type { MfaRequiredResponse } from "@server/auth/mfa";
 import { useLocalStorage } from "@app/hooks/useLocalStorage";
 
 export type LoginFormIDP = {
@@ -66,7 +68,15 @@ export default function LoginForm({
     const [loading, setLoading] = useState(false);
     const hasIdp = idps && idps.length > 0;
 
-    const [mfaRequested, setMfaRequested] = useState(false);
+    const [mfaChallenge, setMfaChallenge] =
+        useState<MfaRequiredResponse | null>(null);
+    const [mfaHandedOff, setMfaHandedOff] = useState(false);
+
+    // a login that moved here from an org's own login domain
+    useMfaHandoff((challenge) => {
+        setMfaHandedOff(true);
+        setMfaChallenge(challenge);
+    }, setError);
 
     const t = useTranslations();
     const currentHost =
@@ -100,22 +110,11 @@ export default function LoginForm({
         password: z.string().min(8, { message: t("passwordRequirementsChars") })
     });
 
-    const mfaSchema = z.object({
-        code: z.string().length(6, { message: t("pincodeInvalid") })
-    });
-
     const form = useForm({
         resolver: zodResolver(formSchema),
         defaultValues: {
             email: defaultEmail ?? "",
             password: ""
-        }
-    });
-
-    const mfaForm = useForm({
-        resolver: zodResolver(mfaSchema),
-        defaultValues: {
-            code: ""
         }
     });
 
@@ -126,7 +125,6 @@ export default function LoginForm({
 
     async function onSubmit(values: any) {
         const { email, password } = form.getValues();
-        const { code } = mfaForm.getValues();
 
         setLastUsedIdpId(null);
         setLoading(true);
@@ -137,7 +135,6 @@ export default function LoginForm({
                 {
                     email,
                     password,
-                    code,
                     resourceGuid: resourceGuid as string
                 },
                 forceLogin
@@ -170,19 +167,9 @@ export default function LoginForm({
                 return;
             }
 
-            if (data.useSecurityKey) {
-                setError(
-                    t("securityKeyRequired", {
-                        defaultValue: "Please use your security key to sign in."
-                    })
-                );
-                return;
-            }
-
             if (data.codeRequested) {
-                setMfaRequested(true);
-                setLoading(false);
-                mfaForm.reset();
+                setMfaHandedOff(false);
+                setMfaChallenge(data as MfaRequiredResponse);
                 return;
             }
 
@@ -263,7 +250,7 @@ export default function LoginForm({
 
     return (
         <div className="space-y-4">
-            {!mfaRequested && (
+            {!mfaChallenge && (
                 <>
                     <Form {...form}>
                         <form
@@ -329,35 +316,35 @@ export default function LoginForm({
                 </>
             )}
 
-            {mfaRequested && (
-                <MfaInputForm
-                    form={mfaForm}
-                    onSubmit={onSubmit}
+            {mfaChallenge && (
+                <LoginMfaStep
+                    challenge={mfaChallenge}
+                    redirect={redirect}
+                    onLogin={onLogin}
                     onBack={() => {
-                        setMfaRequested(false);
-                        mfaForm.reset();
+                        setMfaChallenge(null);
+                        setError(null);
                     }}
-                    error={error}
-                    loading={loading}
-                    formId="form"
                     username={form.getValues("email")}
+                    autoStartSecurityKey={mfaHandedOff}
                 />
             )}
 
-            {!mfaRequested && error && (
+            {!mfaChallenge && error && (
                 <Alert variant="destructive">
                     <AlertDescription>{error}</AlertDescription>
                 </Alert>
             )}
 
             <div className="space-y-4">
-                {!mfaRequested && (
+                {!mfaChallenge && (
                     <>
                         <SecurityKeyAuthButton
                             redirect={redirect}
                             forceLogin={forceLogin}
                             onSuccess={onLogin}
                             onError={setError}
+                            onMfaRequired={setMfaChallenge}
                             disabled={loading}
                         />
 

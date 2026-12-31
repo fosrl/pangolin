@@ -22,8 +22,8 @@ import {
 import { toast } from "@app/hooks/useToast";
 import { formatAxiosError } from "@app/lib/api";
 import { useTranslations } from "next-intl";
-import { InputOTP, InputOTPGroup, InputOTPSlot } from "./ui/input-otp";
-import { REGEXP_ONLY_DIGITS_AND_CHARS } from "input-otp";
+import MfaChallengeForm from "@app/components/MfaChallengeForm";
+import type { MfaInput, MfaRequiredResponse } from "@server/auth/mfa";
 import { ChangePasswordResponse } from "@server/routers/auth";
 import { cn } from "@app/lib/cn";
 
@@ -127,10 +127,6 @@ const ChangePasswordForm = forwardRef<
                 path: ["confirmPassword"]
             });
 
-        const mfaSchema = z.object({
-            code: z.string().length(6, { message: t("pincodeInvalid") })
-        });
-
         const passwordForm = useForm({
             resolver: zodResolver(passwordSchema),
             defaultValues: {
@@ -140,22 +136,20 @@ const ChangePasswordForm = forwardRef<
             }
         });
 
-        const mfaForm = useForm({
-            resolver: zodResolver(mfaSchema),
-            defaultValues: {
-                code: ""
-            }
-        });
+        const [mfaChallenge, setMfaChallenge] =
+            useState<MfaRequiredResponse | null>(null);
 
         const changePassword = async (
-            values: z.infer<typeof passwordSchema>
+            values: z.infer<typeof passwordSchema>,
+            mfa?: MfaInput
         ) => {
             setLoading(true);
 
             const endpoint = `/auth/change-password`;
             const payload = {
                 oldPassword: values.oldPassword,
-                newPassword: values.newPassword
+                newPassword: values.newPassword,
+                ...mfa
             };
 
             const res = await api
@@ -173,6 +167,7 @@ const ChangePasswordForm = forwardRef<
 
             if (res && res.data) {
                 if (res.data.data?.codeRequested) {
+                    setMfaChallenge(res.data.data as MfaRequiredResponse);
                     setStep(2);
                 } else {
                     setStep(3);
@@ -182,42 +177,9 @@ const ChangePasswordForm = forwardRef<
             setLoading(false);
         };
 
-        const confirmMfa = async (values: z.infer<typeof mfaSchema>) => {
-            setLoading(true);
-
-            const endpoint = `/auth/change-password`;
-            const passwordValues = passwordForm.getValues();
-            const payload = {
-                oldPassword: passwordValues.oldPassword,
-                newPassword: passwordValues.newPassword,
-                code: values.code
-            };
-
-            const res = await api
-                .post<AxiosResponse<ChangePasswordResponse>>(endpoint, payload)
-                .catch((e) => {
-                    toast({
-                        title: t("changePasswordError"),
-                        description: formatAxiosError(
-                            e,
-                            t("changePasswordErrorDescription")
-                        ),
-                        variant: "destructive"
-                    });
-                });
-
-            if (res && res.data) {
-                setStep(3);
-            }
-
-            setLoading(false);
-        };
-
         const handleSubmit = () => {
             if (step === 1) {
-                passwordForm.handleSubmit(changePassword)();
-            } else if (step === 2) {
-                mfaForm.handleSubmit(confirmMfa)();
+                passwordForm.handleSubmit((values) => changePassword(values))();
             }
         };
 
@@ -236,7 +198,9 @@ const ChangePasswordForm = forwardRef<
                 {step === 1 && (
                     <Form {...passwordForm}>
                         <form
-                            onSubmit={passwordForm.handleSubmit(changePassword)}
+                            onSubmit={passwordForm.handleSubmit((values) =>
+                                changePassword(values)
+                            )}
                             className="space-y-4"
                             id="form"
                         >
@@ -531,82 +495,16 @@ const ChangePasswordForm = forwardRef<
                     </Form>
                 )}
 
-                {step === 2 && (
-                    <div className="space-y-4">
-                        <div className="text-center">
-                            <h3 className="text-lg font-medium">
-                                {t("otpAuth")}
-                            </h3>
-                            <p className="text-sm text-muted-foreground">
-                                {t("otpAuthDescription")}
-                            </p>
-                        </div>
-
-                        <Form {...mfaForm}>
-                            <form
-                                onSubmit={mfaForm.handleSubmit(confirmMfa)}
-                                className="space-y-4"
-                                id="form"
-                            >
-                                <FormField
-                                    control={mfaForm.control}
-                                    name="code"
-                                    render={({ field }) => (
-                                        <FormItem>
-                                            <FormControl>
-                                                <div className="flex justify-center">
-                                                    <InputOTP
-                                                        maxLength={6}
-                                                        {...field}
-                                                        pattern={
-                                                            REGEXP_ONLY_DIGITS_AND_CHARS
-                                                        }
-                                                        onChange={(
-                                                            value: string
-                                                        ) => {
-                                                            field.onChange(
-                                                                value
-                                                            );
-                                                            if (
-                                                                value.length ===
-                                                                6
-                                                            ) {
-                                                                mfaForm.handleSubmit(
-                                                                    confirmMfa
-                                                                )();
-                                                            }
-                                                        }}
-                                                    >
-                                                        <InputOTPGroup>
-                                                            <InputOTPSlot
-                                                                index={0}
-                                                            />
-                                                            <InputOTPSlot
-                                                                index={1}
-                                                            />
-                                                            <InputOTPSlot
-                                                                index={2}
-                                                            />
-                                                            <InputOTPSlot
-                                                                index={3}
-                                                            />
-                                                            <InputOTPSlot
-                                                                index={4}
-                                                            />
-                                                            <InputOTPSlot
-                                                                index={5}
-                                                            />
-                                                        </InputOTPGroup>
-                                                    </InputOTP>
-                                                </div>
-                                            </FormControl>
-                                            <FormMessage />
-                                        </FormItem>
-                                    )}
-                                />
-                            </form>
-                        </Form>
-                    </div>
+                {step === 2 && mfaChallenge && (
+                    <MfaChallengeForm
+                        key={mfaChallenge.mfaToken}
+                        challenge={mfaChallenge}
+                        onSubmit={(mfa) =>
+                            changePassword(passwordForm.getValues(), mfa)
+                        }
+                        onBack={() => setStep(1)}
+                        loading={loading}
+                    />
                 )}
 
                 {step === 3 && (
@@ -634,7 +532,7 @@ const ChangePasswordForm = forwardRef<
                                 {cancelButtonText || "Cancel"}
                             </Button>
                         )}
-                        {(step === 1 || step === 2) && (
+                        {step === 1 && (
                             <Button
                                 type="button"
                                 loading={loading}

@@ -8,7 +8,12 @@ import { User, users } from "@server/db";
 import { eq } from "drizzle-orm";
 import { response } from "@server/lib/response";
 import { verifyPassword } from "@server/auth/password";
-import { verifyTotpCode } from "@server/auth/totp";
+import {
+    checkMfa,
+    mfaInputShape,
+    onMfaMethodRemoved,
+    type MfaRequiredResponse
+} from "@server/auth/mfa";
 import logger from "@server/logger";
 import { sendEmail } from "@server/emails";
 import TwoFactorAuthNotification from "@server/emails/templates/TwoFactorAuthNotification";
@@ -18,14 +23,12 @@ import { UserType } from "@server/types/UserTypes";
 
 export const disable2faBody = z.strictObject({
     password: z.string(),
-    code: z.string().optional()
+    ...mfaInputShape
 });
 
 export type Disable2faBody = z.infer<typeof disable2faBody>;
 
-export type Disable2faResponse = {
-    codeRequested?: boolean;
-};
+export type Disable2faResponse = Partial<MfaRequiredResponse>;
 
 export async function disable2fa(
     req: Request,
@@ -43,7 +46,7 @@ export async function disable2fa(
         );
     }
 
-    const { password, code } = parsedBody.data;
+    const { password } = parsedBody.data;
     const user = req.user as User;
 
     if (user.type !== UserType.Internal) {
@@ -71,42 +74,32 @@ export async function disable2fa(
                     "Two-factor authentication is already disabled"
                 )
             );
-        } else {
-            if (!code) {
-                return response<{ codeRequested: boolean }>(res, {
-                    data: { codeRequested: true },
-                    success: true,
-                    error: false,
-                    message: "Two-factor authentication required",
-                    status: HttpCode.ACCEPTED
-                });
-            }
         }
 
-        const validOTP = await verifyTotpCode(
-            code,
-            user.twoFactorSecret!,
-            user.userId
-        );
-
-        if (!validOTP) {
+        const mfa = await checkMfa(user, parsedBody.data, "manageMfa");
+        if (mfa.status === "required") {
+            return response<Disable2faResponse>(res, {
+                data: mfa.data,
+                success: true,
+                error: false,
+                message: "Two-factor authentication required",
+                status: HttpCode.ACCEPTED
+            });
+        }
+        if (mfa.status === "failed") {
             if (config.getRawConfig().app.log_failed_attempts) {
                 logger.info(
-                    `Two-factor authentication code is incorrect. Email: ${user.email}. IP: ${req.ip}.`
+                    `Two-factor code incorrect. Email: ${user.email}. IP: ${req.ip}.`
                 );
             }
-            return next(
-                createHttpError(
-                    HttpCode.BAD_REQUEST,
-                    "The two-factor code you entered is incorrect"
-                )
-            );
+            return next(createHttpError(HttpCode.BAD_REQUEST, mfa.message));
         }
 
         await db
             .update(users)
-            .set({ twoFactorEnabled: false })
+            .set({ twoFactorEnabled: false, twoFactorSecret: null })
             .where(eq(users.userId, user.userId));
+        await onMfaMethodRemoved(user.userId);
 
         sendEmail(
             TwoFactorAuthNotification({

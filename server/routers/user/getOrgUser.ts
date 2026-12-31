@@ -7,6 +7,7 @@ import response from "@server/lib/response";
 import HttpCode from "@server/types/HttpCode";
 import createHttpError from "http-errors";
 import logger from "@server/logger";
+import { strongMfaColumn } from "@server/auth/mfaColumns";
 import { fromError } from "zod-validation-error";
 import { ActionsEnum, checkUserActionPermission } from "@server/auth/actions";
 import { OpenAPITags, registry } from "@server/openApi";
@@ -23,7 +24,7 @@ export async function queryUser(orgId: string, userId: string) {
             name: users.name,
             type: users.type,
             isOwner: userOrgs.isOwner,
-            twoFactorEnabled: users.twoFactorEnabled,
+            twoFactorEnabled: strongMfaColumn,
             autoManaged: userOrgs.autoManaged,
             allowManualRoles: userOrgs.allowManualRoles,
             idpId: users.idpId,

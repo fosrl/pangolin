@@ -47,6 +47,7 @@ import type {
 } from "@server/routers/auditLogs/types";
 import type { GetCertificateResponse } from "@server/routers/certificates/types";
 import type {
+    GetClientHistoryResponse,
     ListClientsResponse,
     ListUserDevicesResponse
 } from "@server/routers/client";
@@ -1585,6 +1586,35 @@ export const sshSessionLogsFiltersSchema = z.object({
 });
 
 export type SshSessionLogFilters = z.output<typeof sshSessionLogsFiltersSchema>;
+
+export const clientQueries = {
+    history: ({
+        clientId,
+        page,
+        pageSize
+    }: {
+        clientId: number;
+        page: number;
+        pageSize: number;
+    }) =>
+        queryOptions({
+            queryKey: [
+                "CLIENT",
+                clientId,
+                "HISTORY",
+                { page, pageSize }
+            ] as const,
+            queryFn: async ({ signal, meta }) => {
+                const res = await meta!.api.get<
+                    AxiosResponse<GetClientHistoryResponse>
+                >(
+                    `/client/${clientId}/history?page=${page}&pageSize=${pageSize}`,
+                    { signal }
+                );
+                return res.data.data;
+            }
+        })
+};
 
 export const logQueries = {
     requestAnalytics: ({

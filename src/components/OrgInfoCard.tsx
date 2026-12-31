@@ -20,7 +20,7 @@ export default function OrgInfoCard({}: OrgInfoCardProps) {
     return (
         <Alert>
             <AlertDescription>
-                <InfoSections cols={4}>
+                <InfoSections cols={5}>
                     <InfoSection>
                         <InfoSectionTitle>{t("name")}</InfoSectionTitle>
                         <InfoSectionContent>{org.org.name}</InfoSectionContent>
@@ -43,6 +43,12 @@ export default function OrgInfoCard({}: OrgInfoCardProps) {
                         </InfoSectionTitle>
                         <InfoSectionContent>
                             {org.org.utilitySubnet || t("none")}
+                        </InfoSectionContent>
+                    </InfoSection>
+                    <InfoSection>
+                        <InfoSectionTitle>{t("ipv6Prefix")}</InfoSectionTitle>
+                        <InfoSectionContent>
+                            {org.org.ipv6Prefix || t("none")}
                         </InfoSectionContent>
                     </InfoSection>
                 </InfoSections>

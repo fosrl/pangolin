@@ -1,6 +1,4 @@
-import { verify } from "@node-rs/argon2";
-import { db } from "@server/db";
-import { twoFactorBackupCodes } from "@server/db";
+import { db, primaryDb, twoFactorBackupCodes } from "@server/db";
 import { eq } from "drizzle-orm";
 import { decodeHex } from "oslo/encoding";
 import { TOTPController } from "oslo/otp";
@@ -8,50 +6,30 @@ import { verifyPassword } from "./password";
 
 export async function verifyTotpCode(
     code: string,
-    secret: string,
-    userId: string
+    secret: string
 ): Promise<boolean> {
-    // if code is digits only, it's totp
-    const isTotp = /^\d+$/.test(code);
-    if (!isTotp) {
-        const validBackupCode = await verifyBackUpCode(code, userId);
-        return validBackupCode;
-    } else {
-        const validOTP = await new TOTPController().verify(
-            code,
-            decodeHex(secret)
-        );
-
-        return validOTP;
-    }
+    return await new TOTPController().verify(code, decodeHex(secret));
 }
 
+/** Checks a backup code and uses it up. */
 export async function verifyBackUpCode(
     code: string,
     userId: string
 ): Promise<boolean> {
-    const allHashed = await db
+    const allHashed = await primaryDb
         .select()
         .from(twoFactorBackupCodes)
         .where(eq(twoFactorBackupCodes.userId, userId));
 
-    if (!allHashed || !allHashed.length) {
-        return false;
-    }
-
-    let validId;
     for (const hashedCode of allHashed) {
-        const validCode = await verifyPassword(code, hashedCode.codeHash);
-        if (validCode) {
-            validId = hashedCode.codeId;
+        if (await verifyPassword(code, hashedCode.codeHash)) {
+            // only one of two concurrent requests gets the row back
+            const deleted = await db
+                .delete(twoFactorBackupCodes)
+                .where(eq(twoFactorBackupCodes.codeId, hashedCode.codeId))
+                .returning({ codeId: twoFactorBackupCodes.codeId });
+            return deleted.length > 0;
         }
     }
-
-    if (validId) {
-        await db
-            .delete(twoFactorBackupCodes)
-            .where(eq(twoFactorBackupCodes.codeId, validId));
-    }
-
-    return validId ? true : false;
+    return false;
 }

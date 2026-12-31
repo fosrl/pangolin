@@ -20,6 +20,7 @@ import {
     CheckOrgAccessPolicyResult
 } from "@server/lib/checkOrgAccessPolicy";
 import { UserType } from "@server/types/UserTypes";
+import { meetsTwoFactorRequirement } from "@server/auth/mfa";
 
 function formatMaxSessionLengthRequirement(
     maxSessionLengthHours: number
@@ -189,7 +190,10 @@ export async function checkOrgAccessPolicy(
 
     // only applies to internal users; oidc users 2fa is managed by the IDP
     if (props.user.type === UserType.Internal && props.org.requireTwoFactor) {
-        policies.requiredTwoFactor = props.user.twoFactorEnabled || false;
+        policies.requiredTwoFactor = await meetsTwoFactorRequirement(
+            props.user,
+            props.session
+        );
     }
 
     // applies to all users

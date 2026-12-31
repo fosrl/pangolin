@@ -17,6 +17,9 @@ to the detailed docs so you don't have to search for where things live.
 | Dashboard UI conventions (Credenza, banners, tabs, pages vs modals, i18n) | `docs/ui-conventions.md` |
 | Building a CRUD endpoint | `docs/crud-endpoints.md` |
 | Changing memberships, roles, user profiles or clients: which rebuilds and pushes to call, user usage | `docs/client-device-sync.md` |
+| Direct connections between clients and sites: local endpoints, IPv6, hole punching, router port mapping, relay to direct (spans olm, newt and gerbil) | `docs/direct-connections.md` |
+| TCP 443 between sites or clients and exit nodes when the network blocks UDP (spans olm, newt and gerbil) | `docs/tcp-relay.md` |
+| Two-factor methods, asking for a second factor in a route, passkeys on org login domains | `docs/mfa.md` |
 | IdP vs admin-managed roles (role management, `autoManaged`, `allowManualRoles`, `manuallyAssigned`), one role per user without `fullRbac` in IdP login and directory sync | `docs/role-management.md` |
 | Writing and running tests, tests that touch the DB | `docs/testing.md` |
 | Changing what goes onto an exit node's Traefik config, signalling nodes to reload | `docs/traefik-config-sync.md` |
@@ -85,6 +88,7 @@ to the detailed docs so you don't have to search for where things live.
 ### Paid features
 - Every body field that needs a paid feature (Enterprise Edition or a paid Cloud plan) must be wrapped in `paidField(...)` in the route's zod schema, the one passed to `registry.registerPath`. That wrapper is what puts the "Paid feature (...)" note in the field's description, so it shows in the API docs (`/api/v1/docs`) and in MCP tool inputs. A field gated only in the handler, or only described by hand, has no note. Then call `enforcePaidFields` in the handler (`docs/crud-endpoints.md` § 6b).
 - This applies when you add a paid field, when you gate an existing field, and when you add a route (or blueprint field) that takes a field some other route already marks paid. Never strip paid fields silently or keep them in a separate list.
+- In the dashboard, a paid feature needs both gates. When `env.flags.disableEnterpriseFeatures` is on (`disable_enterprise_features` in the config), hide its UI: tabs, sidebar entries, table columns, filters, cards and links. Otherwise, for orgs without the license or plan, show `<PaidFeaturesAlert tiers={tierMatrix.x} />` and disable the controls with `usePaidStatus().isPaidUser(...)`. The flag only affects the dashboard, not the API. See `docs/ui-conventions.md`.
 
 ### API verb convention
 `PUT` = create, `POST` = update. Don't "fix" this.

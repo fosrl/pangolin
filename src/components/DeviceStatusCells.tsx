@@ -7,7 +7,8 @@ import {
     type LatestVersionResponse
 } from "@app/lib/queries";
 import { useQuery } from "@tanstack/react-query";
-import { CircleSlash } from "lucide-react";
+import type { PostureStatus } from "@server/lib/devicePostureChecks";
+import { CheckCircle2, CircleHelp, CircleSlash, XCircle } from "lucide-react";
 import { useTranslations } from "next-intl";
 import semver from "semver";
 
@@ -20,6 +21,33 @@ export function DeviceOnlineStatus({ online }: { online: boolean }) {
                 className={`w-2 h-2 rounded-full ${online ? "bg-green-500" : "bg-neutral-500"}`}
             ></div>
             <span>{online ? t("connected") : t("disconnected")}</span>
+        </span>
+    );
+}
+
+/** Whether a device meets its org's posture requirements. */
+export function DevicePostureStatus({ status }: { status: PostureStatus }) {
+    const t = useTranslations();
+
+    if (status === "none") {
+        return <span>{t("devicePostureNoPolicy")}</span>;
+    }
+    return (
+        <span className="flex items-center gap-2">
+            {status === "passing" ? (
+                <CheckCircle2 className="h-4 w-4 shrink-0 text-green-600" />
+            ) : status === "failing" ? (
+                <XCircle className="h-4 w-4 shrink-0 text-red-600" />
+            ) : (
+                <CircleHelp className="h-4 w-4 shrink-0 text-muted-foreground" />
+            )}
+            <span>
+                {status === "passing"
+                    ? t("devicePosturePassing")
+                    : status === "failing"
+                      ? t("devicePostureFailing")
+                      : t("devicePostureNotReported")}
+            </span>
         </span>
     );
 }

@@ -7,6 +7,7 @@ import { fromError } from "zod-validation-error";
 import { resolveExitNodes } from "#dynamic/lib/exitNodes";
 import { build } from "@server/build";
 import config from "@server/lib/config";
+import { isGerbilSni } from "@server/lib/exitNodes/gerbilRouter";
 
 // Define Zod schema for request validation
 const getResolvedHostnameSchema = z.object({
@@ -21,6 +22,10 @@ export async function getResolvedHostname(
 ): Promise<any> {
     try {
         let endpoints: string[] = []; // always route locally
+
+        if (isGerbilSni(req.body?.hostname)) {
+            return next(createHttpError(HttpCode.NOT_FOUND, "No route"));
+        }
 
         if (build != "oss") {
             // Validate request parameters

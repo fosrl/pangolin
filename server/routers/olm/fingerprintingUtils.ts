@@ -3,6 +3,7 @@ import { encodeHexLowerCase } from "@oslojs/encoding";
 import { currentFingerprint, db, fingerprintSnapshots, Olm } from "@server/db";
 import { calculateCutoffTimestamp } from "@server/lib/logRetention";
 import { desc, eq, lt } from "drizzle-orm";
+import { POSTURE_KEYS, type PostureKey } from "@server/lib/devicePostureChecks";
 
 function fingerprintSnapshotHash(fingerprint: any, postures: any): string {
     const canonical = {
@@ -40,17 +41,23 @@ function fingerprintSnapshotHash(fingerprint: any, postures: any): string {
 export async function handleFingerprintInsertion(
     olm: Olm,
     fingerprint: any,
-    postures: any
+    reportedPostures: any
 ) {
     if (
         !olm?.olmId ||
         !fingerprint ||
-        !postures ||
+        !reportedPostures ||
         Object.keys(fingerprint).length === 0 ||
-        Object.keys(postures).length === 0
+        Object.keys(reportedPostures).length === 0
     ) {
         return;
     }
+
+    // A client leaves out a check it couldn't run. Store that as false:
+    // an update would otherwise keep the previous value.
+    const postures = Object.fromEntries(
+        POSTURE_KEYS.map((key) => [key, reportedPostures[key] === true])
+    ) as Record<PostureKey, boolean>;
 
     const now = Math.floor(Date.now() / 1000);
     const hash = fingerprintSnapshotHash(fingerprint, postures);

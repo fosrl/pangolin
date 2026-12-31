@@ -3,6 +3,7 @@ import { HorizontalTabs } from "@app/components/HorizontalTabs";
 import SettingsSectionTitle from "@app/components/SettingsSectionTitle";
 import { internal } from "@app/lib/api";
 import { authCookieHeader } from "@app/lib/api/cookies";
+import { pullEnv } from "@app/lib/pullEnv";
 import ClientProvider from "@app/providers/ClientProvider";
 import { GetClientResponse } from "@server/routers/client";
 import { AxiosResponse } from "axios";
@@ -41,7 +42,15 @@ export default async function SettingsLayout(props: SettingsLayoutProps) {
         {
             title: t("general"),
             href: `/${params.orgId}/settings/clients/user/${params.niceId}/general`
-        }
+        },
+        ...(pullEnv().flags.disableEnterpriseFeatures
+            ? []
+            : [
+                  {
+                      title: t("devicePosture"),
+                      href: `/${params.orgId}/settings/clients/user/${params.niceId}/posture`
+                  }
+              ])
     ];
 
     return (

@@ -8,6 +8,8 @@ import semver from "semver";
 import { createHash } from "crypto";
 import { getValidCertificatesForDomains } from "@server/lib/certificates";
 import { lockManager } from "#dynamic/lib/lock";
+import { ipv4ToOverlayIpv6, overlayIpv6ToIpv4 } from "@server/lib/overlayIpv6";
+import { getOrgIpv6Prefix } from "@server/lib/orgIpv6Prefix";
 
 interface IPRange {
     start: bigint;
@@ -504,6 +506,166 @@ export async function getNextAvailableOrgSubnet(): Promise<{
 const cidrSchema = z.union([z.cidrv4(), z.cidrv6()]);
 const ipSchema = z.union([z.ipv4(), z.ipv6()]);
 
+/**
+ * An org's IPv6 prefix (orgs.ipv6Prefix), the /96 its clients' and sites'
+ * tunnel IPv6 addresses are derived from. Null or empty means IPv6 over the
+ * tunnel is off for the org.
+ */
+export type OrgIpv6Prefix = string | null | undefined;
+
+/**
+ * The tunnel IPv6 address for a client's or site's IPv4 address or CIDR
+ * (see server/lib/overlayIpv6.ts), keeping the prefix length. Undefined when
+ * the org has IPv6 over the tunnel off or the input isn't IPv4.
+ */
+export function getTunnelIpv6(
+    ipv4: string | null | undefined,
+    ipv6Prefix: OrgIpv6Prefix
+): string | undefined {
+    if (!ipv4 || !ipv6Prefix) {
+        return undefined;
+    }
+    return ipv4ToOverlayIpv6(ipv4, ipv6Prefix) ?? undefined;
+}
+
+/**
+ * A client's or site's tunnel IPv6 address without the prefix length, as
+ * shown next to its IPv4 address. Undefined as for getTunnelIpv6.
+ */
+export function getTunnelIpv6Address(
+    ipv4: string | null | undefined,
+    ipv6Prefix: OrgIpv6Prefix
+): string | undefined {
+    return getTunnelIpv6(ipv4?.split("/")[0], ipv6Prefix);
+}
+
+/**
+ * The /128 host prefix of a client's or site's tunnel IPv6 address, from
+ * its IPv4 address or CIDR. Undefined as for getTunnelIpv6.
+ */
+export function getTunnelIpv6HostPrefix(
+    ipv4: string | null | undefined,
+    ipv6Prefix: OrgIpv6Prefix
+): string | undefined {
+    const v6 = getTunnelIpv6Address(ipv4, ipv6Prefix);
+    return v6 ? `${v6}/128` : undefined;
+}
+
+/**
+ * Maps an address seen on the tunnel back to the IPv4 tunnel address it
+ * stands for: a tunnel IPv6 address gives its IPv4 address, and anything
+ * else is returned as is.
+ */
+export function tunnelAddressToIpv4(
+    address: string,
+    ipv6Prefix: OrgIpv6Prefix
+): string {
+    if (!ipv6Prefix || !address.includes(":")) {
+        return address;
+    }
+    return overlayIpv6ToIpv4(address, ipv6Prefix) ?? address;
+}
+
+/**
+ * The allowed IPs of a client's WireGuard peer on a site: its IPv4 tunnel
+ * address and, when the org has IPv6 over the tunnel on, its IPv6 one.
+ */
+export function getClientPeerAllowedIps(
+    clientSubnet: string,
+    ipv6Prefix: OrgIpv6Prefix
+): string[] {
+    const allowedIps = [`${clientSubnet.split("/")[0]}/32`];
+    const v6 = getTunnelIpv6HostPrefix(clientSubnet, ipv6Prefix);
+    if (v6) {
+        allowedIps.push(v6);
+    }
+    return allowedIps;
+}
+
+/**
+ * Whether an IPv6 destination (an address or a CIDR) overlaps the org's
+ * IPv6 prefix. Clients and sites own those addresses, so a resource can't
+ * use them. False for IPv4 destinations and when IPv6 over the tunnel is
+ * off.
+ */
+export function overlapsTunnelIpv6Prefix(
+    destination: string | null | undefined,
+    ipv6Prefix: OrgIpv6Prefix
+): boolean {
+    if (!ipv6Prefix || !destination || !destination.includes(":")) {
+        return false;
+    }
+    const cidr = destination.includes("/")
+        ? destination
+        : hostPrefix(destination);
+    if (!cidrSchema.safeParse(cidr).success) {
+        return false;
+    }
+    return doCidrsOverlap(cidr, ipv6Prefix);
+}
+
+/**
+ * The IP part of an "ip", "ip:port" or "[ipv6]:port" address. A bare IPv6
+ * address (more than one colon, no brackets) is returned whole.
+ */
+export function addressHost(addr: string): string {
+    if (addr.startsWith("[")) {
+        const end = addr.indexOf("]");
+        return end === -1 ? addr : addr.slice(1, end);
+    }
+    const parts = addr.split(":");
+    return parts.length === 2 ? parts[0] : addr;
+}
+
+/**
+ * The client IPv4 tunnel address behind a source address newt logged
+ * ("ip:port", "[ipv6]:port" or a bare ip): a tunnel IPv6 address maps back
+ * to the IPv4 address it was derived from.
+ */
+export function tunnelSourceAddrToIpv4(
+    addr: string,
+    ipv6Prefix: OrgIpv6Prefix
+): string {
+    return tunnelAddressToIpv4(addressHost(addr), ipv6Prefix);
+}
+
+/** "ip/32" for an IPv4 address, "ip/128" for an IPv6 one. */
+export function hostPrefix(ip: string): string {
+    return `${ip}/${ip.includes(":") ? 128 : 32}`;
+}
+
+/**
+ * The source prefixes a client's traffic to destPrefix arrives with at the
+ * site: its IPv4 tunnel address for an IPv4 destination, its IPv6 tunnel
+ * address for an IPv6 one (none when the org has IPv6 over the tunnel off).
+ */
+function clientSourcePrefixes(
+    clientSubnet: string,
+    destPrefix: string,
+    ipv6Prefix: OrgIpv6Prefix
+): string[] {
+    if (destPrefix.includes(":")) {
+        const v6 = getTunnelIpv6HostPrefix(clientSubnet, ipv6Prefix);
+        return v6 ? [v6] : [];
+    }
+    return [`${clientSubnet.split("/")[0]}/32`];
+}
+
+/**
+ * Gateway (exit node) resources route everything through the site. Their
+ * destination is 0.0.0.0/0; when the org has IPv6 over the tunnel on, ::/0
+ * goes through the site as well.
+ */
+function gatewayDestinations(
+    destination: string,
+    ipv6Prefix: OrgIpv6Prefix
+): string[] {
+    if (destination === "0.0.0.0/0" && ipv6Prefix) {
+        return [destination, "::/0"];
+    }
+    return [destination];
+}
+
 export function generateRemoteSubnets(
     allSiteResources: SiteResource[]
 ): string[] {
@@ -538,7 +700,7 @@ export function generateRemoteSubnets(
                 return [sr.destination];
             }
             if (sr.mode === "host" || sr.mode === "ssh") {
-                return [`${sr.destination}/32`];
+                return [hostPrefix(sr.destination!)];
             }
             return []; // This should never be reached due to filtering, but satisfies TypeScript
         })
@@ -632,7 +794,8 @@ export function generateSubnetProxyTargets(
         clientId: number;
         pubKey: string | null;
         subnet: string | null;
-    }[]
+    }[],
+    ipv6Prefix: OrgIpv6Prefix = null
 ): SubnetProxyTarget[] {
     const targets: SubnetProxyTarget[] = [];
 
@@ -655,7 +818,7 @@ export function generateSubnetProxyTargets(
             continue;
         }
 
-        const clientPrefix = `${clientSite.subnet.split("/")[0]}/32`;
+        const subnet = clientSite.subnet;
         const portRange = [
             ...parsePortRangeString(siteResource.tcpPortRangeString, "tcp"),
             ...parsePortRangeString(siteResource.udpPortRangeString, "udp")
@@ -666,33 +829,52 @@ export function generateSubnetProxyTargets(
             let destination = siteResource.destination;
             // check if this is a valid ip
             if (ipSchema.safeParse(destination).success) {
-                destination = `${destination}/32`;
+                destination = hostPrefix(destination);
 
-                targets.push({
-                    sourcePrefix: clientPrefix,
-                    destPrefix: destination,
-                    portRange,
-                    disableIcmp
-                });
+                for (const sourcePrefix of clientSourcePrefixes(
+                    subnet,
+                    destination,
+                    ipv6Prefix
+                )) {
+                    targets.push({
+                        sourcePrefix,
+                        destPrefix: destination,
+                        portRange,
+                        disableIcmp
+                    });
+                }
             }
 
             if (siteResource.alias && siteResource.aliasAddress) {
                 // also push a match for the alias address
+                const aliasPrefix = hostPrefix(siteResource.aliasAddress);
+                for (const sourcePrefix of clientSourcePrefixes(
+                    subnet,
+                    aliasPrefix,
+                    ipv6Prefix
+                )) {
+                    targets.push({
+                        sourcePrefix,
+                        destPrefix: aliasPrefix,
+                        rewriteTo: destination!,
+                        portRange,
+                        disableIcmp
+                    });
+                }
+            }
+        } else if (siteResource.mode == "cidr") {
+            for (const sourcePrefix of clientSourcePrefixes(
+                subnet,
+                siteResource.destination!,
+                ipv6Prefix
+            )) {
                 targets.push({
-                    sourcePrefix: clientPrefix,
-                    destPrefix: `${siteResource.aliasAddress}/32`,
-                    rewriteTo: destination!,
+                    sourcePrefix,
+                    destPrefix: siteResource.destination!,
                     portRange,
                     disableIcmp
                 });
             }
-        } else if (siteResource.mode == "cidr") {
-            targets.push({
-                sourcePrefix: clientPrefix,
-                destPrefix: siteResource.destination!,
-                portRange,
-                disableIcmp
-            });
         }
     }
 
@@ -819,7 +1001,9 @@ export async function generateSubnetProxyTargetV2(
         pubKey: string | null;
         subnet: string | null;
     }[],
-    certByDomain?: CertByDomain
+    certByDomain?: CertByDomain,
+    // the org's IPv6 prefix; looked up from the resource's org when left out
+    ipv6Prefix?: OrgIpv6Prefix
 ): Promise<SubnetProxyTargetV2[] | undefined> {
     if (!siteResource.enabled) {
         logger.debug(
@@ -841,6 +1025,10 @@ export async function generateSubnetProxyTargetV2(
     }
 
     const targets: SubnetProxyTargetV2[] = [];
+    const orgIpv6Prefix =
+        ipv6Prefix === undefined
+            ? await getOrgIpv6Prefix(siteResource.orgId)
+            : ipv6Prefix;
 
     const portRange = [
         ...parsePortRangeString(siteResource.tcpPortRangeString, "tcp"),
@@ -852,7 +1040,7 @@ export async function generateSubnetProxyTargetV2(
         let destination = siteResource.destination;
         // check if this is a valid ip
         if (ipSchema.safeParse(destination).success) {
-            destination = `${destination}/32`;
+            destination = hostPrefix(destination);
 
             targets.push({
                 sourcePrefixes: [],
@@ -867,7 +1055,7 @@ export async function generateSubnetProxyTargetV2(
             // also push a match for the alias address
             targets.push({
                 sourcePrefixes: [],
-                destPrefix: `${siteResource.aliasAddress}/32`,
+                destPrefix: hostPrefix(siteResource.aliasAddress),
                 rewriteTo: destination!,
                 portRange,
                 disableIcmp,
@@ -875,13 +1063,19 @@ export async function generateSubnetProxyTargetV2(
             });
         }
     } else if (siteResource.mode == "cidr" || siteResource.mode == "gateway") {
-        targets.push({
-            sourcePrefixes: [],
-            destPrefix: siteResource.destination!,
-            portRange,
-            disableIcmp,
-            resourceId: siteResource.siteResourceId
-        });
+        const destinations =
+            siteResource.mode == "gateway"
+                ? gatewayDestinations(siteResource.destination, orgIpv6Prefix)
+                : [siteResource.destination];
+        for (const destPrefix of destinations) {
+            targets.push({
+                sourcePrefixes: [],
+                destPrefix,
+                portRange,
+                disableIcmp,
+                resourceId: siteResource.siteResourceId
+            });
+        }
 
         if (
             siteResource.mode == "cidr" &&
@@ -903,7 +1097,7 @@ export async function generateSubnetProxyTargetV2(
         let destination = siteResource.destination;
         // check if this is a valid ip
         if (ipSchema.safeParse(destination).success) {
-            destination = `${destination}/32`;
+            destination = hostPrefix(destination);
         }
 
         if (
@@ -994,10 +1188,15 @@ export async function generateSubnetProxyTargetV2(
                 continue;
             }
 
-            const clientPrefix = `${clientSite.subnet.split("/")[0]}/32`;
-
-            // add client prefix to source prefixes
-            target.sourcePrefixes.push(clientPrefix);
+            // add the client's tunnel address, of the destination's
+            // family, to the source prefixes
+            target.sourcePrefixes.push(
+                ...clientSourcePrefixes(
+                    clientSite.subnet,
+                    target.destPrefix,
+                    orgIpv6Prefix
+                )
+            );
         }
     }
 

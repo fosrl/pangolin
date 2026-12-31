@@ -13,7 +13,11 @@ import {
     createBlankSessionTokenCookie
 } from "@server/auth/sessions/app";
 import { verifyPassword } from "@server/auth/password";
-import { verifyTotpCode } from "@server/auth/totp";
+import {
+    checkMfa,
+    mfaInputShape,
+    type MfaRequiredResponse
+} from "@server/auth/mfa";
 import {
     cleanUpDeletedUserClients,
     detachUsers
@@ -25,7 +29,7 @@ import { UserType } from "@server/types/UserTypes";
 
 const deleteMyAccountBody = z.strictObject({
     password: z.string().optional(),
-    code: z.string().optional()
+    ...mfaInputShape
 });
 
 export type DeleteMyAccountPreviewResponse = {
@@ -34,9 +38,7 @@ export type DeleteMyAccountPreviewResponse = {
     twoFactorEnabled: boolean;
 };
 
-export type DeleteMyAccountCodeRequestedResponse = {
-    codeRequested: true;
-};
+export type DeleteMyAccountCodeRequestedResponse = MfaRequiredResponse;
 
 export type DeleteMyAccountSuccessResponse = {
     success: true;
@@ -82,7 +84,7 @@ export async function deleteMyAccount(
                 )
             );
         }
-        const { password, code } = parsed.data;
+        const { password } = parsed.data;
 
         const userId = user.userId;
 
@@ -155,29 +157,18 @@ export async function deleteMyAccount(
             );
         }
 
-        if (user.twoFactorEnabled) {
-            if (!code) {
-                return response<DeleteMyAccountCodeRequestedResponse>(res, {
-                    data: { codeRequested: true },
-                    success: true,
-                    error: false,
-                    message: "Two-factor code required",
-                    status: HttpCode.ACCEPTED
-                });
-            }
-            const validOTP = await verifyTotpCode(
-                code,
-                user.twoFactorSecret!,
-                user.userId
-            );
-            if (!validOTP) {
-                return next(
-                    createHttpError(
-                        HttpCode.BAD_REQUEST,
-                        "The two-factor code you entered is incorrect"
-                    )
-                );
-            }
+        const mfa = await checkMfa(user, parsed.data, "deleteAccount");
+        if (mfa.status === "required") {
+            return response<DeleteMyAccountCodeRequestedResponse>(res, {
+                data: mfa.data,
+                success: true,
+                error: false,
+                message: "Two-factor code required",
+                status: HttpCode.ACCEPTED
+            });
+        }
+        if (mfa.status === "failed") {
+            return next(createHttpError(HttpCode.BAD_REQUEST, mfa.message));
         }
 
         const allDeletedNewtIds: string[] = [];

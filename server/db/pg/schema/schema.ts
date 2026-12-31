@@ -47,10 +47,14 @@ export const orgs = pgTable("orgs", {
     name: varchar("name").notNull(),
     subnet: varchar("subnet"),
     utilitySubnet: varchar("utilitySubnet"), // this is the subnet for utility addresses
+    ipv6Prefix: varchar("ipv6Prefix"), // /96 that client and site tunnel IPv6 addresses are derived from; null turns IPv6 over the tunnel off
     createdAt: text("createdAt"),
     requireTwoFactor: boolean("requireTwoFactor"),
     maxSessionLengthHours: integer("maxSessionLengthHours"),
     passwordExpiryDays: integer("passwordExpiryDays"),
+    requireDevicePosture: boolean("requireDevicePosture")
+        .notNull()
+        .default(false),
     settingsLogRetentionDaysRequest: integer("settingsLogRetentionDaysRequest") // where 0 = dont keep logs and -1 = keep forever, and 9001 = end of the following year
         .notNull()
         .default(7),
@@ -776,6 +780,9 @@ export const users = pgTable(
             false
         ),
         twoFactorSecret: varchar("twoFactorSecret"),
+        securityKeyMfaEnabled: boolean("securityKeyMfaEnabled")
+            .notNull()
+            .default(false),
         emailVerified: boolean("emailVerified").notNull().default(false),
         dateCreated: varchar("dateCreated").notNull(),
         termsAcceptedTimestamp: varchar("termsAcceptedTimestamp"),
@@ -812,6 +819,34 @@ export const twoFactorBackupCodes = pgTable("twoFactorBackupCodes", {
     codeHash: varchar("codeHash").notNull()
 });
 
+// A second factor being asked for, after the first one (or a password reset
+// code) was accepted. Deleted when it is passed.
+export const mfaChallenges = pgTable(
+    "mfaChallenges",
+    {
+        challengeId: varchar("challengeId").primaryKey(), // SHA-256 of the token
+        userId: varchar("userId")
+            .notNull()
+            .references(() => users.userId, { onDelete: "cascade" }),
+        purpose: varchar("purpose")
+            .$type<
+                | "login"
+                | "resetPassword"
+                | "changePassword"
+                | "deleteAccount"
+                | "manageMfa"
+            >()
+            .notNull(),
+        firstFactor: varchar("firstFactor")
+            .$type<"password" | "passkey">()
+            .notNull(),
+        webauthnChallenge: varchar("webauthnChallenge"),
+        attempts: integer("attempts").notNull().default(0),
+        expiresAt: bigint("expiresAt", { mode: "number" }).notNull() // epoch ms
+    },
+    (t) => [index("idx_mfaChallenges_userId").on(t.userId)]
+);
+
 export const sessions = pgTable(
     "session",
     {
@@ -822,6 +857,11 @@ export const sessions = pgTable(
         expiresAt: bigint("expiresAt", { mode: "number" }).notNull(),
         issuedAt: bigint("issuedAt", { mode: "number" }),
         deviceAuthUsed: boolean("deviceAuthUsed").notNull().default(false),
+        // The second factor used to log in, or "passkey" for a passkey that
+        // verified the user by itself. Null when there was only one factor.
+        mfaMethod: varchar("mfaMethod").$type<
+            "totp" | "securityKey" | "backupCode" | "passkey"
+        >(),
         // Client details captured when the session was created
         ip: varchar("ip"),
         userAgent: text("userAgent"),
@@ -2628,6 +2668,7 @@ export type Blueprint = InferSelectModel<typeof blueprints>;
 export type LicenseKey = InferSelectModel<typeof licenseKey>;
 export type SecurityKey = InferSelectModel<typeof securityKeys>;
 export type WebauthnChallenge = InferSelectModel<typeof webauthnChallenge>;
+export type MfaChallenge = InferSelectModel<typeof mfaChallenges>;
 export type DeviceWebAuthCode = InferSelectModel<typeof deviceWebAuthCodes>;
 export type McpOAuthClient = InferSelectModel<typeof mcpOAuthClients>;
 export type McpOAuthGrant = InferSelectModel<typeof mcpOAuthGrants>;

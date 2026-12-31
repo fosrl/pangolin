@@ -1,3 +1,4 @@
+import { getTunnelIpv6Address } from "@server/lib/ip";
 import { build } from "@server/build";
 import {
     alias,
@@ -8,10 +9,13 @@ import {
     idpOidcConfig,
     olms,
     orgs,
-    roleClients,
-    userClients,
     users
 } from "@server/db";
+import { getStoredDevicePostures } from "#dynamic/lib/devicePosture";
+import {
+    POSTURE_STATUSES,
+    type PostureStatus
+} from "@server/lib/devicePostureChecks";
 import { getUserDeviceName } from "@server/db/names";
 import response from "@server/lib/response";
 import logger from "@server/logger";
@@ -39,6 +43,7 @@ import semver from "semver";
 import { z } from "zod";
 import { fromError } from "zod-validation-error";
 import { createSelectSchema } from "drizzle-zod";
+import { getAccessibleClientIds } from "./accessibleClients";
 
 const listUserDevicesParamsSchema = z.strictObject({
     orgId: z.string()
@@ -131,6 +136,16 @@ const listUserDevicesSchema = z.strictObject({
         type: "string",
         description: "Filter by user ID"
     }),
+    posture: z
+        .enum(POSTURE_STATUSES)
+        .optional()
+        .catch(undefined)
+        .openapi({
+            type: "string",
+            enum: [...POSTURE_STATUSES],
+            description:
+                "Filter by whether the device meets the organization's device posture requirements, from its last report. unknown: it never reported. none: the organization requires nothing."
+        }),
     status: z.preprocess(
         (val: string | undefined) => {
             if (val) {
@@ -168,6 +183,7 @@ function queryUserDevicesBase() {
             name: clients.name,
             pubKey: clients.pubKey,
             subnet: clients.subnet,
+            orgIpv6Prefix: orgs.ipv6Prefix,
             megabytesIn: clients.megabytesIn,
             megabytesOut: clients.megabytesOut,
             orgName: orgs.name,
@@ -209,9 +225,12 @@ function queryUserDevicesBase() {
         .leftJoin(currentFingerprint, eq(olms.olmId, currentFingerprint.olmId));
 }
 
-type OlmWithUpdateAvailable = Awaited<
-    ReturnType<typeof queryUserDevicesBase>
->[0] & {
+type OlmWithUpdateAvailable = Omit<
+    Awaited<ReturnType<typeof queryUserDevicesBase>>[0],
+    "orgIpv6Prefix"
+> & {
+    ipv6Address: string | null;
+    postureStatus: PostureStatus;
     olmUpdateAvailable?: boolean;
 };
 
@@ -288,6 +307,10 @@ const UserDeviceListItemSchema = createSelectSchema(clients, {
         orgName: z.string().nullable().openapi({
             description: "Name of the organization the device belongs to."
         }),
+        ipv6Address: z.string().nullable().openapi({
+            description:
+                "IPv6 address of the device inside the overlay network, derived from its subnet and the organization's IPv6 prefix. Null when IPv6 over the tunnel is off."
+        }),
         olmVersion: z
             .string()
             .nullable()
@@ -361,6 +384,10 @@ const UserDeviceListItemSchema = createSelectSchema(clients, {
         lastSeen: z.number().int().nullable().openapi({
             description: "Epoch seconds when the device was last seen."
         }),
+        postureStatus: z.enum(POSTURE_STATUSES).openapi({
+            description:
+                "Whether the device meets the organization's device posture requirements, from its last report. A failing device can't connect. unknown: it never reported. none: the organization requires nothing."
+        }),
         olmUpdateAvailable: z.boolean().optional().openapi({
             description: "Whether a newer Olm version is available."
         })
@@ -407,6 +434,7 @@ export async function listUserDevices(
             status,
             agent,
             userId,
+            posture,
             order
         } = parsedQuery.data;
 
@@ -430,33 +458,17 @@ export async function listUserDevices(
             );
         }
 
-        let accessibleClients;
-        if (req.user) {
-            accessibleClients = await db
-                .select({
-                    clientId: sql<number>`COALESCE(${userClients.clientId}, ${roleClients.clientId})`
-                })
-                .from(userClients)
-                .fullJoin(
-                    roleClients,
-                    eq(userClients.clientId, roleClients.clientId)
-                )
-                .where(
-                    or(
-                        eq(userClients.userId, req.user!.userId),
-                        inArray(roleClients.roleId, req.userOrgRoleIds!)
-                    )
-                );
-        } else {
-            accessibleClients = await db
-                .select({ clientId: clients.clientId })
-                .from(clients)
-                .where(eq(clients.orgId, orgId));
+        let accessibleClientIds = await getAccessibleClientIds(req, orgId);
+
+        // Evaluated here because SQL can't compare OS versions. Narrowing the
+        // ids before the query keeps the pages and the total right.
+        if (posture) {
+            const postures = await getStoredDevicePostures(orgId);
+            accessibleClientIds = accessibleClientIds.filter(
+                (id) => (postures?.get(id)?.status ?? "none") === posture
+            );
         }
 
-        const accessibleClientIds = accessibleClients.map(
-            (client) => client.clientId
-        );
         // Get client count with filter
         const conditions = [
             and(
@@ -585,14 +597,24 @@ export async function listUserDevices(
             countQuery
         ]);
 
+        const postures = await getStoredDevicePostures(
+            orgId,
+            clientsList.map((client) => client.clientId)
+        );
+
         // Merge clients with their site associations and replace name with device name
         const olmsWithUpdates: OlmWithUpdateAvailable[] = clientsList.map(
-            (client) => {
+            ({ orgIpv6Prefix, ...client }) => {
                 const model = client.deviceModel || null;
                 const newName = getUserDeviceName(model, client.name);
                 const OlmWithUpdate: OlmWithUpdateAvailable = {
                     ...client,
-                    name: newName
+                    ipv6Address:
+                        getTunnelIpv6Address(client.subnet, orgIpv6Prefix) ??
+                        null,
+                    name: newName,
+                    postureStatus:
+                        postures?.get(client.clientId)?.status ?? "none"
                 };
                 // Initially set to false, will be updated if version check succeeds
                 OlmWithUpdate.olmUpdateAvailable = false;

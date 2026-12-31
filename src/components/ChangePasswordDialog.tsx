@@ -71,7 +71,7 @@ export default function ChangePasswordDialog({
                     <CredenzaClose asChild>
                         <Button variant="outline">Close</Button>
                     </CredenzaClose>
-                    {(currentStep === 1 || currentStep === 2) && (
+                    {currentStep === 1 && (
                         <Button
                             type="button"
                             loading={loading}

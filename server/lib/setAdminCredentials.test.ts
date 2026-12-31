@@ -1,8 +1,9 @@
 import { after, test } from "node:test";
 import assert from "node:assert/strict";
-import { db, sessions, users } from "@server/db";
+import { db, mfaChallenges, sessions, users } from "@server/db";
 import { and, eq, inArray } from "drizzle-orm";
 import { hashPassword, verifyPassword } from "@server/auth/password";
+import { createMfaChallenge } from "@server/auth/mfa";
 import { setServerAdminCredentials } from "@server/lib/setAdminCredentials";
 import { testId } from "@test/db";
 
@@ -113,7 +114,7 @@ test("refuses an email already owned by a different user", async () => {
     assert.equal(afterRow.email, before.email);
 });
 
-test("invalidates sessions only when the password changes", async () => {
+test("invalidates sessions and open two-factor steps only when the password changes", async () => {
     const email = `${testId("sessions")}@example.com`;
     const adminId = await insertUser({
         email,
@@ -132,7 +133,11 @@ test("invalidates sessions only when the password changes", async () => {
         return sessionId;
     };
 
+    const openChallenges = () =>
+        db.$count(mfaChallenges, eq(mfaChallenges.userId, adminId));
+
     await insertSession();
+    await createMfaChallenge(adminId, "login");
     const changed = await setServerAdminCredentials(email, "ChangedPassword1!");
     assert.equal(changed.passwordChanged, true);
     assert.equal(
@@ -140,8 +145,10 @@ test("invalidates sessions only when the password changes", async () => {
             .length,
         0
     );
+    assert.equal(await openChallenges(), 0);
 
     const sessionId = await insertSession();
+    await createMfaChallenge(adminId, "login");
     const unchanged = await setServerAdminCredentials(
         email,
         "ChangedPassword1!"
@@ -154,6 +161,7 @@ test("invalidates sessions only when the password changes", async () => {
         .where(eq(sessions.userId, adminId));
     assert.equal(remaining.length, 1);
     assert.equal(remaining[0].sessionId, sessionId);
+    assert.equal(await openChallenges(), 1);
 });
 
 test("creating the admin does not demote server admins from an IdP", async () => {

@@ -1590,6 +1590,13 @@ authenticated.get(
     client.getClient
 );
 
+authenticated.get(
+    "/client/:clientId/history",
+    verifyApiKeyClientAccess,
+    verifyApiKeyHasAction(ActionsEnum.getClient),
+    client.getClientHistory
+);
+
 authenticated.put(
     "/org/:orgId/client",
     verifyApiKeyOrgAccess,

@@ -8,6 +8,7 @@ import response from "@server/lib/response";
 import HttpCode from "@server/types/HttpCode";
 import createHttpError from "http-errors";
 import logger from "@server/logger";
+import { resetMfa } from "@server/auth/resetMfa";
 import { fromError } from "zod-validation-error";
 import { OpenAPITags, registry } from "@server/openApi";
 
@@ -30,7 +31,8 @@ const UpdateUser2FAResponseDataSchema = z.object({
 registry.registerPath({
     method: "post",
     path: "/user/{userId}/2fa",
-    description: "Update a user's 2FA status.",
+    description:
+        "Update a user's 2FA status. Turning it on asks the user to set up a second factor at their next login. Turning it off removes every second factor the user has (authenticator app, security keys after the password) and their backup codes.",
     tags: [OpenAPITags.User],
     request: {
         params: updateUser2FAParamsSchema,
@@ -117,14 +119,7 @@ export async function updateUser2FA(
                 })
                 .where(eq(users.userId, userId));
         } else {
-            await db
-                .update(users)
-                .set({
-                    twoFactorSetupRequested: false,
-                    twoFactorEnabled: false,
-                    twoFactorSecret: null
-                })
-                .where(eq(users.userId, userId));
+            await resetMfa(userId);
         }
 
         return response<UpdateUser2FAResponse>(res, {

@@ -216,7 +216,8 @@ export async function signup(
             termsAcceptedTimestamp: termsAcceptedTimestamp || null,
             termsVersion: "1",
             marketingEmailConsent: marketingEmailConsent ?? false,
-            lastPasswordChange: new Date().getTime()
+            lastPasswordChange: new Date().getTime(),
+            securityKeyMfaEnabled: true
         });
 
         // give the user their default permissions:

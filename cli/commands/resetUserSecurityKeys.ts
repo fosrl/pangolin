@@ -1,6 +1,7 @@
 import { CommandModule } from "yargs";
 import { db, users, securityKeys } from "@server/db";
 import { eq } from "drizzle-orm";
+import { deleteMfaChallenges } from "@server/auth/resetMfa";
 
 type ResetUserSecurityKeysArgs = {
     email: string;
@@ -59,6 +60,7 @@ export const resetUserSecurityKeys: CommandModule<
             await db
                 .delete(securityKeys)
                 .where(eq(securityKeys.userId, user.userId));
+            await deleteMfaChallenges(user.userId);
 
             console.log(`Successfully reset security keys for user '${email}'`);
             console.log(`Deleted ${userSecurityKeys.length} security key(s)`);

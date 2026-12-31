@@ -2,13 +2,13 @@ import { disconnectClient, sendToClient } from "#dynamic/routers/ws";
 import { db, olms } from "@server/db";
 import { eq } from "drizzle-orm";
 import logger from "@server/logger";
-import { OlmErrorCodes } from "../olm/error";
+import { OlmErrorCodes, type OlmErrorPayload } from "../olm/error";
 
 export type OlmErrorCode = (typeof OlmErrorCodes)[keyof typeof OlmErrorCodes];
 
 export async function sendTerminateClient(
     clientId: number,
-    error: (typeof OlmErrorCodes)[keyof typeof OlmErrorCodes],
+    error: OlmErrorPayload,
     olmId?: string | null
 ) {
     if (!olmId) {
@@ -27,7 +27,8 @@ export async function sendTerminateClient(
         type: `olm/terminate`,
         data: {
             code: error.code,
-            message: error.message
+            message: error.message,
+            checks: error.checks
         }
     });
 }
@@ -39,7 +40,7 @@ export async function sendTerminateClient(
 export async function terminateOlm(
     clientId: number,
     olmId: string,
-    error: OlmErrorCode
+    error: OlmErrorPayload
 ) {
     try {
         await sendTerminateClient(clientId, error, olmId);

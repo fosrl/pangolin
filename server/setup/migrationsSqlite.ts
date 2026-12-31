@@ -64,6 +64,7 @@ import m53 from "./scriptsSqlite/1.28.0";
 import m54 from "./scriptsSqlite/1.28.2";
 import m55 from "./scriptsSqlite/1.29.0";
 import m56 from "./scriptsSqlite/1.29.1";
+import m57 from "./scriptsSqlite/1.30.0";
 
 // THIS CANNOT IMPORT ANYTHING FROM THE SERVER
 // EXCEPT FOR THE DATABASE AND THE SCHEMA
@@ -120,7 +121,8 @@ const migrations = [
     { version: "1.28.0", run: m53 },
     { version: "1.28.2", run: m54 },
     { version: "1.29.0", run: m55 },
-    { version: "1.29.1", run: m56 }
+    { version: "1.29.1", run: m56 },
+    { version: "1.30.0", run: m57 }
     // Add new migrations here as they are created
 ] as const;
 

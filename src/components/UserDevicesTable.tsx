@@ -10,13 +10,15 @@ import {
     DropdownMenuContent,
     DropdownMenuTrigger
 } from "@app/components/ui/dropdown-menu";
+import { useEnvContext } from "@app/hooks/useEnvContext";
 import { useNavigationContext } from "@app/hooks/useNavigationContext";
 import { getNextSortOrder, getSortDirection } from "@app/lib/sortColumn";
 import { toast } from "@app/hooks/useToast";
 import {
     DeviceAgentBadge,
     DeviceBlockedBadge,
-    DeviceOnlineStatus
+    DeviceOnlineStatus,
+    DevicePostureStatus
 } from "@app/components/DeviceStatusCells";
 import {
     DeviceFingerprintDetails,
@@ -25,6 +27,7 @@ import {
 } from "@app/components/DeviceFingerprint";
 import { getUserDisplayName } from "@app/lib/getUserDisplayName";
 import { build } from "@server/build";
+import type { PostureStatus } from "@server/lib/devicePostureChecks";
 import type { PaginationState } from "@tanstack/react-table";
 import {
     ArrowDown01Icon,
@@ -40,6 +43,7 @@ import { useRouter } from "next/navigation";
 import { useMemo, useState, useTransition } from "react";
 import { useDebouncedCallback } from "use-debounce";
 import ClientDownloadBanner from "./ClientDownloadBanner";
+import DevicePostureBanner from "./DevicePostureBanner";
 import { ColumnEntityFilter } from "./ColumnEntityFilter";
 import { ColumnFilterButton } from "./ColumnFilterButton";
 import IdpTypeBadge from "./IdpTypeBadge";
@@ -51,6 +55,7 @@ export type ClientRow = {
     id: number;
     name: string;
     subnet: string;
+    ipv6Address: string | null;
     // siteIds: string;
     mbIn: string;
     mbOut: string;
@@ -75,6 +80,7 @@ export type ClientRow = {
     fingerprint?: DeviceFingerprintInfo | null;
     firstSeen: number | null;
     lastSeen: number | null;
+    postureStatus: PostureStatus;
 };
 
 type ClientTableProps = {
@@ -83,6 +89,8 @@ type ClientTableProps = {
     pagination: PaginationState;
     rowCount: number;
     initialFilterUser?: SelectedUser | null;
+    /** suggest setting up device posture, in place of the download banner */
+    showPostureBanner?: boolean;
 };
 
 export default function UserDevicesTable({
@@ -90,10 +98,13 @@ export default function UserDevicesTable({
     orgId,
     pagination,
     rowCount,
-    initialFilterUser = null
+    initialFilterUser = null,
+    showPostureBanner = false
 }: ClientTableProps) {
     const router = useRouter();
     const t = useTranslations();
+    const { env } = useEnvContext();
+    const showPosture = !env.flags.disableEnterpriseFeatures;
 
     const [userFilterOpen, setUserFilterOpen] = useState(false);
 
@@ -121,6 +132,7 @@ export default function UserDevicesTable({
 
     const defaultUserColumnVisibility = {
         subnet: false,
+        ipv6Address: false,
         niceId: false,
         firstSeen: false,
         lastSeen: false
@@ -312,6 +324,51 @@ export default function UserDevicesTable({
                     <DeviceOnlineStatus online={row.original.online} />
                 )
             },
+            ...(showPosture
+                ? [
+                      {
+                          accessorKey: "postureStatus",
+                          friendlyName: t("devicePosture"),
+                          header: () => (
+                              <ColumnFilterButton
+                                  options={[
+                                      {
+                                          value: "passing",
+                                          label: t("devicePosturePassing")
+                                      },
+                                      {
+                                          value: "failing",
+                                          label: t("devicePostureFailing")
+                                      },
+                                      {
+                                          value: "unknown",
+                                          label: t("devicePostureNotReported")
+                                      },
+                                      {
+                                          value: "none",
+                                          label: t("devicePostureNoPolicy")
+                                      }
+                                  ]}
+                                  selectedValue={
+                                      searchParams.get("posture") ?? undefined
+                                  }
+                                  onValueChange={(value) =>
+                                      handleFilterChange("posture", value)
+                                  }
+                                  searchPlaceholder={t("searchPlaceholder")}
+                                  emptyMessage={t("emptySearchOptions")}
+                                  label={t("devicePosture")}
+                                  className="p-3"
+                              />
+                          ),
+                          cell: ({ row }) => (
+                              <DevicePostureStatus
+                                  status={row.original.postureStatus}
+                              />
+                          )
+                      } satisfies ExtendedColumnDef<ClientRow>
+                  ]
+                : []),
             {
                 accessorKey: "mbIn",
                 friendlyName: t("dataIn"),
@@ -427,6 +484,12 @@ export default function UserDevicesTable({
                 header: () => <span className="px-3">{t("address")}</span>
             },
             {
+                accessorKey: "ipv6Address",
+                friendlyName: t("ipv6Address"),
+                header: () => <span className="px-3">{t("ipv6Address")}</span>,
+                cell: ({ row }) => row.original.ipv6Address ?? "-"
+            },
+            {
                 accessorKey: "firstSeen",
                 friendlyName: t("firstSeen"),
                 header: () => {
@@ -540,7 +603,8 @@ export default function UserDevicesTable({
         toggleSort,
         orgId,
         userFilterOpen,
-        selectedUser
+        selectedUser,
+        showPosture
     ]);
 
     const statusFilterOptions = useMemo(() => {
@@ -605,7 +669,11 @@ export default function UserDevicesTable({
     return (
         <>
             {clientActionDialogs}
-            <ClientDownloadBanner />
+            {showPostureBanner ? (
+                <DevicePostureBanner orgId={orgId} />
+            ) : (
+                <ClientDownloadBanner />
+            )}
 
             <ControlledDataTable
                 columns={columns}

@@ -12,7 +12,7 @@ import {
     orgs
 } from "@server/db";
 import { db, primaryDb } from "@server/db";
-import { eq, and, inArray } from "drizzle-orm";
+import { eq, and, inArray, sql } from "drizzle-orm";
 import HttpCode from "@server/types/HttpCode";
 import createHttpError from "http-errors";
 import logger from "@server/logger";
@@ -22,7 +22,10 @@ import { validateOlmSessionToken } from "@server/auth/sessions/olm";
 import { checkExitNodeOrg } from "#dynamic/lib/exitNodes";
 import { updatePeer as updateOlmPeer } from "../olm/peers";
 import { updatePeersBatch as updateNewtPeersBatch } from "../newt/peers";
+import { punchPeers } from "../olm/punchPeers";
 import { formatEndpoint } from "@server/lib/ip";
+import { createLocalCache } from "@server/lib/createLocalCache";
+import { readRowsIfChanged } from "@server/lib/changedRead";
 import {
     recordClientHolePunch,
     recordSiteHolePunch
@@ -48,6 +51,65 @@ interface PeerDestination {
     // The site's WireGuard public key. Gerbil uses it to send each handshake
     // initiation only to the site it is for; older gerbils ignore it.
     publicKey?: string;
+}
+
+// Gerbil names itself in every hole punch, and a node's key and ID don't
+// change while it runs, so don't ask the database each time. Only nodes that
+// were found are kept.
+const EXIT_NODE_CACHE_TTL_SECONDS = 60;
+const exitNodeByPublicKey = createLocalCache(100, EXIT_NODE_CACHE_TTL_SECONDS);
+
+async function getExitNodeByPublicKey(
+    publicKey: string
+): Promise<ExitNode | undefined> {
+    const cached = exitNodeByPublicKey.get<ExitNode>(publicKey);
+    if (cached) return cached;
+    const [exitNode] = await db
+        .select()
+        .from(exitNodes)
+        .where(eq(exitNodes.publicKey, publicKey));
+    if (exitNode) exitNodeByPublicKey.set(publicKey, exitNode);
+    return exitNode;
+}
+
+const clientSiteColumns = {
+    siteId: sites.siteId,
+    newtId: newts.newtId,
+    subnet: sites.exitNodeSubnet,
+    listenPort: sites.listenPort,
+    publicKey: sites.publicKey,
+    endpoint: clientSitesAssociationsCache.endpoint,
+    associationPublicKey: clientSitesAssociationsCache.publicKey,
+    isRelayed: clientSitesAssociationsCache.isRelayed,
+    isJitMode: clientSitesAssociationsCache.isJitMode
+};
+
+/**
+ * The sites of a client that are on an exit node. Asked on every hole punch
+ * of the client, and the list can be long, so it is only sent when it changed.
+ */
+function getClientSitesOnExitNode(clientId: number, exitNodeId: number) {
+    return readRowsIfChanged(
+        `clientSites:${clientId}:${exitNodeId}`,
+        db,
+        clientSiteColumns,
+        (columns) =>
+            db
+                .select(columns)
+                .from(sites)
+                .innerJoin(
+                    clientSitesAssociationsCache,
+                    eq(sites.siteId, clientSitesAssociationsCache.siteId)
+                )
+                .innerJoin(newts, eq(sites.siteId, newts.siteId))
+                .where(
+                    and(
+                        eq(sites.exitNodeId, exitNodeId),
+                        eq(clientSitesAssociationsCache.clientId, clientId)
+                    )
+                ),
+        sql`${sites.siteId}, ${newts.newtId}`
+    );
 }
 
 export async function updateHolePunch(
@@ -81,11 +143,7 @@ export async function updateHolePunch(
 
         let exitNode: ExitNode | undefined;
         if (exitNodePublicKey) {
-            // Get the exit node by public key
-            [exitNode] = await db
-                .select()
-                .from(exitNodes)
-                .where(eq(exitNodes.publicKey, exitNodePublicKey));
+            exitNode = await getExitNodeByPublicKey(exitNodePublicKey);
         } else {
             // FOR BACKWARDS COMPATIBILITY IF GERBIL IS STILL =<1.1.0
             [exitNode] = await db.select().from(exitNodes).limit(1);
@@ -170,10 +228,10 @@ export async function updateAndGenerateEndpointDestinations(
             throw new Error("Unauthorized");
         }
 
-        const [olm] = await db.select().from(olms).where(eq(olms.olmId, olmId));
-
-        if (!olm || !olm.clientId) {
-            logger.warn(`Olm not found: ${olmId}`);
+        // Read along with the session just now
+        const olm = olmSession;
+        if (!olm.clientId) {
+            logger.warn(`Olm has no client: ${olmId}`);
             throw new Error("Olm not found");
         }
 
@@ -199,11 +257,8 @@ export async function updateAndGenerateEndpointDestinations(
         await recordClientHolePunch(updatedClient.clientId, timestamp);
 
         if (
-            (await checkExitNodeOrg(
-                exitNode.exitNodeId,
-                updatedClient.orgId
-            )) &&
-            checkOrg
+            checkOrg &&
+            (await checkExitNodeOrg(exitNode.exitNodeId, updatedClient.orgId))
         ) {
             // not allowed
             logger.warn(
@@ -213,30 +268,10 @@ export async function updateAndGenerateEndpointDestinations(
         }
 
         // Get sites that are on this specific exit node and connected to this client
-        const sitesOnExitNode = await db
-            .select({
-                siteId: sites.siteId,
-                newtId: newts.newtId,
-                subnet: sites.exitNodeSubnet,
-                listenPort: sites.listenPort,
-                publicKey: sites.publicKey,
-                endpoint: clientSitesAssociationsCache.endpoint,
-                associationPublicKey: clientSitesAssociationsCache.publicKey,
-                isRelayed: clientSitesAssociationsCache.isRelayed,
-                isJitMode: clientSitesAssociationsCache.isJitMode
-            })
-            .from(sites)
-            .innerJoin(
-                clientSitesAssociationsCache,
-                eq(sites.siteId, clientSitesAssociationsCache.siteId)
-            )
-            .innerJoin(newts, eq(sites.siteId, newts.siteId))
-            .where(
-                and(
-                    eq(sites.exitNodeId, exitNode.exitNodeId),
-                    eq(clientSitesAssociationsCache.clientId, olm.clientId)
-                )
-            );
+        const sitesOnExitNode = await getClientSitesOnExitNode(
+            olm.clientId,
+            exitNode.exitNodeId
+        );
 
         // Format the endpoint properly for both IPv4 and IPv6
         const formattedEndpoint = formatEndpoint(ip, port);
@@ -245,6 +280,7 @@ export async function updateAndGenerateEndpointDestinations(
         // (as opposed to only the publicKey) changed for any of them.
         const siteIdsToUpdate: number[] = [];
         const sitesWithNewtsToUpdate: { siteId: number; newtId: string }[] = [];
+        const relayedSiteIds: number[] = [];
         let endpointChanged = false;
         for (const site of sitesOnExitNode) {
             if (
@@ -259,6 +295,8 @@ export async function updateAndGenerateEndpointDestinations(
                     siteId: site.siteId,
                     newtId: site.newtId
                 });
+            } else if (site.isRelayed && !site.isJitMode) {
+                relayedSiteIds.push(site.siteId);
             }
             if (site.endpoint !== formattedEndpoint) {
                 endpointChanged = true;
@@ -301,6 +339,17 @@ export async function updateAndGenerateEndpointDestinations(
                         `Failed to handle client endpoint change for client ${olm.clientId}: ${error}`
                     );
                 });
+
+                // Relayed sites keep relaying, but the client's new network
+                // may allow a direct connection
+                punchPeers({
+                    clientId: olm.clientId,
+                    siteIds: relayedSiteIds
+                }).catch((error) => {
+                    logger.error(
+                        `Failed to hole punch relayed sites for client ${olm.clientId}: ${error}`
+                    );
+                });
             }
         }
 
@@ -340,13 +389,10 @@ export async function updateAndGenerateEndpointDestinations(
             throw new Error("Unauthorized");
         }
 
-        const [newt] = await db
-            .select()
-            .from(newts)
-            .where(eq(newts.newtId, newtId));
-
-        if (!newt || !newt.siteId) {
-            logger.warn(`Newt not found: ${newtId}`);
+        // Read along with the session just now
+        const newt = newtSession;
+        if (!newt.siteId) {
+            logger.warn(`Newt has no site: ${newtId}`);
             throw new Error("Newt not found");
         }
 
@@ -369,8 +415,8 @@ export async function updateAndGenerateEndpointDestinations(
         }
 
         if (
-            (await checkExitNodeOrg(exitNode.exitNodeId, site.orgId)) &&
-            checkOrg
+            checkOrg &&
+            (await checkExitNodeOrg(exitNode.exitNodeId, site.orgId))
         ) {
             // not allowed
             logger.warn(
@@ -415,6 +461,13 @@ export async function updateAndGenerateEndpointDestinations(
                     );
                 }
             );
+            // Relayed clients aren't sent the endpoint above, and the site's
+            // new network may allow a direct connection to them
+            punchPeers({ siteId: newt.siteId }).catch((error) => {
+                logger.error(
+                    `Failed to hole punch relayed clients for site ${newt.siteId}: ${error}`
+                );
+            });
         }
     }
     return destinations;

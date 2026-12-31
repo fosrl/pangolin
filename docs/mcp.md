@@ -181,6 +181,33 @@ When you add an integration access middleware, get the key's org link from
 `getApiKeyOrgRows()`; don't query `apiKeyOrg` directly, or OAuth tokens
 won't reach the route.
 
+## Pangolin CLI
+
+`pangolin api` in the CLI is the command-line counterpart of the generic
+tools: `pangolin api endpoints` and `describe` read
+`<dashboard>/api/v1/integration/openapi.json`, and `pangolin api <path>`
+calls the integration API there. It calls as the logged-in user, on the same
+terms as an MCP OAuth grant (`server/mcp/oauth/cliSessions.ts`):
+
+- It sends its login session as `Authorization: Bearer pcli_<session token>`.
+  `verifyApiKey` validates the session and signs the request in like an MCP
+  token (`req.mcpOAuth`, stand-in `req.apiKey` `mcp-oauth:pangolin-cli:<userId>`),
+  so org access needs org admin, org policies are checked against that
+  session, and `verifyApiKeyNotMcp` routes stay closed. Server admins get
+  server admin access, checked live, as in the dashboard assistant.
+- No loopback header is needed: the session already works on the whole
+  dashboard API. The integration API never reads the session cookie, only
+  the header.
+- Signing out or the session expiring ends access. There's no grant to
+  revoke, and it doesn't show under Connected agents.
+- `x-pangolin-read-only: true` (`pangolin api --read-only`) limits a request
+  to GET, like `?readonly=true` on an MCP connection.
+- An API key works too (`PANGOLIN_API_KEY`), for agents with no login.
+
+The OpenAPI document lists only the operations the integration routers serve
+on this build (`servedOperations` in `server/mcp/operations.ts`, also used by
+the MCP catalog), so the docs, the CLI and MCP agree.
+
 ## Product tools vs. the generic fallback
 
 Tools are named and described for what a user wants to do, not for one route

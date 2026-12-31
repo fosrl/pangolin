@@ -3,6 +3,15 @@
 import { cookies, headers as reqHeaders } from "next/headers";
 import { ResponseT } from "@server/types/Response";
 import { pullEnv } from "@app/lib/pullEnv";
+import type {
+    MfaInput,
+    MfaMethod,
+    MfaRequiredResponse
+} from "@server/auth/mfa";
+import type {
+    GetMfaChallengeResponse,
+    StartMfaSecurityKeyResponse
+} from "@server/routers/auth/mfa";
 
 type CookieOptions = {
     path?: string;
@@ -223,8 +232,9 @@ export type LoginRequest = {
 };
 
 export type LoginResponse = {
-    useSecurityKey?: boolean;
     codeRequested?: boolean;
+    mfaToken?: string;
+    mfaMethods?: MfaMethod[];
     emailVerificationRequired?: boolean;
     twoFactorSetupRequired?: boolean;
 };
@@ -246,10 +256,8 @@ export type SecurityKeyVerifyRequest = {
     credential: any;
 };
 
-export type SecurityKeyVerifyResponse = {
-    success: boolean;
-    message?: string;
-};
+// null when the login is complete
+export type SecurityKeyVerifyResponse = MfaRequiredResponse | null;
 
 export async function loginProxy(
     request: LoginRequest,
@@ -261,6 +269,41 @@ export async function loginProxy(
     console.log("Making login request to:", url);
 
     return await makeApiRequest<LoginResponse>(url, "POST", request);
+}
+
+/** Finishes a login that asked for a second factor. */
+export async function loginMfaProxy(
+    request: MfaInput & { resourceGuid?: string }
+): Promise<ResponseT<LoginResponse>> {
+    const serverPort = process.env.SERVER_EXTERNAL_PORT;
+    const url = `http://localhost:${serverPort}/api/v1/auth/login/mfa`;
+
+    return await makeApiRequest<LoginResponse>(url, "POST", request);
+}
+
+// The steps of an open two-factor challenge. They go through the server
+// because org login domains don't serve the API.
+
+export async function mfaChallengeProxy(
+    mfaToken: string
+): Promise<ResponseT<GetMfaChallengeResponse>> {
+    const serverPort = process.env.SERVER_EXTERNAL_PORT;
+    const url = `http://localhost:${serverPort}/api/v1/auth/mfa/challenge`;
+
+    return await makeApiRequest<GetMfaChallengeResponse>(url, "POST", {
+        mfaToken
+    });
+}
+
+export async function mfaSecurityKeyProxy(
+    mfaToken: string
+): Promise<ResponseT<StartMfaSecurityKeyResponse>> {
+    const serverPort = process.env.SERVER_EXTERNAL_PORT;
+    const url = `http://localhost:${serverPort}/api/v1/auth/mfa/challenge/security-key`;
+
+    return await makeApiRequest<StartMfaSecurityKeyResponse>(url, "POST", {
+        mfaToken
+    });
 }
 
 export async function logoutProxy(): Promise<ResponseT<null>> {

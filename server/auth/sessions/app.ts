@@ -45,7 +45,8 @@ export function generateSessionToken(): string {
 export async function createSession(
     token: string,
     userId: string,
-    clientInfo?: SessionClientInfo
+    clientInfo?: SessionClientInfo,
+    mfaMethod: Session["mfaMethod"] = null
 ): Promise<Session> {
     const sessionId = encodeHexLowerCase(
         sha256(new TextEncoder().encode(token))
@@ -57,6 +58,7 @@ export async function createSession(
             userId,
             expiresAt: new Date(Date.now() + SESSION_COOKIE_EXPIRES).getTime(),
             issuedAt: new Date().getTime(),
+            mfaMethod,
             ...(await resolveClientInfo(clientInfo))
         })
         .returning();

@@ -11,25 +11,25 @@
  * This file is not licensed under the AGPLv3.
  */
 
-import { regionalCache } from "#private/lib/cache";
-import { certificates, db, primaryDb, resources } from "@server/db";
-import { and, eq, gt, inArray, isNotNull, isNull, or } from "drizzle-orm";
-import { parkedResourceCondition } from "@server/lib/traefik/parkedResources";
+import { certificates, db, driver, primaryDb, resources } from "@server/db";
 import {
-    certificateCandidates,
-    hasCertificateFor,
-    normalizeWildcardDomain
-} from "./certCoverage";
+    and,
+    eq,
+    exists,
+    gt,
+    isNotNull,
+    isNull,
+    or,
+    sql,
+    type SQL
+} from "drizzle-orm";
+import { readRowsIfChanged } from "@server/lib/changedRead";
+import { parkedResourceCondition } from "@server/lib/traefik/parkedResources";
 
-const CACHE_KEY = "traefik:parkedCertDomains";
-const CACHE_TTL_SECONDS = 60;
-// Every exit node reads the list on every config rebuild. It holds every
-// parked domain in the fleet, so keep it in this process for a while instead
-// of reading it from Redis each time.
-const LOCAL_TTL_SECONDS = 30;
-
-// Keeps each IN list well under the bound-parameter limits of both drivers
-const QUERY_CHUNK_SIZE = 500;
+// How long a poll reuses the last answer. The query itself is not free for
+// the database, and a change that matters comes with an update signal.
+const REUSE_MS = 60 * 1000;
+let last: { domains: string[]; readAt: number } | null = null;
 
 /**
  * Hosts of resources that no exit node routes yet (no enabled target on a
@@ -47,28 +47,44 @@ const QUERY_CHUNK_SIZE = 500;
 export async function queryParkedCertDomains(
     dbh: typeof db = db
 ): Promise<string[]> {
-    const rows = await dbh
-        .selectDistinct({ fullDomain: resources.fullDomain })
-        .from(resources)
-        .where(parkedResourceCondition(dbh));
+    const rows = await readRowsIfChanged(
+        "parkedCertDomains",
+        dbh,
+        { fullDomain: resources.fullDomain },
+        (columns) =>
+            dbh
+                .select(columns)
+                .from(resources)
+                .where(
+                    and(parkedResourceCondition(dbh), hasValidCertificate(dbh))
+                ),
+        sql`${resources.fullDomain}`
+    );
+    return [...new Set(rows.map((row) => row.fullDomain!))];
+}
 
-    const domains = rows.map((row) => row.fullDomain!);
-    const now = Math.floor(Date.now() / 1000);
-    const exactCerts = new Set<string>();
-    const wildcardCerts = new Set<string>();
+/**
+ * Whether resources.fullDomain has a valid certificate, by the same rules as
+ * TraefikConfigManager's local coverage check, so a domain on the list never
+ * makes the monitor re-fetch on every cycle: an exact certificate for the
+ * name, or a wildcard certificate (stored with or without the leading "*.")
+ * for the name itself, for "*.name", or for the parent of a single-label
+ * subdomain.
+ *
+ * Done in the database rather than by looking the names up from here: there
+ * are thousands, and every exit node asks after every update signal.
+ */
+function hasValidCertificate(dbh: typeof db): SQL {
+    const full = resources.fullDomain;
+    // Same arguments, different name
+    const position = sql.raw(driver === "pg" ? "strpos" : "instr");
+    const name = sql`case when ${full} like '*.%' then substr(${full}, 3) else ${full} end`;
+    const parent = sql`case when ${full} not like '*.%' and ${position}(${full}, '.') > 1 then substr(${full}, ${position}(${full}, '.') + 1) end`;
+    const wildcardNames = sql`(${name}, '*.' || ${name}, ${parent}, '*.' || ${parent})`;
 
-    for (let i = 0; i < domains.length; i += QUERY_CHUNK_SIZE) {
-        const chunk = domains
-            .slice(i, i + QUERY_CHUNK_SIZE)
-            .map(certificateCandidates);
-        const exactNames = chunk.map((c) => c.exact);
-        const wildcardNames = [...new Set(chunk.flatMap((c) => c.wildcard))];
-
-        const certs = await dbh
-            .select({
-                domain: certificates.domain,
-                wildcard: certificates.wildcard
-            })
+    return exists(
+        dbh
+            .select({ one: sql`1` })
             .from(certificates)
             .where(
                 and(
@@ -77,56 +93,45 @@ export async function queryParkedCertDomains(
                     isNotNull(certificates.keyFile),
                     or(
                         isNull(certificates.expiresAt),
-                        gt(certificates.expiresAt, now)
+                        gt(
+                            certificates.expiresAt,
+                            Math.floor(Date.now() / 1000)
+                        )
                     ),
                     or(
-                        inArray(certificates.domain, exactNames),
                         and(
-                            eq(certificates.wildcard, true),
-                            inArray(certificates.domain, wildcardNames)
+                            eq(certificates.domain, full),
+                            sql`${certificates.wildcard} is not true`
+                        ),
+                        and(
+                            sql`${certificates.domain} in ${wildcardNames}`,
+                            eq(certificates.wildcard, true)
                         )
                     )
                 )
-            );
-
-        for (const cert of certs) {
-            if (cert.wildcard) {
-                wildcardCerts.add(normalizeWildcardDomain(cert.domain));
-            } else {
-                exactCerts.add(cert.domain);
-            }
-        }
-    }
-
-    return domains.filter((domain) =>
-        hasCertificateFor(domain, exactCerts, wildcardCerts)
+            )
     );
 }
 
 /**
- * queryParkedCertDomains, cached in the regional cache. The list is the same
- * for every exit node, so the nodes of a region share one query a minute.
+ * queryParkedCertDomains, reused for a minute.
  *
- * With fresh, skips the cache and reads from the primary, then refreshes the
- * cache for the rest of the region. The certificate monitor asks for this
- * after an update signal, which can arrive right after the write that put a
- * domain on the list (a certificate issued, a target removed).
+ * With fresh, always asks, and asks the primary. The certificate monitor
+ * wants this after an update signal, which can arrive right after the write
+ * that put a domain on the list (a certificate issued, a target removed).
+ *
+ * The list holds every parked domain in the fleet, so it isn't shared through
+ * Redis: moving it there and back costs more than asking the database, which
+ * only sends it when it changed.
  */
 export async function getParkedCertDomains(
     options: { fresh?: boolean } = {}
 ): Promise<Set<string>> {
-    if (!options.fresh) {
-        const cached = await regionalCache.getLocalFirst<string[]>(
-            CACHE_KEY,
-            LOCAL_TTL_SECONDS
+    if (options.fresh || !last || Date.now() - last.readAt > REUSE_MS) {
+        const domains = await queryParkedCertDomains(
+            options.fresh ? primaryDb : db
         );
-        if (cached) {
-            return new Set(cached);
-        }
+        last = { domains, readAt: Date.now() };
     }
-    const domains = await queryParkedCertDomains(
-        options.fresh ? primaryDb : db
-    );
-    await regionalCache.set(CACHE_KEY, domains, CACHE_TTL_SECONDS);
-    return new Set(domains);
+    return new Set(last.domains);
 }

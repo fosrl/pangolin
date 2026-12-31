@@ -9,6 +9,7 @@ import {
     refineAiAssistantConfig
 } from "./aiAssistant/configSchema";
 import { getRunMode } from "./runMode";
+import { DEFAULT_IPV6_OVERLAY_PREFIX, parseOverlayPrefix } from "./overlayIpv6";
 // type-only: offlineThresholds imports config, which imports this file
 import type { OfflineThresholds } from "@server/lib/offlineThresholds";
 
@@ -400,13 +401,31 @@ export const configSchema = z
                 utility_subnet_group: z
                     .string()
                     .optional()
-                    .default("100.96.128.0/20") //just hardcode this for now as well
+                    .default("100.96.128.0/20"), //just hardcode this for now as well
+                // the default orgs.ipv6Prefix for new orgs: clients and sites
+                // get a tunnel IPv6 address by putting their IPv4 one in this
+                // /96 (see server/lib/overlayIpv6.ts); an empty string creates
+                // orgs with IPv6 over the tunnel off
+                ipv6_prefix: z
+                    .string()
+                    .optional()
+                    .default(DEFAULT_IPV6_OVERLAY_PREFIX)
+                    .refine(
+                        (prefix) =>
+                            prefix === "" ||
+                            parseOverlayPrefix(prefix) !== null,
+                        {
+                            message:
+                                "orgs.ipv6_prefix must be an IPv6 /96 prefix, or an empty string to turn IPv6 over the tunnel off"
+                        }
+                    )
             })
             .optional()
             .default({
                 block_size: 24,
                 subnet_group: "100.90.128.0/20",
-                utility_subnet_group: "100.96.128.0/20"
+                utility_subnet_group: "100.96.128.0/20",
+                ipv6_prefix: DEFAULT_IPV6_OVERLAY_PREFIX
             }),
         rate_limits: z
             .object({
