@@ -464,6 +464,8 @@ export async function updatePublicResources(
                                     : false,
                             tlsServerName:
                                 resourceData["tls-server-name"] || null,
+                            verifyUpstreamTls:
+                                resourceData["verify-upstream-tls"] ?? false,
                             loadBalancingStrategy:
                                 resourceData["load-balancing-strategy"] ??
                                 "wrr",
@@ -698,6 +700,8 @@ export async function updatePublicResources(
                                     : false,
                             tlsServerName:
                                 resourceData["tls-server-name"] || null,
+                            verifyUpstreamTls:
+                                resourceData["verify-upstream-tls"] ?? false,
                             loadBalancingStrategy:
                                 resourceData["load-balancing-strategy"] ??
                                 "wrr",
@@ -1421,6 +1425,8 @@ export async function updatePublicResources(
                             ? (resourceData["ai-translation"] ?? false)
                             : false,
                     tlsServerName: resourceData["tls-server-name"] || null,
+                    verifyUpstreamTls:
+                        resourceData["verify-upstream-tls"] ?? false,
                     loadBalancingStrategy:
                         resourceData["load-balancing-strategy"] ?? "wrr",
                     ssl: resourceSsl,

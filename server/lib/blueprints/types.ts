@@ -458,6 +458,7 @@ export const PublicResourceSchema = z
         "forward-identity-headers": z.boolean().optional(),
         "request-logging": z.boolean().optional(),
         "tls-server-name": z.string().optional(),
+        "verify-upstream-tls": z.boolean().optional(),
         "load-balancing-strategy": z
             .enum(["wrr", "p2c", "hrw", "leasttime"])
             .optional(),
