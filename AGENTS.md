@@ -45,7 +45,7 @@ to the detailed docs so you don't have to search for where things live.
 - **Every new encrypted column must be re-encrypted by `cli/commands/rotateServerSecret.ts`.** Add it in the same change, or a secret rotation leaves it unreadable. See `docs/server-secret-rotation.md`.
 
 ### Enterprise / private code
-- Everything in `server/private/` ships only in the enterprise and SaaS builds. Every file there needs the Fossorial Commercial License header (see `license_header_checker.py`).
+- Everything in `server/private/` ships only in the enterprise and SaaS builds. Every file there needs the Fossorial Commercial License header (see `scripts/license_header_checker.py`).
 - Inside `server/private/`, import other private files with `#private/...`. Never use `#dynamic` there.
 - Outside `server/private/`, **never** import `#private`. Use `#dynamic/...`. It resolves to `server/private/<path>` on enterprise/SaaS builds and `server/<path>` on OSS builds. So you need **both files**: the real one in `server/private/...` and an OSS stub (or reduced version) at the same relative path in `server/...` with the same exports.
 - Private config values go in `server/private/lib/readConfigFile.ts` (`privateConfigSchema`) and are read through `privateConfig` from `#private/lib/config`. They don't go in the public `server/lib/readConfigFile.ts`. Private DB tables go in `server/db/{pg,sqlite}/schema/privateSchema.ts`.

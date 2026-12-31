@@ -1,6 +1,6 @@
 # WebSocket gateway
 
-A standalone container (`Dockerfile.ws`) that holds the device WebSockets, so
+A standalone container (`scripts/Dockerfile.ws`) that holds the device WebSockets, so
 that deploying Pangolin doesn't disconnect every newt, olm and remote exit node.
 It has no database and no business logic. It authenticates nothing itself and
 never parses a frame.

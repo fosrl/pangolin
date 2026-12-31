@@ -19,6 +19,7 @@ next-env.d.ts
 *.db
 *.sqlite*
 !Dockerfile.sqlite
+!config/drizzle.sqlite.config.ts
 *.sqlite3*
 *.log
 .machinelogs*.json

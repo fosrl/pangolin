@@ -2,7 +2,7 @@
 # (server/private/wsGatewayServer.ts) and passes everything to Pangolin over the
 # regional Redis, so Pangolin can be deployed without bouncing the devices.
 #
-# Build:  docker build -f Dockerfile.ws -t pangolin-ws .
+# Build:  docker build -f scripts/Dockerfile.ws -t pangolin-ws .
 # Run:    docker run -v ./config:/app/config -p 3010:3010 pangolin-ws
 #
 # The mounted config directory needs the same privateConfig.yml as the Pangolin
@@ -20,7 +20,7 @@ WORKDIR /app
 
 COPY package.json ./
 
-# esbuild.mjs marks every npm package external, so bundling needs only the
+# scripts/esbuild.mjs marks every npm package external, so bundling needs only the
 # bundler's own tooling (at the versions package.json pins), not the full
 # dependency tree. Installed outside /app so the root package.json's
 # dependencies aren't pulled in with it.
@@ -41,7 +41,7 @@ ARG BUILD=enterprise
 # imports at runtime
 RUN npm run set:$BUILD && \
     mkdir -p dist && \
-    node esbuild.mjs -e server/private/wsGatewayServer.ts -o dist/ws-gateway.mjs -m dist/ws-gateway.meta.json && \
+    node scripts/esbuild.mjs -e server/private/wsGatewayServer.ts -o dist/ws-gateway.mjs -m dist/ws-gateway.meta.json && \
     node scripts/bundle-package-json.mjs dist/ws-gateway.meta.json /out/package.json
 
 FROM ${NODE_IMAGE} AS deps

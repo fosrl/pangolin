@@ -3,7 +3,7 @@
 # SaaS runs this instead of streaming from the main server, which does not
 # start the streamer on that build.
 #
-# Build:  docker build -f Dockerfile.log-streamer -t pangolin-log-streamer .
+# Build:  docker build -f scripts/Dockerfile.log-streamer -t pangolin-log-streamer .
 # Run:    docker run -v ./config:/app/config pangolin-log-streamer
 #
 # The mounted config directory needs the same config.yml (database
@@ -20,7 +20,7 @@ WORKDIR /app
 
 COPY package.json ./
 
-# esbuild.mjs marks every npm package external, so bundling needs only the
+# scripts/esbuild.mjs marks every npm package external, so bundling needs only the
 # bundler's own tooling (at the versions package.json pins), not the full
 # dependency tree. Installed outside /app so the root package.json's
 # dependencies aren't pulled in with it.
@@ -45,7 +45,7 @@ ARG DATABASE=pg
 RUN npm run set:$DATABASE && \
     npm run set:$BUILD && \
     mkdir -p dist && \
-    node esbuild.mjs -e server/private/logStreamerServer.ts -o dist/log-streamer.mjs -m dist/log-streamer.meta.json && \
+    node scripts/esbuild.mjs -e server/private/logStreamerServer.ts -o dist/log-streamer.mjs -m dist/log-streamer.meta.json && \
     node scripts/bundle-package-json.mjs dist/log-streamer.meta.json /out/package.json
 
 FROM ${NODE_IMAGE} AS deps

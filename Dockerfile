@@ -32,7 +32,7 @@ RUN if [ "$BUILD" = "oss" ]; then rm -rf server/private; fi && \
 # load, merged with the node_modules Next.js traced for its standalone server.
 # Pruning first keeps dev dependencies out of the trace.
 RUN npm prune --omit=dev && \
-    node trace-deps.mjs -o .next/standalone dist/server.mjs dist/migrations.mjs dist/cli.mjs
+    node scripts/trace-deps.mjs -o .next/standalone dist/server.mjs dist/migrations.mjs dist/cli.mjs
 
 # Create placeholder files for MaxMind databases to avoid COPY errors
 # Real files should be present for saas builds, placeholders for oss builds

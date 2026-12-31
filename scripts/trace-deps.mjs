@@ -3,7 +3,7 @@
 // the full production node_modules tree (most of which is UI-only code that
 // Next.js has already compiled into .next).
 //
-// Usage: node trace-deps.mjs -o <outDir> <entry.mjs> [entry.mjs...]
+// Usage: node scripts/trace-deps.mjs -o <outDir> <entry.mjs> [entry.mjs...]
 //
 // Uses the copy of @vercel/nft that ships with Next.js (the same tracer Next
 // uses for its standalone output), so it works after `npm prune --omit=dev`.

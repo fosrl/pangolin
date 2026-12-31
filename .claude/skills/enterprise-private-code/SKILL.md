@@ -7,7 +7,7 @@ Read `docs/enterprise-private-code.md` before writing code. Key rules:
 
 - `server/private/**` is compiled only into the enterprise and saas builds. Every
   file there starts with the Fossorial Commercial License header (copy it from
-  any existing private file; `license_header_checker.py` checks it).
+  any existing private file; `scripts/license_header_checker.py` checks it).
 - **Inside `server/private/`**: import private files with `#private/...`. Never
   use `#dynamic` there.
 - **Outside `server/private/`**: never import `#private`. Use `#dynamic/<path>`,

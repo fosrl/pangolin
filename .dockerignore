@@ -30,9 +30,12 @@ dist
 .git
 server/migrations/
 config/
+!config/drizzle.*.config.ts
+!config/tsconfig.*.json
 build.ts
 tsconfig.json
 Dockerfile*
+scripts/Dockerfile*
 drizzle.config.ts
 allowedDevOrigins.json
 scratch/
