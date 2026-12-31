@@ -79,11 +79,12 @@ export const connectionTemplate = `<!DOCTYPE html>
       display: flex;
       justify-content: space-between;
       align-items: center;
+      gap: 12px;
       margin-bottom: 32px;
     }
 
-    .logo { color: var(--fg); }
-    .logo svg, .logo img { display: block; width: auto; height: 28px; max-width: 220px; object-fit: contain; }
+    .logo { min-width: 0; color: var(--fg); }
+    .logo svg, .logo img { display: block; width: auto; height: 28px; max-width: min(220px, 100%); object-fit: contain; }
     .logo-text { font-size: 18px; font-weight: 600; text-decoration: none; }
     .logo .logo-dark, :root[data-theme="dark"] .logo .logo-light { display: none; }
     :root[data-theme="dark"] .logo .logo-dark { display: block; }
@@ -92,12 +93,12 @@ export const connectionTemplate = `<!DOCTYPE html>
 
     .theme-toggle {
       display: inline-flex;
+      flex: none;
       align-items: center;
-      justify-content: center;
-      width: 32px;
+      gap: 8px;
       height: 32px;
-      margin-right: -8px; /* keep the icon flush with the content edge */
-      padding: 0;
+      margin-right: -8px; /* keep the label flush with the content edge */
+      padding: 0 8px;
       border: 0;
       border-radius: 8px;
       background: transparent;
@@ -283,6 +284,7 @@ export const connectionTemplate = `<!DOCTYPE html>
     <button type="button" class="theme-toggle" id="theme-toggle">
       <svg class="i-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2m-7.07-17.07 1.41 1.41m11.32 11.32 1.41 1.41M2 12h2m16 0h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>
       <svg class="i-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg>
+      <span id="theme-label"></span>
     </button>
   </div>
 
@@ -327,6 +329,7 @@ export const connectionTemplate = `<!DOCTYPE html>
 <script>
   (() => {
     const $toggle = document.getElementById('theme-toggle');
+    const $label = document.getElementById('theme-label');
     const media = window.matchMedia('(prefers-color-scheme: dark)');
 
     const getChoice = () => {
@@ -342,6 +345,7 @@ export const connectionTemplate = `<!DOCTYPE html>
       const resolved = choice === 'system' ? (media.matches ? 'dark' : 'light') : choice;
       document.documentElement.dataset.theme = resolved;
       $toggle.dataset.icon = resolved;
+      $label.textContent = { light: 'Light', dark: 'Dark', system: 'System' }[choice];
       $toggle.title = 'Current theme: ' + choice + '. Click to cycle themes.';
       $toggle.setAttribute('aria-label', $toggle.title);
     };
