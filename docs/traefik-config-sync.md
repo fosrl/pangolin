@@ -26,6 +26,24 @@ Transport, picked with `#dynamic/lib/traefik/configUpdateTransport`:
 
 Remote exit nodes get their config through the hybrid API and only poll.
 
+## Reads that only send changes
+
+A node rebuilds its config every few seconds, and a pop outside the
+database's network pays for every byte of it. On Postgres the big reads ask
+the database for a fingerprint and get the data only when it changed:
+
+- Target rows (`server/lib/traefik/targetRows.ts`): the node keeps them and
+  reads only the targets whose row hash differs. Only for the process's own
+  exit node; remote exit nodes asking through the hybrid API get a plain read.
+- Redirects and parked domains: `readRowsIfChanged`
+  (`server/lib/changedRead.ts`).
+
+The database is still asked on every rebuild, so a change is never seen later
+than with a plain read. Keep new columns in `targetRowColumns`, so they are
+part of the hash, and don't join a table that can have several rows per target
+unless you need its columns: every extra row is sent and hashed. SQLite always
+runs the plain query.
+
 ## The rule
 
 `server/lib/traefik/configUpdates.ts` decides **which nodes** get a signal. Its

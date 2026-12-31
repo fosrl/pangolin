@@ -43,7 +43,12 @@ const host = {
     disabled: `disabled.${base}`,
     tcp: `tcp.${base}`,
     underWildcard: `app.${wildcardBase}`,
-    wildcardResource: `*.${wildcardBase}`
+    wildcardResource: `*.${wildcardBase}`,
+    wildcardOwnName: wildcardBase,
+    twoLevelsUnderWildcard: `a.b.${wildcardBase}`,
+    wildcardUnderWildcard: `*.app.${wildcardBase}`,
+    underStarredWildcard: `app.starred.${base}`,
+    starredResource: `*.starred.${base}`
 };
 
 const now = Math.floor(Date.now() / 1000);
@@ -129,6 +134,11 @@ before(async () => {
     await resource(host.tcp, { mode: "tcp" });
     await resource(host.underWildcard);
     await resource(host.wildcardResource, { wildcard: true });
+    await resource(host.wildcardOwnName);
+    await resource(host.twoLevelsUnderWildcard);
+    await resource(host.wildcardUnderWildcard, { wildcard: true });
+    await resource(host.underStarredWildcard);
+    await resource(host.starredResource, { wildcard: true });
 
     const cert = (
         domain: string,
@@ -153,7 +163,8 @@ before(async () => {
         cert(host.noSsl, now + 3600),
         cert(host.disabled, now + 3600),
         cert(host.tcp, now + 3600),
-        cert(wildcardBase, now + 3600, true)
+        cert(wildcardBase, now + 3600, true),
+        cert(`*.starred.${base}`, now + 3600, true)
     ];
     certDomains.push(...rows.map((r) => r.domain));
     await db.insert(certificates).values(rows);
@@ -189,6 +200,33 @@ test("includes hosts covered by a wildcard certificate", async () => {
     const found = await parked();
     assert.equal(found.has(host.underWildcard), true);
     assert.equal(found.has(host.wildcardResource), true);
+});
+
+test("a wildcard certificate covers its base and one level below", async () => {
+    const found = await parked();
+    assert.equal(found.has(host.wildcardOwnName), true);
+    assert.equal(found.has(host.twoLevelsUnderWildcard), false);
+    assert.equal(found.has(host.wildcardUnderWildcard), false);
+});
+
+test("finds wildcard certificates stored with a leading star", async () => {
+    const found = await parked();
+    assert.equal(found.has(host.underStarredWildcard), true);
+    assert.equal(found.has(host.starredResource), true);
+});
+
+test("a certificate that expires drops its host on the next read", async () => {
+    assert.equal((await parked()).has(host.siteNeverConnected), true);
+    await db
+        .update(certificates)
+        .set({ expiresAt: now - 1 })
+        .where(eq(certificates.domain, host.siteNeverConnected));
+    assert.equal((await parked()).has(host.siteNeverConnected), false);
+    await db
+        .update(certificates)
+        .set({ expiresAt: null })
+        .where(eq(certificates.domain, host.siteNeverConnected));
+    assert.equal((await parked()).has(host.siteNeverConnected), true);
 });
 
 test("leaves out resources an exit node already routes", async () => {

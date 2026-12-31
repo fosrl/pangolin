@@ -39,7 +39,7 @@ import createHttpError from "http-errors";
 import { z } from "zod";
 import { fromError } from "zod-validation-error";
 import { validateAndConstructDomain } from "@server/lib/domainUtils";
-import { checkProvidedDomainAllowed } from "@server/lib/billing/providedDomains";
+import { checkPrivateResourceDomain } from "@server/lib/billing/providedDomains";
 import { validateCidrAlias } from "@server/lib/cidrAlias";
 import { createCertificate } from "@server/routers/certificates/createCertificate";
 import {
@@ -540,11 +540,8 @@ export async function createSiteResource(
         let fullDomain: string | null = null;
         let finalSubdomain: string | null = null;
         if (domainId) {
-            const providedDomainError = await checkProvidedDomainAllowed(
-                orgId,
-                domainId,
-                req.user
-            );
+            const providedDomainError =
+                await checkPrivateResourceDomain(domainId);
             if (providedDomainError) return next(providedDomainError);
 
             // Validate domain and construct full domain

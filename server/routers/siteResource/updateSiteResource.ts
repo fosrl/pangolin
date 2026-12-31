@@ -12,7 +12,7 @@ import {
 } from "@server/db";
 import { validateAndConstructDomain } from "@server/lib/domainUtils";
 import { domainToCheckOnUpdate } from "@server/lib/billing/providedDomainRules";
-import { checkProvidedDomainAllowed } from "@server/lib/billing/providedDomains";
+import { checkPrivateResourceDomain } from "@server/lib/billing/providedDomains";
 import response from "@server/lib/response";
 import { eq, and, ne, inArray } from "drizzle-orm";
 import { OpenAPITags, registry } from "@server/openApi";
@@ -551,11 +551,8 @@ export async function updateSiteResource(
             }
         );
         if (domainToCheck) {
-            const providedDomainError = await checkProvidedDomainAllowed(
-                org.orgId,
-                domainToCheck,
-                req.user
-            );
+            const providedDomainError =
+                await checkPrivateResourceDomain(domainToCheck);
             if (providedDomainError) return next(providedDomainError);
         }
 

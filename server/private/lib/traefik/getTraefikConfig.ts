@@ -16,7 +16,6 @@ import privateConfig from "#private/lib/config";
 import license from "#private/license/license";
 import { build } from "@server/build";
 import {
-    certificates,
     db,
     domainNamespaces,
     domains,
@@ -85,6 +84,9 @@ import {
     validatePathRewriteConfig
 } from "@server/lib/traefik/utils";
 import logger from "@server/logger";
+import { readRowsIfChanged } from "@server/lib/changedRead";
+import { getCurrentExitNodeId } from "@server/lib/exitNodes";
+import { readTargetRows } from "@server/lib/traefik/targetRows";
 import {
     and,
     desc,
@@ -95,7 +97,8 @@ import {
     not,
     notExists,
     or,
-    sql
+    sql,
+    type SQL
 } from "drizzle-orm";
 import { localSiteTargetErrors } from "@server/lib/localSiteTargets";
 import { localSiteTargetOptions } from "@server/lib/localSiteTargetPolicy";
@@ -151,129 +154,147 @@ export async function getTraefikConfig(
 
     // Get resources with their targets and sites in a single optimized query
     // Start from sites on this exit node, then join to targets and resources
-    const resourcesWithTargetsAndSites = await db
-        .select({
-            // Resource fields
-            resourceId: resources.resourceId,
-            resourceName: resources.name,
-            fullDomain: resources.fullDomain,
-            ssl: resources.ssl,
-            proxyPort: resources.proxyPort,
-            subdomain: resources.subdomain,
-            domainId: resources.domainId,
-            enabled: resources.enabled,
-            stickySession: resources.stickySession,
-            loadBalancingStrategy: resources.loadBalancingStrategy,
-            tlsServerName: resources.tlsServerName,
-            setHostHeader: resources.setHostHeader,
-            enableProxy: resources.enableProxy,
-            requestHeaders: resources.requestHeaders,
-            responseHeaders: resources.responseHeaders,
-            proxyProtocol: resources.proxyProtocol,
-            proxyProtocolVersion: resources.proxyProtocolVersion,
-            wildcard: resources.wildcard,
-            matchBaseDomain: resources.matchBaseDomain,
-            mode: resources.mode,
+    const targetRowColumns = {
+        // Resource fields
+        resourceId: resources.resourceId,
+        resourceName: resources.name,
+        fullDomain: resources.fullDomain,
+        ssl: resources.ssl,
+        proxyPort: resources.proxyPort,
+        subdomain: resources.subdomain,
+        domainId: resources.domainId,
+        enabled: resources.enabled,
+        stickySession: resources.stickySession,
+        loadBalancingStrategy: resources.loadBalancingStrategy,
+        tlsServerName: resources.tlsServerName,
+        setHostHeader: resources.setHostHeader,
+        enableProxy: resources.enableProxy,
+        requestHeaders: resources.requestHeaders,
+        responseHeaders: resources.responseHeaders,
+        proxyProtocol: resources.proxyProtocol,
+        proxyProtocolVersion: resources.proxyProtocolVersion,
+        wildcard: resources.wildcard,
+        matchBaseDomain: resources.matchBaseDomain,
+        mode: resources.mode,
 
-            maintenanceModeEnabled: resources.maintenanceModeEnabled,
-            maintenanceModeType: resources.maintenanceModeType,
-            maintenanceTitle: resources.maintenanceTitle,
-            maintenanceMessage: resources.maintenanceMessage,
-            maintenanceEstimatedTime: resources.maintenanceEstimatedTime,
+        maintenanceModeEnabled: resources.maintenanceModeEnabled,
+        maintenanceModeType: resources.maintenanceModeType,
+        maintenanceTitle: resources.maintenanceTitle,
+        maintenanceMessage: resources.maintenanceMessage,
+        maintenanceEstimatedTime: resources.maintenanceEstimatedTime,
 
-            // Target fields
-            targetId: targets.targetId,
-            targetEnabled: targets.enabled,
-            ip: targets.ip,
-            method: targets.method,
-            port: targets.port,
-            internalPort: targets.internalPort,
-            hcHealth: targetHealthCheck.hcHealth,
-            path: targets.path,
-            pathMatchType: targets.pathMatchType,
-            rewritePath: targets.rewritePath,
-            rewritePathType: targets.rewritePathType,
-            priority: targets.priority,
+        // Target fields
+        targetId: targets.targetId,
+        targetEnabled: targets.enabled,
+        ip: targets.ip,
+        method: targets.method,
+        port: targets.port,
+        internalPort: targets.internalPort,
+        hcHealth: targetHealthCheck.hcHealth,
+        path: targets.path,
+        pathMatchType: targets.pathMatchType,
+        rewritePath: targets.rewritePath,
+        rewritePathType: targets.rewritePathType,
+        priority: targets.priority,
 
-            // Site fields
-            siteId: sites.siteId,
-            siteType: sites.type,
-            siteOnline: sites.online,
-            subnet: sites.exitNodeSubnet,
-            exitNodeId: sites.exitNodeId,
-            // Namespace
-            domainNamespaceId: domainNamespaces.domainNamespaceId,
-            // Certificate
-            certificateStatus: certificates.status,
-            domainCertResolver: domains.certResolver,
-            preferWildcardCert: domains.preferWildcardCert
-        })
-        .from(sites)
-        .innerJoin(targets, eq(targets.siteId, sites.siteId))
-        .innerJoin(resources, eq(resources.resourceId, targets.resourceId))
-        .leftJoin(certificates, eq(certificates.domainId, resources.domainId))
-        .leftJoin(domains, eq(domains.domainId, resources.domainId))
-        .leftJoin(
-            targetHealthCheck,
-            eq(targetHealthCheck.targetId, targets.targetId)
-        )
-        .leftJoin(
-            domainNamespaces,
-            eq(domainNamespaces.domainId, resources.domainId)
-        ) // THIS IS CLOUD ONLY TO FILTER OUT THE DOMAIN NAMESPACES IF REQUIRED
-        .where(
-            and(
-                eq(targets.enabled, true),
-                eq(resources.enabled, true),
-                // node selection: keep getExitNodeScopeForResources and
-                // scopeFromSiteRows in configUpdates.ts in step
-                or(
-                    eq(sites.exitNodeId, exitNodeId),
-                    and(
-                        isNull(sites.exitNodeId),
-                        sql`(${siteTypes.includes("local") ? 1 : 0} = 1)`, // only allow local sites if "local" is in siteTypes
-                        eq(sites.type, "local"),
-                        sql`(${build != "saas" ? 1 : 0} = 1)` // Dont allow undefined local sites in cloud
-                    )
-                ),
-                inArray(sites.type, siteTypes),
-                // A remote exit node only serves sites of the orgs it is
-                // linked to. Nodes with no org links keep the old behaviour
-                // so existing sites on them keep routing.
-                exitNode?.type === "remoteExitNode"
-                    ? or(
-                          inArray(
-                              sites.orgId,
-                              db
-                                  .select({ orgId: exitNodeOrgs.orgId })
-                                  .from(exitNodeOrgs)
-                                  .where(
-                                      eq(exitNodeOrgs.exitNodeId, exitNodeId)
-                                  )
-                          ),
-                          notExists(
-                              db
-                                  .select({ orgId: exitNodeOrgs.orgId })
-                                  .from(exitNodeOrgs)
-                                  .where(
-                                      eq(exitNodeOrgs.exitNodeId, exitNodeId)
-                                  )
-                          )
-                      )
-                    : undefined,
-                allowRawResources
-                    ? inArray(resources.mode, [
-                          "http",
-                          "udp",
-                          "tcp",
-                          "vnc",
-                          "ssh",
-                          "rdp"
-                      ]) // allow all three
-                    : inArray(resources.mode, ["http", "vnc", "ssh", "rdp"])
+        // Site fields
+        siteId: sites.siteId,
+        siteType: sites.type,
+        siteOnline: sites.online,
+        subnet: sites.exitNodeSubnet,
+        exitNodeId: sites.exitNodeId,
+        // Namespace
+        domainNamespaceId: domainNamespaces.domainNamespaceId,
+        // Domain
+        domainCertResolver: domains.certResolver,
+        preferWildcardCert: domains.preferWildcardCert
+    };
+    const selectTargetRows = (fields: any, onlyTargets?: SQL): any =>
+        db
+            .select(fields)
+            .from(sites)
+            .innerJoin(targets, eq(targets.siteId, sites.siteId))
+            .innerJoin(resources, eq(resources.resourceId, targets.resourceId))
+            .leftJoin(domains, eq(domains.domainId, resources.domainId))
+            .leftJoin(
+                targetHealthCheck,
+                eq(targetHealthCheck.targetId, targets.targetId)
             )
-        )
-        .orderBy(desc(targets.priority), targets.targetId); // stable ordering
+            .leftJoin(
+                domainNamespaces,
+                eq(domainNamespaces.domainId, resources.domainId)
+            ) // THIS IS CLOUD ONLY TO FILTER OUT THE DOMAIN NAMESPACES IF REQUIRED
+            .where(
+                and(
+                    onlyTargets,
+                    eq(targets.enabled, true),
+                    eq(resources.enabled, true),
+                    // node selection: keep getExitNodeScopeForResources and
+                    // scopeFromSiteRows in configUpdates.ts in step
+                    or(
+                        eq(sites.exitNodeId, exitNodeId),
+                        and(
+                            isNull(sites.exitNodeId),
+                            sql`(${siteTypes.includes("local") ? 1 : 0} = 1)`, // only allow local sites if "local" is in siteTypes
+                            eq(sites.type, "local"),
+                            sql`(${build != "saas" ? 1 : 0} = 1)` // Dont allow undefined local sites in cloud
+                        )
+                    ),
+                    inArray(sites.type, siteTypes),
+                    // A remote exit node only serves sites of the orgs it is
+                    // linked to. Nodes with no org links keep the old behaviour
+                    // so existing sites on them keep routing.
+                    exitNode?.type === "remoteExitNode"
+                        ? or(
+                              inArray(
+                                  sites.orgId,
+                                  db
+                                      .select({ orgId: exitNodeOrgs.orgId })
+                                      .from(exitNodeOrgs)
+                                      .where(
+                                          eq(
+                                              exitNodeOrgs.exitNodeId,
+                                              exitNodeId
+                                          )
+                                      )
+                              ),
+                              notExists(
+                                  db
+                                      .select({ orgId: exitNodeOrgs.orgId })
+                                      .from(exitNodeOrgs)
+                                      .where(
+                                          eq(
+                                              exitNodeOrgs.exitNodeId,
+                                              exitNodeId
+                                          )
+                                      )
+                              )
+                          )
+                        : undefined,
+                    allowRawResources
+                        ? inArray(resources.mode, [
+                              "http",
+                              "udp",
+                              "tcp",
+                              "vnc",
+                              "ssh",
+                              "rdp"
+                          ]) // allow all three
+                        : inArray(resources.mode, ["http", "vnc", "ssh", "rdp"])
+                )
+            );
+    const resourcesWithTargetsAndSites = await readTargetRows(
+        JSON.stringify([
+            exitNodeId,
+            siteTypes,
+            allowRawResources,
+            exitNode?.type
+        ]),
+        targetRowColumns,
+        selectTargetRows,
+        // Only this process's own node asks again and again
+        exitNodeId === (await getCurrentExitNodeId())
+    );
 
     // Local-site targets that would reach Pangolin itself are not served,
     // even if they were created before validation existed or their name
@@ -497,64 +518,79 @@ export async function getTraefikConfig(
     // of those orgs - otherwise every other org's redirect hosts leak to them.
     // node selection: configUpdates.ts signals every node for these
     const isRemoteExitNode = exitNode?.type === "remoteExitNode";
-    const redirectRows = await db
-        .select({
-            name: redirects.name,
-            enabled: redirects.enabled,
-            redirectId: redirects.redirectId,
-            subdomain: redirects.subdomain,
-            matchPath: redirects.matchPath,
-            pathMatchType: redirects.pathMatchType,
-            priority: redirects.priority,
-            ssl: redirects.ssl,
-            // Resource (when attached to one)
-            resourceId: resources.resourceId,
-            resourceFullDomain: resources.fullDomain,
-            resourceSubdomain: resources.subdomain,
-            resourceSsl: resources.ssl,
-            resourceWildcard: resources.wildcard,
-            resourceMatchBaseDomain: resources.matchBaseDomain,
-            // Domain (the redirect's own, or the resource's)
-            baseDomain: domains.baseDomain,
-            domainCertResolver: domains.certResolver,
-            preferWildcardCert: domains.preferWildcardCert,
-            domainNamespaceId: domainNamespaces.domainNamespaceId
-        })
-        .from(redirects)
-        .leftJoin(resources, eq(resources.resourceId, redirects.resourceId))
-        .leftJoin(
-            domains,
-            eq(
-                domains.domainId,
-                sql`coalesce(${redirects.domainId}, ${resources.domainId})`
-            )
-        )
-        .leftJoin(
-            domainNamespaces,
-            eq(domainNamespaces.domainId, domains.domainId)
-        )
-        .where(
-            and(
-                eq(redirects.enabled, true),
-                or(
-                    isNull(redirects.resourceId),
+    const redirectColumns = {
+        name: redirects.name,
+        enabled: redirects.enabled,
+        redirectId: redirects.redirectId,
+        subdomain: redirects.subdomain,
+        matchPath: redirects.matchPath,
+        pathMatchType: redirects.pathMatchType,
+        priority: redirects.priority,
+        ssl: redirects.ssl,
+        // Resource (when attached to one)
+        resourceId: resources.resourceId,
+        resourceFullDomain: resources.fullDomain,
+        resourceSubdomain: resources.subdomain,
+        resourceSsl: resources.ssl,
+        resourceWildcard: resources.wildcard,
+        resourceMatchBaseDomain: resources.matchBaseDomain,
+        // Domain (the redirect's own, or the resource's)
+        baseDomain: domains.baseDomain,
+        domainCertResolver: domains.certResolver,
+        preferWildcardCert: domains.preferWildcardCert,
+        domainNamespaceId: domainNamespaces.domainNamespaceId
+    };
+    const redirectRows = await readRowsIfChanged(
+        `redirects:${isRemoteExitNode ? exitNodeId : "all"}`,
+        db,
+        redirectColumns,
+        (columns) =>
+            db
+                .select(columns)
+                .from(redirects)
+                .leftJoin(
+                    resources,
+                    eq(resources.resourceId, redirects.resourceId)
+                )
+                .leftJoin(
+                    domains,
+                    eq(
+                        domains.domainId,
+                        sql`coalesce(${redirects.domainId}, ${resources.domainId})`
+                    )
+                )
+                .leftJoin(
+                    domainNamespaces,
+                    eq(domainNamespaces.domainId, domains.domainId)
+                )
+                .where(
                     and(
-                        eq(resources.enabled, true),
-                        not(isNull(resources.domainId))
+                        eq(redirects.enabled, true),
+                        or(
+                            isNull(redirects.resourceId),
+                            and(
+                                eq(resources.enabled, true),
+                                not(isNull(resources.domainId))
+                            )
+                        ),
+                        isRemoteExitNode
+                            ? inArray(
+                                  redirects.orgId,
+                                  db
+                                      .select({ orgId: exitNodeOrgs.orgId })
+                                      .from(exitNodeOrgs)
+                                      .where(
+                                          eq(
+                                              exitNodeOrgs.exitNodeId,
+                                              exitNodeId
+                                          )
+                                      )
+                              )
+                            : undefined
                     )
                 ),
-                isRemoteExitNode
-                    ? inArray(
-                          redirects.orgId,
-                          db
-                              .select({ orgId: exitNodeOrgs.orgId })
-                              .from(exitNodeOrgs)
-                              .where(eq(exitNodeOrgs.exitNodeId, exitNodeId))
-                      )
-                    : undefined
-            )
-        )
-        .orderBy(desc(redirects.priority), redirects.redirectId); // stable ordering
+        sql`${desc(redirects.priority)}, ${redirects.redirectId}` // stable ordering
+    );
 
     const redirectRoutes: RedirectRouteRow[] = [];
     for (const row of redirectRows) {
@@ -1161,10 +1197,9 @@ export async function getTraefikConfig(
         // instead (same pattern as the maintenance-page routes above).
         const aiGatewayHost = getAiGatewayHost(aiGatewayUrl);
 
-        // The p-host smuggling above is only necessary when the AI gateway
-        // is overridden to a different host than the resource's own. In the
-        // default case, leave the Host header untouched so it's visible on
-        // the other end.
+        // Host is only pinned when the AI gateway is overridden to a
+        // different host than the resource's own. In the default case, leave
+        // it untouched so it's visible on the other end.
         const aiGatewayOverride =
             config.getRawConfig().server.ai_gateway_override;
 
@@ -1244,15 +1279,15 @@ export async function getTraefikConfig(
                 AI_GATEWAY_TRUST_MIDDLEWARE_RESOURCE
             ];
 
-            if (aiGatewayOverride) {
-                const irHeadersMiddlewareName = `${irKey}-headers-middleware`;
-                config_output.http.middlewares[irHeadersMiddlewareName] =
-                    buildAiGatewayHostHeaderMiddleware(
-                        aiGatewayHost,
-                        fullDomain
-                    );
-                routerMiddlewares.push(irHeadersMiddlewareName);
-            }
+            // Always set p-host, which the gateway trusts over Host, so a
+            // client can't pick another resource with its own p-host.
+            const irHeadersMiddlewareName = `${irKey}-headers-middleware`;
+            config_output.http.middlewares[irHeadersMiddlewareName] =
+                buildAiGatewayHostHeaderMiddleware(
+                    aiGatewayOverride ? aiGatewayHost : undefined,
+                    fullDomain
+                );
+            routerMiddlewares.push(irHeadersMiddlewareName);
 
             routerMiddlewares.push(...additionalMiddlewares);
 
@@ -1339,15 +1374,15 @@ export async function getTraefikConfig(
                     AI_GATEWAY_TRUST_MIDDLEWARE_SITE_RESOURCE
                 ];
 
-                if (aiGatewayOverride) {
-                    const srHeadersMiddlewareName = `${srKey}-headers-middleware`;
-                    config_output.http.middlewares[srHeadersMiddlewareName] =
-                        buildAiGatewayHostHeaderMiddleware(
-                            aiGatewayHost,
-                            fullDomain
-                        );
-                    routerMiddlewares.push(srHeadersMiddlewareName);
-                }
+                // Always set p-host, which the gateway trusts over Host, so a
+                // client can't pick another resource with its own p-host.
+                const srHeadersMiddlewareName = `${srKey}-headers-middleware`;
+                config_output.http.middlewares[srHeadersMiddlewareName] =
+                    buildAiGatewayHostHeaderMiddleware(
+                        aiGatewayOverride ? aiGatewayHost : undefined,
+                        fullDomain
+                    );
+                routerMiddlewares.push(srHeadersMiddlewareName);
 
                 routerMiddlewares.push(...additionalMiddlewares);
 
