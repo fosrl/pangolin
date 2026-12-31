@@ -5,7 +5,7 @@ without the relay (**gerbil**), and why it was built this way. The feature spans
 four repos. This file covers the whole picture and the protocol. The code
 details of the other repos are in:
 
-- olm: `docs/direct-connections.md`, and `docs/windows-ipv6.md` for the part that isn't built yet
+- olm: `docs/direct-connections.md`
 - newt: `docs/direct-connections.md`
 - gerbil: `docs/address-reflection.md`
 
@@ -142,7 +142,7 @@ Every mix of old and new server, site, client and gerbil has to keep working:
 
 ## Known gaps
 
-- Windows clients don't use IPv6 yet. See `docs/windows-ipv6.md` in olm.
+- Windows clients up to olm 1.12 don't use IPv6.
 - The macOS CLI in full-tunnel mode doesn't get direct IPv6: its socket isn't
   tied to an interface, so probes go into the tunnel.
 - Newt in a Docker bridge network can't reach the router, so port mapping needs
