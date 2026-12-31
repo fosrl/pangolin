@@ -7,7 +7,12 @@ import { db } from "@server/db";
 import { User, users } from "@server/db";
 import { response } from "@server/lib/response";
 import { hashPassword, verifyPassword } from "@server/auth/password";
-import { verifyTotpCode } from "@server/auth/totp";
+import {
+    checkMfa,
+    mfaInputShape,
+    type MfaRequiredResponse
+} from "@server/auth/mfa";
+import { deleteMfaChallenges } from "@server/auth/resetMfa";
 import logger from "@server/logger";
 import { unauthorized } from "@server/auth/unauthorizedResponse";
 import { invalidateAllSessionsExceptCurrent } from "@server/auth/sessions/app";
@@ -21,14 +26,12 @@ import config from "@server/lib/config";
 export const changePasswordBody = z.strictObject({
     oldPassword: z.string(),
     newPassword: passwordSchema,
-    code: z.string().optional()
+    ...mfaInputShape
 });
 
 export type ChangePasswordBody = z.infer<typeof changePasswordBody>;
 
-export type ChangePasswordResponse = {
-    codeRequested?: boolean;
-};
+export type ChangePasswordResponse = Partial<MfaRequiredResponse>;
 
 export async function changePassword(
     req: Request,
@@ -46,7 +49,7 @@ export async function changePassword(
         );
     }
 
-    const { newPassword, oldPassword, code } = parsedBody.data;
+    const { newPassword, oldPassword } = parsedBody.data;
     const user = req.user as User;
 
     if (user.type !== UserType.Internal) {
@@ -76,41 +79,32 @@ export async function changePassword(
             return next(unauthorized());
         }
 
-        if (user.twoFactorEnabled) {
-            if (!code) {
-                return response<{ codeRequested: boolean }>(res, {
-                    data: { codeRequested: true },
-                    success: true,
-                    error: false,
-                    message: "Two-factor authentication required",
-                    status: HttpCode.ACCEPTED
-                });
-            }
-            const validOTP = await verifyTotpCode(
-                code!,
-                user.twoFactorSecret!,
-                user.userId
-            );
-
-            if (!validOTP) {
-                return next(
-                    createHttpError(
-                        HttpCode.BAD_REQUEST,
-                        "The two-factor code you entered is incorrect"
-                    )
-                );
-            }
+        const mfa = await checkMfa(user, parsedBody.data, "changePassword");
+        if (mfa.status === "required") {
+            return response<MfaRequiredResponse>(res, {
+                data: mfa.data,
+                success: true,
+                error: false,
+                message: "Two-factor authentication required",
+                status: HttpCode.ACCEPTED
+            });
+        }
+        if (mfa.status === "failed") {
+            return next(createHttpError(HttpCode.BAD_REQUEST, mfa.message));
         }
 
         const hash = await hashPassword(newPassword);
 
-        await db
-            .update(users)
-            .set({
-                passwordHash: hash,
-                lastPasswordChange: new Date().getTime()
-            })
-            .where(eq(users.userId, user.userId));
+        await db.transaction(async (trx) => {
+            await trx
+                .update(users)
+                .set({
+                    passwordHash: hash,
+                    lastPasswordChange: new Date().getTime()
+                })
+                .where(eq(users.userId, user.userId));
+            await deleteMfaChallenges(user.userId, trx);
+        });
 
         // Invalidate all sessions except the current one
         await invalidateAllSessionsExceptCurrent(

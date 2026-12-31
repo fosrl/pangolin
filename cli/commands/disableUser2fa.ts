@@ -1,6 +1,7 @@
 import { CommandModule } from "yargs";
 import { db, users } from "@server/db";
 import { eq } from "drizzle-orm";
+import { resetMfa } from "@server/auth/resetMfa";
 
 /**
  * Disable 2FA for a user by email address.
@@ -11,7 +12,7 @@ type DisableUser2faArgs = {
 
 export const disableUser2fa: CommandModule<{}, DisableUser2faArgs> = {
     command: "disable-user-2fa",
-    describe: "Disable 2FA for a user (sets twoFactorEnabled=false, clears secret)",
+    describe: "Disable every second factor for a user (authenticator app, security keys after the password) and clear their backup codes",
     builder: (yargs) => {
         return yargs.option("email", {
             type: "string",
@@ -36,19 +37,8 @@ export const disableUser2fa: CommandModule<{}, DisableUser2faArgs> = {
                 process.exit(1);
             }
 
-            if (!user.twoFactorEnabled) {
-                console.log(`2FA is already disabled for user '${email}'.`);
-                process.exit(0);
-            }
-
-            // Update user: disable 2FA and clear secret
-            await db.update(users)
-                .set({
-                    twoFactorEnabled: false,
-                    twoFactorSecret: null,
-                    twoFactorSetupRequested: false
-                })
-                .where(eq(users.userId, user.userId));
+            // turns off every second factor and clears the backup codes
+            await resetMfa(user.userId);
 
             console.log(`2FA disabled for user '${email}'.`);
             process.exit(0);

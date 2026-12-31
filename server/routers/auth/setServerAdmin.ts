@@ -107,7 +107,8 @@ export async function setServerAdmin(
                 dateCreated: moment().toISOString(),
                 serverAdmin: true,
                 emailVerified: true,
-                lastPasswordChange: new Date().getTime()
+                lastPasswordChange: new Date().getTime(),
+                securityKeyMfaEnabled: true
             });
         });
 

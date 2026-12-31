@@ -16,6 +16,7 @@ import { Button } from "@app/components/ui/button";
 import {
     Form,
     FormControl,
+    FormDescription,
     FormField,
     FormItem,
     FormLabel,
@@ -39,6 +40,14 @@ import { Card, CardContent } from "@app/components/ui/card";
 import { Badge } from "@app/components/ui/badge";
 import { Loader2, KeyRound, Trash2, Plus, Shield, Info } from "lucide-react";
 import { cn } from "@app/lib/cn";
+import { CheckboxWithLabel } from "@app/components/ui/checkbox";
+import BackupCodes from "@app/components/BackupCodes";
+import MfaChallengeForm from "@app/components/MfaChallengeForm";
+import { getSecurityKeyErrorMessage } from "@app/lib/securityKeyError";
+import type { MfaInput, MfaRequiredResponse } from "@server/auth/mfa";
+import type { RegisterSecurityKeyResponse } from "@server/routers/auth/securityKey";
+import type { GetMfaStatusResponse } from "@server/routers/auth/mfa";
+import type { AxiosResponse } from "axios";
 
 type SecurityKeyFormProps = {
     open: boolean;
@@ -59,12 +68,11 @@ type DeleteSecurityKeyData = {
 type RegisterFormValues = {
     name: string;
     password: string;
-    code?: string;
+    useAsSecondFactor: boolean;
 };
 
 type DeleteFormValues = {
     password: string;
-    code?: string;
 };
 
 type FieldProps = {
@@ -87,40 +95,37 @@ export default function SecurityKeyForm({
     const [securityKeys, setSecurityKeys] = useState<SecurityKey[]>([]);
     const [isRegistering, setIsRegistering] = useState(false);
     const [dialogState, setDialogState] = useState<
-        "list" | "register" | "register2fa" | "delete" | "delete2fa"
+        | "list"
+        | "register"
+        | "register2fa"
+        | "backupCodes"
+        | "delete"
+        | "delete2fa"
     >("list");
     const [selectedSecurityKey, setSelectedSecurityKey] =
         useState<DeleteSecurityKeyData | null>(null);
     const [deleteInProgress, setDeleteInProgress] = useState(false);
-    const [pendingDeleteCredentialId, setPendingDeleteCredentialId] = useState<
-        string | null
-    >(null);
-    const [pendingDeletePassword, setPendingDeletePassword] = useState<
-        string | null
-    >(null);
-    const [pendingRegisterData, setPendingRegisterData] = useState<{
-        name: string;
-        password: string;
-    } | null>(null);
-    const [register2FAForm, setRegister2FAForm] = useState<{ code: string }>({
-        code: ""
-    });
+    const [mfaChallenge, setMfaChallenge] =
+        useState<MfaRequiredResponse | null>(null);
+    const [backupCodes, setBackupCodes] = useState<string[]>([]);
+    // only asked while a key isn't already required after the password
+    const [askSecondFactor, setAskSecondFactor] = useState(false);
 
     useEffect(() => {
         if (open) {
             loadSecurityKeys();
+            loadMfaStatus();
         }
     }, [open]);
 
     const registerSchema = z.object({
         name: z.string().min(1, { message: t("securityKeyNameRequired") }),
         password: z.string().min(1, { message: t("passwordRequired") }),
-        code: z.string().optional()
+        useAsSecondFactor: z.boolean()
     });
 
     const deleteSchema = z.object({
-        password: z.string().min(1, { message: t("passwordRequired") }),
-        code: z.string().optional()
+        password: z.string().min(1, { message: t("passwordRequired") })
     });
 
     const registerForm = useForm({
@@ -128,15 +133,14 @@ export default function SecurityKeyForm({
         defaultValues: {
             name: "",
             password: "",
-            code: ""
+            useAsSecondFactor: false
         }
     });
 
     const deleteForm = useForm({
         resolver: zodResolver(deleteSchema),
         defaultValues: {
-            password: "",
-            code: ""
+            password: ""
         }
     });
 
@@ -152,106 +156,101 @@ export default function SecurityKeyForm({
         }
     };
 
-    const handleRegisterSecurityKey = async (values: RegisterFormValues) => {
+    const loadMfaStatus = async () => {
         try {
-            // Check browser compatibility first
-            if (!window.PublicKeyCredential) {
-                toast({
-                    variant: "destructive",
-                    description: t("securityKeyBrowserNotSupported", {
-                        defaultValue:
-                            "Your browser doesn't support security keys. Please use a modern browser like Chrome, Firefox, or Safari."
-                    })
-                });
-                return;
-            }
+            const response =
+                await api.get<AxiosResponse<GetMfaStatusResponse>>("/auth/mfa");
+            const { securityKeyMfaEnabled, securityKeyCount } =
+                response.data.data;
+            // on for new accounts, off for ones that existed before the setting
+            registerForm.setValue("useAsSecondFactor", securityKeyMfaEnabled);
+            setAskSecondFactor(
+                !securityKeyMfaEnabled || securityKeyCount === 0
+            );
+        } catch (error) {
+            // the server keeps the current setting when it isn't asked
+            console.error("Failed to load two-factor settings:", error);
+            setAskSecondFactor(false);
+        }
+    };
 
-            setIsRegistering(true);
+    const handleRegisterSecurityKey = async (
+        values: RegisterFormValues,
+        mfa?: MfaInput
+    ) => {
+        // Check browser compatibility first
+        if (!window.PublicKeyCredential) {
+            toast({
+                variant: "destructive",
+                description: t("securityKeyBrowserNotSupported")
+            });
+            return;
+        }
+
+        setIsRegistering(true);
+        try {
             const startRes = await api.post(
                 "/auth/security-key/register/start",
-                {
-                    name: values.name,
-                    password: values.password,
-                    code: values.code
-                }
+                { name: values.name, password: values.password, ...mfa }
             );
 
-            // If 2FA is required
-            if (startRes.status === 202 && startRes.data.data?.codeRequested) {
-                setPendingRegisterData({
-                    name: values.name,
-                    password: values.password
-                });
+            if (startRes.data.data?.codeRequested) {
+                setMfaChallenge(startRes.data.data);
                 setDialogState("register2fa");
-                setIsRegistering(false);
                 return;
             }
 
-            const options = startRes.data.data;
-
+            let credential;
             try {
-                const credential = await startRegistration(options);
-
-                await api.post("/auth/security-key/register/verify", {
-                    credential
+                credential = await startRegistration({
+                    optionsJSON: startRes.data.data
                 });
-
+            } catch (error) {
+                console.error("Security key registration error:", error);
                 toast({
-                    description: t("securityKeyRegisterSuccess", {
-                        defaultValue: "Security key registered successfully"
-                    })
+                    variant: "destructive",
+                    description: getSecurityKeyErrorMessage(error, t)
                 });
-
-                registerForm.reset();
-                setDialogState("list");
-                await loadSecurityKeys();
-            } catch (error: any) {
-                if (error.name === "NotAllowedError") {
-                    if (error.message.includes("denied permission")) {
-                        toast({
-                            variant: "destructive",
-                            description: t("securityKeyPermissionDenied", {
-                                defaultValue:
-                                    "Please allow access to your security key to continue registration."
-                            })
-                        });
-                    } else {
-                        toast({
-                            variant: "destructive",
-                            description: t("securityKeyRemovedTooQuickly", {
-                                defaultValue:
-                                    "Please keep your security key connected until the registration process completes."
-                            })
-                        });
-                    }
-                } else if (error.name === "NotSupportedError") {
-                    toast({
-                        variant: "destructive",
-                        description: t("securityKeyNotSupported", {
-                            defaultValue:
-                                "Your security key may not be compatible. Please try a different security key."
-                        })
-                    });
-                } else {
-                    toast({
-                        variant: "destructive",
-                        description: t("securityKeyUnknownError", {
-                            defaultValue:
-                                "There was a problem registering your security key. Please try again."
-                        })
-                    });
-                }
-                throw error; // Re-throw to be caught by outer catch
+                // the second factor was used up, so go through it again
+                setDialogState("register");
+                return;
             }
+
+            const verifyRes = await api.post<
+                AxiosResponse<RegisterSecurityKeyResponse>
+            >("/auth/security-key/register/verify", {
+                credential,
+                useAsSecondFactor: askSecondFactor
+                    ? values.useAsSecondFactor
+                    : undefined
+            });
+            const result = verifyRes.data.data;
+
+            toast({
+                title: t("securityKeyRegisterSuccess"),
+                // the backup codes step says it too
+                description:
+                    result.usedAsSecondFactor && !result.backupCodes
+                        ? t("securityKeyRegisteredAsSecondFactor")
+                        : undefined
+            });
+
+            registerForm.reset();
+            setMfaChallenge(null);
+            if (result.backupCodes) {
+                setBackupCodes(result.backupCodes);
+                setDialogState("backupCodes");
+            } else {
+                setDialogState("list");
+            }
+            await Promise.all([loadSecurityKeys(), loadMfaStatus()]);
         } catch (error) {
             console.error("Security key registration error:", error);
             toast({
                 variant: "destructive",
                 description: formatAxiosError(
                     error,
-                    t("securityKeyRegisterError", {
-                        defaultValue: "Failed to register security key"
-                    })
+                    t("securityKeyRegisterError")
                 )
             });
         } finally {
@@ -259,28 +258,21 @@ export default function SecurityKeyForm({
         }
     };
 
-    const handleDeleteSecurityKey = async (values: DeleteFormValues) => {
+    const handleDeleteSecurityKey = async (
+        values: DeleteFormValues,
+        mfa?: MfaInput
+    ) => {
         if (!selectedSecurityKey) return;
 
         try {
             setDeleteInProgress(true);
-            const encodedCredentialId = encodeURIComponent(
-                selectedSecurityKey.credentialId
-            );
             const response = await api.delete(
-                `/auth/security-key/${encodedCredentialId}`,
-                {
-                    data: {
-                        password: values.password,
-                        code: values.code
-                    }
-                }
+                `/auth/security-key/${encodeURIComponent(selectedSecurityKey.credentialId)}`,
+                { data: { password: values.password, ...mfa } }
             );
 
-            // If 2FA is required
-            if (response.status === 202 && response.data.data.codeRequested) {
-                setPendingDeleteCredentialId(encodedCredentialId);
-                setPendingDeletePassword(values.password);
+            if (response.data.data?.codeRequested) {
+                setMfaChallenge(response.data.data);
                 setDialogState("delete2fa");
                 return;
             }
@@ -291,6 +283,7 @@ export default function SecurityKeyForm({
 
             deleteForm.reset();
             setSelectedSecurityKey(null);
+            setMfaChallenge(null);
             setDialogState("list");
             await loadSecurityKeys();
         } catch (error) {
@@ -303,133 +296,6 @@ export default function SecurityKeyForm({
             });
         } finally {
             setDeleteInProgress(false);
-        }
-    };
-
-    const handle2FASubmit = async (values: DeleteFormValues) => {
-        if (!pendingDeleteCredentialId || !pendingDeletePassword) return;
-
-        try {
-            setDeleteInProgress(true);
-            await api.delete(
-                `/auth/security-key/${pendingDeleteCredentialId}`,
-                {
-                    data: {
-                        password: pendingDeletePassword,
-                        code: values.code
-                    }
-                }
-            );
-
-            toast({
-                description: t("securityKeyRemoveSuccess")
-            });
-
-            deleteForm.reset();
-            setSelectedSecurityKey(null);
-            setDialogState("list");
-            setPendingDeleteCredentialId(null);
-            setPendingDeletePassword(null);
-            await loadSecurityKeys();
-        } catch (error) {
-            toast({
-                variant: "destructive",
-                description: formatAxiosError(
-                    error,
-                    t("securityKeyRemoveError")
-                )
-            });
-        } finally {
-            setDeleteInProgress(false);
-        }
-    };
-
-    const handleRegister2FASubmit = async (values: { code: string }) => {
-        if (!pendingRegisterData) return;
-
-        try {
-            setIsRegistering(true);
-            const startRes = await api.post(
-                "/auth/security-key/register/start",
-                {
-                    name: pendingRegisterData.name,
-                    password: pendingRegisterData.password,
-                    code: values.code
-                }
-            );
-
-            const options = startRes.data.data;
-
-            try {
-                const credential = await startRegistration(options);
-
-                await api.post("/auth/security-key/register/verify", {
-                    credential
-                });
-
-                toast({
-                    description: t("securityKeyRegisterSuccess", {
-                        defaultValue: "Security key registered successfully"
-                    })
-                });
-
-                registerForm.reset();
-                setDialogState("list");
-                setPendingRegisterData(null);
-                setRegister2FAForm({ code: "" });
-                await loadSecurityKeys();
-            } catch (error: any) {
-                if (error.name === "NotAllowedError") {
-                    if (error.message.includes("denied permission")) {
-                        toast({
-                            variant: "destructive",
-                            description: t("securityKeyPermissionDenied", {
-                                defaultValue:
-                                    "Please allow access to your security key to continue registration."
-                            })
-                        });
-                    } else {
-                        toast({
-                            variant: "destructive",
-                            description: t("securityKeyRemovedTooQuickly", {
-                                defaultValue:
-                                    "Please keep your security key connected until the registration process completes."
-                            })
-                        });
-                    }
-                } else if (error.name === "NotSupportedError") {
-                    toast({
-                        variant: "destructive",
-                        description: t("securityKeyNotSupported", {
-                            defaultValue:
-                                "Your security key may not be compatible. Please try a different security key."
-                        })
-                    });
-                } else {
-                    toast({
-                        variant: "destructive",
-                        description: t("securityKeyUnknownError", {
-                            defaultValue:
-                                "There was a problem registering your security key. Please try again."
-                        })
-                    });
-                }
-                throw error; // Re-throw to be caught by outer catch
-            }
-        } catch (error) {
-            console.error("Security key registration error:", error);
-            toast({
-                variant: "destructive",
-                description: formatAxiosError(
-                    error,
-                    t("securityKeyRegisterError", {
-                        defaultValue: "Failed to register security key"
-                    })
-                )
-            });
-            setRegister2FAForm({ code: "" });
-        } finally {
-            setIsRegistering(false);
         }
     };
 
@@ -441,8 +307,8 @@ export default function SecurityKeyForm({
             deleteForm.reset();
             setSelectedSecurityKey(null);
             setDialogState("list");
-            setPendingRegisterData(null);
-            setRegister2FAForm({ code: "" });
+            setMfaChallenge(null);
+            setBackupCodes([]);
         }
         setOpen(open);
     };
@@ -576,7 +442,10 @@ export default function SecurityKeyForm({
                                 <Form {...registerForm}>
                                     <form
                                         onSubmit={registerForm.handleSubmit(
-                                            handleRegisterSecurityKey
+                                            (values) =>
+                                                handleRegisterSecurityKey(
+                                                    values
+                                                )
                                         )}
                                         className="space-y-4"
                                         id="form"
@@ -624,6 +493,43 @@ export default function SecurityKeyForm({
                                                 </FormItem>
                                             )}
                                         />
+                                        {askSecondFactor && (
+                                            <FormField
+                                                control={registerForm.control}
+                                                name="useAsSecondFactor"
+                                                render={({ field }) => (
+                                                    <FormItem>
+                                                        <FormControl>
+                                                            <CheckboxWithLabel
+                                                                id="use-as-second-factor"
+                                                                label={t(
+                                                                    "securityKeyUseAsSecondFactor"
+                                                                )}
+                                                                checked={
+                                                                    field.value
+                                                                }
+                                                                onCheckedChange={(
+                                                                    checked
+                                                                ) =>
+                                                                    field.onChange(
+                                                                        checked ===
+                                                                            true
+                                                                    )
+                                                                }
+                                                                disabled={
+                                                                    isRegistering
+                                                                }
+                                                            />
+                                                        </FormControl>
+                                                        <FormDescription className="pl-6">
+                                                            {t(
+                                                                "securityKeyUseAsSecondFactorDescription"
+                                                            )}
+                                                        </FormDescription>
+                                                    </FormItem>
+                                                )}
+                                            />
+                                        )}
                                     </form>
                                 </Form>
                             </CredenzaBody>
@@ -657,65 +563,54 @@ export default function SecurityKeyForm({
                         </>
                     )}
 
-                    {dialogState === "register2fa" && (
+                    {dialogState === "register2fa" && mfaChallenge && (
                         <>
                             <CredenzaHeader>
                                 <CredenzaTitle>
                                     {t("securityKeyTwoFactorRequired")}
                                 </CredenzaTitle>
                                 <CredenzaDescription>
-                                    {t("securityKeyTwoFactorDescription")}
+                                    {t("mfaConfirmDescription")}
                                 </CredenzaDescription>
                             </CredenzaHeader>
                             <CredenzaBody>
-                                <div className="space-y-4">
-                                    <div>
-                                        <label className="text-sm font-medium">
-                                            {t("securityKeyTwoFactorCode")}
-                                        </label>
-                                        <Input
-                                            type="text"
-                                            value={register2FAForm.code}
-                                            onChange={(e) =>
-                                                setRegister2FAForm({
-                                                    code: e.target.value
-                                                })
-                                            }
-                                            maxLength={6}
-                                            disabled={isRegistering}
-                                        />
-                                    </div>
-                                </div>
+                                <MfaChallengeForm
+                                    key={mfaChallenge.mfaToken}
+                                    challenge={mfaChallenge}
+                                    onSubmit={(mfa) =>
+                                        handleRegisterSecurityKey(
+                                            registerForm.getValues(),
+                                            mfa
+                                        )
+                                    }
+                                    onBack={() => setDialogState("register")}
+                                    loading={isRegistering}
+                                />
+                            </CredenzaBody>
+                        </>
+                    )}
+
+                    {dialogState === "backupCodes" && (
+                        <>
+                            <CredenzaHeader>
+                                <CredenzaTitle>
+                                    {t("mfaBackupCodes")}
+                                </CredenzaTitle>
+                                <CredenzaDescription>
+                                    {t("securityKeyRegisteredAsSecondFactor")}
+                                </CredenzaDescription>
+                            </CredenzaHeader>
+                            <CredenzaBody>
+                                <BackupCodes codes={backupCodes} />
                             </CredenzaBody>
                             <CredenzaFooter>
-                                <CredenzaClose asChild>
-                                    <Button
-                                        variant="outline"
-                                        onClick={() => {
-                                            setRegister2FAForm({ code: "" });
-                                            setDialogState("list");
-                                            setPendingRegisterData(null);
-                                        }}
-                                        disabled={isRegistering}
-                                    >
-                                        {t("cancel")}
-                                    </Button>
-                                </CredenzaClose>
                                 <Button
-                                    type="button"
-                                    className="min-w-[100px]"
-                                    disabled={
-                                        isRegistering ||
-                                        register2FAForm.code.length !== 6
-                                    }
-                                    loading={isRegistering}
-                                    onClick={() =>
-                                        handleRegister2FASubmit({
-                                            code: register2FAForm.code
-                                        })
-                                    }
+                                    onClick={() => {
+                                        setBackupCodes([]);
+                                        setDialogState("list");
+                                    }}
                                 >
-                                    {t("securityKeyRegister")}
+                                    {t("continue")}
                                 </Button>
                             </CredenzaFooter>
                         </>
@@ -737,7 +632,8 @@ export default function SecurityKeyForm({
                                 <Form {...deleteForm}>
                                     <form
                                         onSubmit={deleteForm.handleSubmit(
-                                            handleDeleteSecurityKey
+                                            (values) =>
+                                                handleDeleteSecurityKey(values)
                                         )}
                                         className="space-y-4"
                                         id="delete-form"
@@ -793,77 +689,30 @@ export default function SecurityKeyForm({
                         </>
                     )}
 
-                    {dialogState === "delete2fa" && (
+                    {dialogState === "delete2fa" && mfaChallenge && (
                         <>
                             <CredenzaHeader>
                                 <CredenzaTitle>
                                     {t("securityKeyTwoFactorRequired")}
                                 </CredenzaTitle>
                                 <CredenzaDescription>
-                                    {t("securityKeyTwoFactorRemoveDescription")}
+                                    {t("mfaConfirmDescription")}
                                 </CredenzaDescription>
                             </CredenzaHeader>
                             <CredenzaBody>
-                                <Form {...deleteForm}>
-                                    <form
-                                        onSubmit={deleteForm.handleSubmit(
-                                            handle2FASubmit
-                                        )}
-                                        className="space-y-4"
-                                        id="delete2fa-form"
-                                    >
-                                        <FormField
-                                            control={deleteForm.control}
-                                            name="code"
-                                            render={({ field }) => (
-                                                <FormItem>
-                                                    <FormLabel>
-                                                        {t(
-                                                            "securityKeyTwoFactorCode"
-                                                        )}
-                                                    </FormLabel>
-                                                    <FormControl>
-                                                        <Input
-                                                            {...field}
-                                                            type="text"
-                                                            maxLength={6}
-                                                            disabled={
-                                                                deleteInProgress
-                                                            }
-                                                        />
-                                                    </FormControl>
-                                                    <FormMessage />
-                                                </FormItem>
-                                            )}
-                                        />
-                                    </form>
-                                </Form>
-                            </CredenzaBody>
-                            <CredenzaFooter>
-                                <CredenzaClose asChild>
-                                    <Button
-                                        variant="outline"
-                                        onClick={() => {
-                                            deleteForm.reset();
-                                            setDialogState("list");
-                                            setPendingDeleteCredentialId(null);
-                                            setPendingDeletePassword(null);
-                                        }}
-                                        disabled={deleteInProgress}
-                                    >
-                                        {t("cancel")}
-                                    </Button>
-                                </CredenzaClose>
-                                <Button
-                                    type="submit"
-                                    form="delete2fa-form"
-                                    className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
-                                    disabled={deleteInProgress}
+                                <MfaChallengeForm
+                                    key={mfaChallenge.mfaToken}
+                                    challenge={mfaChallenge}
+                                    onSubmit={(mfa) =>
+                                        handleDeleteSecurityKey(
+                                            deleteForm.getValues(),
+                                            mfa
+                                        )
+                                    }
+                                    onBack={() => setDialogState("delete")}
                                     loading={deleteInProgress}
-                                >
-                                    {t("securityKeyRemove")}
-                                </Button>
-                            </CredenzaFooter>
+                                />
+                            </CredenzaBody>
                         </>
                     )}
                 </CredenzaContent>

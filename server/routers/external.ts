@@ -1,4 +1,4 @@
-import { Router } from "express";
+import { Router, type Request } from "express";
 import config from "@server/lib/config";
 import * as site from "./site";
 import * as org from "./org";
@@ -61,6 +61,7 @@ import {
     verifyCertificateAccess
 } from "@server/middlewares";
 import { ActionsEnum } from "@server/auth/actions";
+import { hashMfaToken } from "@server/auth/mfa";
 import rateLimit, { ipKeyGenerator } from "express-rate-limit";
 import createHttpError from "http-errors";
 import { build } from "@server/build";
@@ -2432,8 +2433,108 @@ authRouter.post(
     }),
     auth.login
 );
+// The routes that continue a login are limited per token, not per IP: everyone
+// in an office can share one IP. Tokens are random, so trying many of them
+// gets nowhere.
+const mfaTokenKey = (req: Request) =>
+    typeof req.body?.mfaToken === "string"
+        ? hashMfaToken(req.body.mfaToken)
+        : ipKeyGenerator(req.ip || "");
+
+authRouter.post(
+    "/login/mfa",
+    // checkMfa also limits the guesses per token and per user
+    rateLimit({
+        windowMs: 15 * 60 * 1000,
+        max: 30,
+        keyGenerator: (req) => `loginMfa:${mfaTokenKey(req)}`,
+        handler: (req, res, next) => {
+            const message = `You can only verify a second factor ${30} times every ${15} minutes. Please try again later.`;
+            return next(createHttpError(HttpCode.TOO_MANY_REQUESTS, message));
+        },
+        store: createStore()
+    }),
+    auth.loginMfa
+);
+authRouter.post(
+    "/mfa/challenge",
+    rateLimit({
+        windowMs: 15 * 60 * 1000,
+        max: 60,
+        keyGenerator: (req) => `mfaChallenge:${mfaTokenKey(req)}`,
+        handler: (req, res, next) => {
+            const message = `You can only continue a login ${60} times every ${15} minutes. Please try again later.`;
+            return next(createHttpError(HttpCode.TOO_MANY_REQUESTS, message));
+        },
+        store: createStore()
+    }),
+    auth.getMfaChallengeMethods
+);
+authRouter.post(
+    "/mfa/challenge/security-key",
+    rateLimit({
+        windowMs: 15 * 60 * 1000,
+        max: 60,
+        keyGenerator: (req) => `mfaSecurityKey:${mfaTokenKey(req)}`,
+        handler: (req, res, next) => {
+            const message = `You can only use a security key ${60} times every ${15} minutes. Please try again later.`;
+            return next(createHttpError(HttpCode.TOO_MANY_REQUESTS, message));
+        },
+        store: createStore()
+    }),
+    auth.startMfaSecurityKeyChallenge
+);
+authRouter.get("/mfa", verifySessionUserMiddleware, auth.getMfaStatus);
+authRouter.post(
+    "/mfa/security-key",
+    verifySessionUserMiddleware,
+    // a code can be sent without a token, which checkMfa doesn't count
+    rateLimit({
+        windowMs: 15 * 60 * 1000,
+        max: 15,
+        keyGenerator: (req) =>
+            `mfaSecurityKeySetup:${req.user?.userId || ipKeyGenerator(req.ip || "")}`,
+        handler: (req, res, next) => {
+            const message = `You can only change this setting ${15} times every ${15} minutes. Please try again later.`;
+            return next(createHttpError(HttpCode.TOO_MANY_REQUESTS, message));
+        },
+        store: createStore()
+    }),
+    auth.updateSecurityKeyMfa
+);
+authRouter.post(
+    "/mfa/backup-codes",
+    verifySessionUserMiddleware,
+    rateLimit({
+        windowMs: 15 * 60 * 1000,
+        max: 15,
+        keyGenerator: (req) =>
+            `mfaBackupCodes:${req.user?.userId || ipKeyGenerator(req.ip || "")}`,
+        handler: (req, res, next) => {
+            const message = `You can only request new backup codes ${15} times every ${15} minutes. Please try again later.`;
+            return next(createHttpError(HttpCode.TOO_MANY_REQUESTS, message));
+        },
+        store: createStore()
+    }),
+    auth.regenerateMfaBackupCodes
+);
 authRouter.post("/logout", auth.logout);
-authRouter.post("/delete-my-account", auth.deleteMyAccount);
+authRouter.post(
+    "/delete-my-account",
+    verifySessionMiddleware,
+    rateLimit({
+        windowMs: 15 * 60 * 1000,
+        max: 15,
+        keyGenerator: (req) =>
+            `deleteMyAccount:${req.user?.userId || ipKeyGenerator(req.ip || "")}`,
+        handler: (req, res, next) => {
+            const message = `You can only try to delete your account ${15} times every ${15} minutes. Please try again later.`;
+            return next(createHttpError(HttpCode.TOO_MANY_REQUESTS, message));
+        },
+        store: createStore()
+    }),
+    auth.deleteMyAccount
+);
 authRouter.post(
     "/lookup-user",
     // The limiter below is keyed on the identifier, so on its own one caller
@@ -2624,6 +2725,17 @@ authRouter.post(
 authRouter.post(
     "/change-password",
     verifySessionUserMiddleware,
+    rateLimit({
+        windowMs: 15 * 60 * 1000,
+        max: 15,
+        keyGenerator: (req) =>
+            `changePassword:${req.user?.userId || ipKeyGenerator(req.ip || "")}`,
+        handler: (req, res, next) => {
+            const message = `You can only try to change your password ${15} times every ${15} minutes. Please try again later.`;
+            return next(createHttpError(HttpCode.TOO_MANY_REQUESTS, message));
+        },
+        store: createStore()
+    }),
     auth.changePassword
 );
 

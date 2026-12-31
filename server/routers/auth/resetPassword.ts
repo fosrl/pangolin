@@ -9,7 +9,12 @@ import { db } from "@server/db";
 import { passwordResetTokens, users } from "@server/db";
 import { eq } from "drizzle-orm";
 import { hashPassword, verifyPassword } from "@server/auth/password";
-import { verifyTotpCode } from "@server/auth/totp";
+import {
+    checkMfa,
+    mfaInputShape,
+    type MfaRequiredResponse
+} from "@server/auth/mfa";
+import { deleteMfaChallenges } from "@server/auth/resetMfa";
 import { isWithinExpirationDate } from "oslo";
 import { invalidateAllSessions } from "@server/auth/sessions/app";
 import logger from "@server/logger";
@@ -21,14 +26,12 @@ export const resetPasswordBody = z.strictObject({
     email: z.email().toLowerCase(),
     token: z.string(), // reset secret code
     newPassword: passwordSchema,
-    code: z.string().optional() // 2fa code
+    ...mfaInputShape
 });
 
 export type ResetPasswordBody = z.infer<typeof resetPasswordBody>;
 
-export type ResetPasswordResponse = {
-    codeRequested?: boolean;
-};
+export type ResetPasswordResponse = Partial<MfaRequiredResponse>;
 
 export async function resetPassword(
     req: Request,
@@ -46,7 +49,7 @@ export async function resetPassword(
         );
     }
 
-    const { token, newPassword, code, email } = parsedBody.data;
+    const { token, newPassword, email } = parsedBody.data;
 
     try {
         const resetRequest = await db
@@ -91,38 +94,6 @@ export async function resetPassword(
             );
         }
 
-        if (user[0].twoFactorEnabled) {
-            if (!code) {
-                return response<ResetPasswordResponse>(res, {
-                    data: { codeRequested: true },
-                    success: true,
-                    error: false,
-                    message: "Two-factor authentication required",
-                    status: HttpCode.ACCEPTED
-                });
-            }
-
-            const validOTP = await verifyTotpCode(
-                code!,
-                user[0].twoFactorSecret!,
-                user[0].userId
-            );
-
-            if (!validOTP) {
-                if (config.getRawConfig().app.log_failed_attempts) {
-                    logger.info(
-                        `Two-factor authentication code is incorrect. Email: ${email}. IP: ${req.ip}.`
-                    );
-                }
-                return next(
-                    createHttpError(
-                        HttpCode.BAD_REQUEST,
-                        "Invalid two-factor authentication code"
-                    )
-                );
-            }
-        }
-
         const isTokenValid = await verifyPassword(
             token,
             resetRequest[0].tokenHash
@@ -142,6 +113,25 @@ export async function resetPassword(
             );
         }
 
+        const mfa = await checkMfa(user[0], parsedBody.data, "resetPassword");
+        if (mfa.status === "required") {
+            return response<ResetPasswordResponse>(res, {
+                data: mfa.data,
+                success: true,
+                error: false,
+                message: "Two-factor authentication required",
+                status: HttpCode.ACCEPTED
+            });
+        }
+        if (mfa.status === "failed") {
+            if (config.getRawConfig().app.log_failed_attempts) {
+                logger.info(
+                    `Two-factor code incorrect. Email: ${email}. IP: ${req.ip}.`
+                );
+            }
+            return next(createHttpError(HttpCode.BAD_REQUEST, mfa.message));
+        }
+
         const passwordHash = await hashPassword(newPassword);
 
         await db.transaction(async (trx) => {
@@ -153,6 +143,8 @@ export async function resetPassword(
             await trx
                 .delete(passwordResetTokens)
                 .where(eq(passwordResetTokens.email, email));
+
+            await deleteMfaChallenges(resetRequest[0].userId, trx);
         });
 
         try {

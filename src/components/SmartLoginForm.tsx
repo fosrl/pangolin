@@ -25,6 +25,9 @@ import LoginPasswordForm from "@app/components/LoginPasswordForm";
 import SmartLoginOrgSelector from "@app/components/SmartLoginOrgSelector";
 import UserProfileCard from "@app/components/UserProfileCard";
 import SecurityKeyAuthButton from "@app/components/SecurityKeyAuthButton";
+import LoginMfaStep from "@app/components/LoginMfaStep";
+import { useMfaHandoff } from "@app/hooks/useMfaHandoff";
+import type { MfaRequiredResponse } from "@server/auth/mfa";
 import { Separator } from "@app/components/ui/separator";
 import OrgSignInLink from "@app/components/OrgSignInLink";
 import type { LoginFormIDP } from "./LoginForm";
@@ -61,6 +64,7 @@ type SmartLoginFormProps = {
 
 type ViewState =
     | { type: "initial" }
+    | { type: "mfa"; challenge: MfaRequiredResponse; handedOff: boolean }
     | {
           type: "password";
           identifier: string;
@@ -104,6 +108,13 @@ export default function SmartLoginForm({
     const [viewState, setViewState] = useState<ViewState>({ type: "initial" });
     const [securityKeyError, setSecurityKeyError] = useState<string | null>(
         null
+    );
+
+    // a login that moved here from an org's own login domain
+    useMfaHandoff(
+        (challenge) =>
+            setViewState({ type: "mfa", challenge, handedOff: true }),
+        setSecurityKeyError
     );
 
     const form = useForm<z.infer<typeof identifierSchema>>({
@@ -216,6 +227,17 @@ export default function SmartLoginForm({
         form.reset();
     };
 
+    if (viewState.type === "mfa") {
+        return (
+            <LoginMfaStep
+                challenge={viewState.challenge}
+                redirect={redirect}
+                onBack={handleBack}
+                autoStartSecurityKey={viewState.handedOff}
+            />
+        );
+    }
+
     if (viewState.type === "password") {
         return (
             <div className="space-y-4">
@@ -312,6 +334,13 @@ export default function SmartLoginForm({
                     redirect={redirect}
                     forceLogin={forceLogin}
                     onError={setSecurityKeyError}
+                    onMfaRequired={(challenge) =>
+                        setViewState({
+                            type: "mfa",
+                            challenge,
+                            handedOff: false
+                        })
+                    }
                     disabled={loading}
                 />
 

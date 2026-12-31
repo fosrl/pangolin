@@ -3,6 +3,7 @@ import type { Transaction } from "@server/db";
 import { eq } from "drizzle-orm";
 import moment from "moment";
 import { hashPassword, verifyPassword } from "@server/auth/password";
+import { deleteMfaChallenges } from "@server/auth/resetMfa";
 import { generateId, invalidateAllSessions } from "@server/auth/sessions/app";
 import { UserType } from "@server/types/UserTypes";
 
@@ -95,6 +96,7 @@ export async function applyServerAdminCredentials(
                 .update(users)
                 .set({ passwordHash })
                 .where(eq(users.userId, existing.userId));
+            await deleteMfaChallenges(existing.userId, trx);
         }
 
         if (emailChanged) {
@@ -128,7 +130,8 @@ export async function applyServerAdminCredentials(
         dateCreated: moment().toISOString(),
         serverAdmin: true,
         emailVerified: true,
-        lastPasswordChange: new Date().getTime()
+        lastPasswordChange: new Date().getTime(),
+        securityKeyMfaEnabled: true
     });
 
     return {

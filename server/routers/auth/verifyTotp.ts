@@ -5,16 +5,16 @@ import { fromError } from "zod-validation-error";
 import HttpCode from "@server/types/HttpCode";
 import { response } from "@server/lib/response";
 import { db } from "@server/db";
-import { twoFactorBackupCodes, User, users } from "@server/db";
+import { User, users } from "@server/db";
 import { eq, and } from "drizzle-orm";
-import { hashPassword, verifyPassword } from "@server/auth/password";
+import { verifyPassword } from "@server/auth/password";
 import { verifyTotpCode } from "@server/auth/totp";
 import logger from "@server/logger";
 import { sendEmail } from "@server/emails";
 import TwoFactorAuthNotification from "@server/emails/templates/TwoFactorAuthNotification";
 import config from "@server/lib/config";
 import { UserType } from "@server/types/UserTypes";
-import { generateBackupCodes } from "@server/lib/totp";
+import { onMfaMethodAdded } from "@server/auth/mfa";
 import {
     invalidateAllSessions,
     invalidateAllSessionsExceptCurrent
@@ -32,6 +32,7 @@ export type VerifyTotpBody = z.infer<typeof verifyTotpBody>;
 
 export type VerifyTotpResponse = {
     valid: boolean;
+    // set when the user had none, to be shown once
     backupCodes?: string[];
 };
 
@@ -128,35 +129,7 @@ export async function verifyTotp(
             );
         }
 
-        const valid = await verifyTotpCode(
-            code,
-            user.twoFactorSecret,
-            user.userId
-        );
-
-        let codes;
-        if (valid) {
-            // if valid, enable two-factor authentication; the totp secret is no longer temporary
-            await db.transaction(async (trx) => {
-                await trx
-                    .update(users)
-                    .set({
-                        twoFactorEnabled: true
-                    })
-                    .where(eq(users.userId, user.userId));
-
-                const backupCodes = await generateBackupCodes();
-                codes = backupCodes;
-                for (const code of backupCodes) {
-                    const hash = await hashPassword(code);
-
-                    await trx.insert(twoFactorBackupCodes).values({
-                        userId: user.userId,
-                        codeHash: hash
-                    });
-                }
-            });
-        }
+        const valid = await verifyTotpCode(code, user.twoFactorSecret);
 
         if (!valid) {
             if (config.getRawConfig().app.log_failed_attempts) {
@@ -171,6 +144,15 @@ export async function verifyTotp(
                 )
             );
         }
+
+        // the totp secret is no longer temporary
+        await db
+            .update(users)
+            .set({
+                twoFactorEnabled: true
+            })
+            .where(eq(users.userId, user.userId));
+        const backupCodes = await onMfaMethodAdded(user.userId);
 
         if (existingSession) {
             await invalidateAllSessionsExceptCurrent(
@@ -194,15 +176,10 @@ export async function verifyTotp(
         );
 
         return response<VerifyTotpResponse>(res, {
-            data: {
-                valid,
-                ...(valid && codes ? { backupCodes: codes } : {})
-            },
+            data: { valid, backupCodes },
             success: true,
             error: false,
-            message: valid
-                ? "Code is valid. Two-factor is now enabled"
-                : "Code is invalid",
+            message: "Code is valid. Two-factor is now enabled",
             status: HttpCode.OK
         });
     } catch (error) {

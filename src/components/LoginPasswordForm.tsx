@@ -21,7 +21,8 @@ import { loginProxy } from "@app/actions/server";
 import Link from "next/link";
 import { useEnvContext } from "@app/hooks/useEnvContext";
 import { cleanRedirect } from "@app/lib/cleanRedirect";
-import MfaInputForm from "@app/components/MfaInputForm";
+import LoginMfaStep from "@app/components/LoginMfaStep";
+import type { MfaRequiredResponse } from "@server/auth/mfa";
 import { LAST_USED_IDP_COOKIE_NAME } from "@app/lib/consts";
 import { setClientCookie } from "@app/lib/setClientCookie";
 
@@ -41,7 +42,8 @@ export default function LoginPasswordForm({
     const t = useTranslations();
     const [error, setError] = useState<string | null>(null);
     const [loading, setLoading] = useState(false);
-    const [mfaRequested, setMfaRequested] = useState(false);
+    const [mfaChallenge, setMfaChallenge] =
+        useState<MfaRequiredResponse | null>(null);
 
     // Check if identifier is a valid email
     const isEmail = (() => {
@@ -62,10 +64,6 @@ export default function LoginPasswordForm({
         password: z.string().min(8, { message: t("passwordRequirementsChars") })
     });
 
-    const mfaSchema = z.object({
-        code: z.string().length(6, { message: t("pincodeInvalid") })
-    });
-
     const form = useForm({
         resolver: zodResolver(formSchema),
         defaultValues: {
@@ -73,16 +71,8 @@ export default function LoginPasswordForm({
         }
     });
 
-    const mfaForm = useForm({
-        resolver: zodResolver(mfaSchema),
-        defaultValues: {
-            code: ""
-        }
-    });
-
     async function onSubmit(values: z.infer<typeof formSchema>) {
         const { password } = values;
-        const { code } = mfaForm.getValues();
 
         // delete last used auth cookie by setting it in the past
         setClientCookie(LAST_USED_IDP_COOKIE_NAME, JSON.stringify(null), {
@@ -98,7 +88,6 @@ export default function LoginPasswordForm({
                 {
                     email: identifier,
                     password,
-                    code,
                     resourceGuid: undefined
                 },
                 forceLogin
@@ -122,15 +111,8 @@ export default function LoginPasswordForm({
                 return;
             }
 
-            if (data.useSecurityKey) {
-                setError(t("securityKeyRequired"));
-                return;
-            }
-
             if (data.codeRequested) {
-                setMfaRequested(true);
-                setLoading(false);
-                mfaForm.reset();
+                setMfaChallenge(data as MfaRequiredResponse);
                 return;
             }
 
@@ -180,99 +162,12 @@ export default function LoginPasswordForm({
         }
     }
 
-    async function onMfaSubmit(values: z.infer<typeof mfaSchema>) {
-        const { password } = form.getValues();
-        const { code } = values;
-
-        setLoading(true);
-        setError(null);
-
-        try {
-            const response = await loginProxy(
-                {
-                    email: identifier,
-                    password,
-                    code,
-                    resourceGuid: undefined
-                },
-                forceLogin
-            );
-
-            if (response.error) {
-                setError(response.message);
-                setLoading(false);
-                return;
-            }
-
-            const data = response.data;
-
-            if (!data) {
-                if (redirect) {
-                    const safe = cleanRedirect(redirect);
-                    router.replace(safe);
-                } else {
-                    router.replace("/");
-                }
-                return;
-            }
-
-            if (data.emailVerificationRequired) {
-                if (!isExpectedHost) {
-                    setError(
-                        t("emailVerificationRequired", {
-                            dashboardUrl: env.app.dashboardUrl
-                        })
-                    );
-                    return;
-                }
-                if (redirect) {
-                    router.push(`/auth/verify-email?redirect=${redirect}`);
-                } else {
-                    router.push("/auth/verify-email");
-                }
-                return;
-            }
-
-            if (data.twoFactorSetupRequired) {
-                if (!isExpectedHost) {
-                    setError(
-                        t("twoFactorSetupRequired", {
-                            dashboardUrl: env.app.dashboardUrl
-                        })
-                    );
-                    return;
-                }
-                const setupUrl = `/auth/2fa/setup?email=${encodeURIComponent(identifier)}${redirect ? `&redirect=${encodeURIComponent(redirect)}` : ""}`;
-                router.push(setupUrl);
-                return;
-            }
-
-            // Success
-            if (redirect) {
-                const safe = cleanRedirect(redirect);
-                router.replace(safe);
-            } else {
-                router.replace("/");
-            }
-        } catch (e: any) {
-            console.error(e);
-            setError(t("loginError"));
-        } finally {
-            setLoading(false);
-        }
-    }
-
-    if (mfaRequested) {
+    if (mfaChallenge) {
         return (
-            <MfaInputForm
-                form={mfaForm}
-                onSubmit={onMfaSubmit}
-                onBack={() => {
-                    setMfaRequested(false);
-                    mfaForm.reset();
-                }}
-                error={error}
-                loading={loading}
+            <LoginMfaStep
+                challenge={mfaChallenge}
+                redirect={redirect}
+                onBack={() => setMfaChallenge(null)}
                 username={identifier}
             />
         );

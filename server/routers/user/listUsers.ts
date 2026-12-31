@@ -18,6 +18,7 @@ import {
     sql
 } from "drizzle-orm";
 import logger from "@server/logger";
+import { strongMfaColumn } from "@server/auth/mfaColumns";
 import { fromZodError } from "zod-validation-error";
 import { OpenAPITags, registry } from "@server/openApi";
 import { PaginationSchema } from "@server/lib/openapi/pagination";
@@ -168,7 +169,7 @@ function queryUsersBase() {
             idpId: users.idpId,
             idpType: idp.type,
             idpVariant: idpOidcConfig.variant,
-            twoFactorEnabled: users.twoFactorEnabled
+            twoFactorEnabled: strongMfaColumn
         })
         .from(users)
         .leftJoin(userOrgs, eq(users.userId, userOrgs.userId))
@@ -199,7 +200,7 @@ const OrgUserListItemSchema = createSelectSchema(users, {
     twoFactorEnabled: (s) =>
         s.openapi({
             description:
-                "Whether the user has two-factor authentication enabled."
+                "Whether the user logs in with a second factor: an authenticator app or a security key."
         })
 })
     .pick({

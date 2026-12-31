@@ -1,47 +1,51 @@
-import { getRequestClientInfo } from "@server/auth/sessions/clientInfo";
 import { Request, Response, NextFunction } from "express";
 import createHttpError from "http-errors";
 import HttpCode from "@server/types/HttpCode";
 import { fromError } from "zod-validation-error";
 import { z } from "zod";
 import { db } from "@server/db";
-import { User, securityKeys, users, webauthnChallenge } from "@server/db";
+import {
+    Session,
+    User,
+    securityKeys,
+    users,
+    webauthnChallenge
+} from "@server/db";
 import { eq, and, lt } from "drizzle-orm";
 import { response } from "@server/lib/response";
 import logger from "@server/logger";
 import {
     generateRegistrationOptions,
     verifyRegistrationResponse,
-    generateAuthenticationOptions,
-    verifyAuthenticationResponse
+    generateAuthenticationOptions
 } from "@simplewebauthn/server";
 import type {
     GenerateRegistrationOptionsOpts,
-    GenerateAuthenticationOptionsOpts,
-    AuthenticatorTransport
+    GenerateAuthenticationOptionsOpts
 } from "@simplewebauthn/server";
 import { isoBase64URL } from "@simplewebauthn/server/helpers";
 import config from "@server/lib/config";
 import { UserType } from "@server/types/UserTypes";
 import { verifyPassword } from "@server/auth/password";
 import { unauthorized } from "@server/auth/unauthorizedResponse";
-import { verifyTotpCode } from "@server/auth/totp";
+import {
+    checkMfa,
+    deleteExpiredMfaChallenges,
+    mfaInputShape,
+    onMfaMethodRemoved,
+    type MfaRequiredResponse
+} from "@server/auth/mfa";
+import {
+    getUserSecurityKeys,
+    parseTransports,
+    rpID,
+    rpName,
+    rpOrigin,
+    verifySecurityKeyAssertion
+} from "@server/auth/webauthn";
+import { startLoginSession } from "@server/auth/loginSession";
+import { afterMfaEnabled } from "./mfa";
 import { getFirstString } from "@server/lib/requestParams";
-
-// The RP ID is the domain name of your application
-const rpID = (() => {
-    const url = config.getRawConfig().app.dashboard_url
-        ? new URL(config.getRawConfig().app.dashboard_url!)
-        : undefined;
-    // For localhost, we must use 'localhost' without port
-    if (url?.hostname === "localhost" || !url) {
-        return "localhost";
-    }
-    return url.hostname;
-})();
-
-const rpName = "Pangolin";
-const origin = config.getRawConfig().app.dashboard_url || "localhost";
 
 // Database-based challenge storage (replaces in-memory storage)
 // Challenges are stored in the webauthnChallenge table with automatic expiration
@@ -55,6 +59,7 @@ setInterval(
             await db
                 .delete(webauthnChallenge)
                 .where(lt(webauthnChallenge.expiresAt, now));
+            await deleteExpiredMfaChallenges();
             // logger.debug("Cleaned up expired security key challenges");
         } catch (error) {
             logger.error(
@@ -121,11 +126,14 @@ async function clearChallenge(sessionId: string) {
 export const registerSecurityKeyBody = z.strictObject({
     name: z.string().min(1),
     password: z.string().min(1),
-    code: z.string().optional()
+    ...mfaInputShape
 });
 
 export const verifyRegistrationBody = z.strictObject({
-    credential: z.any()
+    credential: z.any(),
+    // Whether to ask for a security key after the password from now on. Keeps
+    // the user's setting when left out.
+    useAsSecondFactor: z.boolean().optional()
 });
 
 export const startAuthenticationBody = z.strictObject({
@@ -138,7 +146,7 @@ export const verifyAuthenticationBody = z.strictObject({
 
 export const deleteSecurityKeyBody = z.strictObject({
     password: z.string().min(1),
-    code: z.string().optional()
+    ...mfaInputShape
 });
 
 export async function startRegistration(
@@ -157,7 +165,7 @@ export async function startRegistration(
         );
     }
 
-    const { name, password, code } = parsedBody.data;
+    const { name, password } = parsedBody.data;
     const user = req.user as User;
 
     // Only allow internal users to use security keys
@@ -180,37 +188,23 @@ export async function startRegistration(
             return next(unauthorized());
         }
 
-        // If user has 2FA enabled, require and verify the code
-        if (user.twoFactorEnabled) {
-            if (!code) {
-                return response<{ codeRequested: boolean }>(res, {
-                    data: { codeRequested: true },
-                    success: true,
-                    error: false,
-                    message: "Two-factor authentication required",
-                    status: HttpCode.ACCEPTED
-                });
-            }
-
-            const validOTP = await verifyTotpCode(
-                code,
-                user.twoFactorSecret!,
-                user.userId
-            );
-
-            if (!validOTP) {
-                if (config.getRawConfig().app.log_failed_attempts) {
-                    logger.info(
-                        `Two-factor code incorrect. Email: ${user.email}. IP: ${req.ip}.`
-                    );
-                }
-                return next(
-                    createHttpError(
-                        HttpCode.UNAUTHORIZED,
-                        "The two-factor code you entered is incorrect"
-                    )
+        const mfa = await checkMfa(user, parsedBody.data, "manageMfa");
+        if (mfa.status === "required") {
+            return response<MfaRequiredResponse>(res, {
+                data: mfa.data,
+                success: true,
+                error: false,
+                message: "Two-factor authentication required",
+                status: HttpCode.ACCEPTED
+            });
+        }
+        if (mfa.status === "failed") {
+            if (config.getRawConfig().app.log_failed_attempts) {
+                logger.info(
+                    `Two-factor code incorrect. Email: ${user.email}. IP: ${req.ip}.`
                 );
             }
+            return next(createHttpError(HttpCode.UNAUTHORIZED, mfa.message));
         }
 
         // Get existing security keys for user
@@ -221,9 +215,7 @@ export async function startRegistration(
 
         const excludeCredentials = existingSecurityKeys.map((key) => ({
             id: key.credentialId,
-            transports: key.transports
-                ? (JSON.parse(key.transports) as AuthenticatorTransport[])
-                : undefined
+            transports: parseTransports(key.transports)
         }));
 
         const options: GenerateRegistrationOptionsOpts = {
@@ -268,6 +260,13 @@ export async function startRegistration(
     }
 }
 
+export type RegisterSecurityKeyResponse = {
+    // whether it is asked for after the password
+    usedAsSecondFactor: boolean;
+    // set when the user had none, to be shown once
+    backupCodes?: string[];
+};
+
 export async function verifyRegistration(
     req: Request,
     res: Response,
@@ -284,7 +283,7 @@ export async function verifyRegistration(
         );
     }
 
-    const { credential } = parsedBody.data;
+    const { credential, useAsSecondFactor } = parsedBody.data;
     const user = req.user as User;
 
     // Only allow internal users to use security keys
@@ -313,7 +312,7 @@ export async function verifyRegistration(
         const verification = await verifyRegistrationResponse({
             response: credential,
             expectedChallenge: challengeData.challenge,
-            expectedOrigin: origin,
+            expectedOrigin: rpOrigin,
             expectedRPID: rpID,
             requireUserVerification: false
         });
@@ -345,8 +344,32 @@ export async function verifyRegistration(
         // Clear challenge data
         await clearChallenge(req.session.sessionId);
 
-        return response<null>(res, {
-            data: null,
+        // Adding a key can turn this on, but never off once it is in effect:
+        // that goes through the two-factor settings
+        const alreadyInEffect =
+            user.securityKeyMfaEnabled &&
+            (await getUserSecurityKeys(user.userId)).length > 1;
+        const usedAsSecondFactor =
+            alreadyInEffect ||
+            (useAsSecondFactor ?? user.securityKeyMfaEnabled);
+
+        if (usedAsSecondFactor !== user.securityKeyMfaEnabled) {
+            await db
+                .update(users)
+                .set({ securityKeyMfaEnabled: usedAsSecondFactor })
+                .where(eq(users.userId, user.userId));
+        }
+
+        let backupCodes: string[] | undefined;
+        if (usedAsSecondFactor && !alreadyInEffect) {
+            backupCodes = await afterMfaEnabled(user, req.session.sessionId);
+        }
+
+        return response<RegisterSecurityKeyResponse>(res, {
+            data: {
+                usedAsSecondFactor,
+                backupCodes
+            },
             success: true,
             error: false,
             message: "Security key registered successfully",
@@ -429,7 +452,7 @@ export async function deleteSecurityKey(
         );
     }
 
-    const { password, code } = parsedBody.data;
+    const { password } = parsedBody.data;
 
     // Only allow internal users to use security keys
     if (user.type !== UserType.Internal) {
@@ -451,37 +474,23 @@ export async function deleteSecurityKey(
             return next(unauthorized());
         }
 
-        // If user has 2FA enabled, require and verify the code
-        if (user.twoFactorEnabled) {
-            if (!code) {
-                return response<{ codeRequested: boolean }>(res, {
-                    data: { codeRequested: true },
-                    success: true,
-                    error: false,
-                    message: "Two-factor authentication required",
-                    status: HttpCode.ACCEPTED
-                });
-            }
-
-            const validOTP = await verifyTotpCode(
-                code,
-                user.twoFactorSecret!,
-                user.userId
-            );
-
-            if (!validOTP) {
-                if (config.getRawConfig().app.log_failed_attempts) {
-                    logger.info(
-                        `Two-factor code incorrect. Email: ${user.email}. IP: ${req.ip}.`
-                    );
-                }
-                return next(
-                    createHttpError(
-                        HttpCode.UNAUTHORIZED,
-                        "The two-factor code you entered is incorrect"
-                    )
+        const mfa = await checkMfa(user, parsedBody.data, "manageMfa");
+        if (mfa.status === "required") {
+            return response<MfaRequiredResponse>(res, {
+                data: mfa.data,
+                success: true,
+                error: false,
+                message: "Two-factor authentication required",
+                status: HttpCode.ACCEPTED
+            });
+        }
+        if (mfa.status === "failed") {
+            if (config.getRawConfig().app.log_failed_attempts) {
+                logger.info(
+                    `Two-factor code incorrect. Email: ${user.email}. IP: ${req.ip}.`
                 );
             }
+            return next(createHttpError(HttpCode.UNAUTHORIZED, mfa.message));
         }
 
         await db
@@ -492,6 +501,7 @@ export async function deleteSecurityKey(
                     eq(securityKeys.userId, user.userId)
                 )
             );
+        await onMfaMethodRemoved(user.userId);
 
         return response<null>(res, {
             data: null,
@@ -570,11 +580,7 @@ export async function startAuthentication(
 
             allowCredentials = userSecurityKeys.map((key) => ({
                 id: key.credentialId,
-                transports: key.transports
-                    ? (JSON.parse(
-                          key.transports
-                      ) as AuthenticatorTransport[])
-                    : undefined
+                transports: parseTransports(key.transports)
             }));
         }
 
@@ -692,25 +698,11 @@ export async function verifyAuthentication(
             );
         }
 
-        const verification = await verifyAuthenticationResponse({
-            response: credential,
-            expectedChallenge: challengeData.challenge,
-            expectedOrigin: origin,
-            expectedRPID: rpID,
-            credential: {
-                id: securityKey.credentialId,
-                publicKey: isoBase64URL.toBuffer(securityKey.publicKey),
-                counter: securityKey.signCount,
-                transports: securityKey.transports
-                    ? (JSON.parse(
-                          securityKey.transports
-                      ) as AuthenticatorTransport[])
-                    : undefined
-            },
-            requireUserVerification: false
-        });
-
-        const { verified, authenticationInfo } = verification;
+        const { verified, userVerified } = await verifySecurityKeyAssertion(
+            credential,
+            securityKey,
+            challengeData.challenge
+        );
 
         if (!verified) {
             return next(
@@ -721,35 +713,35 @@ export async function verifyAuthentication(
             );
         }
 
-        // Update sign count
-        await db
-            .update(securityKeys)
-            .set({
-                signCount: authenticationInfo.newCounter,
-                lastUsed: new Date().toISOString()
-            })
-            .where(eq(securityKeys.credentialId, credentialId));
-
-        // Create session for the user
-        const { createSession, generateSessionToken, serializeSessionCookie } =
-            await import("@server/auth/sessions/app");
-        const token = generateSessionToken();
-        const session = await createSession(
-            token,
-            user.userId,
-            getRequestClientInfo(req)
-        );
-        const isSecure = req.protocol === "https";
-        const cookie = serializeSessionCookie(
-            token,
-            isSecure,
-            new Date(session.expiresAt)
-        );
-
-        res.setHeader("Set-Cookie", cookie);
-
         // Clear challenge data
         await clearChallenge(tempSessionId);
+
+        // A key that checked a PIN or biometric is two factors by itself. One
+        // that was only touched is a single factor, like a password.
+        let mfaMethod: Session["mfaMethod"] = "passkey";
+        if (!userVerified) {
+            const mfa = await checkMfa(user, {}, "login", "passkey");
+            if (mfa.status === "required") {
+                return response<MfaRequiredResponse>(res, {
+                    data: mfa.data,
+                    success: true,
+                    error: false,
+                    message: "Two-factor authentication required",
+                    status: HttpCode.ACCEPTED
+                });
+            }
+            if (user.securityKeyMfaEnabled) {
+                return next(
+                    createHttpError(
+                        HttpCode.UNAUTHORIZED,
+                        "This security key didn't ask for a PIN or biometric, so it can't replace your password. Log in with your password first, then use the key."
+                    )
+                );
+            }
+            mfaMethod = null;
+        }
+
+        await startLoginSession(req, res, user.userId, mfaMethod);
 
         return response<null>(res, {
             data: null,

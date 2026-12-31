@@ -4,8 +4,9 @@ import { db, idp, users } from "@server/db";
 import response from "@server/lib/response";
 import HttpCode from "@server/types/HttpCode";
 import createHttpError from "http-errors";
-import { and, asc, desc, eq, like, or, sql, type SQL } from "drizzle-orm";
+import { and, asc, desc, eq, like, not, or, sql, type SQL } from "drizzle-orm";
 import logger from "@server/logger";
+import { strongMfaColumn, strongMfaCondition } from "@server/auth/mfaColumns";
 import { fromZodError } from "zod-validation-error";
 import { OpenAPITags, registry } from "@server/openApi";
 import {
@@ -118,7 +119,7 @@ function queryUsersBase() {
             type: users.type,
             idpName: idp.name,
             idpId: users.idpId,
-            twoFactorEnabled: users.twoFactorEnabled,
+            twoFactorEnabled: strongMfaColumn,
             twoFactorSetupRequested: users.twoFactorSetupRequested
         })
         .from(users)
@@ -144,7 +145,7 @@ const AdminUserListItemSchema = createSelectSchema(users, {
     twoFactorEnabled: (s) =>
         s.openapi({
             description:
-                "Whether the user has two-factor authentication enabled."
+                "Whether the user logs in with a second factor: an authenticator app or a security key."
         }),
     twoFactorSetupRequested: (s) =>
         s.openapi({
@@ -261,14 +262,14 @@ export async function adminListUsers(
             if (twoFactorFilter) {
                 conditions.push(
                     or(
-                        eq(users.twoFactorEnabled, true),
+                        strongMfaCondition,
                         eq(users.twoFactorSetupRequested, true)
                     )!
                 );
             } else {
                 conditions.push(
                     and(
-                        eq(users.twoFactorEnabled, false),
+                        not(strongMfaCondition),
                         eq(users.twoFactorSetupRequested, false)
                     )!
                 );

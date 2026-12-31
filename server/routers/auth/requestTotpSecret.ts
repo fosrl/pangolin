@@ -11,6 +11,11 @@ import { eq, and } from "drizzle-orm";
 import { createTOTPKeyURI } from "oslo/otp";
 import logger from "@server/logger";
 import { verifyPassword } from "@server/auth/password";
+import {
+    checkMfa,
+    mfaInputShape,
+    type MfaRequiredResponse
+} from "@server/auth/mfa";
 import { unauthorized } from "@server/auth/unauthorizedResponse";
 import { UserType } from "@server/types/UserTypes";
 import { verifySession } from "@server/auth/sessions/verifySession";
@@ -18,7 +23,8 @@ import config from "@server/lib/config";
 
 export const requestTotpSecretBody = z.strictObject({
     password: z.string(),
-    email: z.email().optional()
+    email: z.email().optional(),
+    ...mfaInputShape
 });
 
 export type RequestTotpSecretBody = z.infer<typeof requestTotpSecretBody>;
@@ -107,6 +113,20 @@ export async function requestTotpSecret(
                     "User has already enabled two-factor authentication"
                 )
             );
+        }
+
+        const mfa = await checkMfa(user, parsedBody.data, "manageMfa");
+        if (mfa.status === "required") {
+            return response<MfaRequiredResponse>(res, {
+                data: mfa.data,
+                success: true,
+                error: false,
+                message: "Two-factor authentication required",
+                status: HttpCode.ACCEPTED
+            });
+        }
+        if (mfa.status === "failed") {
+            return next(createHttpError(HttpCode.BAD_REQUEST, mfa.message));
         }
 
         const appName = process.env.BRANDING_APP_NAME || "Pangolin"; // From the private config loading into env vars to seperate away the private config

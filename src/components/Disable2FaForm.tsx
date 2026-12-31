@@ -33,6 +33,8 @@ import { formatAxiosError } from "@app/lib/api";
 import { useUserContext } from "@app/hooks/useUserContext";
 import { CheckCircle2 } from "lucide-react";
 import { useTranslations } from "next-intl";
+import MfaChallengeForm from "@app/components/MfaChallengeForm";
+import type { MfaInput, MfaRequiredResponse } from "@server/auth/mfa";
 
 type Disable2FaProps = {
     open: boolean;
@@ -42,7 +44,9 @@ type Disable2FaProps = {
 export default function Disable2FaForm({ open, setOpen }: Disable2FaProps) {
     const [loading, setLoading] = useState(false);
 
-    const [step, setStep] = useState<"password" | "success">("password");
+    const [step, setStep] = useState<"password" | "mfa" | "success">(
+        "password"
+    );
 
     const { user, updateUser } = useUserContext();
 
@@ -51,25 +55,26 @@ export default function Disable2FaForm({ open, setOpen }: Disable2FaProps) {
     const t = useTranslations();
 
     const disableSchema = z.object({
-        password: z.string().min(1, { message: t("passwordRequired") }),
-        code: z.string().min(1, { message: t("verificationCodeRequired") })
+        password: z.string().min(1, { message: t("passwordRequired") })
     });
 
     const disableForm = useForm<z.infer<typeof disableSchema>>({
         resolver: zodResolver(disableSchema),
         defaultValues: {
-            password: "",
-            code: ""
+            password: ""
         }
     });
 
-    const request2fa = async (values: z.infer<typeof disableSchema>) => {
+    const [mfaChallenge, setMfaChallenge] =
+        useState<MfaRequiredResponse | null>(null);
+
+    const request2fa = async (mfa?: MfaInput) => {
         setLoading(true);
 
         const res = await api
             .post<AxiosResponse<Disable2faResponse>>(`/auth/2fa/disable`, {
-                password: values.password,
-                code: values.code
+                password: disableForm.getValues().password,
+                ...mfa
             } as Disable2faBody)
             .catch((e) => {
                 toast({
@@ -82,12 +87,10 @@ export default function Disable2FaForm({ open, setOpen }: Disable2FaProps) {
                 });
             });
 
-        if (res) {
-            // toast({
-            //     title: "Two-factor disabled",
-            //     description:
-            //         "Two-factor authentication has been disabled for your account"
-            // });
+        if (res?.data.data?.codeRequested) {
+            setMfaChallenge(res.data.data as MfaRequiredResponse);
+            setStep("mfa");
+        } else if (res) {
             updateUser({ twoFactorEnabled: false });
             setStep("success");
         }
@@ -120,7 +123,9 @@ export default function Disable2FaForm({ open, setOpen }: Disable2FaProps) {
                     {step === "password" && (
                         <Form {...disableForm}>
                             <form
-                                onSubmit={disableForm.handleSubmit(request2fa)}
+                                onSubmit={disableForm.handleSubmit(() =>
+                                    request2fa()
+                                )}
                                 className="space-y-4"
                                 id="form"
                             >
@@ -143,25 +148,19 @@ export default function Disable2FaForm({ open, setOpen }: Disable2FaProps) {
                                             </FormItem>
                                         )}
                                     />
-
-                                    <FormField
-                                        control={disableForm.control}
-                                        name="code"
-                                        render={({ field }) => (
-                                            <FormItem>
-                                                <FormLabel>
-                                                    {t("otpSetupSecretCode")}
-                                                </FormLabel>
-                                                <FormControl>
-                                                    <Input {...field} />
-                                                </FormControl>
-                                                <FormMessage />
-                                            </FormItem>
-                                        )}
-                                    />
                                 </div>
                             </form>
                         </Form>
+                    )}
+
+                    {step === "mfa" && mfaChallenge && (
+                        <MfaChallengeForm
+                            key={mfaChallenge.mfaToken}
+                            challenge={mfaChallenge}
+                            onSubmit={request2fa}
+                            onBack={() => setStep("password")}
+                            loading={loading}
+                        />
                     )}
 
                     {step === "success" && (

@@ -6,7 +6,7 @@ import { fromError } from "zod-validation-error";
 import HttpCode from "@server/types/HttpCode";
 import logger from "@server/logger";
 import { response } from "@server/lib/response";
-import { db, deviceWebAuthCodes } from "@server/db";
+import { db, deviceWebAuthCodes, sessions } from "@server/db";
 import { eq, and, gt } from "drizzle-orm";
 import {
     createSession,
@@ -116,12 +116,21 @@ export async function pollDeviceWebAuth(
             );
         }
 
+        const [approvingSession] = deviceCode.approvingSessionId
+            ? await db
+                  .select({ mfaMethod: sessions.mfaMethod })
+                  .from(sessions)
+                  .where(eq(sessions.sessionId, deviceCode.approvingSessionId))
+                  .limit(1)
+            : [];
+
         // Generate session token
         const token = generateSessionToken();
         const sess = await createSession(
             token,
             deviceCode.userId,
-            getRequestClientInfo(req)
+            getRequestClientInfo(req),
+            approvingSession?.mfaMethod
         );
         if (
             deviceCode.approvingSessionId &&

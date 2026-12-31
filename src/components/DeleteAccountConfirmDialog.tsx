@@ -29,18 +29,14 @@ import { Input } from "@app/components/ui/input";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
-import {
-    InputOTP,
-    InputOTPGroup,
-    InputOTPSlot
-} from "@app/components/ui/input-otp";
-import { REGEXP_ONLY_DIGITS_AND_CHARS } from "input-otp";
 import type {
     DeleteMyAccountPreviewResponse,
     DeleteMyAccountCodeRequestedResponse,
     DeleteMyAccountSuccessResponse
 } from "@server/routers/auth/deleteMyAccount";
 import { AxiosResponse } from "axios";
+import MfaChallengeForm from "@app/components/MfaChallengeForm";
+import type { MfaInput, MfaRequiredResponse } from "@server/auth/mfa";
 
 type DeleteAccountConfirmDialogProps = {
     open: boolean;
@@ -64,14 +60,6 @@ export default function DeleteAccountConfirmDialog({
         [t]
     );
 
-    const codeSchema = useMemo(
-        () =>
-            z.object({
-                code: z.string().length(6, { message: t("pincodeInvalid") })
-            }),
-        [t]
-    );
-
     const [step, setStep] = useState<0 | 1 | 2>(0);
     const [loading, setLoading] = useState(false);
     const [loadingPreview, setLoadingPreview] = useState(false);
@@ -84,10 +72,8 @@ export default function DeleteAccountConfirmDialog({
         defaultValues: { password: "" }
     });
 
-    const codeForm = useForm<z.infer<typeof codeSchema>>({
-        resolver: zodResolver(codeSchema),
-        defaultValues: { code: "" }
-    });
+    const [mfaChallenge, setMfaChallenge] =
+        useState<MfaRequiredResponse | null>(null);
 
     useEffect(() => {
         if (open && step === 0 && !preview) {
@@ -121,60 +107,28 @@ export default function DeleteAccountConfirmDialog({
         setPreview(null);
         setPasswordValue("");
         passwordForm.reset();
-        codeForm.reset();
+        setMfaChallenge(null);
     }
 
     async function handleContinueToPassword() {
         setStep(1);
     }
 
-    async function handlePasswordSubmit(
-        values: z.infer<typeof passwordSchema>
-    ) {
+    async function deleteAccount(password: string, mfa?: MfaInput) {
         setLoading(true);
-        setPasswordValue(values.password);
+        setPasswordValue(password);
         try {
             const res = await api.post<
                 | AxiosResponse<DeleteMyAccountCodeRequestedResponse>
                 | AxiosResponse<DeleteMyAccountSuccessResponse>
-            >("/auth/delete-my-account", { password: values.password });
+            >("/auth/delete-my-account", { password, ...mfa });
 
             const data = res.data?.data;
 
             if (data && "codeRequested" in data && data.codeRequested) {
+                setMfaChallenge(data);
                 setStep(2);
             } else if (data && "success" in data && data.success) {
-                toast({
-                    title: t("deleteAccountSuccess"),
-                    description: t("deleteAccountSuccessMessage")
-                });
-                setOpen(false);
-                reset();
-                router.push("/auth/login");
-                router.refresh();
-            }
-        } catch (err) {
-            toast({
-                variant: "destructive",
-                title: t("deleteAccountError"),
-                description: formatAxiosError(err, t("deleteAccountError"))
-            });
-        } finally {
-            setLoading(false);
-        }
-    }
-
-    async function handleCodeSubmit(values: z.infer<typeof codeSchema>) {
-        setLoading(true);
-        try {
-            const res = await api.post<
-                AxiosResponse<DeleteMyAccountSuccessResponse>
-            >("/auth/delete-my-account", {
-                password: passwordValue,
-                code: values.code
-            });
-
-            if (res.data?.data?.success) {
                 toast({
                     title: t("deleteAccountSuccess"),
                     description: t("deleteAccountSuccessMessage")
@@ -265,7 +219,8 @@ export default function DeleteAccountConfirmDialog({
                                 <form
                                     id="delete-account-password-form"
                                     onSubmit={passwordForm.handleSubmit(
-                                        handlePasswordSubmit
+                                        (values) =>
+                                            deleteAccount(values.password)
                                     )}
                                     className="space-y-4"
                                 >
@@ -292,84 +247,16 @@ export default function DeleteAccountConfirmDialog({
                             </Form>
                         )}
 
-                        {step === 2 && (
-                            <div className="space-y-4">
-                                <div className="text-center">
-                                    <p className="text-sm text-muted-foreground">
-                                        {t("otpAuthDescription")}
-                                    </p>
-                                </div>
-                                <Form {...codeForm}>
-                                    <form
-                                        id="delete-account-code-form"
-                                        onSubmit={codeForm.handleSubmit(
-                                            handleCodeSubmit
-                                        )}
-                                        className="space-y-4"
-                                    >
-                                        <FormField
-                                            control={codeForm.control}
-                                            name="code"
-                                            render={({ field }) => (
-                                                <FormItem>
-                                                    <FormControl>
-                                                        <div className="flex justify-center">
-                                                            <InputOTP
-                                                                maxLength={6}
-                                                                {...field}
-                                                                pattern={
-                                                                    REGEXP_ONLY_DIGITS_AND_CHARS
-                                                                }
-                                                                onChange={(
-                                                                    value: string
-                                                                ) => {
-                                                                    field.onChange(
-                                                                        value
-                                                                    );
-                                                                }}
-                                                            >
-                                                                <InputOTPGroup>
-                                                                    <InputOTPSlot
-                                                                        index={
-                                                                            0
-                                                                        }
-                                                                    />
-                                                                    <InputOTPSlot
-                                                                        index={
-                                                                            1
-                                                                        }
-                                                                    />
-                                                                    <InputOTPSlot
-                                                                        index={
-                                                                            2
-                                                                        }
-                                                                    />
-                                                                    <InputOTPSlot
-                                                                        index={
-                                                                            3
-                                                                        }
-                                                                    />
-                                                                    <InputOTPSlot
-                                                                        index={
-                                                                            4
-                                                                        }
-                                                                    />
-                                                                    <InputOTPSlot
-                                                                        index={
-                                                                            5
-                                                                        }
-                                                                    />
-                                                                </InputOTPGroup>
-                                                            </InputOTP>
-                                                        </div>
-                                                    </FormControl>
-                                                    <FormMessage />
-                                                </FormItem>
-                                            )}
-                                        />
-                                    </form>
-                                </Form>
-                            </div>
+                        {step === 2 && mfaChallenge && (
+                            <MfaChallengeForm
+                                key={mfaChallenge.mfaToken}
+                                challenge={mfaChallenge}
+                                onSubmit={(mfa) =>
+                                    deleteAccount(passwordValue, mfa)
+                                }
+                                onBack={() => setStep(1)}
+                                loading={loading}
+                            />
                         )}
                     </div>
                 </CredenzaBody>
@@ -390,17 +277,6 @@ export default function DeleteAccountConfirmDialog({
                             variant="destructive"
                             type="submit"
                             form="delete-account-password-form"
-                            loading={loading}
-                            disabled={loading}
-                        >
-                            {t("deleteAccountButton")}
-                        </Button>
-                    )}
-                    {step === 2 && (
-                        <Button
-                            variant="destructive"
-                            type="submit"
-                            form="delete-account-code-form"
                             loading={loading}
                             disabled={loading}
                         >

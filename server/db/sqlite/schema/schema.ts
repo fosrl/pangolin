@@ -761,6 +761,11 @@ export const users = sqliteTable(
             mode: "boolean"
         }).default(false),
         twoFactorSecret: text("twoFactorSecret"),
+        securityKeyMfaEnabled: integer("securityKeyMfaEnabled", {
+            mode: "boolean"
+        })
+            .notNull()
+            .default(false),
         emailVerified: integer("emailVerified", { mode: "boolean" })
             .notNull()
             .default(false),
@@ -1093,6 +1098,32 @@ export const twoFactorBackupCodes = sqliteTable("twoFactorBackupCodes", {
     codeHash: text("codeHash").notNull()
 });
 
+export const mfaChallenges = sqliteTable(
+    "mfaChallenges",
+    {
+        challengeId: text("challengeId").primaryKey(), // SHA-256 of the token
+        userId: text("userId")
+            .notNull()
+            .references(() => users.userId, { onDelete: "cascade" }),
+        purpose: text("purpose")
+            .$type<
+                | "login"
+                | "resetPassword"
+                | "changePassword"
+                | "deleteAccount"
+                | "manageMfa"
+            >()
+            .notNull(),
+        firstFactor: text("firstFactor")
+            .$type<"password" | "passkey">()
+            .notNull(),
+        webauthnChallenge: text("webauthnChallenge"),
+        attempts: integer("attempts").notNull().default(0),
+        expiresAt: integer("expiresAt").notNull() // epoch ms
+    },
+    (t) => [index("idx_mfaChallenges_userId").on(t.userId)]
+);
+
 export const sessions = sqliteTable(
     "session",
     {
@@ -1105,6 +1136,11 @@ export const sessions = sqliteTable(
         deviceAuthUsed: integer("deviceAuthUsed", { mode: "boolean" })
             .notNull()
             .default(false),
+        // The second factor used to log in, or "passkey" for a passkey that
+        // verified the user by itself. Null when there was only one factor.
+        mfaMethod: text("mfaMethod").$type<
+            "totp" | "securityKey" | "backupCode" | "passkey"
+        >(),
         // Client details captured when the session was created
         ip: text("ip"),
         userAgent: text("userAgent"),
@@ -2719,6 +2755,7 @@ export type Blueprint = InferSelectModel<typeof blueprints>;
 export type LicenseKey = InferSelectModel<typeof licenseKey>;
 export type SecurityKey = InferSelectModel<typeof securityKeys>;
 export type WebauthnChallenge = InferSelectModel<typeof webauthnChallenge>;
+export type MfaChallenge = InferSelectModel<typeof mfaChallenges>;
 export type RequestAuditLog = InferSelectModel<typeof requestAuditLog>;
 export type DeviceWebAuthCode = InferSelectModel<typeof deviceWebAuthCodes>;
 export type McpOAuthClient = InferSelectModel<typeof mcpOAuthClients>;

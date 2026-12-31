@@ -22,11 +22,6 @@ import {
     FormMessage
 } from "@/components/ui/form";
 import { Input } from "@/components/ui/input";
-import {
-    InputOTP,
-    InputOTPGroup,
-    InputOTPSlot
-} from "@/components/ui/input-otp";
 import { AxiosResponse } from "axios";
 import {
     RequestPasswordResetBody,
@@ -41,10 +36,11 @@ import { useRouter } from "next/navigation";
 import { formatAxiosError } from "@app/lib/api";
 import { createApiClient } from "@app/lib/api";
 import { useEnvContext } from "@app/hooks/useEnvContext";
-import { REGEXP_ONLY_DIGITS_AND_CHARS } from "input-otp";
 import { passwordSchema } from "@server/auth/passwordSchema";
 import { cleanRedirect } from "@app/lib/cleanRedirect";
 import { useTranslations } from "next-intl";
+import MfaChallengeForm from "@app/components/MfaChallengeForm";
+import type { MfaInput, MfaRequiredResponse } from "@server/auth/mfa";
 
 const requestSchema = z.object({
     email: z.email()
@@ -99,10 +95,6 @@ export default function ResetPasswordForm({
             message: t("passwordNotMatch")
         });
 
-    const mfaSchema = z.object({
-        code: z.string().length(6, { message: t("pincodeInvalid") })
-    });
-
     const form = useForm({
         resolver: zodResolver(formSchema),
         defaultValues: {
@@ -113,12 +105,8 @@ export default function ResetPasswordForm({
         }
     });
 
-    const mfaForm = useForm({
-        resolver: zodResolver(mfaSchema),
-        defaultValues: {
-            code: ""
-        }
-    });
+    const [mfaChallenge, setMfaChallenge] =
+        useState<MfaRequiredResponse | null>(null);
 
     const requestForm = useForm({
         resolver: zodResolver(requestSchema),
@@ -153,11 +141,10 @@ export default function ResetPasswordForm({
         }
     }
 
-    async function onReset(data: any) {
+    async function onReset(mfa?: MfaInput) {
         setIsSubmitting(true);
 
         const { password, email, token } = form.getValues();
-        const { code } = mfaForm.getValues();
 
         const res = await api
             .post<AxiosResponse<ResetPasswordResponse>>(
@@ -166,7 +153,7 @@ export default function ResetPasswordForm({
                     email,
                     token,
                     newPassword: password,
-                    code
+                    ...mfa
                 } as ResetPasswordBody
             )
             .catch((e) => {
@@ -175,15 +162,13 @@ export default function ResetPasswordForm({
                 setIsSubmitting(false);
             });
 
-        console.log(res);
-
         if (res) {
             setError(null);
 
             if (res.data.data?.codeRequested) {
+                setMfaChallenge(res.data.data as MfaRequiredResponse);
                 setState("mfa");
                 setIsSubmitting(false);
-                mfaForm.reset();
                 return;
             }
 
@@ -327,7 +312,9 @@ export default function ResetPasswordForm({
                         {state === "reset" && (
                             <Form {...form}>
                                 <form
-                                    onSubmit={form.handleSubmit(onReset)}
+                                    onSubmit={form.handleSubmit(() =>
+                                        onReset()
+                                    )}
                                     className="space-y-4"
                                     id="form"
                                 >
@@ -439,59 +426,18 @@ export default function ResetPasswordForm({
                             </Form>
                         )}
 
-                        {state === "mfa" && (
-                            <Form {...mfaForm}>
-                                <form
-                                    onSubmit={mfaForm.handleSubmit(onReset)}
-                                    className="space-y-4"
-                                    id="form"
-                                >
-                                    <FormField
-                                        control={mfaForm.control}
-                                        name="code"
-                                        render={({ field }) => (
-                                            <FormItem>
-                                                <FormLabel>
-                                                    {t("pincodeAuth")}
-                                                </FormLabel>
-                                                <FormControl>
-                                                    <div className="flex justify-center">
-                                                        <InputOTP
-                                                            maxLength={6}
-                                                            {...field}
-                                                            pattern={
-                                                                REGEXP_ONLY_DIGITS_AND_CHARS
-                                                            }
-                                                        >
-                                                            <InputOTPGroup>
-                                                                <InputOTPSlot
-                                                                    index={0}
-                                                                />
-                                                                <InputOTPSlot
-                                                                    index={1}
-                                                                />
-                                                                <InputOTPSlot
-                                                                    index={2}
-                                                                />
-                                                                <InputOTPSlot
-                                                                    index={3}
-                                                                />
-                                                                <InputOTPSlot
-                                                                    index={4}
-                                                                />
-                                                                <InputOTPSlot
-                                                                    index={5}
-                                                                />
-                                                            </InputOTPGroup>
-                                                        </InputOTP>
-                                                    </div>
-                                                </FormControl>
-                                                <FormMessage />
-                                            </FormItem>
-                                        )}
-                                    />
-                                </form>
-                            </Form>
+                        {state === "mfa" && mfaChallenge && (
+                            <MfaChallengeForm
+                                key={mfaChallenge.mfaToken}
+                                challenge={mfaChallenge}
+                                onSubmit={onReset}
+                                onBack={() => {
+                                    setError(null);
+                                    setState("reset");
+                                }}
+                                backText={t("passwordBack")}
+                                loading={isSubmitting}
+                            />
                         )}
 
                         {error && (
@@ -509,7 +455,7 @@ export default function ResetPasswordForm({
                         )}
 
                         <div className="space-y-4">
-                            {(state === "reset" || state === "mfa") && (
+                            {state === "reset" && (
                                 <Button
                                     type="submit"
                                     form="form"
@@ -519,11 +465,9 @@ export default function ResetPasswordForm({
                                     {isSubmitting && (
                                         <Loader2 className="mr-2 h-4 w-4 animate-spin" />
                                     )}
-                                    {state === "reset"
-                                        ? quickstart
-                                            ? t("completeSetup")
-                                            : t("passwordReset")
-                                        : t("pincodeSubmit2")}
+                                    {quickstart
+                                        ? t("completeSetup")
+                                        : t("passwordReset")}
                                 </Button>
                             )}
 
@@ -560,20 +504,6 @@ export default function ResetPasswordForm({
                                         {t("passwordResetAlreadyHaveCode")}
                                     </Button>
                                 </div>
-                            )}
-
-                            {state === "mfa" && (
-                                <Button
-                                    type="button"
-                                    className="w-full"
-                                    variant="outline"
-                                    onClick={() => {
-                                        setState("reset");
-                                        mfaForm.reset();
-                                    }}
-                                >
-                                    {t("passwordBack")}
-                                </Button>
                             )}
 
                             {(state === "mfa" || state === "reset") && (

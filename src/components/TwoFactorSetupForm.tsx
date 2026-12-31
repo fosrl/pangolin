@@ -29,6 +29,9 @@ import {
 import { toast } from "@app/hooks/useToast";
 import { formatAxiosError } from "@app/lib/api";
 import CopyTextBox from "@app/components/CopyTextBox";
+import BackupCodes from "@app/components/BackupCodes";
+import MfaChallengeForm from "@app/components/MfaChallengeForm";
+import type { MfaInput, MfaRequiredResponse } from "@server/auth/mfa";
 import { QRCodeCanvas } from "qrcode.react";
 import { useUserContext } from "@app/hooks/useUserContext";
 import { useTranslations } from "next-intl";
@@ -70,6 +73,9 @@ const TwoFactorSetupForm = forwardRef<
         const [secretUri, setSecretUri] = useState("");
         const [loading, setLoading] = useState(false);
         const [backupCodes, setBackupCodes] = useState<string[]>([]);
+        // set while an existing second factor has to be passed first (step 4)
+        const [mfaChallenge, setMfaChallenge] =
+            useState<MfaRequiredResponse | null>(null);
 
         const api = createApiClient(useEnvContext());
         const t = useTranslations();
@@ -105,15 +111,20 @@ const TwoFactorSetupForm = forwardRef<
             }
         });
 
-        const request2fa = async (values: z.infer<typeof enableSchema>) => {
+        const request2fa = async (
+            values: z.infer<typeof enableSchema>,
+            mfa?: MfaInput
+        ) => {
             setLoading(true);
 
             const endpoint = `/auth/2fa/request`;
-            const payload = { email, password: values.password };
+            const payload = { email, password: values.password, ...mfa };
 
             const res = await api
                 .post<
-                    AxiosResponse<RequestTotpSecretResponse>
+                    AxiosResponse<
+                        RequestTotpSecretResponse | MfaRequiredResponse
+                    >
                 >(endpoint, payload)
                 .catch((e) => {
                     toast({
@@ -126,9 +137,13 @@ const TwoFactorSetupForm = forwardRef<
                     });
                 });
 
-            if (res && res.data.data.secret) {
-                setSecretKey(res.data.data.secret);
-                setSecretUri(res.data.data.uri);
+            const data = res?.data.data;
+            if (data && "codeRequested" in data) {
+                setMfaChallenge(data);
+                setStep(4);
+            } else if (data?.secret) {
+                setSecretKey(data.secret);
+                setSecretUri(data.uri);
                 setStep(2);
             }
 
@@ -177,7 +192,7 @@ const TwoFactorSetupForm = forwardRef<
 
         const handleSubmit = () => {
             if (step === 1) {
-                enableForm.handleSubmit(request2fa)();
+                enableForm.handleSubmit((values) => request2fa(values))();
             } else if (step === 2) {
                 confirmForm.handleSubmit(confirm2fa)();
             }
@@ -198,7 +213,9 @@ const TwoFactorSetupForm = forwardRef<
                 {step === 1 && (
                     <Form {...enableForm}>
                         <form
-                            onSubmit={enableForm.handleSubmit(request2fa)}
+                            onSubmit={enableForm.handleSubmit((values) =>
+                                request2fa(values)
+                            )}
                             className="space-y-4"
                             id="form"
                         >
@@ -224,6 +241,18 @@ const TwoFactorSetupForm = forwardRef<
                             </div>
                         </form>
                     </Form>
+                )}
+
+                {step === 4 && mfaChallenge && (
+                    <MfaChallengeForm
+                        key={mfaChallenge.mfaToken}
+                        challenge={mfaChallenge}
+                        onSubmit={(mfa) =>
+                            request2fa(enableForm.getValues(), mfa)
+                        }
+                        onBack={() => setStep(1)}
+                        loading={loading}
+                    />
                 )}
 
                 {step === 2 && (
@@ -273,11 +302,10 @@ const TwoFactorSetupForm = forwardRef<
                         <p className="font-semibold text-lg">
                             {t("otpSetupSuccess")}
                         </p>
-                        <p>{t("otpSetupSuccessStoreBackupCodes")}</p>
 
                         {backupCodes.length > 0 && (
                             <div className="max-w-md mx-auto">
-                                <CopyTextBox text={backupCodes.join("\n")} />
+                                <BackupCodes codes={backupCodes} />
                             </div>
                         )}
                     </div>
