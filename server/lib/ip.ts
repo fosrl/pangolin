@@ -251,7 +251,7 @@ export function findNextAvailableCidr(
     // Convert existing CIDRs to ranges and sort them
     const existingRanges = existingCidrs
         .map((cidr) => cidrToRange(cidr))
-        .sort((a, b) => (a.start < b.start ? -1 : 1));
+        .sort((a, b) => (a.start < b.start ? -1 : a.start > b.start ? 1 : 0));
 
     // Calculate block size
     const maxPrefix = version === 4 ? 32 : 128;
@@ -285,8 +285,12 @@ export function findNextAvailableCidr(
 
         // If next range overlaps with our search space, move past it
         if (nextRange.end >= startCidrRange.start && nextRange.start <= maxIp) {
-            // Move current pointer to after the current range
-            current = nextRange.end + BigInt(1);
+            // Move current pointer to after the current range. A range that
+            // sits inside one we already skipped must not move it backwards.
+            const afterRange = nextRange.end + BigInt(1);
+            if (afterRange > current) {
+                current = afterRange;
+            }
         }
     }
 
