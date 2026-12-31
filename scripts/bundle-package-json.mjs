@@ -1,5 +1,5 @@
 // Writes a package.json that depends only on the npm packages an esbuild
-// bundle imports at runtime, so a standalone image (e.g. Dockerfile.dns) can
+// bundle imports at runtime, so a standalone image (e.g. scripts/Dockerfile.dns) can
 // `npm install` just those instead of the full dependency tree. Versions and
 // overrides come from the root package.json, and running `npm install` next
 // to the root package-lock.json keeps transitive versions pinned to the lock.

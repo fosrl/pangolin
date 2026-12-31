@@ -62,6 +62,7 @@
     ],
     "exclude": [
         "node_modules",
-        "scratch"
+        "scratch",
+        "config"
     ]
 }

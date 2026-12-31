@@ -34,7 +34,7 @@ jobs:
               uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
               with:
                 # Match the version the app ships on (Dockerfile /
-                # Dockerfile.dev both use 24.24.0) rather than floating
+                # scripts/Dockerfile.dev both use 24.24.0) rather than floating
                 # to the latest 24.x.
                 node-version: '24.24.0'
 

@@ -1,7 +1,7 @@
 # Standalone image that runs only the authoritative DNS server
 # (server/private/dnsServer.ts) against an existing Pangolin database.
 #
-# Build:  docker build -f Dockerfile.dns -t pangolin-dns .
+# Build:  docker build -f scripts/Dockerfile.dns -t pangolin-dns .
 # Run:    docker run -v ./config:/app/config -p 53:53/udp pangolin-dns
 #
 # The mounted config directory needs the same config.yml (database
@@ -18,7 +18,7 @@ WORKDIR /app
 
 COPY package.json ./
 
-# esbuild.mjs marks every npm package external, so bundling needs only the
+# scripts/esbuild.mjs marks every npm package external, so bundling needs only the
 # bundler's own tooling (at the versions package.json pins), not the full
 # dependency tree. Installed outside /app so the root package.json's
 # dependencies aren't pulled in with it.
@@ -41,7 +41,7 @@ ARG DATABASE=pg
 RUN npm run set:$DATABASE && \
     npm run set:$BUILD && \
     mkdir -p dist && \
-    node esbuild.mjs -e server/private/dnsServer.ts -o dist/dns.mjs -m dist/dns.meta.json && \
+    node scripts/esbuild.mjs -e server/private/dnsServer.ts -o dist/dns.mjs -m dist/dns.meta.json && \
     node scripts/bundle-package-json.mjs dist/dns.meta.json /out/package.json
 
 FROM ${NODE_IMAGE} AS deps

@@ -20,7 +20,7 @@ jobs:
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           # Pin to the version the app actually ships on (Dockerfile /
-          # Dockerfile.dev both use 24.24.0; .nvmrc pins the 24 major).
+          # scripts/Dockerfile.dev both use 24.24.0; .nvmrc pins the 24 major).
           # A bare '24' floats to the latest 24.x; Node >= 24.19.0 added
           # node::ObjectWrap cleanup hooks that crash better-sqlite3 on teardown
           # ("Assertion failed: (env) != nullptr" in RemoveEnvironmentCleanupHook),

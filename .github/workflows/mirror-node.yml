@@ -26,6 +26,7 @@ on:
   push:
     paths:
       - "Dockerfile*"
+      - "scripts/Dockerfile*"
       - ".github/workflows/mirror-node.yml"
   workflow_dispatch:
     inputs:
@@ -83,7 +84,7 @@ jobs:
         run: |
           set -euo pipefail
           {
-            grep -hoE "${DEST_IMAGE}:[A-Za-z0-9._-]+" Dockerfile* | sed "s|^${DEST_IMAGE}:||" || true
+            grep -hoE "${DEST_IMAGE}:[A-Za-z0-9._-]+" Dockerfile* scripts/Dockerfile* | sed "s|^${DEST_IMAGE}:||" || true
             for t in ${EXTRA_TAGS:-}; do echo "$t"; done
           } | sort -u > tags.txt
           if [ ! -s tags.txt ]; then

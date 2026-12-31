@@ -12,7 +12,9 @@ updates:
           - "*"
 
   - package-ecosystem: "docker"
-    directory: "/"
+    directories:
+      - "/"
+      - "/scripts"
     schedule:
       interval: "daily"
     open-pull-requests-limit: 1

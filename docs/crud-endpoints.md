@@ -360,8 +360,8 @@ Some middleware (e.g. `logActionAudit`) needs a real implementation in the
 enterprise/SaaS build but a no-op stub in the open-source build, while
 being imported by identical code in `server/routers/external.ts` in both
 builds. That's done via the `#dynamic/*` import alias, which
-`tsconfig.oss.json` points at `./server/*` and `tsconfig.enterprise.json` /
-`tsconfig.saas.json` point at `./server/private/*`. You only need this
+`config/tsconfig.oss.json` points at `./server/*` and `config/tsconfig.enterprise.json` /
+`config/tsconfig.saas.json` point at `./server/private/*`. You only need this
 pattern if you're adding a genuinely dual-implementation hook; a normal
 private-only CRUD entity (like `alertRule`) never touches `#dynamic` — it
 just lives entirely under `server/private/` and is imported with `#private/*`

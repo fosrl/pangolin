@@ -15,7 +15,7 @@ Check the build at runtime with `import { build } from "@server/build"`
 - Everything under `server/private/` is proprietary and only compiled into the
   enterprise and saas builds.
 - Every file there must start with the Fossorial Commercial License header.
-  `license_header_checker.py` enforces this. Copy the header from any existing
+  `scripts/license_header_checker.py` enforces this. Copy the header from any existing
   private file.
 - Its layout mirrors `server/`: `private/routers/<entity>/`, `private/lib/`,
   `private/middlewares/`, `private/auth/`, `private/license/`.
@@ -31,7 +31,7 @@ Check the build at runtime with `import { build } from "@server/build"`
 | `server/private/**` | `#private/<path>` (**never** `#dynamic`) | `@server/<path>` |
 | anywhere else (`server/**`, `src/**`) | **never** use `#private`. Use `#dynamic/<path>` | `@server/<path>` |
 
-`esbuild.mjs` enforces both rules: `privateImportGuardPlugin` flags
+`scripts/esbuild.mjs` enforces both rules: `privateImportGuardPlugin` flags
 `#private` imports outside `server/private`, and `dynamicImportGuardPlugin` flags
 `#dynamic` imports **inside** `server/private` (private code already knows it
 wants the private file, so it uses `#private`).
@@ -43,8 +43,8 @@ wants the private file, so it uses `#private`).
 - `oss` → `server/<path>`
 - `enterprise` / `saas` → `server/private/<path>`
 
-(In `tsconfig.oss.json` it maps to `./server/*`. In
-`tsconfig.enterprise.json` / `tsconfig.saas.json` it maps to
+(In `config/tsconfig.oss.json` it maps to `./server/*`. In
+`config/tsconfig.enterprise.json` / `config/tsconfig.saas.json` it maps to
 `./server/private/*`.)
 
 So any `#dynamic` import needs **two files at the same relative path with the
