@@ -109,7 +109,7 @@
         "drizzle-zod": "0.8.3",
         "express": "5.3.0",
         "express-rate-limit": "8.7.5",
-        "glob": "14.0.7",
+        "glob": "15.0.14",
         "gpt-tokenizer": "^4.1.2",
         "helmet": "8.3.0",
         "http-errors": "2.0.1",
