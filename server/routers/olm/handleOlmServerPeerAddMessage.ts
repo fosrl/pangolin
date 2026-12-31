@@ -12,6 +12,7 @@ import { and, eq, inArray, isNotNull } from "drizzle-orm";
 import logger from "@server/logger";
 import { generateAliasConfig } from "@server/lib/ip";
 import { generateRemoteSubnets, getClientPeerAllowedIps } from "@server/lib/ip";
+import { getOrgIpv6Prefix } from "@server/lib/orgIpv6Prefix";
 import { addPeersBatch as newtAddPeersBatch } from "@server/routers/newt/peers";
 import { canCompress } from "@server/lib/clientVersionChecks";
 import { parseSiteChainBatch, resolveNewtIdsBySite } from "./batchUtils";
@@ -163,7 +164,10 @@ export const handleOlmServerPeerAddMessage: MessageHandler = async (
     }
 
     // NOTE: here we are always starting direct to the peer and will relay later
-    const clientAllowedIps = getClientPeerAllowedIps(client.subnet); // we want to only allow from that client
+    const clientAllowedIps = getClientPeerAllowedIps(
+        client.subnet,
+        await getOrgIpv6Prefix(client.orgId)
+    ); // we want to only allow from that client
     await newtAddPeersBatch(
         readySites.map((site) => ({
             siteId: site.siteId,

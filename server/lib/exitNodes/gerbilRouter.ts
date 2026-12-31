@@ -12,6 +12,20 @@ import { getRedisRelayName } from "./relayAddress";
 // can't be registered (RFC 2606), so no resource hostname collides with it.
 export const GERBIL_ROUTER_SNI = "router.gerbil.invalid";
 
+// The same for sites and clients that relay over TCP because their network
+// blocks UDP (docs/tcp-relay.md). Must match gerbil's relaySNI and newt's
+// tcprelay package.
+export const GERBIL_RELAY_SNI = "relay.gerbil.invalid";
+
+/**
+ * Whether gerbil serves this server name itself. When gerbil asks where to
+ * route one, it is too old to serve it. It must not be told to route it
+ * locally then: Traefik could send it straight back to gerbil.
+ */
+export function isGerbilSni(hostname: string): boolean {
+    return hostname === GERBIL_ROUTER_SNI || hostname === GERBIL_RELAY_SNI;
+}
+
 // Carries the router token. Authorization is left alone: it belongs to the
 // destination (an AI provider's API key, or the caller's own credentials).
 // Must match gerbil's routerAuthHeader.

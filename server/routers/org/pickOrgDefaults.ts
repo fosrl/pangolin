@@ -10,13 +10,15 @@ import { OpenAPITags, registry } from "@server/openApi";
 export type PickOrgDefaultsResponse = {
     subnet: string;
     utilitySubnet: string;
+    // empty when IPv6 over the tunnel is off by default
+    ipv6Prefix: string;
 };
 
 registry.registerPath({
     method: "get",
     path: "/pick-org-defaults",
     description:
-        "Get the default subnets for a new organization, to pass when creating one. Requires a root API key.",
+        "Get the default subnets and IPv6 prefix for a new organization, to pass when creating one. Requires a root API key.",
     tags: [OpenAPITags.Org],
     responses: {
         200: { description: "Successful response" }
@@ -34,11 +36,13 @@ export async function pickOrgDefaults(
         // Just hard code the subnet for now for everyone
         const subnet = config.getRawConfig().orgs.subnet_group;
         const utilitySubnet = config.getRawConfig().orgs.utility_subnet_group;
+        const ipv6Prefix = config.getRawConfig().orgs.ipv6_prefix;
 
         return response<PickOrgDefaultsResponse>(res, {
             data: {
                 subnet: subnet,
-                utilitySubnet: utilitySubnet
+                utilitySubnet: utilitySubnet,
+                ipv6Prefix: ipv6Prefix
             },
             success: true,
             error: false,

@@ -5,6 +5,7 @@ import {
     DEFAULT_IPV6_OVERLAY_PREFIX,
     ipv4ToOverlayIpv6,
     ipv6ToBigInt,
+    normalizeOverlayPrefix,
     overlayIpv6ToIpv4,
     parseOverlayPrefix
 } from "./overlayIpv6";
@@ -100,4 +101,12 @@ test("addresses outside the overlay prefix don't map back", () => {
     assert.equal(overlayIpv6ToIpv4("fd50:616e:676f:1::5", prefix), null);
     assert.equal(overlayIpv6ToIpv4("100.90.128.5", prefix), null);
     assert.equal(overlayIpv6ToIpv4("fd50:616e:676f::645a:8005", ""), null);
+});
+
+test("an overlay prefix is stored in canonical form", () => {
+    assert.equal(
+        normalizeOverlayPrefix("FD50:616E:676F:0:0:0:1:2/96"),
+        "fd50:616e:676f::/96"
+    );
+    assert.equal(normalizeOverlayPrefix("fd50:616e:676f::/64"), null);
 });

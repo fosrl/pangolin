@@ -402,9 +402,10 @@ export const configSchema = z
                     .string()
                     .optional()
                     .default("100.96.128.0/20"), //just hardcode this for now as well
-                // clients and sites get a tunnel IPv6 address by putting
-                // their IPv4 one in this /96 (see server/lib/overlayIpv6.ts);
-                // an empty string turns IPv6 over the tunnel off
+                // the default orgs.ipv6Prefix for new orgs: clients and sites
+                // get a tunnel IPv6 address by putting their IPv4 one in this
+                // /96 (see server/lib/overlayIpv6.ts); an empty string creates
+                // orgs with IPv6 over the tunnel off
                 ipv6_prefix: z
                     .string()
                     .optional()

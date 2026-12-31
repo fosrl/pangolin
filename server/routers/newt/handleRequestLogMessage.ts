@@ -72,6 +72,7 @@ export const handleRequestLogMessage: MessageHandler = async (context) => {
         .select({
             orgId: sites.orgId,
             orgSubnet: orgs.subnet,
+            orgIpv6Prefix: orgs.ipv6Prefix,
             settingsLogRetentionDaysRequest:
                 orgs.settingsLogRetentionDaysRequest
         })
@@ -130,7 +131,8 @@ export const handleRequestLogMessage: MessageHandler = async (context) => {
 
         if (uniqueSourceAddrs.size > 0) {
             const subnetQueries = Array.from(uniqueSourceAddrs).map(
-                (addr) => `${tunnelSourceAddrToIpv4(addr)}${cidrSuffix}`
+                (addr) =>
+                    `${tunnelSourceAddrToIpv4(addr, site.orgIpv6Prefix)}${cidrSuffix}`
             );
 
             const matchedClients = await db
@@ -200,7 +202,10 @@ export const handleRequestLogMessage: MessageHandler = async (context) => {
         // Resolve the client's external endpoint for GeoIP lookup.
         // sourceAddr is the WireGuard IP (possibly ip:port), so strip the
         // port; a tunnel IPv6 address maps back to the client's IPv4 one.
-        const sourceIp = tunnelSourceAddrToIpv4(entry.sourceAddr);
+        const sourceIp = tunnelSourceAddrToIpv4(
+            entry.sourceAddr,
+            site.orgIpv6Prefix
+        );
         const endpoint = ipToEndpoint.get(sourceIp);
         let location: string | undefined;
         if (endpoint) {

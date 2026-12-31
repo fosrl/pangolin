@@ -47,6 +47,7 @@ export const orgs = pgTable("orgs", {
     name: varchar("name").notNull(),
     subnet: varchar("subnet"),
     utilitySubnet: varchar("utilitySubnet"), // this is the subnet for utility addresses
+    ipv6Prefix: varchar("ipv6Prefix"), // /96 that client and site tunnel IPv6 addresses are derived from; null turns IPv6 over the tunnel off
     createdAt: text("createdAt"),
     requireTwoFactor: boolean("requireTwoFactor"),
     maxSessionLengthHours: integer("maxSessionLengthHours"),

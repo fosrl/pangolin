@@ -117,6 +117,7 @@ export const handleSshSessionLogMessage: MessageHandler = async (context) => {
         .select({
             orgId: sites.orgId,
             orgSubnet: orgs.subnet,
+            orgIpv6Prefix: orgs.ipv6Prefix,
             settingsLogRetentionDaysSsh: orgs.settingsLogRetentionDaysSsh
         })
         .from(sites)
@@ -157,6 +158,7 @@ export const handleSshSessionLogMessage: MessageHandler = async (context) => {
     const ipToClient = await resolveClientsBySourceAddr({
         orgId,
         orgSubnet: site.orgSubnet,
+        orgIpv6Prefix: site.orgIpv6Prefix,
         siteId,
         sourceAddrs: sessions
             .filter((s) => s.transport !== "browser")

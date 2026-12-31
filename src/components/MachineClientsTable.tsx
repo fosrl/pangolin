@@ -48,6 +48,7 @@ export type ClientRow = {
     id: number;
     name: string;
     subnet: string;
+    ipv6Address: string | null;
     // siteIds: string;
     mbIn: string;
     mbOut: string;
@@ -113,6 +114,7 @@ export default function MachineClientsTable({
 
     const defaultMachineColumnVisibility = {
         subnet: false,
+        ipv6Address: false,
         userId: false,
         niceId: false,
         labels: true
@@ -406,6 +408,12 @@ export default function MachineClientsTable({
                 accessorKey: "subnet",
                 friendlyName: t("address"),
                 header: () => <span className="px-3">{t("address")}</span>
+            },
+            {
+                accessorKey: "ipv6Address",
+                friendlyName: t("ipv6Address"),
+                header: () => <span className="px-3">{t("ipv6Address")}</span>,
+                cell: ({ row }) => row.original.ipv6Address ?? "-"
             },
             {
                 id: "role",

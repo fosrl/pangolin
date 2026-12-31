@@ -9,6 +9,7 @@ import { createHash } from "crypto";
 import { getValidCertificatesForDomains } from "@server/lib/certificates";
 import { lockManager } from "#dynamic/lib/lock";
 import { ipv4ToOverlayIpv6, overlayIpv6ToIpv4 } from "@server/lib/overlayIpv6";
+import { getOrgIpv6Prefix } from "@server/lib/orgIpv6Prefix";
 
 interface IPRange {
     start: bigint;
@@ -506,22 +507,36 @@ const cidrSchema = z.union([z.cidrv4(), z.cidrv6()]);
 const ipSchema = z.union([z.ipv4(), z.ipv6()]);
 
 /**
+ * An org's IPv6 prefix (orgs.ipv6Prefix), the /96 its clients' and sites'
+ * tunnel IPv6 addresses are derived from. Null or empty means IPv6 over the
+ * tunnel is off for the org.
+ */
+export type OrgIpv6Prefix = string | null | undefined;
+
+/**
  * The tunnel IPv6 address for a client's or site's IPv4 address or CIDR
  * (see server/lib/overlayIpv6.ts), keeping the prefix length. Undefined when
- * IPv6 over the tunnel is turned off (orgs.ipv6_prefix is empty) or the
- * input isn't IPv4.
+ * the org has IPv6 over the tunnel off or the input isn't IPv4.
  */
 export function getTunnelIpv6(
-    ipv4: string | null | undefined
+    ipv4: string | null | undefined,
+    ipv6Prefix: OrgIpv6Prefix
 ): string | undefined {
-    if (!ipv4) {
+    if (!ipv4 || !ipv6Prefix) {
         return undefined;
     }
-    const prefix = config.getRawConfig().orgs.ipv6_prefix;
-    if (!prefix) {
-        return undefined;
-    }
-    return ipv4ToOverlayIpv6(ipv4, prefix) ?? undefined;
+    return ipv4ToOverlayIpv6(ipv4, ipv6Prefix) ?? undefined;
+}
+
+/**
+ * A client's or site's tunnel IPv6 address without the prefix length, as
+ * shown next to its IPv4 address. Undefined as for getTunnelIpv6.
+ */
+export function getTunnelIpv6Address(
+    ipv4: string | null | undefined,
+    ipv6Prefix: OrgIpv6Prefix
+): string | undefined {
+    return getTunnelIpv6(ipv4?.split("/")[0], ipv6Prefix);
 }
 
 /**
@@ -529,10 +544,10 @@ export function getTunnelIpv6(
  * its IPv4 address or CIDR. Undefined as for getTunnelIpv6.
  */
 export function getTunnelIpv6HostPrefix(
-    ipv4: string | null | undefined
+    ipv4: string | null | undefined,
+    ipv6Prefix: OrgIpv6Prefix
 ): string | undefined {
-    const address = ipv4?.split("/")[0];
-    const v6 = getTunnelIpv6(address);
+    const v6 = getTunnelIpv6Address(ipv4, ipv6Prefix);
     return v6 ? `${v6}/128` : undefined;
 }
 
@@ -541,21 +556,26 @@ export function getTunnelIpv6HostPrefix(
  * stands for: a tunnel IPv6 address gives its IPv4 address, and anything
  * else is returned as is.
  */
-export function tunnelAddressToIpv4(address: string): string {
-    const prefix = config.getRawConfig().orgs.ipv6_prefix;
-    if (!prefix || !address.includes(":")) {
+export function tunnelAddressToIpv4(
+    address: string,
+    ipv6Prefix: OrgIpv6Prefix
+): string {
+    if (!ipv6Prefix || !address.includes(":")) {
         return address;
     }
-    return overlayIpv6ToIpv4(address, prefix) ?? address;
+    return overlayIpv6ToIpv4(address, ipv6Prefix) ?? address;
 }
 
 /**
  * The allowed IPs of a client's WireGuard peer on a site: its IPv4 tunnel
- * address and, when IPv6 over the tunnel is on, its IPv6 one.
+ * address and, when the org has IPv6 over the tunnel on, its IPv6 one.
  */
-export function getClientPeerAllowedIps(clientSubnet: string): string[] {
+export function getClientPeerAllowedIps(
+    clientSubnet: string,
+    ipv6Prefix: OrgIpv6Prefix
+): string[] {
     const allowedIps = [`${clientSubnet.split("/")[0]}/32`];
-    const v6 = getTunnelIpv6HostPrefix(clientSubnet);
+    const v6 = getTunnelIpv6HostPrefix(clientSubnet, ipv6Prefix);
     if (v6) {
         allowedIps.push(v6);
     }
@@ -563,16 +583,16 @@ export function getClientPeerAllowedIps(clientSubnet: string): string[] {
 }
 
 /**
- * Whether an IPv6 destination (an address or a CIDR) overlaps the prefix the
- * tunnel IPv6 addresses come from. Clients and sites own those addresses, so
- * a resource can't use them. False for IPv4 destinations and when IPv6 over
- * the tunnel is off.
+ * Whether an IPv6 destination (an address or a CIDR) overlaps the org's
+ * IPv6 prefix. Clients and sites own those addresses, so a resource can't
+ * use them. False for IPv4 destinations and when IPv6 over the tunnel is
+ * off.
  */
 export function overlapsTunnelIpv6Prefix(
-    destination: string | null | undefined
+    destination: string | null | undefined,
+    ipv6Prefix: OrgIpv6Prefix
 ): boolean {
-    const prefix = config.getRawConfig().orgs.ipv6_prefix;
-    if (!prefix || !destination || !destination.includes(":")) {
+    if (!ipv6Prefix || !destination || !destination.includes(":")) {
         return false;
     }
     const cidr = destination.includes("/")
@@ -581,7 +601,7 @@ export function overlapsTunnelIpv6Prefix(
     if (!cidrSchema.safeParse(cidr).success) {
         return false;
     }
-    return doCidrsOverlap(cidr, prefix);
+    return doCidrsOverlap(cidr, ipv6Prefix);
 }
 
 /**
@@ -602,8 +622,11 @@ export function addressHost(addr: string): string {
  * ("ip:port", "[ipv6]:port" or a bare ip): a tunnel IPv6 address maps back
  * to the IPv4 address it was derived from.
  */
-export function tunnelSourceAddrToIpv4(addr: string): string {
-    return tunnelAddressToIpv4(addressHost(addr));
+export function tunnelSourceAddrToIpv4(
+    addr: string,
+    ipv6Prefix: OrgIpv6Prefix
+): string {
+    return tunnelAddressToIpv4(addressHost(addr), ipv6Prefix);
 }
 
 /** "ip/32" for an IPv4 address, "ip/128" for an IPv6 one. */
@@ -614,14 +637,15 @@ export function hostPrefix(ip: string): string {
 /**
  * The source prefixes a client's traffic to destPrefix arrives with at the
  * site: its IPv4 tunnel address for an IPv4 destination, its IPv6 tunnel
- * address for an IPv6 one (none when IPv6 over the tunnel is off).
+ * address for an IPv6 one (none when the org has IPv6 over the tunnel off).
  */
 function clientSourcePrefixes(
     clientSubnet: string,
-    destPrefix: string
+    destPrefix: string,
+    ipv6Prefix: OrgIpv6Prefix
 ): string[] {
     if (destPrefix.includes(":")) {
-        const v6 = getTunnelIpv6HostPrefix(clientSubnet);
+        const v6 = getTunnelIpv6HostPrefix(clientSubnet, ipv6Prefix);
         return v6 ? [v6] : [];
     }
     return [`${clientSubnet.split("/")[0]}/32`];
@@ -629,11 +653,14 @@ function clientSourcePrefixes(
 
 /**
  * Gateway (exit node) resources route everything through the site. Their
- * destination is 0.0.0.0/0; when IPv6 over the tunnel is on, ::/0 goes
- * through the site as well.
+ * destination is 0.0.0.0/0; when the org has IPv6 over the tunnel on, ::/0
+ * goes through the site as well.
  */
-function gatewayDestinations(destination: string): string[] {
-    if (destination === "0.0.0.0/0" && config.getRawConfig().orgs.ipv6_prefix) {
+function gatewayDestinations(
+    destination: string,
+    ipv6Prefix: OrgIpv6Prefix
+): string[] {
+    if (destination === "0.0.0.0/0" && ipv6Prefix) {
         return [destination, "::/0"];
     }
     return [destination];
@@ -767,7 +794,8 @@ export function generateSubnetProxyTargets(
         clientId: number;
         pubKey: string | null;
         subnet: string | null;
-    }[]
+    }[],
+    ipv6Prefix: OrgIpv6Prefix = null
 ): SubnetProxyTarget[] {
     const targets: SubnetProxyTarget[] = [];
 
@@ -805,7 +833,8 @@ export function generateSubnetProxyTargets(
 
                 for (const sourcePrefix of clientSourcePrefixes(
                     subnet,
-                    destination
+                    destination,
+                    ipv6Prefix
                 )) {
                     targets.push({
                         sourcePrefix,
@@ -821,7 +850,8 @@ export function generateSubnetProxyTargets(
                 const aliasPrefix = hostPrefix(siteResource.aliasAddress);
                 for (const sourcePrefix of clientSourcePrefixes(
                     subnet,
-                    aliasPrefix
+                    aliasPrefix,
+                    ipv6Prefix
                 )) {
                     targets.push({
                         sourcePrefix,
@@ -835,7 +865,8 @@ export function generateSubnetProxyTargets(
         } else if (siteResource.mode == "cidr") {
             for (const sourcePrefix of clientSourcePrefixes(
                 subnet,
-                siteResource.destination!
+                siteResource.destination!,
+                ipv6Prefix
             )) {
                 targets.push({
                     sourcePrefix,
@@ -970,7 +1001,9 @@ export async function generateSubnetProxyTargetV2(
         pubKey: string | null;
         subnet: string | null;
     }[],
-    certByDomain?: CertByDomain
+    certByDomain?: CertByDomain,
+    // the org's IPv6 prefix; looked up from the resource's org when left out
+    ipv6Prefix?: OrgIpv6Prefix
 ): Promise<SubnetProxyTargetV2[] | undefined> {
     if (!siteResource.enabled) {
         logger.debug(
@@ -992,6 +1025,10 @@ export async function generateSubnetProxyTargetV2(
     }
 
     const targets: SubnetProxyTargetV2[] = [];
+    const orgIpv6Prefix =
+        ipv6Prefix === undefined
+            ? await getOrgIpv6Prefix(siteResource.orgId)
+            : ipv6Prefix;
 
     const portRange = [
         ...parsePortRangeString(siteResource.tcpPortRangeString, "tcp"),
@@ -1028,7 +1065,7 @@ export async function generateSubnetProxyTargetV2(
     } else if (siteResource.mode == "cidr" || siteResource.mode == "gateway") {
         const destinations =
             siteResource.mode == "gateway"
-                ? gatewayDestinations(siteResource.destination)
+                ? gatewayDestinations(siteResource.destination, orgIpv6Prefix)
                 : [siteResource.destination];
         for (const destPrefix of destinations) {
             targets.push({
@@ -1154,7 +1191,11 @@ export async function generateSubnetProxyTargetV2(
             // add the client's tunnel address, of the destination's
             // family, to the source prefixes
             target.sourcePrefixes.push(
-                ...clientSourcePrefixes(clientSite.subnet, target.destPrefix)
+                ...clientSourcePrefixes(
+                    clientSite.subnet,
+                    target.destPrefix,
+                    orgIpv6Prefix
+                )
             );
         }
     }

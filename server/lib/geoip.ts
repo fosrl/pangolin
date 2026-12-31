@@ -20,9 +20,9 @@ export async function getCountryCodeForIp(
 
         const { country } = result;
 
-        logger.debug(
-            `GeoIP lookup successful for IP ${ip}: ${country.iso_code}`
-        );
+        // logger.debug(
+        //     `GeoIP lookup successful for IP ${ip}: ${country.iso_code}`
+        // );
 
         return country.iso_code;
     } catch (error) {

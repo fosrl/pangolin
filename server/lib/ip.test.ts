@@ -11,8 +11,7 @@ import {
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import type { SiteResource } from "@server/db";
-import config from "@server/lib/config";
-import { ipv4ToOverlayIpv6 } from "./overlayIpv6";
+import { DEFAULT_IPV6_OVERLAY_PREFIX, ipv4ToOverlayIpv6 } from "./overlayIpv6";
 
 test("findNextAvailableCidr", () => {
     // Test 0: Basic IPv4 allocation with a subnet in the wrong range
@@ -83,10 +82,8 @@ test("findNextAvailableCidr", () => {
     }
 });
 
-// The tunnel IPv6 tests follow the configured orgs.ipv6_prefix, and are
-// skipped when it is empty (IPv6 over the tunnel turned off).
-const ipv6Prefix = config.getRawConfig().orgs.ipv6_prefix;
-const ipv6Off = { skip: !ipv6Prefix };
+// the org's IPv6 prefix in these tests
+const ipv6Prefix = DEFAULT_IPV6_OVERLAY_PREFIX;
 
 function siteResource(overrides: Partial<SiteResource> = {}): SiteResource {
     return {
@@ -129,24 +126,21 @@ function clientIpv6HostPrefix(): string {
     return `${ipv4ToOverlayIpv6("100.90.128.4", ipv6Prefix)}/128`;
 }
 
-test("a client's tunnel IPv6 address keeps its subnet size", ipv6Off, () => {
+test("a client's tunnel IPv6 address keeps its subnet size", () => {
     assert.equal(
-        getTunnelIpv6("100.90.128.4/24"),
+        getTunnelIpv6("100.90.128.4/24", ipv6Prefix),
         `${ipv4ToOverlayIpv6("100.90.128.4", ipv6Prefix)}/120`
     );
-    assert.equal(getTunnelIpv6(null), undefined);
+    assert.equal(getTunnelIpv6(null, ipv6Prefix), undefined);
+    assert.equal(getTunnelIpv6("100.90.128.4/24", null), undefined);
 });
 
-test(
-    "a client's site peer allows its IPv4 and IPv6 tunnel addresses",
-    ipv6Off,
-    () => {
-        assert.deepEqual(getClientPeerAllowedIps("100.90.128.4/24"), [
-            "100.90.128.4/32",
-            clientIpv6HostPrefix()
-        ]);
-    }
-);
+test("a client's site peer allows its IPv4 and IPv6 tunnel addresses", () => {
+    assert.deepEqual(getClientPeerAllowedIps("100.90.128.4/24", ipv6Prefix), [
+        "100.90.128.4/32",
+        clientIpv6HostPrefix()
+    ]);
+});
 
 test("an IPv6 host resource is a /128 remote subnet", () => {
     assert.deepEqual(generateRemoteSubnets([siteResource()]), [
@@ -158,62 +152,59 @@ test("an IPv6 host resource is a /128 remote subnet", () => {
     );
 });
 
-test(
-    "an IPv6 host resource only matches the client's IPv6 address",
-    ipv6Off,
-    async () => {
-        const targets = await generateSubnetProxyTargetV2(siteResource(), [
-            ipv6Client
-        ]);
-        assert.deepEqual(targets, [
-            {
-                sourcePrefixes: [clientIpv6HostPrefix()],
-                destPrefix: "2001:db8::10/128",
-                portRange: [],
-                disableIcmp: false,
-                resourceId: 1
-            }
-        ]);
-    }
-);
+test("an IPv6 host resource only matches the client's IPv6 address", async () => {
+    const targets = await generateSubnetProxyTargetV2(
+        siteResource(),
+        [ipv6Client],
+        undefined,
+        ipv6Prefix
+    );
+    assert.deepEqual(targets, [
+        {
+            sourcePrefixes: [clientIpv6HostPrefix()],
+            destPrefix: "2001:db8::10/128",
+            portRange: [],
+            disableIcmp: false,
+            resourceId: 1
+        }
+    ]);
+});
 
-test(
-    "an IPv4 alias for an IPv6 host matches the client's IPv4 address",
-    ipv6Off,
-    async () => {
-        const targets = await generateSubnetProxyTargetV2(
-            siteResource({
-                alias: "db.internal",
-                aliasAddress: "100.96.128.9"
-            }),
-            [ipv6Client]
-        );
-        const aliasTarget = targets?.find((t) => t.rewriteTo);
-        assert.deepEqual(aliasTarget?.sourcePrefixes, ["100.90.128.4/32"]);
-        assert.equal(aliasTarget?.destPrefix, "100.96.128.9/32");
-        assert.equal(aliasTarget?.rewriteTo, "2001:db8::10/128");
-    }
-);
+test("an IPv4 alias for an IPv6 host matches the client's IPv4 address", async () => {
+    const targets = await generateSubnetProxyTargetV2(
+        siteResource({
+            alias: "db.internal",
+            aliasAddress: "100.96.128.9"
+        }),
+        [ipv6Client],
+        undefined,
+        ipv6Prefix
+    );
+    const aliasTarget = targets?.find((t) => t.rewriteTo);
+    assert.deepEqual(aliasTarget?.sourcePrefixes, ["100.90.128.4/32"]);
+    assert.equal(aliasTarget?.destPrefix, "100.96.128.9/32");
+    assert.equal(aliasTarget?.rewriteTo, "2001:db8::10/128");
+});
 
-test(
-    "an IPv6 cidr resource matches the client's IPv6 address",
-    ipv6Off,
-    async () => {
-        const targets = await generateSubnetProxyTargetV2(
-            siteResource({ mode: "cidr", destination: "2001:db8:1::/64" }),
-            [ipv6Client]
-        );
-        assert.deepEqual(
-            targets?.map((t) => [t.destPrefix, t.sourcePrefixes]),
-            [["2001:db8:1::/64", [clientIpv6HostPrefix()]]]
-        );
-    }
-);
+test("an IPv6 cidr resource matches the client's IPv6 address", async () => {
+    const targets = await generateSubnetProxyTargetV2(
+        siteResource({ mode: "cidr", destination: "2001:db8:1::/64" }),
+        [ipv6Client],
+        undefined,
+        ipv6Prefix
+    );
+    assert.deepEqual(
+        targets?.map((t) => [t.destPrefix, t.sourcePrefixes]),
+        [["2001:db8:1::/64", [clientIpv6HostPrefix()]]]
+    );
+});
 
-test("a gateway resource routes IPv6 as well as IPv4", ipv6Off, async () => {
+test("a gateway resource routes IPv6 as well as IPv4", async () => {
     const targets = await generateSubnetProxyTargetV2(
         siteResource({ mode: "gateway", destination: "0.0.0.0/0" }),
-        [ipv6Client]
+        [ipv6Client],
+        undefined,
+        ipv6Prefix
     );
     assert.deepEqual(
         targets?.map((t) => [t.destPrefix, t.sourcePrefixes]),
@@ -224,12 +215,12 @@ test("a gateway resource routes IPv6 as well as IPv4", ipv6Off, async () => {
     );
 });
 
-test("a destination can't overlap the tunnel IPv6 prefix", ipv6Off, () => {
+test("a destination can't overlap the tunnel IPv6 prefix", () => {
     const inside = ipv4ToOverlayIpv6("100.90.128.4", ipv6Prefix)!;
-    assert.equal(overlapsTunnelIpv6Prefix(inside), true);
-    assert.equal(overlapsTunnelIpv6Prefix("::/0"), true);
-    assert.equal(overlapsTunnelIpv6Prefix("2001:db8::/64"), false);
-    assert.equal(overlapsTunnelIpv6Prefix("10.0.0.0/8"), false);
+    assert.equal(overlapsTunnelIpv6Prefix(inside, ipv6Prefix), true);
+    assert.equal(overlapsTunnelIpv6Prefix("::/0", ipv6Prefix), true);
+    assert.equal(overlapsTunnelIpv6Prefix("2001:db8::/64", ipv6Prefix), false);
+    assert.equal(overlapsTunnelIpv6Prefix("10.0.0.0/8", ipv6Prefix), false);
 });
 
 test("the host part of a logged address is found for every form", () => {
@@ -239,16 +230,41 @@ test("the host part of a logged address is found for every form", () => {
     assert.equal(addressHost("2001:db8::1"), "2001:db8::1");
 });
 
-test(
-    "a tunnel IPv6 source maps back to the client's IPv4 address",
-    ipv6Off,
-    () => {
-        const v6 = ipv4ToOverlayIpv6("100.90.128.4", ipv6Prefix);
-        assert.equal(tunnelSourceAddrToIpv4(`[${v6}]:38004`), "100.90.128.4");
-        assert.equal(
-            tunnelSourceAddrToIpv4("100.90.128.4:38004"),
-            "100.90.128.4"
-        );
-        assert.equal(tunnelSourceAddrToIpv4("[2001:db8::1]:22"), "2001:db8::1");
-    }
-);
+test("a tunnel IPv6 source maps back to the client's IPv4 address", () => {
+    const v6 = ipv4ToOverlayIpv6("100.90.128.4", ipv6Prefix);
+    assert.equal(
+        tunnelSourceAddrToIpv4(`[${v6}]:38004`, ipv6Prefix),
+        "100.90.128.4"
+    );
+    assert.equal(
+        tunnelSourceAddrToIpv4("100.90.128.4:38004", ipv6Prefix),
+        "100.90.128.4"
+    );
+    assert.equal(
+        tunnelSourceAddrToIpv4("[2001:db8::1]:22", ipv6Prefix),
+        "2001:db8::1"
+    );
+});
+
+test("an org with IPv6 over the tunnel off gets no IPv6 targets", async () => {
+    const gateway = await generateSubnetProxyTargetV2(
+        siteResource({ mode: "gateway", destination: "0.0.0.0/0" }),
+        [ipv6Client],
+        undefined,
+        null
+    );
+    assert.deepEqual(
+        gateway?.map((t) => [t.destPrefix, t.sourcePrefixes]),
+        [["0.0.0.0/0", ["100.90.128.4/32"]]]
+    );
+    const host = await generateSubnetProxyTargetV2(
+        siteResource(),
+        [ipv6Client],
+        undefined,
+        null
+    );
+    assert.deepEqual(host?.[0].sourcePrefixes, []);
+    assert.deepEqual(getClientPeerAllowedIps("100.90.128.4/24", null), [
+        "100.90.128.4/32"
+    ]);
+});

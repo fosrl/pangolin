@@ -19,6 +19,7 @@ import {
 import logger from "@server/logger";
 import { and, eq } from "drizzle-orm";
 import { addPeersBatch, deletePeersBatch } from "../newt/peers";
+import { getOrgIpv6Prefix } from "@server/lib/orgIpv6Prefix";
 
 export async function buildSiteConfigurationForOlmClient(
     client: Client,
@@ -44,6 +45,7 @@ export async function buildSiteConfigurationForOlmClient(
     }[] = [];
 
     let exitNodeAliases: string[] = [];
+    const ipv6Prefix = await getOrgIpv6Prefix(client.orgId);
 
     // Get all sites data
     const sitesDataQuery = db
@@ -230,7 +232,10 @@ export async function buildSiteConfigurationForOlmClient(
                     newtId,
                     peer: {
                         publicKey: publicKey,
-                        allowedIps: getClientPeerAllowedIps(client.subnet), // we want to only allow from that client
+                        allowedIps: getClientPeerAllowedIps(
+                            client.subnet,
+                            ipv6Prefix
+                        ), // we want to only allow from that client
                         endpoint: relay ? "" : association.endpoint
                     }
                 });

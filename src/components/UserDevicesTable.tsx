@@ -51,6 +51,7 @@ export type ClientRow = {
     id: number;
     name: string;
     subnet: string;
+    ipv6Address: string | null;
     // siteIds: string;
     mbIn: string;
     mbOut: string;
@@ -121,6 +122,7 @@ export default function UserDevicesTable({
 
     const defaultUserColumnVisibility = {
         subnet: false,
+        ipv6Address: false,
         niceId: false,
         firstSeen: false,
         lastSeen: false
@@ -425,6 +427,12 @@ export default function UserDevicesTable({
                 accessorKey: "subnet",
                 friendlyName: t("address"),
                 header: () => <span className="px-3">{t("address")}</span>
+            },
+            {
+                accessorKey: "ipv6Address",
+                friendlyName: t("ipv6Address"),
+                header: () => <span className="px-3">{t("ipv6Address")}</span>,
+                cell: ({ row }) => row.original.ipv6Address ?? "-"
             },
             {
                 accessorKey: "firstSeen",
