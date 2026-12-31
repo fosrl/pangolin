@@ -1,4 +1,4 @@
-import { findNextAvailableCidr } from "./ip";
+import { findNextAvailableCidr, isIpInCidr } from "./ip";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
@@ -69,4 +69,19 @@ test("findNextAvailableCidr", () => {
         const result = findNextAvailableCidr(existing, 16, "10.0.0.0/16");
         assert.equal(result, null, "Large block size request test failed");
     }
+});
+
+test("isIpInCidr matches IPv4-mapped IPv6 addresses against IPv4 ranges", () => {
+    // dotted form, as a dual-stack socket reports an IPv4 peer
+    assert.equal(isIpInCidr("::ffff:192.168.1.10", "192.168.1.0/24"), true);
+    assert.equal(isIpInCidr("::ffff:192.168.1.10", "192.168.2.0/24"), false);
+    assert.equal(isIpInCidr("::ffff:10.0.0.5", "10.0.0.0/8"), true);
+
+    // hexadecimal form of the same address
+    assert.equal(isIpInCidr("::ffff:c0a8:10a", "192.168.1.0/24"), true);
+
+    // plain addresses are unaffected
+    assert.equal(isIpInCidr("192.168.1.10", "192.168.1.0/24"), true);
+    assert.equal(isIpInCidr("2001:db8::1", "2001:db8::/32"), true);
+    assert.equal(isIpInCidr("::1", "192.168.1.0/24"), false);
 });
