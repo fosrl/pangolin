@@ -1850,7 +1850,8 @@ async function syncUserResources(
         if (
             user &&
             user.user.username &&
-            !ssoUsers.includes(user.user.username)
+            !ssoUsers.includes(user.user.username) &&
+            !ssoUsers.includes(user.user.email ?? "")
         ) {
             await trx
                 .delete(userResources)
@@ -2244,7 +2245,8 @@ async function syncUserPolicies(
         if (
             user &&
             user.user.username &&
-            !ssoUsers.includes(user.user.username)
+            !ssoUsers.includes(user.user.username) &&
+            !ssoUsers.includes(user.user.email ?? "")
         ) {
             await trx
                 .delete(userPolicies)
