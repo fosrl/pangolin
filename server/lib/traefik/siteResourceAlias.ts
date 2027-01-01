@@ -43,6 +43,11 @@ export function buildSiteResourceAliasCertPlaceholders(params: {
         if (existingFullDomains.has(sr.fullDomain)) continue;
 
         const fullDomain = sr.fullDomain;
+
+        // No valid cert yet: skip the alias entirely, redirect included.
+        const tls = resolveTls(fullDomain);
+        if (tls === null) continue;
+
         const srKey = `site-resource-cert-${sr.siteResourceId}`;
         const siteResourceServiceName = `${srKey}-service`;
         const siteResourceRouterName = `${srKey}-router`;
@@ -86,12 +91,6 @@ export function buildSiteResourceAliasCertPlaceholders(params: {
             rule: buildHostRule(fullDomain),
             priority: 100
         };
-
-        // Determine TLS / cert-resolver configuration
-        const tls = resolveTls(fullDomain);
-        if (tls === null) {
-            continue;
-        }
 
         // HTTPS router - presence of this entry triggers cert generation
         config_output.http.routers[siteResourceRouterName] = {
