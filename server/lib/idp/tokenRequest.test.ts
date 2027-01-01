@@ -1,6 +1,8 @@
 import { after, before, test } from "node:test";
 import assert from "node:assert/strict";
-import { createServer, type Server } from "node:http";
+import { EventEmitter } from "node:events";
+import http, { createServer, type Server } from "node:http";
+import { Readable } from "node:stream";
 import type { AddressInfo } from "node:net";
 import * as arctic from "arctic";
 import {
@@ -50,4 +52,49 @@ test("a guarded request never reaches an internal address", async () => {
         arctic.ArcticFetchError
     );
     assert.equal(hits, before);
+});
+
+test("scope and req_cnf reach the token request body", async (t) => {
+    let sent = "";
+    // a guarded request cannot reach a local server, so stand in for the socket
+    t.mock.method(
+        http,
+        "request",
+        (
+            _url: unknown,
+            _options: unknown,
+            onResponse: (res: unknown) => void
+        ) => {
+            const req = new EventEmitter() as EventEmitter & {
+                write: (chunk: string) => void;
+                end: () => void;
+            };
+            req.write = (chunk) => {
+                sent += chunk;
+            };
+            req.end = () =>
+                onResponse(
+                    Object.assign(Readable.from([Buffer.from("{}")]), {
+                        statusCode: 200,
+                        headers: {}
+                    })
+                );
+            return req;
+        }
+    );
+
+    await exchangeAuthorizationCodeGuarded({
+        tokenUrl: "http://idp.example.com/token",
+        clientId: "id",
+        clientSecret: "secret",
+        redirectUri: "https://example.com/callback",
+        code: "code",
+        codeVerifier: "verifier",
+        scope: "rdp-scope",
+        reqCnf: "key-binding"
+    });
+
+    const body = new URLSearchParams(sent);
+    assert.equal(body.get("scope"), "rdp-scope");
+    assert.equal(body.get("req_cnf"), "key-binding");
 });

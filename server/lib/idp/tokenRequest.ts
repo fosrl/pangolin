@@ -45,7 +45,9 @@ export async function exchangeAuthorizationCodeGuarded({
     clientSecret,
     redirectUri,
     code,
-    codeVerifier
+    codeVerifier,
+    scope,
+    reqCnf
 }: {
     tokenUrl: string;
     clientId: string;
@@ -53,6 +55,9 @@ export async function exchangeAuthorizationCodeGuarded({
     redirectUri: string;
     code: string;
     codeVerifier: string;
+    scope?: string;
+    /** Binds the access token to a proof-of-possession key (Entra ID). */
+    reqCnf?: string;
 }): Promise<arctic.OAuth2Tokens> {
     const credentials = encodeBase64(
         new TextEncoder().encode(`${clientId}:${clientSecret}`)
@@ -71,7 +76,9 @@ export async function exchangeAuthorizationCodeGuarded({
                 grant_type: "authorization_code",
                 code,
                 redirect_uri: redirectUri,
-                code_verifier: codeVerifier
+                code_verifier: codeVerifier,
+                ...(scope ? { scope } : {}),
+                ...(reqCnf ? { req_cnf: reqCnf } : {})
             }),
             true
         );

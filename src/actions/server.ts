@@ -2,6 +2,7 @@
 
 import { cookies, headers as reqHeaders } from "next/headers";
 import { ResponseT } from "@server/types/Response";
+import type { ValidateOidcUrlCallbackResponse } from "@server/routers/idp/validateOidcCallback";
 import { pullEnv } from "@app/lib/pullEnv";
 import type {
     MfaInput,
@@ -473,10 +474,6 @@ export type ValidateOidcUrlCallbackRequest = {
     code: string;
     state: string;
     storedState: string;
-};
-
-export type ValidateOidcUrlCallbackResponse = {
-    redirectUrl: string;
 };
 
 export async function validateOidcUrlCallbackProxy(

@@ -18,6 +18,10 @@ import { useLicenseStatusContext } from "@app/hooks/useLicenseStatusContext";
 import { useTranslations } from "next-intl";
 import { validateOidcUrlCallbackProxy } from "@app/actions/server";
 import { build } from "@server/build";
+import {
+    RDP_ENTRA_MESSAGE_TYPE,
+    type RdpEntraMessage
+} from "@app/lib/rdpEntraPopup";
 
 type ValidateOidcTokenParams = {
     orgId: string;
@@ -126,6 +130,22 @@ export default function ValidateOidcToken(props: ValidateOidcTokenParams) {
                         setError("Unable to validate OIDC token");
                         setLoading(false);
                     }
+                    return;
+                }
+
+                // browser RDP sign-in popup: only the page that started the
+                // flow may receive the result
+                if (data.rdp) {
+                    const { origin, ...result } = data.rdp;
+                    const message: RdpEntraMessage = {
+                        type: RDP_ENTRA_MESSAGE_TYPE,
+                        ...result
+                    };
+                    (window.opener as Window | null)?.postMessage(
+                        message,
+                        origin
+                    );
+                    window.close();
                     return;
                 }
 
