@@ -138,7 +138,7 @@ export async function setResourceWhitelist(
                 );
             }
 
-            if (!policy.emailWhitelistEnabled) {
+            if (!policy.emailWhitelistEnabled && emails.length > 0) {
                 return next(
                     createHttpError(
                         HttpCode.BAD_REQUEST,
@@ -194,7 +194,7 @@ export async function setResourceWhitelist(
                 });
             });
         } else {
-            if (!resource.emailWhitelistEnabled) {
+            if (!resource.emailWhitelistEnabled && emails.length > 0) {
                 return next(
                     createHttpError(
                         HttpCode.BAD_REQUEST,
