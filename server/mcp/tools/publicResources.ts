@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { ApiError } from "../apiCaller";
+import { ApiError, ignoreConflict } from "../apiCaller";
 import type { OperationCatalog, OperationKey } from "../operations";
 import {
     compact,
@@ -603,16 +603,20 @@ const grantPublicResourceAccess = defineTool({
     run: async ({ resourceId, roleIds, userIds, emails }, ctx) => {
         const params = { resourceId };
         for (const roleId of roleIds ?? []) {
-            await ctx.api.call("POST /public-resource/{resourceId}/roles/add", {
-                params,
-                body: { roleId }
-            });
+            await ignoreConflict(
+                ctx.api.call("POST /public-resource/{resourceId}/roles/add", {
+                    params,
+                    body: { roleId }
+                })
+            );
         }
         for (const userId of userIds ?? []) {
-            await ctx.api.call("POST /public-resource/{resourceId}/users/add", {
-                params,
-                body: { userId }
-            });
+            await ignoreConflict(
+                ctx.api.call("POST /public-resource/{resourceId}/users/add", {
+                    params,
+                    body: { userId }
+                })
+            );
         }
         if (emails?.length) {
             await ctx.api.call(UPDATE, {
@@ -620,9 +624,11 @@ const grantPublicResourceAccess = defineTool({
                 body: { emailWhitelistEnabled: true }
             });
             for (const email of emails) {
-                await ctx.api.call(
-                    "POST /public-resource/{resourceId}/whitelist/add",
-                    { params, body: { email } }
+                await ignoreConflict(
+                    ctx.api.call(
+                        "POST /public-resource/{resourceId}/whitelist/add",
+                        { params, body: { email } }
+                    )
                 );
             }
         }
