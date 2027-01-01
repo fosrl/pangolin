@@ -1,42 +1,46 @@
 import { encodeBase64 } from "@oslojs/encoding";
 import * as arctic from "arctic";
-import { build } from "@server/build";
-import { guardedFetch } from "@server/lib/guardedFetch";
+import type { OutboundPolicy } from "@server/lib/outboundAddress";
+import { guardedFetchWith } from "@server/lib/outboundFetch";
 
 const TOKEN_REQUEST_TIMEOUT_MS = 1000 * 10;
 
 /**
  * POST to an IdP's token endpoint. On SaaS the URL is tenant input and the
- * request carries the client secret, so it goes through guardedFetch: no
+ * request carries the client secret, so callers pass the outbound policy: no
  * internal addresses and no redirects. Self-hosted installs may run their IdP
- * on a local or private address, so they are not restricted.
+ * on a local or private address, so callers pass null and are not restricted.
  */
 export function postToTokenEndpoint(
     tokenUrl: string,
     headers: Record<string, string>,
     body: URLSearchParams,
-    guard: boolean = build === "saas"
+    policy: OutboundPolicy | null
 ): Promise<Response> {
     const signal = AbortSignal.timeout(TOKEN_REQUEST_TIMEOUT_MS);
-    if (!guard) {
+    if (!policy) {
         return fetch(tokenUrl, { method: "POST", headers, body, signal });
     }
 
     const encoded = body.toString();
-    return guardedFetch(tokenUrl, {
-        method: "POST",
-        headers: {
-            ...headers,
-            "User-Agent": "pangolin",
-            "Content-Length": String(Buffer.byteLength(encoded))
+    return guardedFetchWith(
+        tokenUrl,
+        {
+            method: "POST",
+            headers: {
+                ...headers,
+                "User-Agent": "pangolin",
+                "Content-Length": String(Buffer.byteLength(encoded))
+            },
+            body: encoded,
+            signal
         },
-        body: encoded,
-        signal
-    });
+        policy
+    );
 }
 
 /**
- * arctic's validateAuthorizationCode over guardedFetch, which arctic cannot be
+ * arctic's validateAuthorizationCode over guardedFetchWith, which arctic cannot be
  * told to use. Throws the same arctic errors.
  */
 export async function exchangeAuthorizationCodeGuarded({
@@ -45,7 +49,8 @@ export async function exchangeAuthorizationCodeGuarded({
     clientSecret,
     redirectUri,
     code,
-    codeVerifier
+    codeVerifier,
+    policy
 }: {
     tokenUrl: string;
     clientId: string;
@@ -53,6 +58,7 @@ export async function exchangeAuthorizationCodeGuarded({
     redirectUri: string;
     code: string;
     codeVerifier: string;
+    policy: OutboundPolicy;
 }): Promise<arctic.OAuth2Tokens> {
     const credentials = encodeBase64(
         new TextEncoder().encode(`${clientId}:${clientSecret}`)
@@ -73,7 +79,7 @@ export async function exchangeAuthorizationCodeGuarded({
                 redirect_uri: redirectUri,
                 code_verifier: codeVerifier
             }),
-            true
+            policy
         );
     } catch (e) {
         throw new arctic.ArcticFetchError(e);
