@@ -1,5 +1,10 @@
 import logger from "@server/logger";
-import { MAX_ARRAY_INDEX, setNestedProperty } from "./parseDotNotation";
+import {
+    convertLabelValues,
+    MAX_ARRAY_INDEX,
+    setNestedProperty
+} from "./parseDotNotation";
+import { PrivateResourceSchema, PublicResourceSchema } from "./types";
 
 export type DockerLabels = {
     [key: string]: string;
@@ -113,7 +118,8 @@ export function processContainerLabels(containers: Container[]): {
             processResourceLabels(
                 proxyResourceLabels,
                 container,
-                result["proxy-resources"]
+                result["proxy-resources"],
+                PublicResourceSchema
             );
         }
 
@@ -122,7 +128,8 @@ export function processContainerLabels(containers: Container[]): {
             processResourceLabels(
                 clientResourceLabels,
                 container,
-                result["client-resources"]
+                result["client-resources"],
+                PrivateResourceSchema
             );
         }
 
@@ -131,7 +138,8 @@ export function processContainerLabels(containers: Container[]): {
             processResourceLabels(
                 publicResourceLabels,
                 container,
-                result["public-resources"]
+                result["public-resources"],
+                PublicResourceSchema
             );
         }
 
@@ -140,7 +148,8 @@ export function processContainerLabels(containers: Container[]): {
             processResourceLabels(
                 privateResourceLabels,
                 container,
-                result["private-resources"]
+                result["private-resources"],
+                PrivateResourceSchema
             );
         }
     });
@@ -151,7 +160,8 @@ export function processContainerLabels(containers: Container[]): {
 function processResourceLabels(
     resourceLabels: DockerLabels,
     container: Container,
-    targetResult: { [key: string]: ResourceConfig }
+    targetResult: { [key: string]: ResourceConfig },
+    schema: typeof PublicResourceSchema | typeof PrivateResourceSchema
 ) {
     // Parse the labels using the existing parseDockerLabels logic
     const tempResult: ParsedObject = Object.create(null);
@@ -167,6 +177,8 @@ function processResourceLabels(
     if (tempResult.resources) {
         Object.entries(tempResult.resources).forEach(
             ([resourceKey, resourceConfig]: [string, any]) => {
+                convertLabelValues(resourceConfig, schema);
+
                 // Initialize resource if it doesn't exist
                 if (!targetResult[resourceKey]) {
                     targetResult[resourceKey] = {};

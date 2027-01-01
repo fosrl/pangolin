@@ -1,3 +1,5 @@
+import type { z } from "zod";
+
 const RESERVED_KEYS = new Set(["__proto__", "constructor", "prototype"]);
 
 // setNestedProperty fills an array up to the index it is given, on the event
@@ -78,11 +80,30 @@ export function setNestedProperty(
         while (arr.length <= finalIndex) {
             arr.push(null);
         }
-        arr[finalIndex] = convertValue(value);
+        arr[finalIndex] = value;
     } else {
-        current[finalKey] = convertValue(value);
+        current[finalKey] = value;
     }
     return true;
+}
+
+// Label values are always text: "53" is a port in proxy-port, but stays text in
+// udp-ports. Convert only the values the schema wants as a number or boolean.
+export function convertLabelValues(resource: any, schema: z.ZodType) {
+    for (const issue of schema.safeParse(resource).error?.issues ?? []) {
+        if (
+            issue.code !== "invalid_type" ||
+            !["number", "boolean"].includes(issue.expected)
+        ) {
+            continue;
+        }
+        const path = [...issue.path];
+        const key = path.pop()!;
+        const parent = path.reduce((value: any, k) => value[k], resource);
+        if (typeof parent[key] === "string") {
+            parent[key] = convertValue(parent[key]);
+        }
+    }
 }
 
 // Helper function to convert string values to appropriate types

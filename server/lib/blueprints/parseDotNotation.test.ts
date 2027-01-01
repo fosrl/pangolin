@@ -47,7 +47,7 @@ test("Docker label prototype pollution", () => {
     setNestedProperty(ok, "resources.app.targets[0].port", "80");
     assert.equal(
         ok.resources.app.targets[0].port,
-        80,
+        "80",
         "normal paths still work"
     );
 });
@@ -73,5 +73,5 @@ test("Docker label array index is capped", () => {
         true
     );
     assert.equal(obj.resources.app.targets.length, MAX_ARRAY_INDEX + 1);
-    assert.equal(obj.resources.app.targets[MAX_ARRAY_INDEX].port, 80);
+    assert.equal(obj.resources.app.targets[MAX_ARRAY_INDEX].port, "80");
 });
