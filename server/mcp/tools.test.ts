@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { authenticated } from "#dynamic/routers/integration";
 import { build } from "@server/build";
 import type { ApiCaller, ApiRequest } from "./apiCaller";
-import { restrictApiCaller } from "./apiCaller";
+import { ApiError, restrictApiCaller } from "./apiCaller";
 import {
     buildOperationCatalog,
     objectShape,
@@ -534,6 +534,51 @@ describe("MCP tools send what the routes accept", () => {
             });
             assertCallsValid(calls);
             assert.equal(calls.length, 3);
+        }
+    });
+
+    test("granting access skips who already has it", async () => {
+        const cases: [string, Record<string, unknown>][] = [
+            [
+                "grant_public_resource_access",
+                {
+                    resourceId: 21,
+                    roleIds: [2, 3],
+                    userIds: ["u1", "u2"],
+                    emails: ["a@example.com", "b@example.com"]
+                }
+            ],
+            [
+                "grant_private_resource_access",
+                {
+                    siteResourceId: 41,
+                    roleIds: [2, 3],
+                    userIds: ["u1", "u2"],
+                    clientIds: [51, 52]
+                }
+            ]
+        ];
+        for (const [name, args] of cases) {
+            const { tool, schema } = byName.get(name)!;
+            const grant = async (status: number) => {
+                const added: unknown[] = [];
+                const api: ApiCaller = {
+                    async call(op, request) {
+                        if (!op.endsWith("/add")) return {} as any;
+                        added.push(...Object.values(request!.body as object));
+                        throw new ApiError(status, "refused", op);
+                    }
+                };
+                await tool.run(schema.parse(args), ctxFor(api), args);
+                return added;
+            };
+            const { resourceId, siteResourceId, ...lists } = args;
+            assert.deepEqual(
+                await grant(409),
+                Object.values(lists).flat(),
+                name
+            );
+            await assert.rejects(grant(404), /refused/, name);
         }
     });
 

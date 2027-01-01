@@ -33,6 +33,18 @@ export class ApiError extends Error {
     }
 }
 
+/**
+ * For adding something that may be there already: the add routes answer 409
+ * then, which is no reason to stop before the rest is added.
+ */
+export async function ignoreConflict(call: Promise<unknown>): Promise<void> {
+    try {
+        await call;
+    } catch (e) {
+        if (!(e instanceof ApiError && e.status === 409)) throw e;
+    }
+}
+
 /** `/org/{orgId}/site` + `{orgId: "acme"}` -> `/org/acme/site` */
 export function fillPath(
     path: string,

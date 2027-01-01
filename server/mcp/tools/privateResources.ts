@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { ignoreConflict } from "../apiCaller";
 import type { OperationCatalog, OperationKey } from "../operations";
 import {
     compact,
@@ -377,21 +378,27 @@ const grantPrivateAccess = defineTool({
     run: async ({ siteResourceId, roleIds, userIds, clientIds }, ctx) => {
         const params = { resourceId: siteResourceId };
         for (const roleId of roleIds ?? []) {
-            await ctx.api.call(
-                "POST /private-resource/{resourceId}/roles/add",
-                { params, body: { roleId } }
+            await ignoreConflict(
+                ctx.api.call("POST /private-resource/{resourceId}/roles/add", {
+                    params,
+                    body: { roleId }
+                })
             );
         }
         for (const userId of userIds ?? []) {
-            await ctx.api.call(
-                "POST /private-resource/{resourceId}/users/add",
-                { params, body: { userId } }
+            await ignoreConflict(
+                ctx.api.call("POST /private-resource/{resourceId}/users/add", {
+                    params,
+                    body: { userId }
+                })
             );
         }
         for (const clientId of clientIds ?? []) {
-            await ctx.api.call(
-                "POST /private-resource/{resourceId}/clients/add",
-                { params, body: { clientId } }
+            await ignoreConflict(
+                ctx.api.call(
+                    "POST /private-resource/{resourceId}/clients/add",
+                    { params, body: { clientId } }
+                )
             );
         }
         return { siteResourceId, granted: { roleIds, userIds, clientIds } };
