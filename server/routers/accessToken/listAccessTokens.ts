@@ -50,9 +50,32 @@ const listAccessTokensSchema = z.strictObject({
         .pipe(z.int().nonnegative())
 });
 
+/**
+ * The tokens a request lists: unexpired tokens of the org on resources the
+ * caller can access, narrowed to one resource on the per-resource route.
+ * The page query and the total both use these.
+ */
+function accessTokenConditions(
+    accessibleResourceIds: number[],
+    orgId: string,
+    resourceId?: number
+) {
+    return and(
+        inArray(resourceAccessToken.resourceId, accessibleResourceIds),
+        eq(resourceAccessToken.orgId, orgId),
+        resourceId !== undefined
+            ? eq(resourceAccessToken.resourceId, resourceId)
+            : undefined,
+        or(
+            isNull(resourceAccessToken.expiresAt),
+            gt(resourceAccessToken.expiresAt, new Date().getTime())
+        )
+    );
+}
+
 function queryAccessTokens(
     accessibleResourceIds: number[],
-    orgId?: string,
+    orgId: string,
     resourceId?: number
 ) {
     const cols = {
@@ -75,53 +98,16 @@ function queryAccessTokens(
         siteName: sites.name
     };
 
-    if (orgId) {
-        return db
-            .select(cols)
-            .from(resourceAccessToken)
-            .leftJoin(
-                resources,
-                eq(resourceAccessToken.resourceId, resources.resourceId)
-            )
-            .leftJoin(sites, eq(resources.resourceId, sites.siteId))
-            .leftJoin(users, eq(resourceAccessToken.userId, users.userId))
-            .where(
-                and(
-                    inArray(
-                        resourceAccessToken.resourceId,
-                        accessibleResourceIds
-                    ),
-                    eq(resourceAccessToken.orgId, orgId),
-                    or(
-                        isNull(resourceAccessToken.expiresAt),
-                        gt(resourceAccessToken.expiresAt, new Date().getTime())
-                    )
-                )
-            );
-    } else if (resourceId) {
-        return db
-            .select(cols)
-            .from(resourceAccessToken)
-            .leftJoin(
-                resources,
-                eq(resourceAccessToken.resourceId, resources.resourceId)
-            )
-            .leftJoin(sites, eq(resources.resourceId, sites.siteId))
-            .leftJoin(users, eq(resourceAccessToken.userId, users.userId))
-            .where(
-                and(
-                    inArray(
-                        resourceAccessToken.resourceId,
-                        accessibleResourceIds
-                    ),
-                    eq(resourceAccessToken.resourceId, resourceId),
-                    or(
-                        isNull(resourceAccessToken.expiresAt),
-                        gt(resourceAccessToken.expiresAt, new Date().getTime())
-                    )
-                )
-            );
-    }
+    return db
+        .select(cols)
+        .from(resourceAccessToken)
+        .leftJoin(
+            resources,
+            eq(resourceAccessToken.resourceId, resources.resourceId)
+        )
+        .leftJoin(sites, eq(resources.resourceId, sites.siteId))
+        .leftJoin(users, eq(resourceAccessToken.userId, users.userId))
+        .where(accessTokenConditions(accessibleResourceIds, orgId, resourceId));
 }
 
 export type ListAccessTokensResponse = z.infer<
@@ -318,10 +304,12 @@ export async function listAccessTokens(
             (resource) => resource.resourceId
         );
 
-        const countQuery: any = db
+        const countQuery = db
             .select({ count: count() })
-            .from(resources)
-            .where(inArray(resources.resourceId, accessibleResourceIds));
+            .from(resourceAccessToken)
+            .where(
+                accessTokenConditions(accessibleResourceIds, orgId, resourceId)
+            );
 
         const baseQuery = queryAccessTokens(
             accessibleResourceIds,
@@ -329,7 +317,7 @@ export async function listAccessTokens(
             resourceId
         );
 
-        const list = await baseQuery!.limit(limit).offset(offset);
+        const list = await baseQuery.limit(limit).offset(offset);
         const totalCountResult = await countQuery;
         const totalCount = totalCountResult[0].count;
 
