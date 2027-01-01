@@ -20,6 +20,11 @@ export async function deleteMfaChallenges(
     await trx.delete(mfaChallenges).where(eq(mfaChallenges.userId, userId));
 }
 
+/** Synchronous SQLite variant for callers inside a sync transaction. */
+export function deleteMfaChallengesSync(userId: string, trx: any): void {
+    trx.delete(mfaChallenges).where(eq(mfaChallenges.userId, userId)).run();
+}
+
 /**
  * Turns off every second factor, for an admin helping a user who lost theirs.
  * Security keys stay registered and can still be used instead of the
