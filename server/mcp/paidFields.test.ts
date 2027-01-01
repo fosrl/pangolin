@@ -9,7 +9,6 @@ import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/
 import { authenticated } from "#dynamic/routers/integration";
 import { isLicensedOrSubscribed } from "#dynamic/lib/isLicencedOrSubscribed";
 import {
-    actions,
     aiGuardrails,
     apiKeyActions,
     apiKeyOrg,
@@ -21,7 +20,7 @@ import {
 import { hashPassword } from "@server/auth/password";
 import { tierMatrix } from "@server/lib/billing/tierMatrix";
 import { errorHandlerMiddleware } from "@server/middlewares";
-import { createTestOrg, deleteTestOrg, testId } from "@test/db";
+import { allActionIds, createTestOrg, deleteTestOrg, testId } from "@test/db";
 import { createMcpRouter } from "./index";
 
 /**
@@ -76,16 +75,11 @@ before(async () => {
         isRoot: false
     });
     await db.insert(apiKeyOrg).values({ apiKeyId, orgId });
-    const allActions = await db
-        .select({ actionId: actions.actionId })
-        .from(actions);
-    if (allActions.length) {
-        await db
-            .insert(apiKeyActions)
-            .values(
-                allActions.map((a) => ({ apiKeyId, actionId: a.actionId }))
-            );
-    }
+    await db
+        .insert(apiKeyActions)
+        .values(
+            (await allActionIds()).map((actionId) => ({ apiKeyId, actionId }))
+        );
 
     const app = express();
     app.use(express.json());
