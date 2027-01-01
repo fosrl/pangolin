@@ -114,7 +114,8 @@ export async function listBlueprints(
 
         const [{ count }] = await db
             .select({ count: sql<number>`count(*)` })
-            .from(blueprints);
+            .from(blueprints)
+            .where(eq(blueprints.orgId, orgId));
 
         return response<ListBlueprintsResponse>(res, {
             data: {
