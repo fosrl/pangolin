@@ -729,7 +729,8 @@ export class AuthoritativeDNSServer {
                         online: exitNodes.online,
                         orgId: resources.orgId,
                         siteType: sites.type,
-                        enabled: resources.enabled
+                        enabled: resources.enabled,
+                        mode: resources.mode
                     })
                     .from(resources)
                     .leftJoin(
@@ -756,6 +757,29 @@ export class AuthoritativeDNSServer {
                     }
                     this.cache.set(cacheKey, [], 60);
                     return [];
+                }
+
+                // AI gateway resources have no sites: every Pangolin node serves
+                // them, but remote exit nodes can't (see the hybrid traefik
+                // config route), so never answer with one. They can't be
+                // wildcards, so a match here is for the exact name and wins
+                // over a wildcard resource that also covers it.
+                const inferenceRow = resourceRows.find(
+                    (r) => r.mode === "inference" && r.enabled
+                );
+                if (inferenceRow) {
+                    const ipRecords = await this.getRecordsFromRegionalExitNode(
+                        inferenceRow.orgId,
+                        name,
+                        queryType,
+                        true
+                    );
+                    if (ipRecords === null) {
+                        this.cache.set(cacheKey, [], 10);
+                        return [];
+                    }
+                    this.cache.set(cacheKey, ipRecords);
+                    return ipRecords;
                 }
 
                 if (!resourceRows[0].enabled) {
@@ -944,17 +968,25 @@ export class AuthoritativeDNSServer {
 
     // Picks one of the org's online exit nodes for `name`, preferring nodes in
     // the same region as this DNS server, and returns records pointing at it.
-    // Returns null when the org has no online exit nodes at all.
+    // Returns null when there are no online exit nodes to pick from. With
+    // noRemote, the org's remote exit nodes are never picked.
     private async getRecordsFromRegionalExitNode(
         orgId: string,
         name: string,
-        queryType: dns.RecordType
+        queryType: dns.RecordType,
+        noRemote = false
     ): Promise<DNSRecord[] | null> {
         // TODO: EVENTUALLY WE SHOULD PICK THE CLOSEST EXIT NODE TO THE USER BASED ON LATENCY
-        const exitNodesList = await listExitNodesAcrossRegions(orgId, true);
+        const exitNodesList = await listExitNodesAcrossRegions(
+            orgId,
+            true,
+            noRemote
+        );
 
         if (!exitNodesList || exitNodesList.length === 0) {
-            logger.warn(`No exit nodes found for orgId: ${orgId}`);
+            logger.warn(
+                `No online ${noRemote ? "non-remote " : ""}exit nodes found for orgId: ${orgId}`
+            );
             return null;
         }
 

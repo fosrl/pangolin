@@ -85,7 +85,7 @@ response, and the resolvers fall back to `"all"` if their lookup fails.
 | --- | --- |
 | Resources (and browser gateway resources): the exit nodes of the sites their enabled targets are on | `getExitNodeScopeForResources`, `getExitNodeScopeForSites` |
 | Local sites with no exit node: every node with `local` in `siteTypes` | `scopeFromSiteRows` returns `"all"` |
-| Inference resources and inference site resources: every node | `"all"` in `getExitNodeScopeForResources` / `getExitNodeScopeForSiteResources` |
+| Inference resources and inference site resources: every node except remote exit nodes (the hybrid API passes no AI gateway URL, and the DNS server never answers with one for them) | `"all"` in `getExitNodeScopeForResources` / `getExitNodeScopeForSiteResources` |
 | Redirects, and resources with a redirect attached: every node | `"all"` in the redirect routes and `getExitNodeScopeForResources` |
 | HTTP site resource alias cert placeholders: the exit nodes of the sites in their network | `getExitNodeScopeForSiteResources` |
 | Login pages: the exit node stored on the login page | `exitNodeScopeOf(loginPage.exitNodeId)` |

@@ -403,9 +403,12 @@ export async function listExitNodes(
 // Like listExitNodes, but gerbil nodes are not restricted to this server's
 // region, so a caller that prefers same-region nodes (e.g. the DNS server)
 // can still fall back to another region when this one has none online.
+// noRemote leaves out the org's remote exit nodes, for things only Pangolin's
+// own nodes can serve (e.g. AI gateway resources).
 export async function listExitNodesAcrossRegions(
     orgId: string,
-    filterOnline = false
+    filterOnline = false,
+    noRemote = false
 ) {
     const allExitNodes = await db
         .select({
@@ -434,7 +437,7 @@ export async function listExitNodesAcrossRegions(
         (node) => !filterOnline || node.online
     );
     const remoteExitNodesList = onlineNodes.filter(
-        (node) => node.type === "remoteExitNode"
+        (node) => node.type === "remoteExitNode" && !noRemote
     );
     const gerbilExitNodes = onlineNodes.filter(
         (node) => node.type === "gerbil"
