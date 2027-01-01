@@ -598,23 +598,33 @@ export async function resolveExitNodes(hostname: string, publicKey: string) {
         .where(
             and(
                 resourceHostCondition(hostname),
-                ne(exitNodes.publicKey, publicKey),
                 ne(targetHealthCheck.hcHealth, "unhealthy")
             )
         );
 
     // a wildcard and an exact resource can both match.
-    // use the one traefik would route to.
+    // use the one traefik would route to. This must be decided across all
+    // exit nodes before excluding the asking node: otherwise a more specific
+    // resource on the asking node is hidden, and a wildcard on another node
+    // gets picked instead (and two nodes serving the same wildcard bounce the
+    // connection back and forth).
     const picked = pickResourceForHost(rows, hostname, (r) => r.fullDomain);
     if (!picked) {
         return [];
     }
 
-    return rows
-        .filter((r) => r.resourceId === picked.resourceId)
-        .map(({ endpoint, publicKey, orgId }) => ({
-            endpoint,
-            publicKey,
-            orgId
-        }));
+    // All rows with the winning fullDomain have the same Traefik priority,
+    // including duplicate domains across resources/orgs.
+    const pickedRows = rows.filter((r) => r.fullDomain === picked.fullDomain);
+    if (pickedRows.some((r) => r.publicKey === publicKey)) {
+        // The asking node serves the winning domain, so route locally
+        // instead of sending the connection to another node.
+        return [];
+    }
+
+    return pickedRows.map(({ endpoint, publicKey, orgId }) => ({
+        endpoint,
+        publicKey,
+        orgId
+    }));
 }

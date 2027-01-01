@@ -34,8 +34,14 @@ const keys = {
 };
 const endpoints = { a: `${testId("a")}:51820`, b: `${testId("b")}:51820` };
 const base = `${testId("apps")}.invalid`;
+const sharedBase = `${testId("shared")}.invalid`;
+const baseDomain = `${testId("basedomain")}.invalid`;
 
-async function addResource(siteId: number, fullDomain: string) {
+async function addResource(
+    siteId: number,
+    fullDomain: string,
+    matchBaseDomain = false
+) {
     const wildcard = fullDomain.startsWith("*.");
     const [{ resourceId }] = await db
         .insert(resources)
@@ -44,7 +50,8 @@ async function addResource(siteId: number, fullDomain: string) {
             niceId: testId("res"),
             name: fullDomain,
             fullDomain,
-            wildcard
+            wildcard,
+            matchBaseDomain
         })
         .returning({ resourceId: resources.resourceId });
     const [{ targetId }] = await db
@@ -90,6 +97,11 @@ before(async () => {
     await addResource(siteIds.a, base);
     await addResource(siteIds.a, `*.${base}`);
     await addResource(siteIds.b, `exact.${base}`);
+    // Same wildcard on two nodes (would bounce without the fix).
+    await addResource(siteIds.a, `*.${sharedBase}`);
+    await addResource(siteIds.b, `*.${sharedBase}`);
+    // Wildcard that also matches its base domain.
+    await addResource(siteIds.b, `*.${baseDomain}`, true);
 });
 
 after(async () => {
@@ -118,6 +130,27 @@ test("an exact resource beats a wildcard that also matches", async () => {
 
 test("the asking exit node is left out", async () => {
     assert.deepEqual(await resolve(`foo.${base}`, keys.a), []);
+});
+
+test("an exact resource on the asking node beats a wildcard on another node", async () => {
+    // Node b serves exact.<base>, node a serves *.<base>. When b asks,
+    // it must route locally instead of bouncing to a's wildcard.
+    assert.deepEqual(await resolve(`exact.${base}`, keys.b), []);
+});
+
+test("a wildcard shared by two nodes does not bounce back to the asking node", async () => {
+    assert.deepEqual(await resolve(`foo.${sharedBase}`, keys.a), []);
+    assert.deepEqual(await resolve(`foo.${sharedBase}`, keys.b), []);
+    // A third node can still reach either node serving the wildcard.
+    const shared = await resolve(`foo.${sharedBase}`, keys.caller);
+    assert.equal(shared.length, 2);
+    assert.ok(shared.includes(endpoints.a));
+    assert.ok(shared.includes(endpoints.b));
+});
+
+test("a wildcard that matches its base domain routes locally when the asking node serves it", async () => {
+    assert.deepEqual(await resolve(baseDomain, keys.b), []);
+    assert.deepEqual(await resolve(baseDomain, keys.caller), [endpoints.b]);
 });
 
 test("a host no resource serves resolves to nothing", async () => {
