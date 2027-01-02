@@ -287,3 +287,100 @@ test("a window includes its cutoff and excludes the second before it", async () 
         1
     );
 });
+
+test("org-wide budgets sum usage across all providers in the org and enforce hard caps", async (t) => {
+    const isolatedOrgId = await createTestOrg();
+    t.after(async () => {
+        await logsDb
+            .delete(aiUsageRecords)
+            .where(eq(aiUsageRecords.orgId, isolatedOrgId));
+        await deleteTestOrg(isolatedOrgId);
+    });
+
+    const [p1] = await db
+        .insert(aiProviders)
+        .values({
+            orgId: isolatedOrgId,
+            name: "p1",
+            niceId: "p1",
+            type: "custom",
+            authType: "none",
+            createdAt: nowSec,
+            updatedAt: nowSec
+        })
+        .returning({ providerId: aiProviders.providerId });
+
+    const [p2] = await db
+        .insert(aiProviders)
+        .values({
+            orgId: isolatedOrgId,
+            name: "p2",
+            niceId: "p2",
+            type: "custom",
+            authType: "none",
+            createdAt: nowSec,
+            updatedAt: nowSec
+        })
+        .returning({ providerId: aiProviders.providerId });
+
+    for (const providerId of [p1.providerId, p2.providerId]) {
+        await recordUsage({
+            orgId: isolatedOrgId,
+            providerId,
+            resourceId: null,
+            siteResourceId: null,
+            userId: null,
+            virtualApiKeyId: null,
+            requestedModel: "gpt-4o",
+            usage: {
+                promptTokens: 200,
+                cacheReadTokens: 0,
+                cacheWriteTokens: 0,
+                completionTokens: 0,
+                reasoningTokens: 0,
+                estimated: false
+            },
+            costUsd: 2
+        });
+    }
+    await shutdownUsageRecorder();
+
+    const [orgBudget] = await db
+        .insert(aiBudgets)
+        .values({
+            orgId: isolatedOrgId,
+            amount: 3,
+            unit: "usd",
+            period: "daily",
+            enforcement: "hard",
+            createdAt: nowSec,
+            updatedAt: nowSec
+        })
+        .returning();
+
+    const ctx: BudgetScopeContext = {
+        orgId: isolatedOrgId,
+        providerId: p1.providerId,
+        requestedModel: "gpt-4o",
+        resourceId: null,
+        siteResourceId: null,
+        roleIds: [],
+        requestUserId: null,
+        virtualApiKeyId: null
+    };
+
+    assert.equal(
+        await sumUsageForBudget(orgBudget, ctx, Date.now()),
+        4,
+        "org-wide budget must sum usage across all providers in the org"
+    );
+
+    const check = await checkBudgets(ctx);
+    assert.equal(
+        check.blocked,
+        true,
+        "breached org-wide hard budget must block"
+    );
+    assert.equal(check.blockingBudget?.budgetId, orgBudget.budgetId);
+    assert.equal(await breachCount(orgBudget.budgetId), 1);
+});

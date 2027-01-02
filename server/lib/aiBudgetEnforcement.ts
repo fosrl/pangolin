@@ -136,6 +136,14 @@ async function fetchApplicableBudgets(
 
     const scopeConditions: SQL[] = [
         and(
+            isNull(aiBudgets.providerId),
+            isNull(aiBudgets.modelId),
+            isNull(aiBudgets.resourceId),
+            isNull(aiBudgets.siteResourceId),
+            isNull(aiBudgets.roleId),
+            isNull(aiBudgets.virtualApiKeyId)
+        )!,
+        and(
             eq(aiBudgets.providerId, ctx.providerId),
             isNull(aiBudgets.modelId)
         )!
@@ -298,7 +306,14 @@ export async function sumUsageForBudget(
         );
     }
 
-    return 0;
+    // No narrow scope column set: org-wide budget covering all org usage.
+    return sumUsageAmount(
+        and(
+            eq(aiUsageRecords.orgId, ctx.orgId),
+            gte(aiUsageRecords.createdAt, start)
+        )!,
+        budget.unit
+    );
 }
 
 /**
